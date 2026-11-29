@@ -408,6 +408,8 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
       return (browser.main ?? browser).historySync?.linkSpaces(action.links)
     case 'syncNow':
       return (browser.main ?? browser).historySync?.syncNow()
+    case 'syncDeviceName':
+      return (browser.main ?? browser).historySync?.setDeviceName(action.name)
     case 'syncCancel':
       return (browser.main ?? browser).historySync?.cancelSetup()
     case 'syncOff':

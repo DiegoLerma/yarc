@@ -15,7 +15,7 @@ export type SyncRecord =
 export type SyncRecordKind = SyncRecord['kind']
 
 /** Files in the folder besides history records. */
-type SyncFileKind = 'profiles' | 'sidebar'
+type SyncFileKind = 'profiles' | 'devices' | 'sidebar'
 
 /** Plain-language lines, shown as a bullet list. Lines repeated across kinds are shown once. */
 const EXPOSURE: Record<SyncRecordKind | SyncFileKind, string[]> = {
@@ -23,12 +23,13 @@ const EXPOSURE: Record<SyncRecordKind | SyncFileKind, string[]> = {
     'Every URL visited, including search terms and anything else in the address',
     'Page titles',
     'When each page was visited',
-    'Which device visited it (as a random device ID, not the device’s name)'
+    'Which of your computers visited it'
   ],
   title: ['Page titles'],
   delete: ['URLs deleted from history, and when they were deleted'],
   clear: ['When history was cleared'],
   profiles: ['The names of synced profiles'],
+  devices: ['The name of each computer, and whether it’s a Mac, Windows or Linux computer'],
   sidebar: [
     'Your spaces: names, emoji and colors',
     'Pinned tabs and favorites: addresses, titles and icons, and folder names',
@@ -70,8 +71,9 @@ export type HistorySyncStatus =
   /**
    * `peers`: with nearby sync, how many computers are connected right now.
    * `linking`: the first time spaces sync, this computer's and the synced spaces, waiting for the user to link them.
+   * `deviceName`: what this computer is called in the other computers' history.
    */
-  | { state: 'on'; location: SyncLocation; peers?: number; emptyPassword: boolean; lastSync?: number; error?: string; linking?: SpaceLinking }
+  | { state: 'on'; location: SyncLocation; peers?: number; emptyPassword: boolean; lastSync?: number; error?: string; linking?: SpaceLinking; deviceName?: string }
   /** Sync is on but can't run until the password is typed again, or the cloud drive or server is signed in to again. */
   | { state: 'locked'; location: SyncLocation; reason: 'password-changed' | 'no-saved-key' | 'missing-folder' | 'signed-out'; error?: string }
 

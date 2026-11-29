@@ -355,24 +355,6 @@
   padding: 0 20px 20px;
 }
 
-.tabs {
-  display: flex;
-  gap: 4px;
-  padding: 0 20px 10px;
-}
-
-.tabs button {
-  padding: 5px 12px;
-  border-radius: var(--radius-md);
-  color: var(--text-2);
-}
-
-.tabs button.on {
-  background: var(--field);
-  color: var(--text);
-  box-shadow: var(--active-shadow);
-}
-
 .text-input,
 select {
   font: inherit;
@@ -435,32 +417,6 @@ select:focus {
 
 .btn.danger {
   color: var(--danger);
-}
-
-.list-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 8px;
-  border-radius: var(--radius-md);
-}
-
-.list-row:hover {
-  background: var(--field);
-}
-
-.list-row .t {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.list-row .s {
-  color: var(--text-3);
-  font-size: var(--type-sm);
-  white-space: nowrap;
 }
 
 /* Overrides .icon-btn:hover, so it stays after it here: little.css loads before this shared stylesheet. */

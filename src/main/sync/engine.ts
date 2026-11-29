@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import type { SyncRecord } from '../../shared/sync'
 import type { History } from '../core/history'
 import { currentKey, parseHeader, sealWith, SyncCryptoError, unsealWith, type Keyring, type SyncHeader } from './crypto.ts'
+import { deviceInfo, type DeviceInfo } from './device.ts'
 import { chunkContext, compactChunks, decodeChunk, encodeChunk, planApply, unappliedRecords, type Chunk } from './log.ts'
 import { mergeMaps, type SidebarMap } from './sidebar-map.ts'
 
@@ -15,6 +16,12 @@ export const HEADER_FILE = 'sync.json'
 const ID = /^[0-9a-f]{16,64}$/
 /** iCloud Drive (before macOS 14) replaces a file it evicted to save space with `.<name>.icloud`. */
 const ICLOUD_PLACEHOLDER = /^\.([0-9a-f]{16,64})\.icloud$/
+
+const LABELLED = 'labelled'
+
+function visitKey(visit: { url: string; time: number }): string {
+  return `${visit.time} ${visit.url}`
+}
 
 export function newSyncId(): string {
   return randomBytes(16).toString('hex')
@@ -55,6 +62,8 @@ export class SyncEngine {
   private bigChunk: number
   private publishedProfiles: string | undefined
   private publishedSidebar: string | undefined
+  private publishedDevice: string | undefined
+  private readonly labelTried = new Set<string>()
 
   constructor(options: EngineOptions) {
     this.root = options.root
@@ -134,6 +143,47 @@ export class SyncEngine {
     return result
   }
 
+  /** Once per history: visits received before YARC kept their device get it from the logs still in the folder. */
+  async labelReceived(profileKey: string, history: History): Promise<void> {
+    // A chunk that never becomes readable would have every log read again on every pass: one try per launch.
+    if (history.meta(LABELLED) || this.labelTried.has(profileKey)) return
+    this.labelTried.add(profileKey)
+    const received = history.receivedFrom().filter((device) => device !== this.deviceId)
+    let complete = true
+    if (received.length) {
+      const logs = await namesIn(join(this.root, 'history', profileKey))
+      const own = await this.visitsIn(profileKey, this.deviceId)
+      // Both computers may have imported the same browser's history: a visit in this one's log was made here.
+      const madeHere = new Set(own.visits.map(visitKey))
+      complete = !!logs && own.complete
+      for (const device of complete ? received.filter((known) => logs!.ready.includes(known)) : []) {
+        const theirs = await this.visitsIn(profileKey, device)
+        history.labelVisits(device, theirs.visits.filter((visit) => !madeHere.has(visitKey(visit))))
+        complete &&= theirs.complete
+      }
+    }
+    if (complete) history.setMeta(LABELLED, '1')
+  }
+
+  private async visitsIn(profileKey: string, device: string): Promise<{ visits: { url: string; time: number }[]; complete: boolean }> {
+    const dir = this.logDir(profileKey, device)
+    const visits: { url: string; time: number }[] = []
+    const names = await namesIn(dir)
+    if (!names) return { visits, complete: false }
+    const { ready, evicted } = names
+    requestDownload(evicted.map((name) => join(dir, name)))
+    let complete = evicted.length === 0
+    for (const name of ready) {
+      try {
+        const { records } = decodeChunk(await readFile(join(dir, name)), this.keyring, chunkContext(profileKey, device))
+        for (const record of records) if (record.kind === 'visit') visits.push(record)
+      } catch {
+        complete = false
+      }
+    }
+    return { visits, complete }
+  }
+
   async compact(profileKey: string, history: History): Promise<boolean> {
     const own = (await this.readOwn(profileKey)).sort((one, other) => one.chunk.first - other.chunk.first)
     const lastBig = own.findLastIndex((owned) => owned.size >= this.bigChunk)
@@ -187,6 +237,29 @@ export class SyncEngine {
       }
     }
     return [...byKey.values()]
+  }
+
+  writeDevice(info: DeviceInfo): void {
+    const text = JSON.stringify(info)
+    const published = `${currentKey(this.keyring).id} ${text}`
+    if (published === this.publishedDevice) return
+    writeAtomic(join(this.root, 'devices', this.deviceId), sealWith(this.keyring, Buffer.from(text), `devices/${this.deviceId}`))
+    this.publishedDevice = published
+  }
+
+  /** The other devices that have said what they're called; one from an older YARC has no file. */
+  async readDevices(): Promise<Map<string, DeviceInfo>> {
+    const dir = join(this.root, 'devices')
+    const { ready, evicted } = await listNames(dir)
+    requestDownload(evicted.map((name) => join(dir, name)))
+    const devices = new Map<string, DeviceInfo>()
+    for (const device of ready.filter((name) => name !== this.deviceId)) {
+      try {
+        const info = deviceInfo(JSON.parse(unsealWith(this.keyring, await readFile(join(dir, device)), `devices/${device}`).toString('utf8')))
+        if (info) devices.set(device, info)
+      } catch {}
+    }
+    return devices
   }
 
   writeSidebar(entries: SidebarMap): void {
@@ -250,7 +323,7 @@ export async function readHeader(root: string): Promise<SyncHeader | undefined> 
 }
 
 export function removeSyncFiles(root: string): void {
-  for (const name of [HEADER_FILE, `.${HEADER_FILE}.icloud`, 'profiles', 'history', 'sidebar']) rmSync(join(root, name), { recursive: true, force: true })
+  for (const name of [HEADER_FILE, `.${HEADER_FILE}.icloud`, 'profiles', 'devices', 'history', 'sidebar']) rmSync(join(root, name), { recursive: true, force: true })
 }
 
 export function writeHeader(root: string, header: SyncHeader): void {
@@ -267,11 +340,16 @@ async function exists(path: string): Promise<boolean> {
 }
 
 export async function listNames(dir: string): Promise<{ ready: string[]; evicted: string[] }> {
+  return (await namesIn(dir)) ?? { ready: [], evicted: [] }
+}
+
+/** Undefined when the folder is there but can't be read; one that doesn't exist is empty. */
+async function namesIn(dir: string): Promise<{ ready: string[]; evicted: string[] } | undefined> {
   let names: string[]
   try {
     names = await readdir(dir)
-  } catch {
-    return { ready: [], evicted: [] }
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { ready: [], evicted: [] } : undefined
   }
   const ready = names.filter((name) => ID.test(name))
   const evicted = names.flatMap((name) => ICLOUD_PLACEHOLDER.exec(name)?.[1] ?? []).filter((name) => !ready.includes(name))

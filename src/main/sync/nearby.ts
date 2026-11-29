@@ -7,7 +7,7 @@ import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_KDF_COST, deriveMasterKey, parseHeader } from './crypto.ts'
 import { HEADER_FILE, writeAtomic } from './engine.ts'
-import { acceptHeader, FolderHashes, headerInfo, ID_NAME, ownerOf, SYNC_PATH, type HeaderInfo } from './paths.ts'
+import { acceptHeader, FolderHashes, headerInfo, ID_NAME, isDeviceFile, ownerOf, SYNC_PATH, type HeaderInfo } from './paths.ts'
 
 /** An organization-local multicast address and port; beacons never leave the local network (TTL 1). */
 const BEACON_GROUP = '239.255.89.65'
@@ -364,7 +364,7 @@ export class NearbySync {
       if (owner === this.options.deviceId) continue
       if (path === HEADER_FILE) {
         if (header && acceptHeader(header, ours)) wanted.push(path)
-      } else if (path.startsWith('profiles/') || path.startsWith('sidebar/')) {
+      } else if (isDeviceFile(path)) {
         if (!local.has(path) || owner === peer.device) wanted.push(path)
       } else if (!local.has(path)) {
         wanted.push(path)

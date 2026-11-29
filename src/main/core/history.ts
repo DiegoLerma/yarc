@@ -10,6 +10,8 @@ export interface HistoryEntry {
   lastVisit: number
 }
 
+export type RecentVisit = HistoryEntry & { time: number; device: string }
+
 export interface ImportedVisit {
   url: string
   title: string
@@ -67,7 +69,10 @@ export class History {
     const columns = this.db.prepare('PRAGMA table_info(visits)').all() as { name: string }[]
     // synced: 0 = made here and not in the sync folder yet, 1 = in the folder (sent, or received from another device).
     if (!columns.some((column) => column.name === 'synced')) this.db.exec('ALTER TABLE visits ADD COLUMN synced INTEGER NOT NULL DEFAULT 0')
+    // device: the sync device a received visit came from, '' for a visit made (or imported) here.
+    if (!columns.some((column) => column.name === 'device')) this.db.exec("ALTER TABLE visits ADD COLUMN device TEXT NOT NULL DEFAULT ''")
     this.db.exec(`
+      CREATE INDEX IF NOT EXISTS visits_device ON visits(device, time);
       CREATE INDEX IF NOT EXISTS visits_unsynced ON visits(id) WHERE synced = 0;
       CREATE INDEX IF NOT EXISTS visits_url ON visits(url);
       CREATE TABLE IF NOT EXISTS sync_events (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL, time INTEGER NOT NULL);
@@ -152,16 +157,32 @@ export class History {
     return [...starting, ...containing.filter((h) => !seen.has(h.url))]
   }
 
-  recent(limit = 200, offset = 0, query = ''): (HistoryEntry & { time: number })[] {
+  /** `device`: only that device's visits ('' is this computer's); every device's without it. */
+  recent(limit = 200, offset = 0, query = '', device?: string): RecentVisit[] {
     const like = contains(query)
+    const fromDevice = device === undefined ? [] : [device]
     return this.db
       .prepare(
-        `SELECT v.url, u.title, u.visit_count AS visitCount, u.last_visit AS lastVisit, v.time FROM visits v
+        `SELECT v.url, u.title, u.visit_count AS visitCount, u.last_visit AS lastVisit, v.time, v.device FROM visits v
          JOIN urls u ON u.url = v.url
-         WHERE ? = '' OR v.url LIKE ? ESCAPE '\\' OR u.title LIKE ? ESCAPE '\\'
+         WHERE (? = '' OR v.url LIKE ? ESCAPE '\\' OR u.title LIKE ? ESCAPE '\\') ${fromDevice.length ? 'AND v.device = ?' : ''}
          ORDER BY v.time DESC LIMIT ? OFFSET ?`
       )
-      .all(query, like, like, limit, offset) as unknown as (HistoryEntry & { time: number })[]
+      .all(query, like, like, ...fromDevice, limit, offset) as unknown as RecentVisit[]
+  }
+
+  /** The other devices with visits here. */
+  devices(): string[] {
+    const rows = this.db.prepare("SELECT DISTINCT device FROM visits WHERE device != ''").all() as { device: string }[]
+    return rows.map((row) => row.device)
+  }
+
+  /** Only visits that came from the sync folder and have no device yet; the caller leaves out the ones this computer made. */
+  labelVisits(device: string, visits: { url: string; time: number }[]): void {
+    const label = this.db.prepare("UPDATE visits SET device = ? WHERE url = ? AND time = ? AND device = '' AND synced = 1")
+    this.transaction(() => {
+      for (const visit of visits) label.run(device, visit.url, visit.time)
+    })
   }
 
   /** Returns how many were new: a visit already here (same page, same moment) is skipped. */
@@ -277,6 +298,12 @@ export class History {
     return row?.seq ?? 0
   }
 
+  /** The devices whose records were applied here. */
+  receivedFrom(): string[] {
+    const rows = this.db.prepare('SELECT device FROM sync_cursors WHERE seq > 0').all() as { device: string }[]
+    return rows.map((row) => row.device)
+  }
+
   readFiles(): Map<string, number> {
     const rows = this.db.prepare('SELECT name, last FROM sync_files').all() as { name: string; last: number }[]
     return new Map(rows.map((row) => [row.name, row.last]))
@@ -302,7 +329,7 @@ export class History {
          last_visit = MAX(urls.last_visit, excluded.last_visit)`
     )
     const sameVisit = this.db.prepare('SELECT 1 FROM visits WHERE time = ? AND url = ?')
-    const insertVisit = this.db.prepare('INSERT INTO visits (url, time, synced) VALUES (?, ?, 1)')
+    const insertVisit = this.db.prepare('INSERT INTO visits (url, time, synced, device) VALUES (?, ?, 1, ?)')
     const tombstoneTime = this.db.prepare('SELECT MAX(time) AS time FROM sync_tombstones WHERE url IN (?, ?)')
     let latest = 0
     // A device whose date is years ahead would otherwise remove every later visit, on every device.
@@ -320,7 +347,7 @@ export class History {
             if (dead !== null && dead >= record.time) break
             if (sameVisit.get(record.time, record.url)) break
             upsertUrl.run(record.url, record.title, record.time)
-            insertVisit.run(record.url, record.time)
+            insertVisit.run(record.url, record.time, device)
             break
           }
           case 'title':

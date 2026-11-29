@@ -64,3 +64,66 @@ describe('importing history', () => {
     }
   })
 })
+
+describe('visits from other computers', () => {
+  const remoteVisit = (seq: number, url: string) => ({ kind: 'visit' as const, seq, url, title: '', time: NOW + seq })
+
+  test('a visit keeps the device it came from, and one made here has none', () => {
+    const history = new History(undefined, NOW)
+    history.visit('https://here.example/', 'Here', NOW)
+    history.applyRemote('laptop', [remoteVisit(1, 'https://laptop.example/')], 1)
+    assert.deepEqual(
+      history.recent().map((visit) => [visit.url, visit.device]),
+      [
+        ['https://laptop.example/', 'laptop'],
+        ['https://here.example/', '']
+      ]
+    )
+  })
+
+  test('history can be narrowed to one device, or to this computer', () => {
+    const history = new History(undefined, NOW)
+    history.visit('https://here.example/', 'Here', NOW)
+    history.applyRemote('laptop', [remoteVisit(1, 'https://laptop.example/a'), remoteVisit(2, 'https://laptop.example/b')], 2)
+    history.applyRemote('desktop', [remoteVisit(1, 'https://desktop.example/')], 1)
+    const urls = (device?: string, query = '') => history.recent(200, 0, query, device).map((visit) => visit.url)
+    assert.deepEqual(urls('laptop'), ['https://laptop.example/b', 'https://laptop.example/a'])
+    assert.deepEqual(urls('laptop', 'example/a'), ['https://laptop.example/a'])
+    assert.deepEqual(urls(''), ['https://here.example/'])
+    assert.equal(urls().length, 4)
+    assert.deepEqual(urls('nobody'), [])
+  })
+
+  test('the devices are the ones with visits still here', () => {
+    const history = new History(undefined, NOW)
+    history.visit('https://here.example/', 'Here', NOW)
+    assert.deepEqual(history.devices(), [])
+    history.applyRemote('laptop', [remoteVisit(1, 'https://laptop.example/')], 1)
+    history.applyRemote('desktop', [remoteVisit(1, 'https://desktop.example/')], 1)
+    assert.deepEqual(history.devices().sort(), ['desktop', 'laptop'])
+    history.deleteUrl('https://desktop.example/')
+    assert.deepEqual(history.devices(), ['laptop'])
+  })
+
+  test('history from an older YARC gets the column, with every visit this computer’s', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-'))
+    try {
+      const old = new DatabaseSync(join(dir, 'history.sqlite'))
+      old.exec(`
+        CREATE TABLE urls (url TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', visit_count INTEGER NOT NULL DEFAULT 0, last_visit INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE visits (id INTEGER PRIMARY KEY, url TEXT NOT NULL, time INTEGER NOT NULL, synced INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO urls VALUES ('https://a.example/', 'A', 1, ${NOW});
+        INSERT INTO visits (url, time, synced) VALUES ('https://a.example/', ${NOW}, 1);
+      `)
+      old.close()
+      const history = new History(dir, NOW)
+      try {
+        assert.deepEqual(history.recent().map((visit) => visit.device), [''])
+      } finally {
+        history.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

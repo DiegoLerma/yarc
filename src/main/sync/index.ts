@@ -2,10 +2,12 @@ import { app, dialog, type BrowserWindow } from 'electron'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { locationName, type CloudDrive, type HistorySyncStatus, type SyncLocation } from '../../shared/sync'
+import type { HistoryDevice } from '../../shared/ipc-types'
 import type { ID, PersistedState, Profile } from '../../shared/types'
 import type { History } from '../core/history'
 import { availableDrives, driveApp, driveStore } from './cloud-drives'
 import { changePassword, createHeader, openKeyring, SyncCryptoError, unlockHeader, type Keyring, type SyncHeader } from './crypto'
+import { deviceName, platformOf, saveDeviceName, type DeviceInfo } from './device'
 import { HEADER_FILE, newSyncId, readHeader, removeSyncFiles, SyncEngine, writeHeader, type SyncedProfileInfo } from './engine'
 import { cloudFolderGuess, icloudFolder, syncRoot } from './locations'
 import { derivePairingKey, NearbySync } from './nearby'
@@ -54,6 +56,8 @@ export class HistorySync {
   private credential: string | undefined
   private signingIn: AbortController | undefined
   private sidebar: SidebarSync | undefined
+  private name = deviceName(this.dir)
+  private others = new Map<string, DeviceInfo>()
 
   constructor(host: SyncHost) {
     this.host = host
@@ -411,6 +415,7 @@ export class HistorySync {
         this.emptyPassword = password === ''
         engine.keyring = next.keyring
         this.writeProfiles(engine)
+        engine.writeDevice(this.thisDevice())
         for (const profile of this.syncedProfiles()) await engine.reencrypt(profile.syncKey!, this.host.history(profile.id))
         await this.mirror?.push()
         this.setStatus({ state: 'on', location, emptyPassword: this.emptyPassword, lastSync: Date.now() })
@@ -474,6 +479,31 @@ export class HistorySync {
     if (this.engine && this.syncsSpaces()) this.sidebar?.changedSoon(() => this.schedule.sendSoon())
   }
 
+  setDeviceName(name: string): void {
+    this.name = saveDeviceName(this.dir, name)
+    if (this.status.state === 'on') this.setStatus(this.status)
+    this.passSoon()
+  }
+
+  /** The other devices by id, as of the last pass. */
+  devices(): ReadonlyMap<string, DeviceInfo> {
+    return this.others
+  }
+
+  /** This computer, then every other device with visits in `history`. */
+  historyDevices(history: History): HistoryDevice[] {
+    const unnamed: DeviceInfo = { name: 'Another computer', platform: 'unknown' }
+    return [{ id: '', ...this.thisDevice() }, ...history.devices().map((id) => ({ id, ...(this.others.get(id) ?? unnamed) }))]
+  }
+
+  private thisDevice(): DeviceInfo {
+    return { name: this.name, platform: platformOf() }
+  }
+
+  private async readDevices(engine: SyncEngine): Promise<void> {
+    this.others = await engine.readDevices()
+  }
+
   syncNow(): Promise<void> {
     return this.serial(() => this.pass())
   }
@@ -516,6 +546,7 @@ export class HistorySync {
       saveState: () => this.host.saveState()
     })
     for (const profile of this.syncedProfiles()) this.linkHistory(profile.id)
+    void this.readDevices(this.engine)
     this.setStatus({ state: 'on', location, emptyPassword })
     this.schedule.start(root, deviceId(this.dir), !this.mirror)
   }
@@ -577,12 +608,15 @@ export class HistorySync {
       await this.mirror?.pull()
       if (!(await this.checkHeader())) return
       if (!receiveOnly) await this.matchProfiles()
+      if (!receiveOnly) engine.writeDevice(this.thisDevice())
+      await this.readDevices(engine)
       let unknownKey = false
       for (const profile of this.syncedProfiles()) {
         const history = this.linkHistory(profile.id)
         if (history.isClosed) continue
         await engine.lastSeq(profile.syncKey!, history)
         if (!receiveOnly) engine.send(profile.syncKey!, history)
+        await engine.labelReceived(profile.syncKey!, history)
         const received = await engine.receive(profile.syncKey!, history)
         unknownKey ||= received.unknownKey
         if (!receiveOnly) await engine.compact(profile.syncKey!, history)
@@ -650,7 +684,7 @@ export class HistorySync {
 
   private setStatus(status: HistorySyncStatus): void {
     const linking = this.syncsSpaces() ? this.sidebar?.linking : undefined
-    this.status = status.state === 'on' ? { ...status, peers: this.nearby?.peerCount, linking } : status
+    this.status = status.state === 'on' ? { ...status, peers: this.nearby?.peerCount, linking, deviceName: this.name } : status
     this.host.emitSoon()
   }
 

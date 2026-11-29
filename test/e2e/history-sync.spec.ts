@@ -154,7 +154,7 @@ test('your own server: set up in Settings, and only encrypted files reach it', a
   const onServer = filesIn(serverSyncFolder)
   expect(onServer).toContain('sync.json')
   for (const path of onServer) {
-    expect(path, 'file names say nothing').toMatch(/^(sync\.json|(profiles|sidebar|history)([\\/][0-9a-f]{16,64})+)$/)
+    expect(path, 'file names say nothing').toMatch(/^(sync\.json|(profiles|devices|sidebar|history)([\\/][0-9a-f]{16,64})+)$/)
     expect(readFileSync(join(serverSyncFolder, path)).includes('secret-recipe'), `${path} is readable without the password`).toBe(false)
   }
   const urls = (await recordsIn(serverSyncFolder)).flatMap((record) => (record.kind === 'visit' ? [record.url] : []))

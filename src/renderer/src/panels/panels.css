@@ -58,30 +58,6 @@
   width: 160px;
 }
 
-.sheet .list-row {
-  min-height: 36px;
-}
-
-.sheet .list-row.click:hover {
-  background: color-mix(in oklab, var(--space) 14%, var(--field));
-}
-
-.sheet .list-row .t small {
-  color: var(--text-3);
-  margin-left: 8px;
-  font-size: var(--type-sm);
-}
-
-.sheet .list-row .hover-x {
-  opacity: 0;
-  width: 24px;
-  height: 24px;
-}
-
-.sheet .list-row:hover .hover-x {
-  opacity: 1;
-}
-
 .swatch {
   width: 14px;
   height: 14px;

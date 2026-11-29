@@ -103,6 +103,8 @@ export type Action =
   /** This computer's space → the synced space it is; spaces left out are added as they are. */
   | { type: 'syncLinkSpaces'; links: Record<ID, ID> }
   | { type: 'syncNow' }
+  /** What this computer is called in the other computers' history. */
+  | { type: 'syncDeviceName'; name: string }
   | { type: 'syncOff' }
   | { type: 'itemMenu'; id: ID }
   | { type: 'folderMenu'; id: ID }

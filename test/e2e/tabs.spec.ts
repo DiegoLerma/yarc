@@ -123,7 +123,7 @@ test('a finished download drags out of the Downloads panel as its file', async (
 
   await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'downloads' } })
   const overlay = await pageWithUrl('overlay.html')
-  const row = overlay.locator('.list-row', { hasText: 'report.txt' })
+  const row = overlay.locator('.lib-row', { hasText: 'report.txt' })
   await expect(row).toHaveAttribute('draggable', 'true')
   // A test can't make a real OS drag, so record the one main starts.
   await app.evaluate(() => {

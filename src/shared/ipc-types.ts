@@ -3,6 +3,16 @@ export interface HistoryRow {
   title: string
   time: number
   visitCount: number
+  /** The device that made the visit: an id from `historyDevices`, '' for this computer. */
+  device: string
+  favicon?: string
+}
+
+/** A computer whose visits are in a profile's history. `id` is '' for this one. */
+export interface HistoryDevice {
+  id: string
+  name: string
+  platform: 'mac' | 'windows' | 'linux' | 'unknown'
 }
 
 export interface LittleState {

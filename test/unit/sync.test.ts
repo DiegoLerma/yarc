@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
@@ -13,7 +13,9 @@ import {
   sealWith,
   type Keyring
 } from '../../src/main/sync/crypto.ts'
-import { HEADER_FILE, newSyncId, readHeader, SyncEngine, writeAtomic, writeHeader } from '../../src/main/sync/engine.ts'
+import { defaultDeviceName, deviceName, platformOf, saveDeviceName } from '../../src/main/sync/device.ts'
+import { HEADER_FILE, newSyncId, readHeader, removeSyncFiles, SyncEngine, writeAtomic, writeHeader } from '../../src/main/sync/engine.ts'
+import { FolderHashes, isDeviceFile, ownerOf, SYNC_PATH } from '../../src/main/sync/paths.ts'
 import { gzipSync } from 'node:zlib'
 import { chunkContext, encodeChunk } from '../../src/main/sync/log.ts'
 import { locationName, syncExposure, type SyncRecord } from '../../src/shared/sync.ts'
@@ -99,10 +101,11 @@ describe('the sync password', () => {
       'Every URL visited, including search terms and anything else in the address',
       'Page titles',
       'When each page was visited',
-      'Which device visited it (as a random device ID, not the device’s name)',
+      'Which of your computers visited it',
       'URLs deleted from history, and when they were deleted',
       'When history was cleared',
       'The names of synced profiles',
+      'The name of each computer, and whether it’s a Mac, Windows or Linux computer',
       'Your spaces: names, emoji and colors',
       'Pinned tabs and favorites: addresses, titles and icons, and folder names',
       'Settings, including Traffic Control rules and the sites ad blocking is off for'
@@ -407,5 +410,169 @@ describe('spaces and pinned tabs', () => {
     const { mac, pc } = await twoComputers()
     pc.engine.writeSidebar({ 'children/folder': { time: 1, device: pc.engine.deviceId, value: 5 } })
     assert.deepEqual(await mac.engine.readSidebars(), { entries: {}, complete: false })
+  })
+})
+
+describe('which computer a visit came from', () => {
+  /** As an older YARC left it: received, but without the device. */
+  const forgetDevices = (history: History) => (history as unknown as { db: { exec(sql: string): void } }).db.exec("UPDATE visits SET device = ''")
+  const deviceOf = (history: History, url: string) => history.recent(1000).find((visit) => visit.url === url)?.device
+
+  test('a received visit carries the sending computer’s ID', async () => {
+    const { mac, pc } = await twoComputers()
+    mac.history.visit('https://example.com/', 'Example')
+    await mac.sync()
+    await pc.sync()
+    assert.equal(deviceOf(pc.history, 'https://example.com/'), mac.engine.deviceId)
+    assert.equal(deviceOf(mac.history, 'https://example.com/'), '')
+    assert.deepEqual(pc.history.devices(), [mac.engine.deviceId])
+  })
+
+  test('visits received by an older YARC are labelled from the logs in the folder, once', async () => {
+    const { mac, pc } = await twoComputers()
+    mac.history.visit('https://example.com/from-mac', 'Mac')
+    pc.history.visit('https://example.com/from-pc', 'PC')
+    await mac.sync()
+    await pc.sync()
+    forgetDevices(pc.history)
+    assert.deepEqual(pc.history.devices(), [])
+
+    await pc.engine.labelReceived(PROFILE, pc.history)
+    assert.equal(deviceOf(pc.history, 'https://example.com/from-mac'), mac.engine.deviceId)
+    assert.equal(deviceOf(pc.history, 'https://example.com/from-pc'), '')
+    assert.equal(pc.history.meta('labelled'), '1')
+
+    forgetDevices(pc.history)
+    await new SyncEngine({ root: pc.engine.root, deviceId: pc.engine.deviceId, keyring: pc.engine.keyring }).labelReceived(PROFILE, pc.history)
+    assert.deepEqual(pc.history.devices(), [])
+  })
+
+  test('a visit both computers have in their own logs stays this computer’s', async () => {
+    const { mac, pc } = await twoComputers()
+    const imported = { url: 'https://example.com/imported', title: 'Imported', time: Date.now() - HOUR }
+    mac.history.import([imported])
+    pc.history.import([imported])
+    mac.history.visit('https://example.com/from-mac', 'Mac')
+    await mac.sync()
+    await pc.sync()
+    forgetDevices(pc.history)
+    await pc.engine.labelReceived(PROFILE, pc.history)
+    assert.equal(deviceOf(pc.history, 'https://example.com/imported'), '')
+    assert.equal(deviceOf(pc.history, 'https://example.com/from-mac'), mac.engine.deviceId)
+  })
+
+  test('labelling isn’t done while a chunk can’t be read, and is tried again at the next launch', async () => {
+    const { root, keyring, mac, pc } = await twoComputers()
+    mac.history.visit('https://example.com/1', 'One')
+    await mac.sync()
+    await pc.sync()
+    forgetDevices(pc.history)
+    const partial = join(root, 'history', PROFILE, mac.engine.deviceId, newSyncId())
+    writeFileSync(partial, 'still downloading')
+    await pc.engine.labelReceived(PROFILE, pc.history)
+    assert.equal(deviceOf(pc.history, 'https://example.com/1'), mac.engine.deviceId)
+    assert.equal(pc.history.meta('labelled'), undefined)
+
+    forgetDevices(pc.history)
+    writeFileSync(partial, encodeChunk({ first: 2, last: 2, records: [] }, keyring, chunkContext(PROFILE, mac.engine.deviceId)))
+    await pc.engine.labelReceived(PROFILE, pc.history)
+    assert.equal(deviceOf(pc.history, 'https://example.com/1'), '', 'one try per launch')
+    await new SyncEngine({ root, deviceId: pc.engine.deviceId, keyring }).labelReceived(PROFILE, pc.history)
+    assert.equal(deviceOf(pc.history, 'https://example.com/1'), mac.engine.deviceId)
+    assert.equal(pc.history.meta('labelled'), '1')
+  })
+
+  test('labelling isn’t done while another computer’s log can’t be listed', async () => {
+    const { root, mac, pc } = await twoComputers()
+    mac.history.visit('https://example.com/1', 'One')
+    await mac.sync()
+    await pc.sync()
+    forgetDevices(pc.history)
+    const log = join(root, 'history', PROFILE, mac.engine.deviceId)
+    rmSync(log, { recursive: true })
+    writeFileSync(log, 'not a folder')
+    await pc.engine.labelReceived(PROFILE, pc.history)
+    assert.equal(pc.history.meta('labelled'), undefined)
+  })
+
+  test('a computer that never received anything has nothing to label', async () => {
+    const { mac, pc } = await twoComputers()
+    mac.history.visit('https://example.com/', 'Example')
+    await mac.sync()
+    await pc.engine.labelReceived(PROFILE, pc.history)
+    assert.equal(pc.history.meta('labelled'), '1')
+  })
+
+  test('every computer reads the others’ names, not its own', async () => {
+    const { root, mac, pc } = await twoComputers()
+    mac.engine.writeDevice({ name: 'Anna’s MacBook', platform: 'mac' })
+    pc.engine.writeDevice({ name: 'Desk', platform: 'windows' })
+    assert.deepEqual([...(await pc.engine.readDevices())], [[mac.engine.deviceId, { name: 'Anna’s MacBook', platform: 'mac' }]])
+    assert.deepEqual([...(await mac.engine.readDevices())], [[pc.engine.deviceId, { name: 'Desk', platform: 'windows' }]])
+    assert.ok(!readFileSync(join(root, 'devices', mac.engine.deviceId)).toString('latin1').includes('MacBook'))
+  })
+
+  test('the name file is only written again when the name changes', async () => {
+    const { root, mac } = await twoComputers()
+    const file = join(root, 'devices', mac.engine.deviceId)
+    mac.engine.writeDevice({ name: 'Mac', platform: 'mac' })
+    const first = readFileSync(file)
+    mac.engine.writeDevice({ name: 'Mac', platform: 'mac' })
+    assert.deepEqual(readFileSync(file), first)
+    mac.engine.writeDevice({ name: 'Studio', platform: 'mac' })
+    assert.notDeepEqual(readFileSync(file), first)
+  })
+
+  test('a name file moved to another computer’s ID, or without a usable name, is ignored', async () => {
+    const { root, keyring, mac, pc } = await twoComputers()
+    pc.engine.writeDevice({ name: 'Desk', platform: 'windows' })
+    renameSync(join(root, 'devices', pc.engine.deviceId), join(root, 'devices', newSyncId()))
+    for (const content of ['{"name":5,"platform":"mac"}', '{"name":"  \\n "}', 'null', 'not json']) {
+      const device = newSyncId()
+      writeAtomic(join(root, 'devices', device), sealWith(keyring, Buffer.from(content), `devices/${device}`))
+    }
+    assert.equal(readdirSync(join(root, 'devices')).length, 5)
+    assert.equal((await mac.engine.readDevices()).size, 0)
+  })
+
+  test('what another computer says about itself is cut to a name and a known kind', async () => {
+    const { root, keyring, mac } = await twoComputers()
+    const device = newSyncId()
+    const said = JSON.stringify({ name: `  Very\n long ${'x'.repeat(100)}`, platform: 'toaster', extra: true })
+    writeAtomic(join(root, 'devices', device), sealWith(keyring, Buffer.from(said), `devices/${device}`))
+    assert.deepEqual((await mac.engine.readDevices()).get(device), { name: `Very long ${'x'.repeat(30)}`, platform: 'unknown' })
+  })
+
+  test('a computer is called its network name without the domain, until the user names it', () => {
+    assert.equal(defaultDeviceName('Annas-MacBook-Pro.local'), 'Annas-MacBook-Pro')
+    assert.equal(defaultDeviceName('desk.corp.example.com'), 'desk')
+    assert.equal(defaultDeviceName(''), 'Computer')
+    assert.equal(platformOf('darwin'), 'mac')
+    assert.equal(platformOf('win32'), 'windows')
+    assert.equal(platformOf('freebsd'), 'unknown')
+
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-device-'))
+    const savedFile = () => JSON.parse(readFileSync(join(dir, 'device.json'), 'utf8'))
+    writeFileSync(join(dir, 'device.json'), JSON.stringify({ id: 'abc' }))
+    assert.equal(deviceName(dir), defaultDeviceName())
+    assert.equal(saveDeviceName(dir, `  Work\tlaptop ${'x'.repeat(60)}`), `Work laptop ${'x'.repeat(28)}`)
+    assert.equal(saveDeviceName(dir, '  Work laptop '), 'Work laptop')
+    assert.deepEqual(savedFile(), { id: 'abc', name: 'Work laptop' })
+    assert.equal(deviceName(dir), 'Work laptop')
+    assert.equal(saveDeviceName(dir, '   '), defaultDeviceName())
+    assert.deepEqual(savedFile(), { id: 'abc' })
+  })
+
+  test('device names travel like the other files, each owned by its device', async () => {
+    const { root, mac } = await twoComputers()
+    mac.engine.writeDevice({ name: 'Mac', platform: 'mac' })
+    const path = `devices/${mac.engine.deviceId}`
+    assert.ok(SYNC_PATH.test(path))
+    assert.ok(isDeviceFile(path))
+    assert.equal(ownerOf(path), mac.engine.deviceId)
+    assert.ok(!SYNC_PATH.test('devices/My Laptop'))
+    assert.ok((await new FolderHashes(root).list()).has(path))
+    removeSyncFiles(root)
+    assert.deepEqual(filesIn(root), [])
   })
 })

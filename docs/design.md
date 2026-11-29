@@ -1,6 +1,6 @@
 # YARC's design
 
-What YARC looks like and where each part of that look lives in the code. Values are as of 2026-11-27; when they change, the CSS is right and this file is behind.
+What YARC looks like and where each part of that look lives in the code. Values are as of 2026-11-29; when they change, the CSS is right and this file is behind.
 
 YARC's look is designed here. It is not measured or traced from another app.
 
@@ -43,7 +43,7 @@ The palette offered for a space is `SPACE_COLORS` in `src/shared/colors.ts`: `#7
 
 Three surfaces keep their own colours:
 
-- Settings adds `--set-*` tokens (`panels/settings.css`).
+- Settings adds `--set-*` tokens (`panels/settings.css`); the Library uses them too.
 - The permission prompt uses neutral `--perm-*` greys and ignores the space (`prompt.css`).
 - A canvas has the shared tokens but colours itself with its own (`--canvas-accent` `#6d5dfc`, dark `#8b7eff`, `--canvas-line`, `--canvas-hover`) and has its own light/dark switch (`canvas.css`).
 
@@ -80,6 +80,7 @@ On a canvas: title 36/700, heading 24/600, body 16/400, line height 1.25.
 | Icon button | 28, radius 7 |
 | Command bar | 766 wide; field 64, result 50 |
 | Sheet | 760 wide, 8vh from the top, at most 84vh |
+| Settings and Library | 840 × 620, at most 84vh; rail 212 |
 | Split panes | 6 apart, at most 4 |
 | Little Window bar | 47 |
 
@@ -93,7 +94,7 @@ On a canvas: title 36/700, heading 24/600, body 16/400, line height 1.25.
 | `--radius-2xl` | 14 | Panel |
 | `--radius-pill` | 999 | Pills |
 
-Without a token: 3 favicon, 16 Settings sheet, 20 tour panel.
+Without a token: 3 favicon, 16 Settings and Library sheet, 20 tour panel.
 
 Shadows: `--active-shadow` for a selected row or tab, `--shadow-lg` for every floating panel, `0 1px 3px rgb(0 0 0 / 0.12)` for pills and media cards.
 
@@ -115,6 +116,27 @@ About 67 line icons as inline paths in `src/renderer/src/icons.tsx`: 24 unit gri
 - Focused field: `--accent` border. Focused button or link: a 2px ring of `--accent` at 60%.
 - Drop target: 2px `--accent` line or outline.
 - Selected command bar result: `--space-strong` with white text.
+
+## The Library
+
+The Library (Archive, History, Downloads, Spaces) is built on the Settings shell: the panel carries both `settings` and `library`, so it has the `--set-*` tokens, the 840 × 620 size, the side rail and the cards. What is its own is in `panels/library.css` (classes prefixed `lib-`) and `panels/library-controls.tsx`.
+
+- **One size.** The window is the same size for every list, like Settings. Switching lists never resizes it; a short list leaves room, a long one scrolls.
+- **Rail.** `set-nav` with a 26px icon tile per list. A list that has a count (archived tabs, downloads, spaces) shows it at the right of its item in `--type-sm` `--text-3`, tabular figures. Up and Down move between lists.
+- **Title bar.** `set-head`: the list's name at `--type-3xl` / 700, then, when there is something to say about what the list is of (History's profile when there are several, "since YARC opened" for Downloads), a `--type-md` `--text-3` caption after it. The list's one action (Clear Archive…, Clear List, New Space) is a button at the right, before Close. Only creating something is `primary`.
+- **What stays, what scrolls.** The title bar and a list's own controls (`lib-head`: search, pills) stay; only the rows (`set-body`) scroll.
+- **Search field.** 34 tall on `--set-input` with a `--set-input-line` border, a 16px `search` icon inside at 11px in `--text-3`. Focus is an `--accent` border and a 3px ring of `--accent` at 22%, as on a Settings select. It has the keyboard when the list opens.
+- **Scope pills.** A choice that narrows a list (History's devices) is a row of pills under the field: `--radius-pill`, `--type-sm`, a `--set-input-line` border, `--text-2`. The chosen one is filled like the chosen rail item: the space's colour at 22%, no border, `--text` / 600. The row is only there when there is something to choose: with one device there are no pills.
+- **Cards.** Rows sit in a `set-card`. A list read as a timeline (History, Archive) has one card per day under a day label (`--type-sm` / 600, `--text-2`), which sticks to the top of the rows on `--set-bg`; 12 between days. Downloads and Spaces are one card.
+- **Row** (`lib-row`). 40 tall, 14 from the card's left edge, 10 between its parts, a `--panel-line` hairline between rows inset 14. Title at 500 on one line, ending in an ellipsis; the site's host follows it in `--type-sm` `--text-3`. Hover and keyboard focus are `--text` at 4%; a row that opens something takes Tab and Enter and gets an inset focus ring.
+- **Tall row** (`lib-row tall`). 56 tall for a thing with two lines (a download, a space): a 32px tile (`lib-tile`, radius `--radius-md`, the space's colour at 16% with an `--accent` icon, or the space's own colour and emoji), the name over a `--type-sm` `--text-3` line, then its button. A failed download's tile is `--danger`.
+- **A row's time.** In a timeline the time leads the row: 38 wide, `--type-sm`, tabular figures, `--text-3`.
+- **A page without a title** is called by its address without scheme, `www.`, query and fragment; the full address is the tooltip. The host isn't repeated after it.
+- **Repeats fold.** Visits in a row that read the same, on the same device (reloads, the steps of a sign-in), are one row with “3 visits” after the title. Removing it removes them all.
+- **Chip** (`lib-chip`). A fact about a row that sets it apart sits at its right as a pill: `--set-input` with a `--set-input-line` border, `--type-xs` / 600, `--text-2`, at most 150 wide. History: the computer a visit was made on, with a 12px `screen` icon, only on visits from other computers and only while every device is shown; clicking it shows that device. Archive: the space a tab was closed in, with a dot in the space's colour, when there is more than one space. Spaces: “Current”, filled with the space's colour at 22%.
+- **Row actions** that would be noise on every row (History's Remove) appear on hover or focus at the far right in a 26px icon button, in space the row always keeps, so nothing moves.
+- **Empty.** A 48px tile (radius `--radius-2xl`, the space's colour at 16%, a 22px `--accent` line icon) 96 from the top, a `--type-xl` / 600 line in `--text` saying what is missing, and under it, when the list is simply new, one `--text-3` sentence saying what will appear here. A search without results has no sentence.
+- **More rows** load when the end of the list scrolls into view. There is no button.
 
 ## Layers in a window
 

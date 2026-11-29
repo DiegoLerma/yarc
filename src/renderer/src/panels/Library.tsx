@@ -1,206 +1,152 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { HistoryRow } from '../../../shared/ipc'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { AppState, DownloadItemInfo } from '../../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost } from '../api'
-import { Favicon, Icon } from '../icons'
+import { arc, cx, dispatch, displayHost } from '../api'
+import { Favicon, Icon, type IconName } from '../icons'
+import { Empty, ListHead, Pane, Rows, SearchField } from './library-controls'
+import { History } from './LibraryHistory'
 import { countPinned, formatBytes, groupByDay, timeLabel } from './util'
 import './panels.css'
+import './settings.css'
 import './library.css'
 
 type Tab = 'archive' | 'history' | 'downloads' | 'spaces'
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'archive', label: 'Archive' },
-  { id: 'history', label: 'History' },
-  { id: 'downloads', label: 'Downloads' },
-  { id: 'spaces', label: 'Spaces' }
+const TABS: { id: Tab; label: string; icon: IconName }[] = [
+  { id: 'archive', label: 'Archive', icon: 'archive' },
+  { id: 'history', label: 'History', icon: 'clock' },
+  { id: 'downloads', label: 'Downloads', icon: 'download' },
+  { id: 'spaces', label: 'Spaces', icon: 'sidebar' }
 ]
-
-const PAGE = 200
 
 export function Library({ state, close, initialTab }: { state: AppState; close: () => void; initialTab?: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab ?? 'archive')
   useEffect(() => {
     if (initialTab) setTab(initialTab)
   }, [initialTab])
+  const counts: Partial<Record<Tab, number>> = { archive: state.archive.length, downloads: state.downloads.length, spaces: state.spaces.length }
+  const arrowed = useRef(false)
+  const onNavKey = (event: KeyboardEvent) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    event.preventDefault()
+    const next = TABS[(TABS.findIndex((entry) => entry.id === tab) + (event.key === 'ArrowDown' ? 1 : TABS.length - 1)) % TABS.length]
+    arrowed.current = true
+    setTab(next.id)
+  }
+  // After the list's search field took the keyboard as it mounted, so the next arrow key still moves between lists.
+  useEffect(() => {
+    if (arrowed.current) document.getElementById(`lib-tab-${tab}`)?.focus()
+    arrowed.current = false
+  }, [tab])
   return (
-    <div className="panel sheet">
-      <header>
-        <span>Library</span>
-        <span className="spacer" />
-        <button className="icon-btn" title="Close" onClick={close}>
-          <Icon name="x" />
-        </button>
-      </header>
-      <div className="tabs" role="tablist">
-        {TABS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>
-            {t.label}
+    <div className="panel sheet settings library">
+      <nav className="set-nav" role="tablist" aria-orientation="vertical" aria-label="Library" onKeyDown={onNavKey}>
+        <div className="set-nav-title">Library</div>
+        {TABS.map((entry) => (
+          <button
+            key={entry.id}
+            id={`lib-tab-${entry.id}`}
+            role="tab"
+            aria-selected={tab === entry.id}
+            tabIndex={tab === entry.id ? 0 : -1}
+            className="set-nav-item"
+            onClick={() => setTab(entry.id)}
+          >
+            <span className="set-nav-icon">
+              <Icon name={entry.icon} size={15} stroke={2} />
+            </span>
+            {entry.label}
+            {!!counts[entry.id] && <span className="lib-count">{counts[entry.id]}</span>}
           </button>
         ))}
-      </div>
-      {tab === 'archive' && <Archive state={state} />}
-      {tab === 'history' && <History state={state} close={close} />}
-      {tab === 'downloads' && <Downloads state={state} />}
-      {tab === 'spaces' && <Spaces state={state} close={close} />}
+      </nav>
+      <section className="set-main" role="tabpanel" aria-labelledby={`lib-tab-${tab}`} key={tab}>
+        {tab === 'archive' && <Archive state={state} close={close} />}
+        {tab === 'history' && <History state={state} close={close} />}
+        {tab === 'downloads' && <Downloads state={state} close={close} />}
+        {tab === 'spaces' && <Spaces state={state} close={close} />}
+      </section>
     </div>
   )
 }
 
-function Archive({ state }: { state: AppState }) {
-  const [filter, setFilter] = useState('')
-  const spaces = useMemo(() => new Map(state.spaces.map((s) => [s.id, s])), [state.spaces])
-  const groups = useMemo(() => {
-    const q = filter.trim().toLowerCase()
-    const items = state.archive
-      .filter((a) => !q || a.title.toLowerCase().includes(q) || a.url.toLowerCase().includes(q))
-      .sort((a, b) => b.archivedAt - a.archivedAt)
-    return groupByDay(items, (a) => a.archivedAt)
-  }, [state.archive, filter])
+function Archive({ state, close }: { state: AppState; close: () => void }) {
+  const [query, setQuery] = useState('')
+  const spaces = useMemo(() => new Map(state.spaces.map((space) => [space.id, space])), [state.spaces])
+  const days = useMemo(() => {
+    const wanted = query.trim().toLowerCase()
+    const matching = state.archive
+      .filter((tab) => !wanted || tab.title.toLowerCase().includes(wanted) || tab.url.toLowerCase().includes(wanted))
+      .sort((one, other) => other.archivedAt - one.archivedAt)
+    return groupByDay(matching, (tab) => tab.archivedAt)
+  }, [state.archive, query])
   const clear = () => {
     if (window.confirm('Clear the archive? Archived tabs from every space will be removed. This can’t be undone.')) dispatch({ type: 'archiveClear' })
   }
   return (
-    <div className="body">
-      <div className="toolbar">
-        <input className="text-input" placeholder="Filter archived tabs" value={filter} onChange={(e) => setFilter(e.target.value)} autoFocus />
+    <Pane
+      title="Archive"
+      close={close}
+      actions={
         <button className="btn" onClick={clear} disabled={state.archive.length === 0}>
-          Clear archive
+          Clear Archive…
         </button>
-      </div>
-      {groups.length === 0 && (
-        <div className="empty-state">{filter ? 'No archived tabs match.' : 'Closed and auto-archived tabs show up here.'}</div>
-      )}
-      {groups.map((g) => (
-        <div key={g.key}>
-          <div className="day-label">{g.label}</div>
-          {g.items.map((a) => {
-            const sp = spaces.get(a.spaceId)
+      }
+      head={
+        <ListHead>
+          <SearchField placeholder="Search archived tabs" value={query} onChange={setQuery} />
+        </ListHead>
+      }
+    >
+      {days.length === 0 &&
+        (query ? (
+          <Empty icon="search" title="No archived tabs match" />
+        ) : (
+          <Empty icon="archive" title="Nothing archived yet">
+            Tabs you close, and Today tabs you leave untouched, wait here to be opened again.
+          </Empty>
+        ))}
+      {days.map((day) => (
+        <Rows key={day.key} title={day.label}>
+          {day.items.map((tab) => {
+            const space = spaces.get(tab.spaceId)
+            const restore = () => dispatch({ type: 'archiveRestore', id: tab.id })
             return (
-              <div key={a.id} className="list-row click" title={a.url} onClick={() => dispatch({ type: 'archiveRestore', id: a.id })}>
-                <Favicon url={a.url} favicon={a.favicon} />
-                <span className="t">
-                  {a.title || a.url}
-                  <small>{displayHost(a.url)}</small>
+              <div
+                key={tab.id}
+                className="lib-row click"
+                role="link"
+                tabIndex={0}
+                title={tab.url}
+                onClick={restore}
+                onKeyDown={(event) => event.key === 'Enter' && restore()}
+              >
+                <time>{timeLabel(tab.archivedAt)}</time>
+                <Favicon url={tab.url} favicon={tab.favicon} />
+                <span className="lib-title">
+                  {tab.title || tab.url}
+                  <small>{displayHost(tab.url)}</small>
                 </span>
-                {sp && state.spaces.length > 1 && <span className="s">{sp.emoji ?? sp.name}</span>}
-                <span className="s">{timeLabel(a.archivedAt)}</span>
+                {space && state.spaces.length > 1 && (
+                  <span className="lib-chip" title={`Closed in ${space.name}`}>
+                    <span className="lib-dot" style={{ background: space.color }} />
+                    <span>{space.name}</span>
+                  </span>
+                )}
               </div>
             )
           })}
-        </div>
+        </Rows>
       ))}
-    </div>
+    </Pane>
   )
 }
 
-function History({ state, close }: { state: AppState; close: () => void }) {
-  const [query, setQuery] = useState('')
-  const [rows, setRows] = useState<HistoryRow[]>([])
-  const [more, setMore] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const req = useRef(0)
-  const space = activeSpace(state)
-  const profile = state.profiles.find((p) => p.id === space.profileId)
-
-  const loadAtLeast = async (q: string, count: number) => {
-    const id = ++req.current
-    setLoading(true)
-    const out: HistoryRow[] = []
-    let last = PAGE
-    while (out.length < count && last === PAGE) {
-      const page = await arc.history(q, out.length)
-      if (id !== req.current) return
-      out.push(...page)
-      last = page.length
-    }
-    setRows(out)
-    setMore(last === PAGE)
-    setLoading(false)
-  }
-
-  useEffect(() => {
-    const t = setTimeout(() => void loadAtLeast(query, PAGE), 150)
-    return () => clearTimeout(t)
-  }, [query, space.profileId])
-
-  const loadMore = async () => {
-    const id = ++req.current
-    setLoading(true)
-    const page = await arc.history(query, rows.length)
-    if (id !== req.current) return
-    setRows((r) => [...r, ...page])
-    setMore(page.length === PAGE)
-    setLoading(false)
-  }
-
-  const remove = async (url: string) => {
-    setRows((r) => r.filter((x) => x.url !== url))
-    await arc.deleteHistory(url)
-    await loadAtLeast(query, Math.max(PAGE, rows.length))
-  }
-
-  const groups = useMemo(() => groupByDay(rows, (r) => r.time), [rows])
-
-  return (
-    <div className="body">
-      <div className="toolbar">
-        <input className="text-input" placeholder="Search history" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
-      </div>
-      <p className="note muted" style={{ margin: '0 0 4px' }}>
-        History of the <strong>{profile?.name ?? 'current'}</strong> profile, used by the active space.
-      </p>
-      {!loading && rows.length === 0 && <div className="empty-state">{query ? 'Nothing in history matches.' : 'No history yet.'}</div>}
-      {groups.map((g) => (
-        <div key={g.key}>
-          <div className="day-label">{g.label}</div>
-          {g.items.map((r, i) => (
-            <div
-              key={`${r.url}-${r.time}-${i}`}
-              className="list-row click"
-              title={r.url}
-              onClick={() => {
-                dispatch({ type: 'open', url: r.url, where: 'tab' })
-                close()
-              }}
-            >
-              <Favicon url={r.url} />
-              <span className="t">
-                {r.title || r.url}
-                <small>{displayHost(r.url)}</small>
-              </span>
-              <span className="s">{timeLabel(r.time)}</span>
-              <button
-                className="icon-btn hover-x"
-                title="Remove from history"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  void remove(r.url)
-                }}
-              >
-                <Icon name="x" size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
-      ))}
-      {more && (
-        <div className="load-more">
-          <button className="btn" disabled={loading} onClick={() => void loadMore()}>
-            {loading ? 'Loading…' : 'Load more'}
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function dlStatus(d: DownloadItemInfo): string {
-  switch (d.state) {
+function downloadStatus(download: DownloadItemInfo): string {
+  switch (download.state) {
     case 'progressing':
-      return d.total > 0 ? `${formatBytes(d.received)} of ${formatBytes(d.total)}` : formatBytes(d.received)
+      return download.total > 0 ? `${formatBytes(download.received)} of ${formatBytes(download.total)}` : formatBytes(download.received)
     case 'completed':
-      return formatBytes(d.total || d.received)
+      return formatBytes(download.total || download.received)
     case 'cancelled':
       return 'Cancelled'
     case 'interrupted':
@@ -208,109 +154,132 @@ function dlStatus(d: DownloadItemInfo): string {
   }
 }
 
-function Downloads({ state }: { state: AppState }) {
-  const items = useMemo(() => [...state.downloads].sort((a, b) => b.startedAt - a.startedAt), [state.downloads])
-  const anyDone = items.some((d) => d.state !== 'progressing')
+function Downloads({ state, close }: { state: AppState; close: () => void }) {
+  const downloads = useMemo(() => [...state.downloads].sort((one, other) => other.startedAt - one.startedAt), [state.downloads])
+  const anyDone = downloads.some((download) => download.state !== 'progressing')
   return (
-    <div className="body">
-      <div className="toolbar">
-        <span className="muted" style={{ flex: 1 }}>
-          Downloads from this session
-        </span>
+    <Pane
+      title="Downloads"
+      summary="since YARC opened"
+      close={close}
+      actions={
         <button className="btn" disabled={!anyDone} onClick={() => dispatch({ type: 'downloadsClear' })}>
-          Clear
+          Clear List
         </button>
-      </div>
-      {items.length === 0 && <div className="empty-state">No downloads yet.</div>}
-      {items.map((d) => {
-        const done = d.state === 'completed'
-        const pct = d.total > 0 ? Math.min(100, (d.received / d.total) * 100) : 0
-        return (
-          <div
-            key={d.id}
-            className={cx('list-row', done && 'click')}
-            title={d.path || d.url}
-            draggable={done}
-            onDragStart={(e) => {
-              e.preventDefault()
-              arc.dragDownload(d.id)
-            }}
-            onClick={() => done && dispatch({ type: 'downloadOpen', id: d.id })}
-          >
-            <Icon name="download" />
-            <div className="dl-main">
-              <span className="t">{d.filename}</span>
-              {d.state === 'progressing' && (
-                <div className={cx('progress', d.total <= 0 && 'indeterminate')}>
-                  <div style={d.total > 0 ? { width: `${pct}%` } : undefined} />
-                </div>
-              )}
-            </div>
-            <span className="s">{dlStatus(d)}</span>
-            {done && (
-              <button
-                className="btn small"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  dispatch({ type: 'downloadOpen', id: d.id, reveal: true })
+      }
+    >
+      {downloads.length === 0 && (
+        <Empty icon="download" title="No downloads yet">
+          Files you download show up here, ready to open or drag out.
+        </Empty>
+      )}
+      {downloads.length > 0 && (
+        <Rows>
+          {downloads.map((download) => {
+            const done = download.state === 'completed'
+            const percent = download.total > 0 ? Math.min(100, (download.received / download.total) * 100) : 0
+            const open = () => done && dispatch({ type: 'downloadOpen', id: download.id })
+            return (
+              <div
+                key={download.id}
+                className={cx('lib-row tall', done && 'click')}
+                role={done ? 'link' : undefined}
+                tabIndex={done ? 0 : undefined}
+                title={download.path || download.url}
+                draggable={done}
+                onDragStart={(event) => {
+                  event.preventDefault()
+                  arc.dragDownload(download.id)
                 }}
+                onClick={open}
+                onKeyDown={(event) => event.key === 'Enter' && event.target === event.currentTarget && open()}
               >
-                Show in folder
-              </button>
-            )}
-          </div>
-        )
-      })}
-    </div>
+                <span className={cx('lib-tile', download.state === 'interrupted' && 'failed')}>
+                  <Icon name="download" size={15} stroke={2} />
+                </span>
+                <span className="lib-text">
+                  <span className="lib-title">{download.filename}</span>
+                  {download.state === 'progressing' ? (
+                    <span className={cx('progress', download.total <= 0 && 'indeterminate')}>
+                      <span style={download.total > 0 ? { width: `${percent}%` } : undefined} />
+                    </span>
+                  ) : (
+                    <small>{displayHost(download.url)}</small>
+                  )}
+                </span>
+                <span className="lib-meta">{downloadStatus(download)}</span>
+                {done && (
+                  <button
+                    className="btn"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      dispatch({ type: 'downloadOpen', id: download.id, reveal: true })
+                    }}
+                  >
+                    Show in Folder
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </Rows>
+      )}
+    </Pane>
   )
 }
 
 function Spaces({ state, close }: { state: AppState; close: () => void }) {
-  const profiles = useMemo(() => new Map(state.profiles.map((p) => [p.id, p.name])), [state.profiles])
+  const profiles = useMemo(() => new Map(state.profiles.map((profile) => [profile.id, profile.name])), [state.profiles])
   return (
-    <div className="body">
-      <div className="toolbar">
-        <span className="muted" style={{ flex: 1 }}>
-          {state.spaces.length} {state.spaces.length === 1 ? 'space' : 'spaces'}
-        </span>
-        <button className="btn" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'space-editor' } })}>
-          New space
+    <Pane
+      title="Spaces"
+      close={close}
+      actions={
+        <button className="btn primary" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'space-editor' } })}>
+          New Space
         </button>
-      </div>
-      {state.spaces.map((s) => {
-        const pinned = countPinned(s.pinned)
-        return (
-          <div
-            key={s.id}
-            className={cx('list-row click', s.id === state.activeSpaceId && 'current')}
-            onClick={() => {
-              dispatch({ type: 'switchSpace', id: s.id })
-              close()
-            }}
-          >
-            <span className="space-emoji" style={{ background: `color-mix(in oklab, ${s.color} 22%, transparent)` }}>
-              {s.emoji ? s.emoji : <span className="dot" style={{ background: s.color }} />}
-            </span>
-            <span className="t">
-              {s.name}
-              <small>{profiles.get(s.profileId) ?? 'Unknown profile'}</small>
-            </span>
-            <span className="s">
-              {pinned} pinned · {s.today.length} today
-            </span>
-            <span className="swatch" style={{ background: s.color }} title={s.color} />
-            <button
-              className="btn small"
-              onClick={(e) => {
-                e.stopPropagation()
-                dispatch({ type: 'overlay', mode: { kind: 'space-editor', spaceId: s.id } })
-              }}
+      }
+    >
+      <Rows>
+        {state.spaces.map((space) => {
+          const current = space.id === state.activeSpaceId
+          const pinned = countPinned(space.pinned)
+          const switchTo = () => {
+            dispatch({ type: 'switchSpace', id: space.id })
+            close()
+          }
+          return (
+            <div
+              key={space.id}
+              className="lib-row tall click"
+              role="link"
+              tabIndex={0}
+              onClick={switchTo}
+              onKeyDown={(event) => event.key === 'Enter' && event.target === event.currentTarget && switchTo()}
             >
-              Edit
-            </button>
-          </div>
-        )
-      })}
-    </div>
+              <span className="lib-tile space" style={{ background: `color-mix(in oklab, ${space.color} 22%, transparent)` }}>
+                {space.emoji ? space.emoji : <span className="lib-dot" style={{ background: space.color }} />}
+              </span>
+              <span className="lib-text">
+                <span className="lib-title">{space.name}</span>
+                <small>
+                  {profiles.get(space.profileId) ?? 'Unknown profile'} · {pinned} pinned · {space.today.length} today
+                </small>
+              </span>
+              {current && <span className="lib-chip current">Current</span>}
+              <button
+                className="btn"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  dispatch({ type: 'overlay', mode: { kind: 'space-editor', spaceId: space.id } })
+                }}
+              >
+                Edit
+              </button>
+            </div>
+          )
+        })}
+      </Rows>
+    </Pane>
   )
 }

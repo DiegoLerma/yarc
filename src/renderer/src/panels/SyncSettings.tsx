@@ -128,6 +128,27 @@ function TurnOffRow({ location }: { location: SyncLocation }) {
   )
 }
 
+function DeviceNameRow({ name }: { name: string }) {
+  const [typed, setTyped] = useState<string>()
+  const save = () => {
+    if (typed !== undefined && typed.trim() !== name) void dispatch({ type: 'syncDeviceName', name: typed })
+    setTyped(undefined)
+  }
+  return (
+    <Row title="This computer’s name" hint="How History on your other computers labels what you visited here.">
+      <input
+        className="set-input"
+        aria-label="This computer’s name"
+        maxLength={40}
+        value={typed ?? name}
+        onChange={(event) => setTyped(event.target.value)}
+        onBlur={save}
+        onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+      />
+    </Row>
+  )
+}
+
 function SyncLocked({ status }: { status: Status<'locked'> }) {
   const { location, reason } = status
   const asksForPassword = reason === 'password-changed' || reason === 'no-saved-key'
@@ -258,6 +279,7 @@ function SyncOn({ status, profiles, reminderHidden, syncSpaces }: { status: Stat
         />
       )}
       <Group>
+        <DeviceNameRow name={status.deviceName ?? ''} />
         {!changing && (
           <Row title="Sync password" hint="Your other computers will ask for the new one.">
             <button className="btn" onClick={() => setChanging(true)}>

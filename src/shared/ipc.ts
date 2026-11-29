@@ -2,10 +2,10 @@ import type { Action } from './actions'
 import type { CanvasFindOp } from './canvas-find'
 import type { CanvasImage, CanvasLoad, CanvasScene, InboxItem, LiveCard } from './canvas'
 import type { AppState, OverlayMode, Rect, SearchResult } from './types'
-import type { HistoryRow, LittleState } from './ipc-types'
+import type { HistoryDevice, HistoryRow, LittleState } from './ipc-types'
 import type { PermissionPrompt, PromptOp } from './permissions'
 
-export type { HistoryRow, LittleState } from './ipc-types'
+export type { HistoryDevice, HistoryRow, LittleState } from './ipc-types'
 
 export const TOAST_MS = 2200
 
@@ -24,6 +24,7 @@ export const IPC = {
   suggest: 'arc:suggest',
   history: 'arc:history',
   historyDelete: 'arc:history-delete',
+  historyDevices: 'arc:history-devices',
   littleOp: 'arc:little-op',
   prompt: 'arc:prompt',
   promptOp: 'arc:prompt-op',
@@ -129,7 +130,10 @@ export interface ArcApi {
   dispatch(action: Action): Promise<void>
   search(query: string): Promise<SearchResult[]>
   suggest(query: string): Promise<string[]>
-  history(query: string, offset: number): Promise<HistoryRow[]>
+  /** `device`: only that device's visits ('' is this computer); every device's without it. */
+  history(query: string, offset: number, device?: string): Promise<HistoryRow[]>
+  /** This computer first, then every other device with visits in the active profile's history. */
+  historyDevices(): Promise<HistoryDevice[]>
   deleteHistory(url: string): Promise<void>
   little(op: LittleOp, at?: LittleAnchor): Promise<void>
   onPrompt(cb: (p: PermissionPrompt | null) => void): () => void

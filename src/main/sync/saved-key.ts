@@ -14,13 +14,14 @@ export interface SavedKey {
 
 export function deviceId(dir: string): string {
   const file = join(dir, 'device.json')
+  let saved: { id?: string } | null = null
   try {
-    const id = JSON.parse(readFileSync(file, 'utf8')).id
-    if (/^[0-9a-f]{32}$/.test(id)) return id
+    saved = JSON.parse(readFileSync(file, 'utf8'))
+    if (/^[0-9a-f]{32}$/.test(saved!.id!)) return saved!.id!
   } catch {}
   const id = newSyncId()
   mkdirSync(dir, { recursive: true })
-  writeFileSync(file, JSON.stringify({ id }))
+  writeFileSync(file, JSON.stringify({ ...saved, id }))
   return id
 }
 

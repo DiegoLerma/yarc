@@ -22,6 +22,7 @@ becomes one; otherwise YARC uses (or creates) `YARC Sync` inside it.
 sync.json                                 plain JSON: format, random folder ID, scrypt salt and parameters,
                                           a check value, and the keyring (sealed)
 profiles/<device>                         sealed: the profiles that device syncs (sync key + name)
+devices/<device>                          sealed: what that device is called, and whether it's a Mac, Windows or Linux
 sidebar/<device>                          sealed, gzipped: that device's entries for spaces, pinned tabs and settings
 history/<profile key>/<device>/<chunk>    sealed, gzipped runs of history records
 ```
@@ -47,7 +48,7 @@ place. So sync services never see two devices editing one file. The only shared 
   sealed with the newest key.
 - **Sealing:** AES-256-GCM, a random 96-bit nonce per file. Layout: `version (1) | key id (8) |
   nonce (12) | ciphertext | tag (16)`. The header and the file's place in the folder
-  (`history/<profile>/<device>`, `profiles/<device>`) are authenticated, so a file moved to
+  (`history/<profile>/<device>`, `profiles/<device>`, `devices/<device>`) are authenticated, so a file moved to
   another log, cut short or changed in any byte is rejected.
 - **Password change:** a new salt and master key, and a **new data key** appended to the
   keyring, which is re-sealed. Old keys stay so other devices' older files remain readable; the
@@ -116,6 +117,21 @@ local profile takes the key of a profile with the same name (case-insensitive) o
 one without a match gets a new key and starts its own synced history. The key is kept in
 `state.json`, so renaming a profile later doesn't break the link. Each profile has a switch in
 Settings → Sync; off stops its sync and forgets its bookkeeping, and on picks up where it was.
+
+**Devices:** a visit merged from another device keeps that device's ID (`visits.device` in
+`history.sqlite`; empty for a visit made or imported here), so the History tab can say where a
+visit was made and show one computer's. `devices/<device>` gives the ID a name: the computer's
+network name without its domain, or what the user typed in Settings → Sync (kept in
+`<userData>/Sync/device.json` with the ID, at most 40 characters), and its kind. It's rewritten
+only when the name or the key changes, and read on every pass; what another device wrote is only
+trusted as a name of that length and a known kind. A device on an older YARC has no file and shows
+as *Another computer*; an older YARC ignores the `devices` folder (it copies and removes only the
+paths it knows). Visits merged before YARC kept the device are labelled once per history
+(`SyncEngine.labelReceived`, flag `labelled` in `sync_meta`): for every device this history has
+read from, the visits in its chunks still in the folder are matched on URL and time, skipping
+visits that are also in this computer's own log (both computers imported the same browser's
+history: those were made here). The flag is set once every chunk could be read; until then it's
+tried once per launch.
 
 **What's not synced:** incognito windows (they are a separate `Browser` whose `Profiles` never
 reach the sync code; `History(undefined)` lives in memory), Today tabs, canvases, extensions and
@@ -271,7 +287,7 @@ merge rules above are unchanged. Only the transport differs.
   connection can try passwords offline against it (a PAKE such as CPace would fix that); a
   passive listener can't.
 - **What's copied:** each side sends a list of its files with a content hash, asks for what it
-  lacks, and gets it. A computer is the only source for its own logs and profile list; copies of
+  lacks, and gets it. A computer is the only source for its own logs, profile list and name; copies of
   another computer's files are dropped when their owner no longer lists them (compaction).
   `sync.json` is taken when this computer has none, or when it's the same sync with a higher
   `generation` (bumped by every password change).

@@ -8,6 +8,7 @@ import { handleUi, onUi } from './core/ui-origin'
 import type { CanvasPage, Canvases } from './features/canvas'
 import { isLiveCard } from './features/capture-live'
 import { floatingPlayerOf } from './features/floating-player'
+import { withFavicons } from './features/history-rows'
 import { search, suggest } from './features/search'
 
 type Sent = { sender: WebContents }
@@ -37,7 +38,15 @@ export function registerIpc(browsers: Iterable<Browser>): void {
   handleUi(IPC.getOverlay, (event) => browserOf(event).window.overlayMode)
   handleUi(IPC.search, (event, query: string) => search(browserOf(event), String(query)))
   handleUi(IPC.suggest, (event, query: string) => suggest(browserOf(event), String(query)))
-  handleUi(IPC.history, (event, query: string, offset: number) => historyOf(browserOf(event)).recent(200, Math.max(0, Math.floor(Number(offset) || 0)), String(query ?? '')))
+  handleUi(IPC.history, (event, query: string, offset: number, device?: string) => {
+    const browser = browserOf(event)
+    const fromDevice = typeof device === 'string' ? device : undefined
+    return withFavicons(browser, historyOf(browser).recent(200, Math.max(0, Math.floor(Number(offset) || 0)), String(query ?? ''), fromDevice))
+  })
+  handleUi(IPC.historyDevices, (event) => {
+    const browser = browserOf(event)
+    return (browser.main ?? browser).historySync?.historyDevices(historyOf(browser)) ?? []
+  })
   handleUi(IPC.historyDelete, (event, url: string) => historyOf(browserOf(event)).deleteUrl(String(url)))
   handleUi(IPC.focus, (event) => event.sender.focus())
   onUi(IPC.downloadDrag, (event, id: string) => browserOf(event).downloads.drag(String(id), event.sender))
