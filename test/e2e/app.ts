@@ -105,6 +105,13 @@ export async function restart(env: Record<string, string> = {}): Promise<void> {
   app = await launch(env)
 }
 
+/** A folder holding an unpacked extension's files; objects are written as JSON. */
+export function extensionDir(files: Record<string, unknown>): string {
+  const dir = mkdtempSync(join(tmpdir(), 'yarc-ext-'))
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), typeof content === 'string' ? content : JSON.stringify(content))
+  return dir
+}
+
 export const state = (): Promise<AppState> => app.evaluate(() => (globalThis as any).arcBrowser.snapshot())
 export const dispatch = (action: Action) => app.evaluate((_electron, sent) => (globalThis as any).arcBrowser.dispatch(sent), action)
 export const space = async () => {

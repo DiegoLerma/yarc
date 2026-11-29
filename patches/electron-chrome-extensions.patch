@@ -1,5 +1,5 @@
 diff --git a/dist/cjs/index.js b/dist/cjs/index.js
-index a91ca8fd07194abb081e9bb35fad0060fefddf91..c51a0c04aeb29fb674abeb1c3b7c16471d027f4f 100644
+index a91ca8fd07194abb081e9bb35fad0060fefddf91..e161d57e709ba22421fd0674bcccde405962c767 100644
 --- a/dist/cjs/index.js
 +++ b/dist/cjs/index.js
 @@ -193,7 +193,8 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
@@ -50,7 +50,48 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..c51a0c04aeb29fb674abeb1c3b7c1647
      menu.popup({
        x: Math.floor(anchorRect.x),
        y: Math.floor(anchorRect.y + anchorRect.height)
-@@ -1907,6 +1916,10 @@ var NativeMessagingHost = class {
+@@ -1829,7 +1838,8 @@ async function readNativeMessagingHostConfig(application) {
+       const config = JSON.parse(data.toString());
+       if (isValidConfig(config)) {
+         d7("read config in %s", filePath, config);
+-        return config;
++        // YARC: Chrome allows a host path relative to its manifest on Windows (1Password's is).
++        return { ...config, path: path2.resolve(path2.dirname(filePath), config.path) };
+       } else {
+         d7("%s contained invalid config", filePath, config);
+       }
+@@ -1849,14 +1859,23 @@ var NativeMessagingHost = class {
+     this.receiveExtensionMessage = (_event, message) => {
+       this.send(message);
+     };
++    // YARC: a pipe splits big messages across reads and joins small ones; only whole messages are parsed.
++    this.unread = Buffer.alloc(0);
+     this.receive = (data) => {
+-      const length = data.readUInt32LE(0);
+-      const message = JSON.parse(data.subarray(4, 4 + length).toString());
+-      d7("receive: %s", message);
+-      if (this.keepAlive && this.sender) {
+-        this.sender.send(`crx-native-msg-${this.connectionId}`, message);
+-      } else {
+-        this.resolveResponse?.(message);
++      this.unread = Buffer.concat([this.unread, data]);
++      while (this.unread.length >= 4 && this.unread.length >= 4 + this.unread.readUInt32LE(0)) {
++        const length = this.unread.readUInt32LE(0);
++        const message = JSON.parse(this.unread.subarray(4, 4 + length).toString());
++        this.unread = this.unread.subarray(4 + length);
++        d7("receive: %s", message);
++        if (this.keepAlive && this.sender) {
++          this.sender.send(`crx-native-msg-${this.connectionId}`, message);
++        } else {
++          this.resolveResponse?.(message);
++          // YARC: as in Chrome, a one-off message ends its host once answered.
++          this.destroy();
++          return;
++        }
+       }
+     };
+     this.keepAlive = keepAlive;
+@@ -1907,6 +1926,10 @@ var NativeMessagingHost = class {
      this.process = (0, import_node_child_process.spawn)(config.path, [extensionUrl], {
        shell: false
      });
@@ -61,8 +102,22 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..c51a0c04aeb29fb674abeb1c3b7c1647
      this.process.stdout.on("data", this.receive);
      this.process.stderr.on("data", (data) => {
        d7("stderr: %s", data.toString());
+@@ -1934,10 +1957,11 @@ var NativeMessagingHost = class {
+       d7("send: pending");
+       return;
+     }
+-    const message = JSON.stringify(json);
++    // YARC: the length prefix counts bytes, not UTF-16 characters.
++    const message = Buffer.from(JSON.stringify(json));
+     const buffer = Buffer.alloc(4 + message.length);
+     buffer.writeUInt32LE(message.length, 0);
+-    buffer.write(message, 4);
++    message.copy(buffer, 4);
+     this.process.stdin.write(buffer);
+   }
+   sendAndReceive(message) {
 diff --git a/dist/esm/index.mjs b/dist/esm/index.mjs
-index 43929222572e4d6875cc192aca0750da79d8ff14..ada6b8b3aa920a87a068b2fb9cce78a124456b34 100644
+index 43929222572e4d6875cc192aca0750da79d8ff14..76d47dbc75b5faddc612c3dc777e5b2afe651e92 100644
 --- a/dist/esm/index.mjs
 +++ b/dist/esm/index.mjs
 @@ -156,7 +156,8 @@ var _PopupView = class _PopupView extends EventEmitter {
@@ -113,7 +168,48 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..ada6b8b3aa920a87a068b2fb9cce78a1
      menu.popup({
        x: Math.floor(anchorRect.x),
        y: Math.floor(anchorRect.y + anchorRect.height)
-@@ -1870,6 +1879,10 @@ var NativeMessagingHost = class {
+@@ -1792,7 +1801,8 @@ async function readNativeMessagingHostConfig(application) {
+       const config = JSON.parse(data.toString());
+       if (isValidConfig(config)) {
+         d7("read config in %s", filePath, config);
+-        return config;
++        // YARC: Chrome allows a host path relative to its manifest on Windows (1Password's is).
++        return { ...config, path: path2.resolve(path2.dirname(filePath), config.path) };
+       } else {
+         d7("%s contained invalid config", filePath, config);
+       }
+@@ -1812,14 +1822,23 @@ var NativeMessagingHost = class {
+     this.receiveExtensionMessage = (_event, message) => {
+       this.send(message);
+     };
++    // YARC: a pipe splits big messages across reads and joins small ones; only whole messages are parsed.
++    this.unread = Buffer.alloc(0);
+     this.receive = (data) => {
+-      const length = data.readUInt32LE(0);
+-      const message = JSON.parse(data.subarray(4, 4 + length).toString());
+-      d7("receive: %s", message);
+-      if (this.keepAlive && this.sender) {
+-        this.sender.send(`crx-native-msg-${this.connectionId}`, message);
+-      } else {
+-        this.resolveResponse?.(message);
++      this.unread = Buffer.concat([this.unread, data]);
++      while (this.unread.length >= 4 && this.unread.length >= 4 + this.unread.readUInt32LE(0)) {
++        const length = this.unread.readUInt32LE(0);
++        const message = JSON.parse(this.unread.subarray(4, 4 + length).toString());
++        this.unread = this.unread.subarray(4 + length);
++        d7("receive: %s", message);
++        if (this.keepAlive && this.sender) {
++          this.sender.send(`crx-native-msg-${this.connectionId}`, message);
++        } else {
++          this.resolveResponse?.(message);
++          // YARC: as in Chrome, a one-off message ends its host once answered.
++          this.destroy();
++          return;
++        }
+       }
+     };
+     this.keepAlive = keepAlive;
+@@ -1870,6 +1889,10 @@ var NativeMessagingHost = class {
      this.process = spawn2(config.path, [extensionUrl], {
        shell: false
      });
@@ -124,3 +220,17 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..ada6b8b3aa920a87a068b2fb9cce78a1
      this.process.stdout.on("data", this.receive);
      this.process.stderr.on("data", (data) => {
        d7("stderr: %s", data.toString());
+@@ -1897,10 +1920,11 @@ var NativeMessagingHost = class {
+       d7("send: pending");
+       return;
+     }
+-    const message = JSON.stringify(json);
++    // YARC: the length prefix counts bytes, not UTF-16 characters.
++    const message = Buffer.from(JSON.stringify(json));
+     const buffer = Buffer.alloc(4 + message.length);
+     buffer.writeUInt32LE(message.length, 0);
+-    buffer.write(message, 4);
++    message.copy(buffer, 4);
+     this.process.stdin.write(buffer);
+   }
+   sendAndReceive(message) {

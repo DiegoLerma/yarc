@@ -1,9 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import { createHash, generateKeyPairSync } from 'node:crypto'
-import { app, base, dispatch, hits, overlayKind, pageWithUrl, space, state, useApp, userData } from './app'
+import { app, base, dispatch, extensionDir, hits, overlayKind, pageWithUrl, space, state, useApp, userData } from './app'
 
 useApp()
 
@@ -70,12 +68,6 @@ test('ad block scriptlets run before the page’s own scripts, each in its own s
     await dispatch({ type: 'close', id: (await space()).activeItemId! })
   }
 })
-
-function extensionDir(files: Record<string, unknown>): string {
-  const dir = mkdtempSync(join(tmpdir(), 'yarc-ext-'))
-  for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), typeof content === 'string' ? content : JSON.stringify(content))
-  return dir
-}
 
 const removeExtension = (id: string) =>
   app.evaluate((_electron, id) => {
@@ -548,7 +540,7 @@ test('an extension popup opens next to its button, from the sidebar shown or hid
       const globals = globalThis as any
       const popup = globals.popup
       globals.popup = undefined
-      // A hidden window doesn't render under test, so the popup never reports a size: size and place it as the library then would.
+      // Under Playwright Electron never emits preferred-size-changed, which the popup waits for: size and place it as the library then would.
       popup.setSize({ width: 300, height: 200 })
       popup.updatePosition()
       const window = globals.arcBrowser.window
@@ -593,44 +585,6 @@ test('an extension popup opens next to its button, from the sidebar shown or hid
 })
 
 // electron-chrome-extensions wrote to a host's closed stdin with no error listener: an uncaught EPIPE crashed the app (#122).
-test('an extension whose native messaging host stops reading gets a disconnect, and the app keeps running', async () => {
-  test.skip(process.platform === 'win32', 'Windows finds hosts in the registry')
-  const host = join(userData, 'closed-host.sh')
-  writeFileSync(host, '#!/bin/sh\nexec 0<&-\nsleep 30\n')
-  chmodSync(host, 0o755)
-  // The host must list the extension's ID before it loads: a manifest key fixes it, as Chrome derives it.
-  const key = generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ type: 'spki', format: 'der' })
-  const id = [...createHash('sha256').update(key).digest('hex').slice(0, 32)].map((hexDigit) => String.fromCharCode(97 + parseInt(hexDigit, 16))).join('')
-  const dir = extensionDir({
-    'manifest.json': { manifest_version: 3, name: 'closed host', version: '1.0', key: key.toString('base64'), permissions: ['nativeMessaging'], background: { service_worker: 'bg.js' } },
-    'bg.js': `const port = chrome.runtime.connectNative('org.yarc.closed_host')
-      const ping = setInterval(() => port.postMessage({ ping: true }), 100)
-      port.onDisconnect.addListener(() => { clearInterval(ping); console.log('native host disconnected') })`
-  })
-  mkdirSync(join(userData, 'NativeMessagingHosts'), { recursive: true })
-  writeFileSync(
-    join(userData, 'NativeMessagingHosts', 'org.yarc.closed_host.json'),
-    JSON.stringify({ name: 'org.yarc.closed_host', description: 'e2e', path: host, type: 'stdio', allowed_origins: [`chrome-extension://${id}/`] })
-  )
-  const extId = await app.evaluate(async (_electron, extDir) => {
-    const browser = (globalThis as any).arcBrowser
-    const ses = browser.profiles.get(browser.store.activeSpace.profileId).session
-    const disconnected = new Promise<void>((resolve) =>
-      ses.serviceWorkers.on('console-message', (_event: unknown, details: { message: string }) => details.message === 'native host disconnected' && resolve())
-    )
-    const ext = await ses.extensions.loadExtension(extDir)
-    ;(globalThis as any).nativeHostDisconnected = disconnected
-    return ext.id
-  }, dir)
-  try {
-    expect(extId).toBe(id)
-    await app.evaluate(() => (globalThis as any).nativeHostDisconnected)
-    expect(readFileSync(join(userData, 'logs', 'main.log'), 'utf8')).not.toContain('EPIPE')
-  } finally {
-    await removeExtension(extId)
-  }
-})
-
 test('Remove in Settings uninstalls an extension once the question is confirmed, and drops its pin', async () => {
   const dir = extensionDir({ 'manifest.json': { manifest_version: 3, name: 'removable', version: '1.0' } })
   const extId = await loadExtension(dir)

@@ -73,6 +73,7 @@ Leave a tab while its video plays and it keeps going in a small player in front 
 - **Today tabs** archive themselves after 12 hours (or 24 hours, 7 days, 30 days, never).
 - **Ads and trackers** are blocked out of the box.
 - **Chrome extensions** from the Chrome Web Store, per profile, Manifest V3 ad blockers included.
+- **Tested extensions:** uBlock Origin Lite and Dark Reader work. 1Password fills logins: on macOS unlocked by its desktop app, on Windows signed in to the extension itself (its desktop app doesn't accept YARC yet). Bitwarden installs and opens; filling a login hasn't been checked yet.
 - **Several windows**, all with the same sidebar.
 - **Sync** of your spaces, pinned tabs, favorites, settings and history between your computers, end-to-end encrypted, through Google Drive, OneDrive, Dropbox, iCloud Drive, a folder you already sync, your own server, or directly between computers on the same network. No YARC account and no YARC server. [How it works](docs/history-sync.md).
 - **Import** from Arc, Zen, Chrome, Edge and Brave, or a bookmarks file from any browser. *Export Spaces as Bookmarks* writes one that brings your spaces back.

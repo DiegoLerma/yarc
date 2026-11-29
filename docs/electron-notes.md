@@ -976,6 +976,62 @@ silently from the identity provider's cookies, which are now kept.
 
 ---
 
+## 11. Everyday extensions **[tested 2026-11-29, Windows 11, Electron 45.5.0]**
+
+Installed from the Chrome Web Store inside a dev build, on a fresh profile.
+
+| Extension | Before | Fixed | Still not working |
+|---|---|---|---|
+| uBlock Origin Lite 2026.1124 | Blocks (YARC's own DNR, section 1) | — | — |
+| Dark Reader 4.9.135 | Darkens pages | — | — |
+| Bitwarden 2026.11.0 | Installs, worker runs, popup opens | — | Filling a login not checked (no account signed in) |
+| 1Password 8.12.46.29, Windows | Fills logins when signed in to the extension itself, in released YARC (the owner's report, 2026-11-29); desktop app never reached | Native messaging host now starts and answers | Desktop app refuses YARC (below), so no unlocking through it |
+| 1Password on macOS | Fills logins, unlocked through the desktop app, in released YARC before these fixes (the owner's daily use, reported 2026-11-29) | — | — |
+
+How each was seen working:
+- **uBlock Origin Lite:** with YARC's own blocker off for the site, ad requests from the page fail with
+  `ERR_BLOCKED_BY_CLIENT` (read through the DevTools protocol). This machine's DNS also blocks ad hosts
+  (`ERR_ADDRESS_INVALID` in a profile without extensions), so "the request failed" alone proves nothing.
+- **Dark Reader:** example.com gets `data-darkreader-*` attributes and a `rgb(24, 26, 27)` background.
+
+APIs Electron 45 already provides, checked by calling them, not by `typeof` (`test/e2e/extension-apis.spec.ts`):
+`chrome.alarms` (an alarm fires), `chrome.offscreen` (a document is created and answers messages, with
+`navigator.clipboard`), `chrome.idle`, `chrome.storage.session` and `storage.managed`, and
+`chrome.privacy.services.*` (present, but `get()` returns nothing). Electron still logs
+*"Permission 'privacy' is unknown"* and the same for the library's permissions (contextMenus,
+notifications, webNavigation…); the APIs work regardless. `chrome.identity` doesn't exist.
+
+Gaps seen in the extensions' logs, none of which stopped them: `contextMenus.update` and
+`extension.isAllowedFileSchemeAccess` aren't implemented by the library, `downloads.search` fails, and
+`windows.getCurrent()` returns `null` from a service worker until the library knows a tab. At launch the
+web store library logs *"Failed to start worker for extension …"*: `loadExtension` already started it.
+
+**Native messaging** (patched in `patches/electron-chrome-extensions.patch`):
+- 1Password's Windows manifest gives `"path": "1Password-BrowserSupport.exe"`, relative to the manifest,
+  which Chrome allows on Windows. The library stat'ed it from the working directory and never started it.
+- Messages from the host were parsed one per `data` event; a big message spans several and two small
+  ones can share one. The length prefix counted UTF-16 characters, not bytes.
+- A `sendNativeMessage` host stayed running after it answered; Chrome ends it.
+
+**1Password desktop app:** with the host running, it answers `BrowserVerificationFailed` /
+`BrowserSignatureInvalid`: it checks the calling browser's code signature against browsers it knows.
+On Windows it lets users add other browsers only when they are code-signed and installed in Program Files
+(1Password Community, 2026), which YARC's per-user, unsigned install isn't. Confirmed 2026-11-29: *Add Browser*
+with the installed `%LOCALAPPDATA%\Programs\yarc\YARC.exe` (0.1.29) says the selected application isn't signed.
+Windows code signing (Authenticode) would be the way in; YARC has none. On macOS the link works (the
+owner's report; the manifest there is an absolute path and the app is signed with YARC's self-signed
+certificate, section 9). Linux (`custom_allowed_browsers`) is untested. The extension works on its own after
+signing in to it with the account password and Secret Key.
+
+**Playwright hides extension popups:** an Electron app launched through Playwright never emits
+`preferred-size-changed`, even for a bare `BrowserWindow`; the library's `PopupView` waits for it before
+showing, so popups load but stay hidden. Hand-test popups in an app started without Playwright.
+
+A Windows path over 260 characters fails an install with *"Could not load icon …"*: the profile folder
+plus an extension's deepest file must stay under it (a test profile in a deep temp folder hit it).
+
+---
+
 ## Summary of choices
 
 | Topic | Choice |
@@ -983,7 +1039,7 @@ silently from the identity provider's cookies, which are now kept.
 | Extensions lib | `electron-chrome-extensions@^4.10.0` (MIT, **no `license` option**), one instance per profile session, `addTab(view.webContents, baseWindow)` |
 | Web store | `electron-chrome-web-store@0.13.0`, **per-profile `extensionsPath`**, `autoUpdate: false` + own `updateExtensions(ses)` loop |
 | Extension APIs | Use `ses.extensions.*`, because `ses.loadExtension` is deprecated in 45 |
-| Ad blocking | MV3 DNR is unsupported in Electron 45, so uBO Lite won't block. Needs a main-process blocker |
+| Ad blocking | Electron 45's DNR ignores static rulesets; YARC's own DNR makes uBO Lite block (section 11), next to the built-in Ghostery blocker |
 | UA | Keep `Electron/45.x`, strip only the app-name token, set it before creating views, no client-hint forging, no CDP, no webRequest UA rewriting |
 | Chrome Sync | Impossible. Offer import from the local Chrome profile instead |
 | Storage | `node:sqlite` (Node 24.22.1, SQLite 3.53.4, unflagged, RC); no native modules |

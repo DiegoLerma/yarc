@@ -16,4 +16,6 @@ patchedDependencies:
   # Extension popups get the native frame (roundedCorners); the library turns it off.
   # An extension button's right-click menu is handed to the app (browser-action-context-menu) so it can add Pin/Unpin and place it.
   # A click on an extension's button while its popup still loads doesn't close it, once (#148).
+  # Native messaging: a host path relative to its manifest (1Password on Windows), messages split or joined by the pipe,
+  # a byte-length prefix, and a one-off message's host ending once it answers.
   electron-chrome-extensions: patches/electron-chrome-extensions.patch
