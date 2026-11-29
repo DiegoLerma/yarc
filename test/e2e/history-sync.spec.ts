@@ -143,7 +143,7 @@ test('your own server: set up in Settings, and only encrypted files reach it', a
   await overlay.getByLabel('Sync password again').fill(SYNC_PASSWORD)
   await overlay.locator('button', { hasText: 'Turn On Sync' }).click()
   await expect.poll(syncState).toBe('on')
-  await expect(overlay.locator('.set-status.ok', { hasText: 'History is syncing' })).toHaveCount(1)
+  await expect(overlay.locator('.set-status.ok', { hasText: 'Spaces and history are syncing' })).toHaveCount(1)
   await dispatch({ type: 'overlay', mode: { kind: 'none' } })
 
   await dispatch({ type: 'open', url: `${base}/secret-recipe`, where: 'tab' })
@@ -154,7 +154,7 @@ test('your own server: set up in Settings, and only encrypted files reach it', a
   const onServer = filesIn(serverSyncFolder)
   expect(onServer).toContain('sync.json')
   for (const path of onServer) {
-    expect(path, 'file names say nothing').toMatch(/^(sync\.json|(profiles|history)([\\/][0-9a-f]{16,64})+)$/)
+    expect(path, 'file names say nothing').toMatch(/^(sync\.json|(profiles|sidebar|history)([\\/][0-9a-f]{16,64})+)$/)
     expect(readFileSync(join(serverSyncFolder, path)).includes('secret-recipe'), `${path} is readable without the password`).toBe(false)
   }
   const urls = (await recordsIn(serverSyncFolder)).flatMap((record) => (record.kind === 'visit' ? [record.url] : []))

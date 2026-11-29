@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { SPACE_COLORS } from '../../shared/colors'
+import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors'
 import { writeFileAtomic } from './atomic-file'
 import { upgradeSplit } from '../../shared/split'
 import type { PersistedState, Profile, Settings, Space } from '../../shared/types'
@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shortcuts: {},
   theme: 'system',
   syncHistory: false,
+  syncSpaces: true,
   syncReminderHidden: false
 }
 
@@ -36,9 +37,7 @@ export function defaultState(): PersistedState {
   const profile: Profile = { id: newId(), name: 'Default', favorites: [] }
   const space: Space = {
     id: newId(),
-    name: 'Personal',
-    emoji: '🌱',
-    color: SPACE_COLORS[0],
+    ...FIRST_SPACE,
     profileId: profile.id,
     pinned: [],
     today: [],

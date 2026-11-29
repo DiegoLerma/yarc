@@ -6,14 +6,17 @@ import { basename, dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Browser } from '../browser'
 import { MAX_ARCHIVE, newId, SPACE_COLORS } from '../core/store'
+import { FIRST_SPACE } from '../../shared/colors'
 import { FAVICON_MAX } from '../core/tab'
 import { SIDEBAR_WIDTH, type ArchivedTab, type ImportChoice, type PersistedState, type PinnedNode, type Profile, type Space, type TabItem } from '../../shared/types'
 import { parseArcSidebar, readArcJson } from './arc-sidebar'
 import { countTabs, findArcRoot, findChromiumBrowsers, listProfiles, readBookmarks, readHistory, readProfileNames } from './chromium'
 import { findZenProfiles, findZenRoots, readZenContainers, readZenHistory, readZenPrefs, readZenSession, resolveZenProfile, type ZenProfile } from './zen'
 import { parseZenSession } from './zen-session'
+import { parseBookmarksHtml } from './bookmarks-file'
+import { mergePinned, sameName, savedUrl, walkPinned } from '../../shared/tree'
 
-export type ImportSource = 'arc' | 'zen' | 'chrome'
+export type ImportSource = 'arc' | 'zen' | 'chrome' | 'bookmarks'
 
 export interface FoundChoice extends ImportChoice {
   source: 'arc' | 'zen' | 'chromium'
@@ -27,6 +30,7 @@ export async function runImport(browser: Browser, source: ImportSource, path?: s
   try {
     if (source === 'arc') return await importArc(browser, path)
     if (source === 'zen') return await importZen(browser, path)
+    if (source === 'bookmarks') return await importBookmarksFile(browser, path)
     return await importChromium(browser, path)
   } catch (err) {
     console.error('[import]', err)
@@ -522,6 +526,59 @@ async function importChromiumSpace(browser: Browser, c: FoundChoice): Promise<st
     return `Imported ${plural(bookmarkCount, 'bookmark')} from ${label}; couldn't read its history (quit ${c.browser} and import again)`
   }
   return `Imported ${list([plural(visits, 'history entry', 'history entries'), plural(bookmarkCount, 'bookmark')])} from ${label}`
+}
+
+/** YARC's own export comes back as its spaces; a file from another browser as one folder in the current space. */
+async function importBookmarksFile(browser: Browser, path?: string): Promise<string | undefined> {
+  const file = path ?? (await pick(browser, { title: 'Choose a bookmarks file', filters: [{ name: 'Bookmarks', extensions: ['html', 'htm'] }], properties: ['openFile'] }))
+  if (!file) return undefined
+  const parsed = parseBookmarksHtml(await readFile(file, 'utf8'))
+  const state = browser.state
+  const active = browser.store.activeSpace
+  const newTabs = (into: PinnedNode[], from: PinnedNode[]) => countTabs(from) - mergePinned(into, from).length
+  const folderCount = () => state.spaces.reduce((count, space) => count + [...walkPinned(space.pinned)].filter((node) => node.kind === 'folder').length, 0)
+  const foldersBefore = folderCount()
+  let bookmarks = 0
+  let spaces = 0
+  let restyled = 0
+  const spacesBefore = [...state.spaces]
+  for (const space of parsed.spaces) {
+    const existing = spacesBefore.find((candidate) => sameName(candidate.name, space.name))
+    if (existing) {
+      spacesBefore.splice(spacesBefore.indexOf(existing), 1)
+      // A new install's untouched first space takes the exported look; one the user styled keeps theirs.
+      if (isFirstSpaceAsInstalled(existing) && (space.emoji !== existing.emoji || (space.color ?? existing.color) !== existing.color || space.color2)) {
+        Object.assign(existing, { emoji: space.emoji, color: space.color ?? existing.color, color2: space.color2 })
+        restyled++
+      }
+      bookmarks += newTabs(existing.pinned, space.pinned)
+      continue
+    }
+    const color = space.color ?? SPACE_COLORS[state.spaces.length % SPACE_COLORS.length]
+    state.spaces.push({ id: newId(), name: space.name, emoji: space.emoji, color, color2: space.color2, profileId: active.profileId, pinned: space.pinned, today: [], splits: [] })
+    bookmarks += countTabs(space.pinned)
+    spaces++
+  }
+  for (const group of parsed.favorites) {
+    const profile = state.profiles.find((candidate) => group.profile && sameName(candidate.name, group.profile)) ?? browser.store.profile(active.profileId)!
+    const seen = new Set(profile.favorites.map(savedUrl))
+    const fresh = group.items.filter((item) => !seen.has(item.url) && seen.add(item.url))
+    profile.favorites.push(...fresh)
+    bookmarks += fresh.length
+  }
+  if (parsed.loose.length) {
+    const name = `Bookmarks from ${basename(file).replace(/\.html?$/i, '')}`
+    bookmarks += newTabs(active.pinned, [{ kind: 'folder', id: newId(), name, open: false, children: parsed.loose }])
+  }
+  const folders = folderCount() - foldersBefore
+  if (!bookmarks && !spaces && !folders && !restyled) return 'Nothing new in that bookmarks file'
+  browser.changed()
+  if (!bookmarks && !spaces && !folders) return `Restored the look of ${plural(restyled, 'space')}`
+  return `Imported ${list([...(bookmarks || !folders ? [plural(bookmarks, 'bookmark')] : []), ...(spaces ? [plural(spaces, 'space')] : []), ...(!bookmarks && folders ? [plural(folders, 'folder')] : [])])}`
+}
+
+function isFirstSpaceAsInstalled(space: Space): boolean {
+  return space.name === FIRST_SPACE.name && space.emoji === FIRST_SPACE.emoji && space.color === FIRST_SPACE.color && !space.color2
 }
 
 function plural(n: number, one: string, many = `${one}s`): string {

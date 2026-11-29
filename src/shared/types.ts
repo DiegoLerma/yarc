@@ -138,6 +138,8 @@ export interface Settings {
   /** History sync through `syncLocation` (see src/main/sync). */
   syncHistory: boolean
   syncLocation?: SyncLocation
+  /** While sync is on, spaces, pinned tabs, favorites and some settings sync too (src/main/sync/sidebar.ts). */
+  syncSpaces: boolean
   /** Settings → Sync no longer says how to add the other computer. */
   syncReminderHidden: boolean
 }

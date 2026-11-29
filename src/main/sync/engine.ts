@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
@@ -7,6 +8,7 @@ import type { SyncRecord } from '../../shared/sync'
 import type { History } from '../core/history'
 import { currentKey, parseHeader, sealWith, SyncCryptoError, unsealWith, type Keyring, type SyncHeader } from './crypto.ts'
 import { chunkContext, compactChunks, decodeChunk, encodeChunk, planApply, unappliedRecords, type Chunk } from './log.ts'
+import { mergeMaps, type SidebarMap } from './sidebar-map.ts'
 
 export const HEADER_FILE = 'sync.json'
 /** File and folder names YARC writes: random hex. Anything else (.DS_Store, conflict copies, temp files) is ignored. */
@@ -52,6 +54,7 @@ export class SyncEngine {
   private compactAfter: number
   private bigChunk: number
   private publishedProfiles: string | undefined
+  private publishedSidebar: string | undefined
 
   constructor(options: EngineOptions) {
     this.root = options.root
@@ -185,6 +188,51 @@ export class SyncEngine {
     }
     return [...byKey.values()]
   }
+
+  writeSidebar(entries: SidebarMap): void {
+    const text = JSON.stringify({ version: 1, entries })
+    const published = `${currentKey(this.keyring).id} ${text}`
+    if (published === this.publishedSidebar) return
+    writeAtomic(join(this.root, 'sidebar', this.deviceId), sealWith(this.keyring, gzipSync(Buffer.from(text)), `sidebar/${this.deviceId}`))
+    this.publishedSidebar = published
+  }
+
+  /** Every device's entries, this one's included: after sync was off and on again, its own file still holds its edits. */
+  /** `complete`: every device's file was read; one still downloading or sealed with a newer key is read next time. */
+  async readSidebars(): Promise<{ entries: SidebarMap; complete: boolean }> {
+    const dir = join(this.root, 'sidebar')
+    const { ready, evicted } = await listNames(dir)
+    requestDownload(evicted.map((name) => join(dir, name)))
+    const maps: SidebarMap[] = []
+    for (const device of ready) {
+      try {
+        const parsed = JSON.parse(gunzipSync(unsealWith(this.keyring, await readFile(join(dir, device)), `sidebar/${device}`)).toString('utf8'))
+        if (parsed.version === 1 && isEntries(parsed.entries)) maps.push(parsed.entries)
+      } catch {}
+    }
+    return { entries: mergeMaps(...maps), complete: evicted.length === 0 && maps.length === ready.length }
+  }
+}
+
+function isEntries(value: unknown): value is SidebarMap {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return Object.entries(value).every(
+    ([key, entry]) => entry && typeof entry.time === 'number' && typeof entry.device === 'string' && 'value' in entry && fitsKey(key, entry.value)
+  )
+}
+
+/** Lists of ids under `spaces`, `children/…` and `favorites/…`, objects for the rest; settings are checked when they're applied. */
+function fitsKey(key: string, value: unknown): boolean {
+  if (value === null || key.startsWith('setting/')) return true
+  if (key === 'spaces' || key.startsWith('children/') || key.startsWith('favorites/')) return Array.isArray(value) && value.every((id) => typeof id === 'string')
+  if (typeof value !== 'object' || Array.isArray(value)) return false
+  return !key.startsWith('node/') || isNode(value as Record<string, unknown>)
+}
+
+function isNode(node: Record<string, unknown>): boolean {
+  if (typeof node.parent !== 'string') return false
+  if (node.kind === 'tab') return typeof node.url === 'string' && (node.title === null || typeof node.title === 'string')
+  return node.kind === 'folder' && typeof node.name === 'string' && (node.live === null || (typeof node.live === 'object' && !Array.isArray(node.live)))
 }
 
 export async function readHeader(root: string): Promise<SyncHeader | undefined> {
@@ -202,7 +250,7 @@ export async function readHeader(root: string): Promise<SyncHeader | undefined> 
 }
 
 export function removeSyncFiles(root: string): void {
-  for (const name of [HEADER_FILE, `.${HEADER_FILE}.icloud`, 'profiles', 'history']) rmSync(join(root, name), { recursive: true, force: true })
+  for (const name of [HEADER_FILE, `.${HEADER_FILE}.icloud`, 'profiles', 'history', 'sidebar']) rmSync(join(root, name), { recursive: true, force: true })
 }
 
 export function writeHeader(root: string, header: SyncHeader): void {

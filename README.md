@@ -74,8 +74,8 @@ Leave a tab while its video plays and it keeps going in a small player in front 
 - **Ads and trackers** are blocked out of the box.
 - **Chrome extensions** from the Chrome Web Store, per profile, Manifest V3 ad blockers included.
 - **Several windows**, all with the same sidebar.
-- **History sync** between your computers, end-to-end encrypted, through iCloud Drive, a folder you already sync, your own server, or directly between computers on the same network. No YARC account and no YARC server. [How it works](docs/history-sync.md).
-- **Import** from Arc, Zen, Chrome, Edge and Brave.
+- **Sync** of your spaces, pinned tabs, favorites, settings and history between your computers, end-to-end encrypted, through iCloud Drive, a folder you already sync, your own server, or directly between computers on the same network. No YARC account and no YARC server. [How it works](docs/history-sync.md).
+- **Import** from Arc, Zen, Chrome, Edge and Brave, or a bookmarks file from any browser. *Export Spaces as Bookmarks* writes one that brings your spaces back.
 - Find in page, a `Ctrl+Tab` switcher, the Library, light and dark themes, and *Open in Chrome* for the odd site that needs it.
 
 ## Install
@@ -233,7 +233,7 @@ pnpm dev
 
 Where things are: building, releasing and how the code fits together in [docs/development.md](docs/development.md), the look in [docs/design.md](docs/design.md).
 
-**Planned, and open for help:** Boosts, Notes, syncing spaces and pinned tabs between your own devices, and code signing to remove the install warnings.
+**Planned, and open for help:** Boosts, Notes, and code signing to remove the install warnings.
 
 ## FAQ
 
@@ -253,7 +253,7 @@ It collects nothing: no telemetry, no account, no servers. It only goes online o
 Yes, including company SSO. Only sites that demand *managed* Google Chrome won't work; use *Open in Chrome* for those.
 
 **Does it sync with my Google account, or between my computers?**
-Google only lets Chrome use Chrome Sync, so use *Import from Chrome* once instead. Your history can sync between your own computers, encrypted, through iCloud Drive, a folder you already sync or your own server: **Settings → Sync**. Spaces and pinned tabs don't sync yet.
+Google only lets Chrome use Chrome Sync, so use *Import from Chrome* once instead. Your spaces, pinned tabs, favorites, settings and history can sync between your own computers, encrypted, through iCloud Drive, a folder you already sync or your own server: **Settings → Sync**. Today tabs and canvases stay on each computer.
 
 **Why Electron? Is it written by AI?**
 Both are answered in [How YARC is built](#how-yarc-is-built).
@@ -275,7 +275,8 @@ One person, in their spare time. YARC is independent and not affiliated with The
 | Extensions, per profile | `Profiles/<id>/Extensions` | same |
 | Extensions' blocking rules, per profile | `Profiles/<id>/Extension Rules` | same |
 | Canvases (deleted ones stay in `.trash` for 30 days) | `Profiles/<id>/Canvases` | same |
-| History sync: this computer's random ID, the key derived from your sync password, and the sign-in for your cloud drive or server | `Sync/device.json`, `Sync/key.json` (DPAPI-protected) | same (not encrypted, like the cookies and history) |
+| Sync: this computer's random ID, the key derived from your sync password, and the sign-in for your cloud drive or server | `Sync/device.json`, `Sync/key.json` (DPAPI-protected) | same (not encrypted, like the cookies and history) |
+| Sync: the spaces and settings last merged from your other computers | `Sync/sidebar.json` | same |
 | Cookies, site storage, cache | `Partitions/profile-<id>` | same |
 | Error log | `logs\main.log` | `~/Library/Logs/YARC/main.log` |
 

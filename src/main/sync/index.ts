@@ -2,7 +2,7 @@ import { app, dialog, shell, type BrowserWindow } from 'electron'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { locationName, type CloudDrive, type HistorySyncStatus, type SyncLocation } from '../../shared/sync'
-import type { Profile } from '../../shared/types'
+import type { ID, PersistedState, Profile } from '../../shared/types'
 import type { History } from '../core/history'
 import { availableDrives, driveApp, driveStore } from './cloud-drives'
 import { changePassword, createHeader, openKeyring, SyncCryptoError, unlockHeader, type Keyring, type SyncHeader } from './crypto'
@@ -13,12 +13,17 @@ import { OAuthSession, signIn } from './oauth'
 import { RemoteMirror, SignedOutError, type RemoteStore } from './remote'
 import { deviceId, forgetKey, loadKey, saveKey } from './saved-key'
 import { SyncSchedule } from './schedule'
+import { SidebarSync } from './sidebar'
+import type { SidebarMap } from './sidebar-map'
 import { WebDavStore } from './webdav'
 
 export interface SyncHost {
   readonly profileList: Profile[]
   history(profileId: string): History
-  settings: { syncHistory: boolean; syncLocation?: SyncLocation }
+  settings: { syncHistory: boolean; syncLocation?: SyncLocation; syncSpaces: boolean }
+  readonly state: PersistedState
+  readonly mac: boolean
+  applySidebar(map: SidebarMap, links: Record<ID, ID>): void
   saveState(): void
   emitSoon(): void
   window(): BrowserWindow | undefined
@@ -46,6 +51,7 @@ export class HistorySync {
   private mirror: RemoteMirror | undefined
   private credential: string | undefined
   private signingIn: AbortController | undefined
+  private sidebar: SidebarSync | undefined
 
   constructor(host: SyncHost) {
     this.host = host
@@ -64,7 +70,13 @@ export class HistorySync {
     this.schedule.stop()
     this.stopNearby()
     this.signingIn?.abort()
-    if (!this.engine) return
+    if (!this.engine) return this.sidebar?.stop()
+    try {
+      if (this.syncsSpaces()) this.sidebar?.sendNow(this.engine)
+    } catch (error) {
+      console.warn('[sync] could not send spaces at quit:', (error as Error).message)
+    }
+    this.sidebar?.stop()
     for (const profile of this.syncedProfiles()) {
       try {
         const history = this.host.history(profile.id)
@@ -408,6 +420,8 @@ export class HistorySync {
       this.engine = undefined
       this.header = undefined
       this.master = undefined
+      this.sidebar?.forget()
+      this.sidebar = undefined
       this.leaveLocation()
       forgetKey(this.dir)
       this.host.settings.syncHistory = false
@@ -444,6 +458,32 @@ export class HistorySync {
     if (this.engine) this.passSoon()
   }
 
+  /** On every change to the state: spaces sync runs a pass only when something it carries changed. */
+  sidebarChanged(): void {
+    if (this.engine && this.syncsSpaces()) this.sidebar?.changedSoon(() => this.schedule.sendSoon())
+  }
+
+  syncNow(): Promise<void> {
+    return this.serial(() => this.pass())
+  }
+
+  spacesSwitched(): void {
+    if (!this.syncsSpaces() && this.sidebar) this.sidebar.linking = undefined
+    if (this.status.state === 'on') this.setStatus(this.status)
+    this.passSoon()
+  }
+
+  /** The answer to the first-sync screen: this computer's space → the synced space it is. */
+  linkSpaces(links: Record<ID, ID>): Promise<void> {
+    return this.serial(async () => {
+      if (this.engine && this.sidebar) await this.sidebar.answerLinking(this.engine, links)
+    }).then(() => this.passSoon())
+  }
+
+  private syncsSpaces(): boolean {
+    return this.host.settings.syncSpaces !== false
+  }
+
   private resume(header: SyncHeader, master: Buffer, keyring: Keyring, emptyPassword: boolean): void {
     const location = this.location!
     const root = this.rootOf(location)
@@ -451,6 +491,19 @@ export class HistorySync {
     this.master = master
     this.emptyPassword = emptyPassword
     this.engine = new SyncEngine({ root, deviceId: deviceId(this.dir), keyring })
+    const host = this.host
+    this.sidebar = new SidebarSync(join(this.dir, 'sidebar.json'), header.folderId, deviceId(this.dir), {
+      get state() {
+        return host.state
+      },
+      mac: host.mac,
+      applySidebar: (map, links) => this.host.applySidebar(map, links),
+      profileRekeyed: (profileId) => {
+        const history = host.history(profileId)
+        if (!history.isClosed) history.setMeta('folder', '')
+      },
+      saveState: () => this.host.saveState()
+    })
     for (const profile of this.syncedProfiles()) this.linkHistory(profile.id)
     this.setStatus({ state: 'on', location, emptyPassword })
     this.schedule.start(root, deviceId(this.dir), !this.mirror)
@@ -464,7 +517,7 @@ export class HistorySync {
     const engine = this.engine
     if (!engine) return
     const remote = await engine.readProfiles()
-    const known = new Set(remote.map((info) => info.key))
+    const known = new Set([...remote.map((info) => info.key), ...(this.sidebar?.knownProfileKeys() ?? [])])
     const taken = new Set<string>()
     let changed = false
     for (const profile of this.host.profileList.filter(syncsHistory)) {
@@ -523,6 +576,7 @@ export class HistorySync {
         unknownKey ||= received.unknownKey
         if (!receiveOnly) await engine.compact(profile.syncKey!, history)
       }
+      if (this.syncsSpaces()) await this.sidebar?.pass(engine)
       this.schedule.lastReceive = Date.now()
       // A chunk sealed with a key we lack means the password changed: the header says so too.
       if (unknownKey && !(await this.checkHeader())) return
@@ -556,6 +610,7 @@ export class HistorySync {
 
   private lock(reason: Extract<HistorySyncStatus, { state: 'locked' }>['reason']): void {
     this.schedule.stop()
+    this.sidebar?.stop()
     this.engine = undefined
     this.setStatus({ state: 'locked', location: this.location!, reason })
     if (reason === 'missing-folder') this.schedule.retrySoon(() => this.restoreThenPass(() => this.status.state === 'locked' && this.status.reason === 'missing-folder'))
@@ -583,7 +638,8 @@ export class HistorySync {
   }
 
   private setStatus(status: HistorySyncStatus): void {
-    this.status = status.state === 'on' && this.nearby ? { ...status, peers: this.nearby.peerCount } : status
+    const linking = this.syncsSpaces() ? this.sidebar?.linking : undefined
+    this.status = status.state === 'on' ? { ...status, peers: this.nearby?.peerCount, linking } : status
     this.host.emitSoon()
   }
 

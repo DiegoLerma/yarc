@@ -384,6 +384,11 @@ function Import() {
             Import from Chrome / Edge / Brave…
           </button>
         </Row>
+        <Row title="Bookmarks file" hint="Exported from any browser, such as Safari or Firefox. A file YARC exported brings back its spaces.">
+          <button className="btn" onClick={() => dispatch({ type: 'import', source: 'bookmarks' })}>
+            Import Bookmarks File…
+          </button>
+        </Row>
       </Group>
       <Group>
         <Row title="Export" hint="Every space's pinned tabs and folders, and your favorites, as a bookmarks file any browser can import.">

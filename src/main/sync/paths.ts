@@ -6,8 +6,8 @@ import { HEADER_FILE } from './engine.ts'
 
 const ID = '[0-9a-f]{16,64}'
 export const ID_NAME = new RegExp(`^${ID}$`)
-export const SYNC_PATH = new RegExp(`^(${HEADER_FILE.replace('.', '\\.')}|profiles/${ID}|history/${ID}/${ID}/${ID})$`)
-const OWNED_PATH = new RegExp(`^(?:profiles/(${ID})|history/${ID}/(${ID})/${ID})$`)
+export const SYNC_PATH = new RegExp(`^(${HEADER_FILE.replace('.', '\\.')}|profiles/${ID}|sidebar/${ID}|history/${ID}/${ID}/${ID})$`)
+const OWNED_PATH = new RegExp(`^(?:(?:profiles|sidebar)/(${ID})|history/${ID}/(${ID})/${ID})$`)
 
 export function ownerOf(path: string): string | undefined {
   const match = OWNED_PATH.exec(path)
@@ -28,7 +28,8 @@ export class FolderHashes {
 
   async list(): Promise<Map<string, string>> {
     const root = this.root
-    const paths = [HEADER_FILE, ...(await idsIn(join(root, 'profiles'))).map((device) => `profiles/${device}`)]
+    const paths = [HEADER_FILE]
+    for (const kind of ['profiles', 'sidebar']) paths.push(...(await idsIn(join(root, kind))).map((device) => `${kind}/${device}`))
     for (const profileKey of await idsIn(join(root, 'history')))
       for (const device of await idsIn(join(root, 'history', profileKey)))
         for (const chunk of await idsIn(join(root, 'history', profileKey, device))) paths.push(`history/${profileKey}/${device}/${chunk}`)

@@ -5,6 +5,7 @@ import { dispatch } from '../api'
 import { Icon } from '../icons'
 import { Group, patch, Row, ToggleRow } from './settings-controls'
 import { cancelSetup, Card, Exposure, PasswordFields, placeDetail, PlaceDetail, type Status } from './sync-controls'
+import { SpaceLinkingScreen } from './SpaceLinking'
 import { ServerForm, SyncOff, SyncSetup } from './SyncSetup'
 
 export function SyncSettings({ state }: { state: AppState }) {
@@ -15,7 +16,12 @@ export function SyncSettings({ state }: { state: AppState }) {
       {status.state === 'setup' && <SyncSetup status={status} />}
       {status.state === 'working' && <SyncWorking status={status} />}
       {status.state === 'locked' && <SyncLocked status={status} />}
-      {status.state === 'on' && <SyncOn status={status} profiles={state.profiles} reminderHidden={state.settings.syncReminderHidden} />}
+      {status.state === 'on' &&
+        (status.linking ? (
+          <SpaceLinkingScreen linking={status.linking} error={status.error} />
+        ) : (
+          <SyncOn status={status} profiles={state.profiles} reminderHidden={state.settings.syncReminderHidden} syncSpaces={state.settings.syncSpaces} />
+        ))}
     </div>
   )
 }
@@ -176,7 +182,7 @@ function syncedThrough({ location, peers, lastSync }: Status<'on'>): string {
   return `${when}, with computers on this network${connected}`
 }
 
-function SyncOn({ status, profiles, reminderHidden }: { status: Status<'on'>; profiles: Profile[]; reminderHidden: boolean }) {
+function SyncOn({ status, profiles, reminderHidden, syncSpaces }: { status: Status<'on'>; profiles: Profile[]; reminderHidden: boolean; syncSpaces: boolean }) {
   const [changing, setChanging] = useState(false)
   const { location } = status
   return (
@@ -187,9 +193,14 @@ function SyncOn({ status, profiles, reminderHidden }: { status: Status<'on'>; pr
             <Icon name="check" size={20} stroke={2.4} />
           </span>
           <div className="set-row-text">
-            <span className="set-status-title">History is syncing</span>
+            <span className="set-status-title">{syncSpaces ? 'Spaces and history are syncing' : 'History is syncing'}</span>
             <small>{syncedThrough(status)}</small>
             <PlaceDetail location={location} />
+          </div>
+          <div className="set-control">
+            <button className="btn" onClick={() => dispatch({ type: 'syncNow' })}>
+              Sync Now
+            </button>
           </div>
         </div>
       </Card>
@@ -211,7 +222,15 @@ function SyncOn({ status, profiles, reminderHidden }: { status: Status<'on'>; pr
       )}
       {status.error && <p className="set-note warn">{status.error}</p>}
       {status.emptyPassword && <Exposure />}
-      <Group title="Profiles that sync">
+      <Group>
+        <ToggleRow
+          title="Spaces, pinned tabs and settings"
+          hint="Spaces, their pinned tabs and folders, favorites, and settings like the search engine and Traffic Control. Today tabs and canvases stay on each computer."
+          checked={syncSpaces}
+          onChange={(on) => patch({ syncSpaces: on })}
+        />
+      </Group>
+      <Group title="History of these profiles">
         {profiles.map((profile) => (
           <ToggleRow
             key={profile.id}

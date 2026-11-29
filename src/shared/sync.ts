@@ -15,7 +15,7 @@ export type SyncRecord =
 export type SyncRecordKind = SyncRecord['kind']
 
 /** Files in the folder besides history records. */
-type SyncFileKind = 'profiles'
+type SyncFileKind = 'profiles' | 'sidebar'
 
 /** Plain-language lines, shown as a bullet list. Lines repeated across kinds are shown once. */
 const EXPOSURE: Record<SyncRecordKind | SyncFileKind, string[]> = {
@@ -28,7 +28,12 @@ const EXPOSURE: Record<SyncRecordKind | SyncFileKind, string[]> = {
   title: ['Page titles'],
   delete: ['URLs deleted from history, and when they were deleted'],
   clear: ['When history was cleared'],
-  profiles: ['The names of synced profiles']
+  profiles: ['The names of synced profiles'],
+  sidebar: [
+    'Your spaces: names, emoji and colors',
+    'Pinned tabs and favorites: addresses, titles and icons, and folder names',
+    'Settings, including Traffic Control rules and the sites ad blocking is off for'
+  ]
 }
 
 /** What someone who can open the sync folder can read when the sync password is empty. */
@@ -62,8 +67,11 @@ export type HistorySyncStatus =
   | { state: 'setup'; location: SyncLocation; existing: boolean; searched?: boolean; error?: string }
   /** `cancellable`: waiting for the user to sign in in their browser. */
   | { state: 'working'; location: SyncLocation; message: string; cancellable?: boolean }
-  /** `peers`: with nearby sync, how many computers are connected right now. */
-  | { state: 'on'; location: SyncLocation; peers?: number; emptyPassword: boolean; lastSync?: number; error?: string }
+  /**
+   * `peers`: with nearby sync, how many computers are connected right now.
+   * `linking`: the first time spaces sync, this computer's and the synced spaces, waiting for the user to link them.
+   */
+  | { state: 'on'; location: SyncLocation; peers?: number; emptyPassword: boolean; lastSync?: number; error?: string; linking?: SpaceLinking }
   /** Sync is on but can't run until the password is typed again, or the cloud drive or server is signed in to again. */
   | { state: 'locked'; location: SyncLocation; reason: 'password-changed' | 'no-saved-key' | 'missing-folder' | 'signed-out'; error?: string }
 
@@ -76,4 +84,22 @@ export function locationName(location: SyncLocation): string {
   if (location.kind === 'server') return 'your server'
   if (location.kind === 'nearby') return 'your other computers'
   return isICloudDrive(location.path) ? 'iCloud Drive' : 'the sync folder'
+}
+
+/** A space as the first-sync screen shows it; `pinned` counts its pinned tabs. */
+export interface LinkableSpace {
+  id: string
+  name: string
+  emoji?: string
+  color: string
+  color2?: string
+  pinned: number
+  profile: string
+}
+
+/** `suggested`: this computer's space → the synced space with the same name. */
+export interface SpaceLinking {
+  here: LinkableSpace[]
+  synced: LinkableSpace[]
+  suggested: Record<string, string>
 }

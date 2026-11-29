@@ -1,9 +1,13 @@
 import type { Action } from '../../shared/actions'
 import { cleanLiveSource, liveFolderName } from '../../shared/live-folders'
-import { findFolder, findInPinned, spaceCanvases, spaceItems } from '../../shared/tree'
+import { findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceCanvases, spaceItems } from '../../shared/tree'
 import type { ID, LiveSource, Space } from '../../shared/types'
+import { nativeTheme } from 'electron'
 import type { Browser } from '../browser'
 import { newId, SPACE_COLORS } from '../core/store'
+import { applyView } from './window-state'
+import { applySidebar, deletedProfileKeys, type SidebarMap } from '../sync/sidebar-map'
+import { foldLinkedSpaces } from '../sync/space-link'
 
 /** Spaces and the folders in them. */
 export class Spaces {
@@ -45,6 +49,66 @@ export class Spaces {
     }
     this.browser.state.spaces.push(space)
     this.switchSpace(space.id)
+  }
+
+  /** Spaces sync merged edits from other computers (sync/sidebar.ts). */
+  takeSynced(map: SidebarMap, links: Record<ID, ID>): void {
+    const browser = this.browser
+    const state = browser.state
+    browser.captureCurrent()
+    const spacesBefore = [...state.spaces]
+    const itemsBefore = this.itemIds()
+    const profileBefore = new Map([...itemsBefore].map((id) => [id, profileOfItem(state, id)]))
+    const canvasProfileBefore = new Map(state.spaces.flatMap((space) => spaceCanvases(space).map((canvas) => [canvas.id, space.profileId] as const)))
+    applySidebar(state, map, process.platform === 'darwin', newId)
+    for (const space of state.spaces) {
+      for (const canvas of spaceCanvases(space)) {
+        const from = canvasProfileBefore.get(canvas.id)
+        if (from && from !== space.profileId) browser.canvases.moveFiles(canvas.id, from, space.profileId)
+      }
+    }
+    this.moveLinkedCanvasFiles(links)
+    foldLinkedSpaces(state, links)
+    this.keepWhatOnlyThisComputerHas(spacesBefore.filter((space) => !state.spaces.includes(space)))
+    const used = new Set(state.spaces.map((space) => space.profileId))
+    const deleted = deletedProfileKeys(map)
+    const gone = state.profiles.filter((profile) => !used.has(profile.id) && deleted.has(profile.syncKey!))
+    for (const profile of gone) void browser.profiles.remove(profile.id)
+    state.profiles = state.profiles.filter((profile) => !gone.includes(profile))
+    const itemsNow = this.itemIds()
+    // A page keeps its profile's session: one whose space moved to another profile reopens there.
+    for (const id of itemsBefore) if (!itemsNow.has(id) || profileOfItem(state, id) !== profileBefore.get(id)) browser.dropLive(id)
+    browser.tabs.mru = browser.tabs.mru.filter((id) => itemsNow.has(id))
+    if (browser.cur) applyView(state, browser.cur.view)
+    browser.adblock.sync(state.settings)
+    nativeTheme.themeSource = state.settings.theme
+    browser.relayout()
+  }
+
+  /** A canvas's files live in its profile's folder, and a linked space can take the synced space's profile. */
+  private moveLinkedCanvasFiles(links: Record<ID, ID>): void {
+    const spaceWithId = (id: ID) => this.browser.state.spaces.find((space) => space.id === id)
+    for (const [hereId, syncedId] of Object.entries(links)) {
+      const here = spaceWithId(hereId)
+      const target = spaceWithId(syncedId)
+      if (here && target) for (const canvas of spaceCanvases(here)) this.browser.canvases.moveFiles(canvas.id, here.profileId, target.profileId)
+    }
+  }
+
+  /** Canvases and Today tabs never sync, so a space deleted on another computer hands them to the current space. */
+  private keepWhatOnlyThisComputerHas(removed: Space[]): void {
+    const state = this.browser.state
+    const keeper = state.spaces.find((space) => space.id === state.activeSpaceId) ?? state.spaces[0]
+    for (const space of removed) {
+      const canvases = spaceCanvases(space).filter((canvas) => !findCanvas(state, canvas.id))
+      for (const canvas of canvases) this.browser.canvases.moveFiles(canvas.id, space.profileId, keeper.profileId)
+      keeper.pinned.push(...canvases)
+      keeper.today.unshift(...space.today.filter((tab) => !findItem(state, tab.id)))
+    }
+  }
+
+  private itemIds(): Set<ID> {
+    return new Set(this.browser.state.spaces.flatMap((space) => spaceItems(this.browser.state, space).map((item) => item.id)))
   }
 
   deleteSpace(id: ID): void {

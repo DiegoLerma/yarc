@@ -404,6 +404,10 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
       return (browser.main ?? browser).historySync?.changePassword(action.password)
     case 'syncProfile':
       return (browser.main ?? browser).historySync?.setProfileSync(action.id, action.on)
+    case 'syncLinkSpaces':
+      return (browser.main ?? browser).historySync?.linkSpaces(action.links)
+    case 'syncNow':
+      return (browser.main ?? browser).historySync?.syncNow()
     case 'syncCancel':
       return (browser.main ?? browser).historySync?.cancelSetup()
     case 'syncOff':
@@ -494,6 +498,7 @@ function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settin
   browser.adblock.sync(browser.state.settings)
   if (patch.theme) nativeTheme.themeSource = patch.theme
   if (patch.autoUpdate !== undefined) browser.updater.sync()
+  if (patch.syncSpaces !== undefined) browser.historySync?.spacesSwitched()
   if (patch.sidebarRight !== undefined) for (const other of browser.wins) if (other !== browser.cur) browser.inWin(other, () => browser.layout())
   browser.relayout()
 }

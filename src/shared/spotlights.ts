@@ -17,6 +17,14 @@ export interface Spotlight {
 /** Newest first. */
 export const SPOTLIGHTS: Spotlight[] = [
   {
+    id: 'spaces-sync',
+    title: 'Your spaces follow you',
+    text:
+      'Spaces, their pinned tabs and folders, favorites and settings now sync between your computers, sealed with your sync password like your history. ' +
+      'The first time, YARC asks which spaces on each computer are the same and puts them together. Today tabs and canvases stay on each computer.',
+    actions: [{ label: 'Set Up Sync', command: 'historySync' }]
+  },
+  {
     id: 'history-sync',
     title: 'Your history syncs, and stays yours',
     text:

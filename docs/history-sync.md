@@ -22,6 +22,7 @@ becomes one; otherwise YARC uses (or creates) `YARC Sync` inside it.
 sync.json                                 plain JSON: format, random folder ID, scrypt salt and parameters,
                                           a check value, and the keyring (sealed)
 profiles/<device>                         sealed: the profiles that device syncs (sync key + name)
+sidebar/<device>                          sealed, gzipped: that device's entries for spaces, pinned tabs and settings
 history/<profile key>/<device>/<chunk>    sealed, gzipped runs of history records
 ```
 
@@ -117,10 +118,54 @@ one without a match gets a new key and starts its own synced history. The key is
 Settings → Sync; off stops its sync and forgets its bookkeeping, and on picks up where it was.
 
 **What's not synced:** incognito windows (they are a separate `Browser` whose `Profiles` never
-reach the sync code; `History(undefined)` lives in memory), and anything but history.
+reach the sync code; `History(undefined)` lives in memory), Today tabs, canvases, extensions and
+site permissions.
+
+## Spaces, pinned tabs and settings
+
+On by default while sync is on; a switch in Settings → Sync turns it off (`Settings.syncSpaces`).
+Code: `src/main/sync/sidebar-map.ts` (the merge, pure), `space-link.ts` (the first sync),
+`sidebar.ts` (files and timing); tests: `test/unit/sidebar-sync.test.ts`, `test/e2e/spaces-sync.spec.ts`.
+
+**Model:** the sidebar is flattened into keys, each a last-writer-wins value with a time and the
+device that wrote it (`null` = deleted, kept as a tombstone):
+
+| Key | Value |
+| --- | --- |
+| `profile/<sync key>` | the profile's name |
+| `space/<id>` | name, emoji, colors, appearance, its profile's sync key |
+| `spaces` | the order of the spaces |
+| `node/<id>` | a pinned tab (address, renamed title) or folder (name, live source), and its parent: a space or folder |
+| `children/<space or folder>` | the order of what's in it |
+| `favorite/<id>`, `favorites/<sync key>` | a profile's favorites, and their order |
+| `look/<id>` | a tab's page title and icon, sent once, not each time they change |
+| `setting/<name>` | search engine, archive time, Little Window and Peek, theme, ad blocking and its allowlist, floating videos, Traffic Control rules; `setting/shortcuts/mac` and `/other` keep shortcuts per kind of computer (Cmd vs Ctrl) |
+
+**A pass:** compare what the sidebar says now with the map it was last made from
+(`<userData>/Sync/sidebar.json`); every value that changed gets a new entry stamped with this
+device and a time later than anything merged so far (the clock rule of history, above). Then merge
+every device's `sidebar/<device>` file, newest entry per key, and if anything changed, rebuild the
+sidebar from the merged map, keeping the objects of tabs that stay so their open pages stay open.
+Each device's file holds only the winning entries it wrote, so it shrinks when others' edits win.
+
+- A move is the node's new parent. Two computers adding to the same folder at once: one order
+  wins, and what it lacks but belongs there goes after it, so neither addition is lost.
+- Anything the map has never heard of (new here, a canvas, a Today tab) keeps its place.
+- A node whose parent was deleted on another computer meanwhile is dropped.
+- A space's profile is its sync key: a space from another computer with a key this one doesn't
+  have brings a new profile. A profile is only deleted here when another computer deleted it.
+
+**The first sync** (`space-link.ts`): a computer with only the space a new install starts with
+takes the synced spaces as they are. One with spaces of its own, joining a sync that has spaces it
+doesn't, shows *Link your spaces*: the user picks, per space here, the synced space it is (same
+name preselected) or keeps it separate. A linked space takes the synced space's place, name and
+colors; its pinned tabs and folders go into it, without the ones it already has (same address,
+same folder name), and its profile takes the synced profile's key if no other profile here has it
+(that profile's history then starts over under the new key). Settings come from the sync.
 
 ## When things happen
 
+- When *Sync Now* in Settings → Sync is clicked.
 - At launch, with the saved key; when the folder changes (`fs.watch`, recursive; our own writes
   are ignored); when a YARC window gains focus (at most every 30 s); every 5 minutes as a
   fallback for missed watch events.

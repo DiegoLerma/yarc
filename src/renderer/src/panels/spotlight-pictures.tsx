@@ -317,7 +317,43 @@ function HistorySyncSmall() {
   )
 }
 
+function SyncedSidebar({ arriving }: { arriving?: boolean }) {
+  return (
+    <div className={arriving ? 'ss-sidebar arriving' : 'ss-sidebar'}>
+      <div className="ss-favorites">
+        <i />
+        <i />
+        <i />
+        <i />
+      </div>
+      <b />
+      <b />
+      <b className="ss-new" />
+      <div className="ss-spaces">
+        <i />
+        <i />
+        <i />
+      </div>
+    </div>
+  )
+}
+
+function SpacesSync() {
+  return (
+    <div className="ss-scene">
+      <SyncedSidebar />
+      <span className="ss-link">
+        <b>
+          <Icon name="lock" size={17} stroke={2.2} />
+        </b>
+      </span>
+      <SyncedSidebar arriving />
+    </div>
+  )
+}
+
 const PICTURES: Record<string, () => ReactNode> = {
+  'spaces-sync': SpacesSync,
   'history-sync': HistorySync,
   'history-sync-turn-it-on': HistorySyncTurnItOn,
   'history-sync-places': HistorySyncPlaces,

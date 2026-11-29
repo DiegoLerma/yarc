@@ -111,3 +111,29 @@ export function stripKind(item: TabItem): TabItem {
 export function tabTitle(item: TabItem, pageTitle?: string): string {
   return item.savedTitle || pageTitle || item.title
 }
+
+export const savedUrl = (item: TabItem | PinnedNode): string => ('savedUrl' in item && item.savedUrl) || ('url' in item ? item.url : '')
+
+export function sameName(name: string, other: string): boolean {
+  return name.trim().localeCompare(other.trim(), undefined, { sensitivity: 'accent' }) === 0
+}
+
+/** Adds `from` to `into`, leaving out the tabs it already has (same address) and merging folders of the same name. Returns the ids left out. */
+export function mergePinned(into: PinnedNode[], from: PinnedNode[]): ID[] {
+  const urls = new Set(into.flatMap((node) => (node.kind === 'tab' ? [savedUrl(node)] : [])))
+  const dropped: ID[] = []
+  for (const node of from) {
+    if (node.kind === 'tab') {
+      if (urls.has(savedUrl(node))) dropped.push(node.id)
+      else {
+        urls.add(savedUrl(node))
+        into.push(node)
+      }
+      continue
+    }
+    const twin = node.kind === 'folder' && !node.live ? into.find((other) => other.kind === 'folder' && !other.live && sameName(other.name, node.name)) : undefined
+    if (twin?.kind === 'folder' && node.kind === 'folder') dropped.push(...mergePinned(twin.children, node.children))
+    else into.push(node)
+  }
+  return dropped
+}

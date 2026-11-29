@@ -11,6 +11,22 @@ test('starts with a default space and the sidebar', async () => {
   await expect(ui.locator('.space-name')).toContainText('Personal')
 })
 
+test('a bookmarks file with only a restyled first space gives the new install\'s space that look', async () => {
+  const file = join(userData, 'personal-look.html')
+  writeFileSync(file, `<DL><p><DT><H3 YARC_SPACE="" YARC_EMOJI="📚" YARC_COLOR="#e8590c">📚 Personal</H3><DL><p></DL><p></DL><p>`)
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const toast = browser.toast.bind(browser)
+    browser.toast = (text: string) => {
+      ;(globalThis as any).lastToast = text
+      toast(text)
+    }
+  })
+  await dispatch({ type: 'import', source: 'bookmarks', path: file })
+  await expect.poll(async () => (await state()).spaces.find((one) => one.name === 'Personal')).toMatchObject({ emoji: '📚', color: '#e8590c' })
+  expect(await app.evaluate(() => (globalThis as any).lastToast), 'the change is saved and reported, not “Nothing new”').toBe('Restored the look of 1 space')
+})
+
 test("clicking the current space's icon opens its menu", async () => {
   const ui = await pageWithUrl('index.html')
   await captureNextMenu('poppedMenu')
@@ -119,3 +135,41 @@ test('spaces with their own profile do not share storage', async () => {
   await dispatch({ type: 'switchSpace', id: firstSpace })
   expect((await state()).activeSpaceId).toBe(firstSpace)
 })
+
+test('a bookmarks file brings back the spaces YARC exported, and another browser’s file lands as one folder, once', async () => {
+  const file = join(userData, 'bookmarks.html')
+  writeFileSync(
+    file,
+    `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+    <DT><H3 YARC_SPACE="" YARC_EMOJI="📚" YARC_COLOR="#e8590c">📚 Reading</H3>
+    <DL><p>
+        <DT><A HREF="${base}/long-read">Long read</A>
+    </DL><p>
+</DL><p>`
+  )
+  await dispatch({ type: 'import', source: 'bookmarks', path: file })
+  await expect.poll(async () => (await state()).spaces.find((one) => one.name === 'Reading')).toMatchObject({ emoji: '📚', color: '#e8590c', pinned: [{ savedUrl: `${base}/long-read` }] })
+
+  writeFileSync(file, `<DL><p><DT><H3>Toolbar</H3><DL><p><DT><A HREF="${base}/from-firefox">Firefox</A></DL><p></DL><p>`)
+  const pinnedFolders = async () => (await space()).pinned.filter((node) => node.kind === 'folder' && node.name === 'Bookmarks from bookmarks')
+  await dispatch({ type: 'import', source: 'bookmarks', path: file })
+  await dispatch({ type: 'import', source: 'bookmarks', path: file })
+  await expect.poll(async () => (await pinnedFolders()).length).toBe(1)
+  expect(JSON.stringify(await pinnedFolders())).toContain(`${base}/from-firefox`)
+})
+
+test('two exported spaces with the same name come back as two spaces', async () => {
+  const file = join(userData, 'two-spaces.html')
+  const exported = (color: string, url: string) =>
+    `<DT><H3 YARC_SPACE="" YARC_COLOR="${color}">Twins</H3><DL><p><DT><A HREF="${base}/${url}">${url}</A></DL><p>`
+  writeFileSync(file, `<DL><p>${exported('#3fa7d6', 'twin-one')}${exported('#e0607e', 'twin-two')}</DL><p>`)
+  await dispatch({ type: 'import', source: 'bookmarks', path: file })
+  await expect.poll(async () => (await state()).spaces.filter((one) => one.name === 'Twins').map((one) => one.color)).toEqual(['#3fa7d6', '#e0607e'])
+
+  const personalBefore = (await state()).spaces.filter((one) => one.name === 'Personal').length
+  writeFileSync(file, `<DL><p>${exported('#3fa7d6', 'personal-one').replace('Twins', 'Personal')}${exported('#e0607e', 'personal-two').replace('Twins', 'Personal')}</DL><p>`)
+  await dispatch({ type: 'import', source: 'bookmarks', path: file })
+  await expect.poll(async () => (await state()).spaces.filter((one) => one.name === 'Personal').length, 'one merges into the existing space, the other is its own').toBe(personalBefore + 1)
+})
+

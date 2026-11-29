@@ -28,11 +28,11 @@ test('bookmarksHtml writes a folder per space with its pinned tabs and folders, 
   ]
   const html = bookmarksHtml({ profiles, spaces })
   assert.match(html, /^<!DOCTYPE NETSCAPE-Bookmark-file-1>/)
-  assert.ok(html.includes('<DT><H3>Favorites</H3>\n    <DL><p>\n        <DT><A HREF="https://mail.example/">Mail</A>\n    </DL><p>'))
-  assert.ok(html.includes('<DT><H3>💼 Work</H3>'))
+  assert.ok(html.includes('<DT><H3 YARC_FAVORITES="">Favorites</H3>\n    <DL><p>\n        <DT><A HREF="https://mail.example/">Mail</A>\n    </DL><p>'))
+  assert.ok(html.includes('<DT><H3 YARC_SPACE="" YARC_EMOJI="💼" YARC_COLOR="#000000">💼 Work</H3>'))
   assert.ok(html.includes('<A HREF="https://docs.example/?a=1&amp;b=2">Docs &lt;home&gt;</A>'))
   assert.ok(html.includes('        <DT><H3>Reading</H3>\n        <DL><p>\n            <DT><A HREF="https://news.example/">News &quot;daily&quot;</A>'))
-  assert.ok(html.includes('<DT><H3>Empty</H3>\n    <DL><p>\n    </DL><p>'))
+  assert.ok(html.includes('<DT><H3 YARC_SPACE="" YARC_COLOR="#000000">Empty</H3>\n    <DL><p>\n    </DL><p>'))
   assert.ok(!html.includes('Board') && !html.includes('today.example') && !html.includes('now.example'))
   assert.ok(html.trimEnd().endsWith('</DL><p>'))
 })
@@ -43,6 +43,6 @@ test('bookmarksHtml names favorites by profile when there are several, and skips
     { id: 'b', name: 'Work', favorites: [] }
   ]
   const html = bookmarksHtml({ profiles, spaces: [] })
-  assert.ok(html.includes('<H3>Favorites (Home)</H3>'))
+  assert.ok(html.includes('<H3 YARC_FAVORITES="Home">Favorites (Home)</H3>'))
   assert.ok(!html.includes('Favorites (Work)'))
 })

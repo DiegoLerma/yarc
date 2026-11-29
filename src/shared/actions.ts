@@ -81,7 +81,7 @@ export type Action =
   | { type: 'archiveRestore'; id: ID }
   | { type: 'archiveClear' }
   /** `keepOverlay`: from the welcome screen, which stays open for its other steps. */
-  | { type: 'import'; source: 'arc' | 'zen' | 'chrome'; path?: string; keepOverlay?: boolean }
+  | { type: 'import'; source: 'arc' | 'zen' | 'chrome' | 'bookmarks'; path?: string; keepOverlay?: boolean }
   | { type: 'exportBookmarks' }
   | { type: 'importChoices'; ids: string[] }
   | { type: 'command'; id: string; keepOverlay?: boolean }
@@ -100,6 +100,9 @@ export type Action =
   | { type: 'syncChangePassword'; password: string }
   | { type: 'syncCancel' }
   | { type: 'syncProfile'; id: ID; on: boolean }
+  /** This computer's space → the synced space it is; spaces left out are added as they are. */
+  | { type: 'syncLinkSpaces'; links: Record<ID, ID> }
+  | { type: 'syncNow' }
   | { type: 'syncOff' }
   | { type: 'itemMenu'; id: ID }
   | { type: 'folderMenu'; id: ID }

@@ -364,7 +364,7 @@ export class NearbySync {
       if (owner === this.options.deviceId) continue
       if (path === HEADER_FILE) {
         if (header && acceptHeader(header, ours)) wanted.push(path)
-      } else if (path.startsWith('profiles/')) {
+      } else if (path.startsWith('profiles/') || path.startsWith('sidebar/')) {
         if (!local.has(path) || owner === peer.device) wanted.push(path)
       } else if (!local.has(path)) {
         wanted.push(path)

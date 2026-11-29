@@ -166,6 +166,11 @@ export class Browser implements TabHost {
       },
       history: (id) => this.profiles.history(id),
       settings: this.store.state.settings,
+      get state() {
+        return store.state
+      },
+      mac: process.platform === 'darwin',
+      applySidebar: (map, links) => this.spaces.takeSynced(map, links),
       saveState: () => this.store.save(),
       emitSoon: () => this.emitSoon(),
       window: () => (this.window?.win.isDestroyed() === false ? this.window.win : undefined)
@@ -605,6 +610,7 @@ export class Browser implements TabHost {
   changed(): void {
     this.store.save()
     this.emitSoon()
+    this.historySync?.sidebarChanged()
   }
 
   setExtensionPin(profileId: ID, extensionId: string, pinned: boolean): void {

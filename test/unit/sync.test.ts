@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
@@ -13,7 +13,8 @@ import {
   sealWith,
   type Keyring
 } from '../../src/main/sync/crypto.ts'
-import { HEADER_FILE, newSyncId, readHeader, SyncEngine, writeHeader } from '../../src/main/sync/engine.ts'
+import { HEADER_FILE, newSyncId, readHeader, SyncEngine, writeAtomic, writeHeader } from '../../src/main/sync/engine.ts'
+import { gzipSync } from 'node:zlib'
 import { chunkContext, encodeChunk } from '../../src/main/sync/log.ts'
 import { locationName, syncExposure, type SyncRecord } from '../../src/shared/sync.ts'
 
@@ -101,7 +102,10 @@ describe('the sync password', () => {
       'Which device visited it (as a random device ID, not the device’s name)',
       'URLs deleted from history, and when they were deleted',
       'When history was cleared',
-      'The names of synced profiles'
+      'The names of synced profiles',
+      'Your spaces: names, emoji and colors',
+      'Pinned tabs and favorites: addresses, titles and icons, and folder names',
+      'Settings, including Traffic Control rules and the sites ad blocking is off for'
     ])
   })
 
@@ -349,6 +353,7 @@ describe('what lands in the folder', () => {
     const secrets = ['secret-site.example', 'Top Secret Page Title', 'Work Profile Name']
     mac.history.visit('https://secret-site.example/path?q=private', 'Top Secret Page Title')
     mac.engine.writeProfiles([{ key: PROFILE, name: 'Work Profile Name' }])
+    mac.engine.writeSidebar({ [`node/${newSyncId()}`]: { time: 1, device: mac.engine.deviceId, value: { kind: 'tab', url: 'https://secret-site.example/', title: 'Top Secret Page Title' } } })
     await mac.sync()
     pc.history.deleteUrl('https://secret-site.example/path?q=private')
     pc.history.clear()
@@ -364,5 +369,43 @@ describe('what lands in the folder', () => {
       if (file === HEADER_FILE) continue
       for (const part of file.split(/[\\/]/).slice(1)) assert.match(part, /^[0-9a-f]{32}$/, file)
     }
+  })
+})
+
+describe('spaces and pinned tabs', () => {
+  test('every computer reads the others’ entries, and its own after starting over', async () => {
+    const { root, keyring, mac, pc } = await twoComputers()
+    const entry = { time: 5, device: mac.engine.deviceId, value: { name: 'Work' } }
+    mac.engine.writeSidebar({ 'space/work': entry })
+    assert.deepEqual(await pc.engine.readSidebars(), { entries: { 'space/work': entry }, complete: true })
+    const macAgain = new SyncEngine({ root, deviceId: mac.engine.deviceId, keyring })
+    assert.deepEqual(await macAgain.readSidebars(), { entries: { 'space/work': entry }, complete: true })
+  })
+
+  test('a file moved to another computer’s name is ignored', async () => {
+    const { root, mac, pc } = await twoComputers()
+    mac.engine.writeSidebar({ spaces: { time: 1, device: mac.engine.deviceId, value: ['work'] } })
+    renameSync(join(root, 'sidebar', mac.engine.deviceId), join(root, 'sidebar', pc.engine.deviceId))
+    assert.deepEqual(await mac.engine.readSidebars(), { entries: {}, complete: false })
+  })
+
+  test('a file whose entries aren’t entries is skipped, and the others still merge', async () => {
+    const { root, keyring, mac, pc } = await twoComputers()
+    const entry = { time: 1, device: mac.engine.deviceId, value: ['work'] }
+    mac.engine.writeSidebar({ spaces: entry })
+    writeAtomic(join(root, 'sidebar', pc.engine.deviceId), sealWith(keyring, gzipSync(Buffer.from('{"version":1,"entries":null}')), `sidebar/${pc.engine.deviceId}`))
+    assert.deepEqual(await mac.engine.readSidebars(), { entries: { spaces: entry }, complete: false })
+  })
+
+  test('a pinned tab or folder missing its fields is skipped', async () => {
+    const { mac, pc } = await twoComputers()
+    pc.engine.writeSidebar({ 'node/x': { time: 2, device: pc.engine.deviceId, value: { parent: 'work' } } })
+    assert.deepEqual(await mac.engine.readSidebars(), { entries: {}, complete: false })
+  })
+
+  test('a file with a value of the wrong shape for its key is skipped too', async () => {
+    const { mac, pc } = await twoComputers()
+    pc.engine.writeSidebar({ 'children/folder': { time: 1, device: pc.engine.deviceId, value: 5 } })
+    assert.deepEqual(await mac.engine.readSidebars(), { entries: {}, complete: false })
   })
 })
