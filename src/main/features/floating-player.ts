@@ -149,7 +149,8 @@ export class FloatingPlayer {
     if (mac) options.type = 'panel'
     const win = new BaseWindow(options)
     this.win = win
-    win.setAlwaysOnTop(true, 'floating')
+    // On Windows Electron puts 'floating' just under the taskbar, which isn't topmost while a full-screen app runs, so the player fell behind YARC.
+    win.setAlwaysOnTop(true, mac ? 'floating' : 'pop-up-menu')
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
 
     const controls = uiView('float')
