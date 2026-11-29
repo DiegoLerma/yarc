@@ -11,7 +11,7 @@ YARC is built on [Electron](https://www.electronjs.org/): Chromium plus Node.js,
 
 ## What it costs
 
-- **No Netflix, Disney+ or Spotify web.** Stock Electron has no Widevine module, and adding one needs a licence from Google and a different Electron build.
+- **No Netflix, Disney+ or Spotify web.** Stock Electron has no Widevine module, and adding one needs a licence from Google and a different Electron build. The only one available, castlabs' Electron for Content Security, trails Electron's releases, Chrome security fixes included, so YARC doesn't use it: shipping security fixes the day after Electron does matters more.
 - **Some extension APIs are YARC's own work.** Electron's `declarativeNetRequest` ignores the rule lists extensions ship, so YARC implements its own to let Manifest V3 blockers like uBlock Origin Lite block. Manifest V2 extensions aren't supported.
 - **No Chrome Sync.** Google only lets Chrome use it, so YARC imports from Chrome instead.
 - **New Chromium features arrive a little later.** Electron takes a new Chromium major every 8 weeks; on 2026-11-21 Electron 45 ran Chromium 156 while Chrome was on 158. Security fixes don't wait for that.
