@@ -7,8 +7,9 @@ import type { RemoteStore } from './remote.ts'
 
 /** Public by design: every installed copy carries them (docs/history-sync.md). A drive whose ID is empty isn't offered. */
 const GOOGLE_CLIENT_ID = ''
-/** Google calls it a secret but says an installed app's isn't one (it ships inside the app); its token endpoint still asks for it. */
-const GOOGLE_CLIENT_SECRET = ''
+/** Google says an installed app's secret isn't one (it ships inside the app), but GitHub's secret scanning flags it in git, so release builds get it from CI. */
+declare const __GOOGLE_CLIENT_SECRET__: string
+const GOOGLE_CLIENT_SECRET = __GOOGLE_CLIENT_SECRET__
 const MICROSOFT_CLIENT_ID = ''
 const DROPBOX_APP_KEY = ''
 
@@ -39,7 +40,8 @@ const APPS: Record<CloudDrive, OAuthApp> = {
 }
 
 export function availableDrives(): CloudDrive[] {
-  return (Object.keys(APPS) as CloudDrive[]).filter((drive) => APPS[drive].clientId)
+  // Google's token endpoint refuses a sign-in without the secret, which builds outside release CI lack.
+  return (Object.keys(APPS) as CloudDrive[]).filter((drive) => APPS[drive].clientId && APPS[drive].clientSecret !== '')
 }
 
 export function driveApp(drive: CloudDrive): OAuthApp {

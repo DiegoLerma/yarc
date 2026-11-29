@@ -210,7 +210,10 @@ jobs:
         run: if [ -n "$CHANGELOG" ]; then printf '%s' "$CHANGELOG" > build/changelog.json; fi
       - run: pnpm typecheck
       - run: pnpm test
+      # Baked into the app for Google Drive sync; a pull request's dry run builds without it.
       - run: pnpm build
+        env:
+          GOOGLE_CLIENT_SECRET: ${{ github.event_name != 'pull_request' && secrets.GOOGLE_CLIENT_SECRET || '' }}
       # One self-signed certificate for every release, so macOS keeps camera and microphone
       # permissions across updates (scripts/mac-sign.mjs, docs/electron-notes.md section 9).
       # Not for a pull request: its code mustn't run with the signing secrets. It signs ad-hoc.

@@ -228,7 +228,10 @@ public by design (every installed copy carries them). Each registration uses the
 - **Google Drive:** in Google Cloud Console, create a project, enable the Google Drive API,
   configure the OAuth consent screen (external; scopes `openid`, `email`, `.../auth/drive.appdata`,
   all non-sensitive, so no security review), and create an OAuth client of type *Desktop app*. Put
-  its client ID and client secret in `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. Publish the
+  its client ID in `GOOGLE_CLIENT_ID`, and its client secret in the repository's Actions secret
+  `GOOGLE_CLIENT_SECRET`, not in git: Google says an installed app's secret isn't one, but GitHub's
+  secret scanning flags it. Release builds bake it in (`electron.vite.config.ts`); other builds
+  don't offer Google Drive unless `GOOGLE_CLIENT_SECRET` is set when building. Publish the
   consent screen; while it's in testing, only listed test users can sign in and refresh tokens
   expire after 7 days.
 - **OneDrive:** in the Microsoft Entra admin center, register an app for *accounts in any

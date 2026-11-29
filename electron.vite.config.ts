@@ -9,7 +9,8 @@ const changelog = existsSync(changelogFile) ? JSON.parse(readFileSync(changelogF
 
 export default defineConfig({
   main: {
-    define: { __CHANGELOG__: JSON.stringify(changelog) },
+    // The Google secret comes from release CI's environment, not git (docs/history-sync.md).
+    define: { __CHANGELOG__: JSON.stringify(changelog), __GOOGLE_CLIENT_SECRET__: JSON.stringify(process.env.GOOGLE_CLIENT_SECRET ?? '') },
     build: {
       // Bundled so only the code we use ships; the rest stay in node_modules.
       externalizeDeps: { exclude: ['tldts-experimental', '@ghostery/adblocker-electron'] },
