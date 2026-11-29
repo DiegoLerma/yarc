@@ -6,12 +6,12 @@ import { OneDriveStore } from './onedrive.ts'
 import type { RemoteStore } from './remote.ts'
 
 /** Public by design: every installed copy carries them (docs/history-sync.md). A drive whose ID is empty isn't offered. */
-const GOOGLE_CLIENT_ID = ''
+const GOOGLE_CLIENT_ID = '1020503174158-k76ai0a0qmgkk2f3d2dgosofv8055q2u.apps.googleusercontent.com'
 /** Google says an installed app's secret isn't one (it ships inside the app), but GitHub's secret scanning flags it in git, so release builds get it from CI. */
 declare const __GOOGLE_CLIENT_SECRET__: string
 const GOOGLE_CLIENT_SECRET = __GOOGLE_CLIENT_SECRET__
-const MICROSOFT_CLIENT_ID = ''
-const DROPBOX_APP_KEY = ''
+const MICROSOFT_CLIENT_ID = '14eb0929-c469-40f2-91fc-a023ed4ab6c4'
+const DROPBOX_APP_KEY = 'i463ztaxxlf9xst'
 
 const APPS: Record<CloudDrive, OAuthApp> = {
   'google-drive': {

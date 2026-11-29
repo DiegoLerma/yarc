@@ -1,4 +1,4 @@
-import { app, dialog, shell, type BrowserWindow } from 'electron'
+import { app, dialog, type BrowserWindow } from 'electron'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { locationName, type CloudDrive, type HistorySyncStatus, type SyncLocation } from '../../shared/sync'
@@ -9,7 +9,7 @@ import { changePassword, createHeader, openKeyring, SyncCryptoError, unlockHeade
 import { HEADER_FILE, newSyncId, readHeader, removeSyncFiles, SyncEngine, writeHeader, type SyncedProfileInfo } from './engine'
 import { cloudFolderGuess, icloudFolder, syncRoot } from './locations'
 import { derivePairingKey, NearbySync } from './nearby'
-import { OAuthSession, signIn } from './oauth'
+import { OAuthSession, signIn, type SignedIn } from './oauth'
 import { RemoteMirror, SignedOutError, type RemoteStore } from './remote'
 import { deviceId, forgetKey, loadKey, saveKey } from './saved-key'
 import { SyncSchedule } from './schedule'
@@ -27,6 +27,8 @@ export interface SyncHost {
   saveState(): void
   emitSoon(): void
   window(): BrowserWindow | undefined
+  /** Opens a drive's sign-in page in a tab; the returned function closes it. */
+  openSignIn(url: string): () => void
 }
 
 const NEARBY_SEARCH = 20_000
@@ -127,7 +129,7 @@ export class HistorySync {
     const location: RemoteLocation = { kind: 'cloud', drive }
     this.location = location
     return this.whileSigningIn(location, async (signal) => {
-      const signedIn = await signIn(driveApp(drive), (url) => void shell.openExternal(url), signal)
+      const signedIn = await this.signInInTab(drive, signal)
       this.credential = signedIn.refreshToken
       const store = this.remoteStore(location)
       location.account = signedIn.email ?? (await store.email?.())
@@ -139,7 +141,7 @@ export class HistorySync {
     const location = this.location
     if (location?.kind !== 'cloud' || this.status.state !== 'locked') return Promise.resolve()
     return this.whileSigningIn(location, async (signal) => {
-      const signedIn = await signIn(driveApp(location.drive), (url) => void shell.openExternal(url), signal)
+      const signedIn = await this.signInInTab(location.drive, signal)
       this.saveCredential(signedIn.refreshToken)
       await this.restore()
     }).then(() => this.passSoon())
@@ -176,11 +178,20 @@ export class HistorySync {
     this.setStatus({ state: 'setup', location: this.location, existing: existsSync(join(path, HEADER_FILE)) })
   }
 
+  private async signInInTab(drive: CloudDrive, signal: AbortSignal): Promise<SignedIn> {
+    let closeTab = () => {}
+    try {
+      return await signIn(driveApp(drive), (url) => (closeTab = this.host.openSignIn(url)), signal)
+    } finally {
+      closeTab()
+    }
+  }
+
   private whileSigningIn(location: RemoteLocation, task: (signal: AbortSignal) => Promise<void>): Promise<void> {
     const before = this.status
     const signing = new AbortController()
     this.signingIn = signing
-    this.setStatus({ state: 'working', location, message: `Sign in to ${locationName(location)} in your browser…`, cancellable: true })
+    this.setStatus({ state: 'working', location, message: `Sign in to ${locationName(location)} in the new tab…`, cancellable: true })
     return this.serial(async () => {
       try {
         await task(signing.signal)

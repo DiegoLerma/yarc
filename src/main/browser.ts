@@ -173,7 +173,17 @@ export class Browser implements TabHost {
       applySidebar: (map, links) => this.spaces.takeSynced(map, links),
       saveState: () => this.store.save(),
       emitSoon: () => this.emitSoon(),
-      window: () => (this.window?.win.isDestroyed() === false ? this.window.win : undefined)
+      window: () => (this.window?.win.isDestroyed() === false ? this.window.win : undefined),
+      openSignIn: (url) => {
+        this.ensureWindow()
+        this.setOverlay({ kind: 'none' }, false)
+        const tab = this.tabs.newTab(url)
+        this.focusWindow()
+        return () => {
+          this.tabs.close(tab.id)
+          this.setOverlay({ kind: 'settings', section: 'sync' })
+        }
+      }
     })
     this.adblock.sync(this.state.settings)
     void this.adblock.load()

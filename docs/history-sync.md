@@ -209,9 +209,11 @@ uploaded at the next launch.
 | Dropbox | `Apps/YARC` in the user's Dropbox (app folder app) | `files.metadata.read`, `files.content.read`, `files.content.write`, `account_info.read` |
 | Your own server | `YARC Sync` inside the WebDAV folder the user names | its user name and password (HTTP Basic); `http://` only on the local network |
 
-- **Signing in** (`oauth.ts`) is the installed-app flow (RFC 8252): the sign-in page opens in the
-  user's own browser, which returns to `http://localhost:47392/callback` (YARC listens there for
-  up to 10 minutes, on IPv4 and IPv6), with PKCE and a random state. The refresh token, or the
+- **Signing in** (`oauth.ts`) is the installed-app flow (RFC 8252). YARC is itself a browser, so
+  the sign-in page opens in a tab of the current space (with the accounts already signed in
+  there), Settings closes to a *Signing in…* pill in the sidebar, and the tab closes and Settings
+  comes back when the provider returns to `http://localhost:47392/callback` (YARC listens there
+  for up to 10 minutes, on IPv4 and IPv6), with PKCE and a random state. The refresh token, or the
   server's password, is saved with the sync key in `Sync/key.json` (the same protection, see
   below); access tokens live in memory only. A revoked sign-in or a refused password locks sync
   until the user signs in again.
@@ -238,10 +240,11 @@ public by design (every installed copy carries them). Each registration uses the
   in and refresh tokens expire after 7 days.
 - **OneDrive:** in the Microsoft Entra admin center, register an app for *accounts in any
   organizational directory and personal Microsoft accounts*, add the platform *Mobile and desktop
-  applications* with redirect URI `http://localhost`, turn on *Allow public client flows*, and
-  add the delegated Graph permissions `Files.ReadWrite.AppFolder`, `offline_access`, `openid`,
-  `email`. Put the application (client) ID in `MICROSOFT_CLIENT_ID`. The app's display name names
-  the folder (`Apps/<name>`), so call it YARC.
+  applications* with redirect URI `http://localhost:47392/callback` (Microsoft ignores a localhost
+  port but not the path), turn on *Allow public client flows*, and add the delegated Graph
+  permissions `Files.ReadWrite.AppFolder`, `offline_access`, `openid`, `email`. Put the
+  application (client) ID in `MICROSOFT_CLIENT_ID`. The app's display name names the folder
+  (`Apps/<name>`), so call it YARC.
 - **Dropbox:** in the Dropbox App Console, create a *Scoped access* app with *App folder* access
   named YARC, tick the four permissions in the table above, add the redirect URI
   `http://localhost:47392/callback`, and allow PKCE (no secret). Put the app key in

@@ -74,7 +74,7 @@ Leave a tab while its video plays and it keeps going in a small player in front 
 - **Ads and trackers** are blocked out of the box.
 - **Chrome extensions** from the Chrome Web Store, per profile, Manifest V3 ad blockers included.
 - **Several windows**, all with the same sidebar.
-- **Sync** of your spaces, pinned tabs, favorites, settings and history between your computers, end-to-end encrypted, through iCloud Drive, a folder you already sync, your own server, or directly between computers on the same network. No YARC account and no YARC server. [How it works](docs/history-sync.md).
+- **Sync** of your spaces, pinned tabs, favorites, settings and history between your computers, end-to-end encrypted, through Google Drive, OneDrive, Dropbox, iCloud Drive, a folder you already sync, your own server, or directly between computers on the same network. No YARC account and no YARC server. [How it works](docs/history-sync.md).
 - **Import** from Arc, Zen, Chrome, Edge and Brave, or a bookmarks file from any browser. *Export Spaces as Bookmarks* writes one that brings your spaces back.
 - Find in page, a `Ctrl+Tab` switcher, the Library, light and dark themes, and *Open in Chrome* for the odd site that needs it.
 
@@ -253,7 +253,7 @@ It collects nothing: no telemetry, no account, no servers. It only goes online o
 Yes, including company SSO. Only sites that demand *managed* Google Chrome won't work; use *Open in Chrome* for those.
 
 **Does it sync with my Google account, or between my computers?**
-Google only lets Chrome use Chrome Sync, so use *Import from Chrome* once instead. Your spaces, pinned tabs, favorites, settings and history can sync between your own computers, encrypted, through iCloud Drive, a folder you already sync or your own server: **Settings → Sync**. Today tabs and canvases stay on each computer.
+Google only lets Chrome use Chrome Sync, so use *Import from Chrome* once instead. Your spaces, pinned tabs, favorites, settings and history can sync between your own computers, encrypted, through Google Drive, OneDrive, Dropbox, iCloud Drive, a folder you already sync or your own server: **Settings → Sync**. Today tabs and canvases stay on each computer.
 
 **Why Electron? Is it written by AI?**
 Both are answered in [How YARC is built](#how-yarc-is-built).

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
+import { locationName, type HistorySyncStatus } from '../../shared/sync'
 import { SIDEBAR_WIDTH, type AppState, type ID, type FeatureBoard, type UpdateStatus } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, openMenu } from './api'
 import { ExtensionBar } from './ExtensionBar'
@@ -170,9 +171,26 @@ export function Sidebar({ state, floating }: { state: AppState; floating?: boole
       </div>
 
       <MediaCards state={state} />
+      <SignInPill sync={state.historySync} />
       <UpdatePill update={state.update} />
       {state.whatsNew && (state.update.state === 'none' || state.update.state === 'downloading') ? <WhatsNewPill boards={state.whatsNew.boards} /> : null}
       <BottomBar ctx={ctx} />
+    </div>
+  )
+}
+
+/** Settings closes while a drive's sign-in tab is open; this keeps it one click away. */
+function SignInPill({ sync }: { sync: HistorySyncStatus }) {
+  if (sync.state !== 'working' || !sync.cancellable) return null
+  return (
+    <div className="update-pill">
+      <button className="update-pill-main" title="Show Sync settings" onClick={() => dispatch({ type: 'command', id: 'historySync' })}>
+        <Icon name="reload" size={13} />
+        <span>Signing in to {locationName(sync.location)}…</span>
+      </button>
+      <button className="icon-btn update-pill-close sign-in-pill-cancel" title="Cancel signing in" onClick={() => dispatch({ type: 'syncCancel' })}>
+        <Icon name="x" size={12} />
+      </button>
     </div>
   )
 }

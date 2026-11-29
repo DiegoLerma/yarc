@@ -246,7 +246,8 @@
   opacity: 0;
 }
 
-.update-pill:hover .update-pill-close {
+.update-pill:hover .update-pill-close,
+.sign-in-pill-cancel {
   opacity: 1;
 }
 
