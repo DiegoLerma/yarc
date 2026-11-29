@@ -231,9 +231,11 @@ public by design (every installed copy carries them). Each registration uses the
   its client ID in `GOOGLE_CLIENT_ID`, and its client secret in the repository's Actions secret
   `GOOGLE_CLIENT_SECRET`, not in git: Google says an installed app's secret isn't one, but GitHub's
   secret scanning flags it. Release builds bake it in (`electron.vite.config.ts`); other builds
-  don't offer Google Drive unless `GOOGLE_CLIENT_SECRET` is set when building. Publish the
-  consent screen; while it's in testing, only listed test users can sign in and refresh tokens
-  expire after 7 days.
+  don't offer Google Drive unless `GOOGLE_CLIENT_SECRET` is set when building. Publishing the
+  consent screen needs a homepage, privacy policy and terms: `docs/site`, published to
+  `https://yenebeb.github.io/yarc/` by `pages.yml` (authorized domain `yenebeb.github.io`; no
+  logo, which would start a brand review). While it's in testing, only listed test users can sign
+  in and refresh tokens expire after 7 days.
 - **OneDrive:** in the Microsoft Entra admin center, register an app for *accounts in any
   organizational directory and personal Microsoft accounts*, add the platform *Mobile and desktop
   applications* with redirect URI `http://localhost`, turn on *Allow public client flows*, and
