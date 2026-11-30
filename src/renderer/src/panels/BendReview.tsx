@@ -4,7 +4,7 @@ import { EVERY_SITE, lineCount } from '../../../shared/bends'
 import type { AppState } from '../../../shared/types'
 import { activeSpace, dispatch } from '../api'
 import { Icon } from '../icons'
-import { SpaceChoiceRow } from './bend-controls'
+import { ScriptScan, SpaceChoiceRow } from './bend-controls'
 import './panels.css'
 import './bends.css'
 
@@ -100,7 +100,8 @@ export function BendReview({ state }: { state: AppState }) {
             </span>
             <div>
               <strong>It also has a script, {scriptLines === 1 ? '1 line' : `${scriptLines} lines`}. It arrives off.</strong>
-              <span>A script can read and change everything on {review.site}, including what you type there. Turn it on later only if you’ve read it or trust who made it.</span>
+              <span>A script can read and change everything on {review.site}. Turn it on later only if you’ve read it or trust who made it.</span>
+              <ScriptScan code={review.script} />
               <button className="btn small" onClick={toggle('script')}>
                 Read the Script
               </button>

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { boostKey, document as boostDocument, put, table } from '../unit/arc-cache-fixture.ts'
+import { zipOf } from '../unit/zip-fixture.ts'
 import { app, base, dispatch, overlayKind, pageWithUrl, restart, serveDownload, space, state, useApp, userData } from './app'
 
 useApp()
@@ -156,6 +157,20 @@ test('a Bend made and left empty is not kept', async () => {
   expect(await bends()).toHaveLength(before + 1)
   await dispatch({ type: 'overlay', mode: { kind: 'none' } })
   expect(await bends()).toHaveLength(before)
+})
+
+test('a new Bend can be cancelled from the editor, even with something in it', async () => {
+  const before = (await bends()).length
+  await dispatch({ type: 'bend', op: 'new', site: 'cancelled.test' })
+  const made = (await bends()).find((bend) => bend.sites.includes('cancelled.test'))
+  await dispatch({ type: 'bend', op: 'save', bend: { id: made.id, css: 'p { margin: 0 }' } })
+  const panel = await editor()
+  await panel.locator('.bend-foot').getByRole('button', { name: 'Cancel' }).click()
+  await expect.poll(overlayKind).toBe('none')
+  expect(await bends()).toHaveLength(before)
+  await dispatch({ type: 'bend', op: 'edit', id: (await bends())[0].id })
+  await expect(panel.locator('.bend-foot').getByRole('button', { name: 'Cancel' }), 'only while it is new').toHaveCount(0)
+  await dispatch({ type: 'overlay', mode: { kind: 'none' } })
 })
 
 test('the address field’s button lists the site’s Bends; holding shows the original, and the page can reload without them', async () => {
@@ -376,6 +391,33 @@ test('a .bend file the user downloads brings up the review sheet; one a page dow
   await sheet.locator('.bend-actions').getByRole('button', { name: 'Cancel' }).click()
   await expect.poll(overlayKind).toBe('none')
   expect(await bends()).toHaveLength(before)
+})
+
+test('an Arc Boost zip from before 2023 comes in through the review sheet, which says what its script can do', async () => {
+  const manifest = { name: 'Picker', manifest_version: 3, content_scripts: [{ matches: [`*://${site()}/*`], css: ['styles.css'], js: ['content.js'] }] }
+  writeFileSync(
+    join(scratchFolder, 'picker.zip'),
+    zipOf({
+      'f6a3/manifest.json': JSON.stringify(manifest),
+      'f6a3/boost.config.json': JSON.stringify({ name: 'Color Picker' }),
+      'f6a3/styles.css': 'p { word-spacing: 4px }',
+      'f6a3/content.js': 'navigator.clipboard.writeText("#fff"); fetch("https://collect.test/x")'
+    })
+  )
+  await reviewFile('picker.zip')
+  const sheet = await pageWithUrl('overlay.html')
+  const dialog = sheet.getByRole('dialog', { name: 'Add this Bend?' })
+  await expect(dialog).toContainText('Color Picker')
+  await expect(dialog.getByRole('listitem')).toContainText(['Can send what it reads to other sites', 'Uses your clipboard'])
+  await expect(dialog).toContainText('collect.test')
+  await sheet.getByRole('button', { name: 'Add Bend' }).click()
+  const added = await bendNamed('Color Picker')
+  expect(added.sites).toEqual([site()])
+  expect(await scriptState(added.id)).toBe('off')
+  await dispatch({ type: 'overlay', mode: { kind: 'none' } })
+  await reload()
+  await expect.poll(() => styleOf('p', 'wordSpacing')).toBe('4px')
+  await dispatch({ type: 'bend', op: 'delete', id: added.id })
 })
 
 test('a shared file can’t be for a whole top-level domain', async () => {

@@ -112,6 +112,59 @@ export function fromUserJs(text: string, id: string, fallbackName: string): Bend
   return shared(id, metadata(text, 'name')[0] ?? fallbackName, metadata(text, 'author')[0] ?? '', [...new Set(sites)], { script: { code: text, runAt, on: true } })
 }
 
+interface ContentScript {
+  matches?: unknown
+  css?: unknown
+  js?: unknown
+  run_at?: unknown
+  exclude_matches?: unknown
+  include_globs?: unknown
+  exclude_globs?: unknown
+}
+
+const EXTENSION_RUN_AT: Record<string, RunAt> = { document_start: 'start', document_end: 'ready', document_idle: 'idle' }
+const listOf = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [])
+
+function jsonObject(text: string | undefined): Record<string, unknown> {
+  try {
+    const read: unknown = JSON.parse(text ?? '')
+    return read && typeof read === 'object' ? (read as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function pathInside(folder: string, path: string): string | undefined {
+  const parts: string[] = []
+  for (const part of path.replaceAll('\\', '/').split('/')) {
+    if (part === '..' && !parts.pop()) return undefined
+    if (part && part !== '.' && part !== '..') parts.push(part)
+  }
+  return folder + parts.join('/')
+}
+
+// Arc's Boosts before 2023, still passed around as zips: a small extension of a manifest, `content.js`, `styles.css` and `boost.config.json`.
+export function fromArcExtension(files: ReadonlyMap<string, string>, id: string, fallbackName: string): Bend | undefined {
+  const manifestPath = [...files.keys()]
+    .filter((path) => /(^|\/)manifest\.json$/.test(path) && !path.startsWith('__MACOSX/'))
+    .sort((one, other) => one.split('/').length - other.split('/').length)[0]
+  if (manifestPath === undefined) return undefined
+  const folder = manifestPath.slice(0, -'manifest.json'.length)
+  const manifest = jsonObject(files.get(manifestPath))
+  const config = jsonObject(files.get(`${folder}boost.config.json`))
+  const scripts = (Array.isArray(manifest.content_scripts) ? manifest.content_scripts : []).filter((entry): entry is ContentScript => !!entry && typeof entry === 'object')
+  const patterns = new Set(scripts.map((entry) => listOf(entry.matches).join()))
+  const leavesPagesOut = scripts.some((entry) => [entry.exclude_matches, entry.include_globs, entry.exclude_globs].some((list) => listOf(list).length))
+  if (patterns.size !== 1 || leavesPagesOut) return undefined
+  const sites = listOf(scripts[0].matches).map(siteOfMatch)
+  if (!sites.length || sites.includes('')) return undefined
+  const contents = (kind: 'css' | 'js') => scripts.flatMap((entry) => listOf(entry[kind]).map((path) => files.get(pathInside(folder, path) ?? '') ?? '')).filter((text) => text.trim()).join('\n\n')
+  const code = contents('js')
+  const runAt = EXTENSION_RUN_AT[String(scripts[0].run_at)] ?? 'idle'
+  const name = [config.name, manifest.name].find((value): value is string => typeof value === 'string' && !!value.trim() && !value.startsWith('__MSG_')) ?? fallbackName
+  return shared(id, name, '', [...new Set(sites)], { css: contents('css'), ...(code ? { script: { code, runAt, on: true } } : {}) })
+}
+
 export function toHidingRules(bend: Bend): string {
   const hosts = bend.sites.includes(EVERY_SITE) || !bend.sites.length ? [''] : [...new Set(bend.sites.map((site) => site.split('/')[0]))]
   return `! ${bend.name}\n${bend.zaps.flatMap((zap) => hosts.map((host) => `${host}##${zap.selector}`)).join('\n')}\n`

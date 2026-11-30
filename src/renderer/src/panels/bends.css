@@ -390,3 +390,26 @@
   font-size: var(--type-sm);
   font-weight: 600;
 }
+
+.bend-scan {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bend-scan-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--type-sm);
+}
+
+.bend-scan-line > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warning);
+}
+
+.bend-scan-line.quiet > svg {
+  color: var(--success);
+}

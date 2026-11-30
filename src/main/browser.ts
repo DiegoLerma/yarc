@@ -129,7 +129,7 @@ export class Browser implements TabHost {
     startedByPage: (page) => [...this.live.values()].some((tab) => tab.wc === page && !tab.userActivated),
     changed: () => this.emitSoon(),
     progressed: () => this.emitSlowly(),
-    finished: (path, unasked) => this.reviewBendFile(path, unasked)
+    finished: (path, unasked) => this.reviewDownloadedBend(path, unasked)
   })
   extensionList: Record<ID, ExtensionInfo[]> = {}
   private emitTimer: NodeJS.Timeout | undefined
@@ -1243,6 +1243,12 @@ export class Browser implements TabHost {
     this.ensureWindow()
     void this.bends.files.reviewFile(this, path, unasked)
     return true
+  }
+
+  private reviewDownloadedBend(path: string, unasked: boolean): void {
+    if (this.incognito || (fileKind(path) !== 'bend' && !/\.zip$/i.test(path))) return
+    this.ensureWindow()
+    this.bends.files.reviewDownload(this, path, unasked).catch((error: Error) => console.warn('bend download', error))
   }
 
   private static pathOf(url: string): string | undefined {

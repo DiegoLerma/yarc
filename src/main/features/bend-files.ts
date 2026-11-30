@@ -1,8 +1,8 @@
 import { app, dialog } from 'electron'
-import { readFile, stat, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { lstat, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, relative } from 'node:path'
 import { parse as parseHost } from 'tldts-experimental'
-import { bendFromFile, bendToFile, FILE_KINDS, fileKind, fromHidingRules, fromUserCss, fromUserJs, toHidingRules, toUserCss, toUserJs } from '../../shared/bend-formats'
+import { bendFromFile, bendToFile, FILE_KINDS, fileKind, fromArcExtension, fromHidingRules, fromUserCss, fromUserJs, toHidingRules, toUserCss, toUserJs } from '../../shared/bend-formats'
 import { withoutNetwork } from '../../shared/bend-network'
 import type { BendExport, BendFile, BendReview, SpaceChoice } from '../../shared/bend-views'
 import { bendParts, bendSites, EVERY_SITE, lineCount, NOTHING_YET, type Bend } from '../../shared/bends'
@@ -10,6 +10,7 @@ import type { Browser } from '../browser'
 import { openForEditing } from '../core/external-links'
 import { newId } from '../core/store'
 import type { Bends } from './bends'
+import { textFilesInZip } from './zip-files'
 
 const LARGEST_FILE = 2_000_000
 // UTF-8 takes at most three bytes for each of the characters `LARGEST_FILE` counts.
@@ -28,11 +29,44 @@ function coversAWholeSuffix(site: string): boolean {
   return site !== EVERY_SITE && host !== 'localhost' && !parsed.isIp && parsed.domain === null
 }
 
-function bendsIn(file: string, text: string): Bend[] {
+const isZip = (path: string): boolean => /\.zip$/i.test(path)
+const isArcBoostFolder = (path: string): boolean => /^(manifest|boost\.config)\.json$/i.test(basename(path))
+
+function bendsIn(file: string, text: string): (Bend | undefined)[] {
   const kind = fileKind(file)
   const name = file.replace(/(\.user)?\.[a-z]+$/i, '')
   if (!kind || text.length > LARGEST_FILE) return []
-  const read = kind === 'bend' ? [bendFromFile(text, newId())] : kind === 'user.css' ? fromUserCss(text, newId, name) : kind === 'user.js' ? [fromUserJs(text, newId(), name)] : fromHidingRules(text, newId).bends
+  return kind === 'bend' ? [bendFromFile(text, newId())] : kind === 'user.css' ? fromUserCss(text, newId, name) : kind === 'user.js' ? [fromUserJs(text, newId(), name)] : fromHidingRules(text, newId).bends
+}
+
+async function filesOfFolder(folder: string): Promise<Map<string, string>> {
+  const files = new Map<string, string>()
+  const depth = (path: string) => path.split(/[\\/]/).length
+  const paths = (await readdir(folder, { recursive: true }).catch(() => []))
+    .filter((path) => /\.(json|css|js)$/i.test(path))
+    .sort((one, other) => depth(one) - depth(other))
+    .slice(0, 100)
+  let total = 0
+  for (const path of paths) {
+    const full = join(folder, path)
+    // lstat, so a link inside the folder can't bring in a file from outside it.
+    const bytes = await lstat(full).then((found) => (found.isFile() ? found.size : -1), () => -1)
+    if (bytes < 0 || (total += bytes) > LARGEST_FILE_BYTES) continue
+    files.set(relative(folder, full).replaceAll('\\', '/'), await readFile(full, 'utf8').catch(() => ''))
+  }
+  return files
+}
+
+async function readBends(path: string): Promise<Bend[]> {
+  const file = basename(path)
+  const bytes = await stat(path).then((found) => found.size, () => 0)
+  if (bytes > LARGEST_FILE_BYTES) return []
+  const name = file.replace(/\.zip$/i, '')
+  const read = isZip(path)
+    ? [fromArcExtension(textFilesInZip(await readFile(path).catch(() => Buffer.alloc(0)), LARGEST_FILE_BYTES), newId(), name)]
+    : isArcBoostFolder(path)
+      ? [fromArcExtension(await filesOfFolder(dirname(path)), newId(), basename(dirname(path)))]
+      : bendsIn(file, await readFile(path, 'utf8').catch(() => ''))
   return read.flatMap((bend) => {
     const sites = bend?.sites.filter((site) => !coversAWholeSuffix(site)) ?? []
     return bend && sites.length === bend.sites.length && bendParts(bend) !== NOTHING_YET ? [bend] : []
@@ -49,14 +83,18 @@ export class BendFiles {
   async reviewFile(browser: Browser, path: string, unasked = false): Promise<void> {
     const file = basename(path)
     if (unasked) return browser.toast(`Downloaded ${file}. To add it, choose Import… in Library › Bends.`)
-    const bytes = await stat(path).then((found) => found.size, () => 0)
-    const text = bytes > LARGEST_FILE_BYTES ? '' : await readFile(path, 'utf8').catch(() => '')
-    const read = bendsIn(file, text)
+    const read = await readBends(path)
     if (!read.length) return browser.toast(`${file} holds no Bend YARC can add`)
     const alreadyWaiting = new Set(this.waiting.map(({ bend }) => withoutId(bend)))
     const fresh = read.filter((bend) => !alreadyWaiting.has(withoutId(bend))).slice(0, MOST_WAITING - this.waiting.length)
     this.waiting.push(...fresh.map((bend) => ({ bend, file })))
     if (this.waiting.length) browser.setOverlay({ kind: 'bend-review' })
+  }
+
+  // Most zips aren't Boosts, so one says nothing unless it holds one.
+  async reviewDownload(browser: Browser, path: string, unasked: boolean): Promise<void> {
+    if (!isZip(path)) return this.reviewFile(browser, path, unasked)
+    if ((await readBends(path)).length) await this.reviewFile(browser, path, unasked)
   }
 
   review(browser: Browser): BendReview | undefined {
@@ -120,7 +158,7 @@ export class BendFiles {
   }
 
   async choose(browser: Browser): Promise<void> {
-    const { canceled, filePaths } = await dialog.showOpenDialog(browser.window.win, { title: 'Add a Bend from a file', filters: [{ name: 'Bends, user styles, userscripts and hiding rules', extensions: ['bend', 'css', 'js', 'txt'] }], properties: ['openFile'] })
+    const { canceled, filePaths } = await dialog.showOpenDialog(browser.window.win, { title: 'Add a Bend from a file', filters: [{ name: 'Bends, Arc Boosts, user styles, userscripts and hiding rules', extensions: ['bend', 'zip', 'json', 'css', 'js', 'txt'] }], properties: ['openFile'] })
     if (!canceled && filePaths[0]) await this.reviewFile(browser, filePaths[0])
   }
 

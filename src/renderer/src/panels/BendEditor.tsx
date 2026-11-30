@@ -176,6 +176,11 @@ function Editor({ state, editing, mode, close }: { state: AppState; editing: Ben
               Reload
             </button>
           )}
+          {editing.fresh && (
+            <button className="btn" onClick={() => tell({ op: 'delete', id: bend.id })}>
+              Cancel
+            </button>
+          )}
           <button
             className="btn primary"
             onClick={() => {

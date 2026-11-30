@@ -1,6 +1,8 @@
 import type { KeyboardEvent } from 'react'
+import { scanScript } from '../../../shared/bend-scan'
 import type { SpaceChoice } from '../../../shared/bend-views'
 import { dispatch } from '../api'
+import { Icon } from '../icons'
 
 export function SpaceChoiceRow({ label, spaceName, first, choice, onChange }: { label: string; spaceName: string; first: SpaceChoice; choice: SpaceChoice; onChange: (choice: SpaceChoice) => void }) {
   const names: Record<SpaceChoice, string> = { all: 'All Spaces', this: `This Space (${spaceName})` }
@@ -38,4 +40,28 @@ export function holdToSeeOriginal() {
     onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => held(event) && !event.repeat && show(true)(),
     onKeyUp: (event: KeyboardEvent<HTMLButtonElement>) => held(event) && show(false)()
   }
+}
+
+export function ScriptScan({ code }: { code: string }) {
+  const found = scanScript(code)
+  return (
+    <div className="bend-scan" role="list" aria-label="What the script can do">
+      {found.map(({ what, hosts }) => (
+        <span key={what} className="bend-scan-line" role="listitem">
+          <Icon name="warning" size={13} />
+          <span>
+            {what}
+            {hosts && <span className="bend-sub"> It names {hosts.join(', ')}.</span>}
+          </span>
+        </span>
+      ))}
+      {!found.length && (
+        <span className="bend-scan-line quiet" role="listitem">
+          <Icon name="check" size={13} />
+          <span>A quick read found no network, typing, cookies, clipboard or hidden code.</span>
+        </span>
+      )}
+      <span className="bend-sub">A quick read can miss what a script hides.</span>
+    </div>
+  )
 }

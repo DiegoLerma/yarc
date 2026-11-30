@@ -4,7 +4,7 @@ import { ANY_HOST, lineCount, RUN_AT, type BendScript, type RunAt } from '../../
 import { cx, isMac } from '../api'
 import { Icon } from '../icons'
 import type { BendEdit } from './BendEditor'
-import { Switch } from './bend-controls'
+import { ScriptScan, Switch } from './bend-controls'
 import { PICK_FOR_STYLES } from './BendZap'
 import './bend-code.css'
 
@@ -102,6 +102,7 @@ function Script({ edit }: { edit: BendEdit }) {
           <span className="bend-sub">It can read and change this page. It can’t reach YARC, your files, your extensions or the site’s own scripts.</span>
         </div>
       </div>
+      {bend.script && <ScriptScan code={bend.script.code} />}
       {bend.script && <Switch label={`Run this script on ${HERE}`} on={editing.script === 'on'} onChange={(on) => tell({ op: 'scriptHere', id: bend.id, on })} />}
       {bend.script && <ScriptConsole editing={editing} />}
     </>
