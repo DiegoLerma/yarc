@@ -8,6 +8,7 @@ import { PAD, TRAFFIC_LIGHTS, TRAFFIC_LIGHTS_WIDTH } from '../core/window'
 export interface WindowFrame {
   size: { width: number; height: number }
   content: Rect
+  peekArea: Rect
   settings: Pick<Settings, 'sidebarVisible' | 'sidebarWidth' | 'sidebarRight'>
   sidebarRevealed: boolean
   captionHeight: number
@@ -34,9 +35,10 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
       const panelWidth = Math.min(BEND_EDITOR.margin + (mode.tab === 'code' ? BEND_EDITOR.wide : BEND_EDITOR.width) + BEND_EDITOR.margin, content.width)
       return { x: content.x + content.width - panelWidth, y: content.y, width: panelWidth, height: Math.min(content.height, (mode.height ?? content.height) + 2 * BEND_EDITOR.margin) }
     }
+    case 'peek':
+      return frame.peekArea
     case 'command':
     case 'split-drop':
-    case 'peek':
     case 'capture':
       return content
     case 'notice': {

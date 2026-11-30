@@ -32,7 +32,8 @@ export type Action =
   | { type: 'stop'; id?: ID }
   | { type: 'copyUrl'; markdown?: boolean; id?: ID }
   | { type: 'zoom'; delta: 1 | -1 | 0 }
-  | { type: 'devtools' }
+  | { type: 'devtools'; id?: ID }
+  | { type: 'devtoolsPopOut'; id?: ID }
   | { type: 'newFolder'; name?: string }
   | { type: 'toggleFolder'; id: ID }
   | { type: 'renameFolder'; id: ID; name: string }

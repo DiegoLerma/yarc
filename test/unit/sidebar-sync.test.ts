@@ -11,6 +11,7 @@ const newId = () => `id-${++counter}`
 const SETTINGS = {
   sidebarVisible: true,
   sidebarWidth: 260,
+  devtoolsWidth: 480,
   sidebarRight: false,
   archiveAfterHours: 12,
   searchEngine: 'google',

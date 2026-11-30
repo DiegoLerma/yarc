@@ -129,6 +129,15 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
   runCommand(browser, cmd)
 }
 
+// DevTools binds these keys itself: its own search, element picker and panel history.
+const DEVTOOLS_OWN_KEYS = new Set<CommandId>(['find', 'findNext', 'findPrev', 'copyUrl', 'back', 'forward'])
+
+export function handleDevtoolsInput(browser: Browser, event: Event, input: Input): void {
+  const cmd = commandForInput(input, isMac, browser.state.settings.shortcuts)
+  if (cmd && DEVTOOLS_OWN_KEYS.has(cmd as CommandId)) return
+  handleInput(browser, event, input)
+}
+
 export function runCommand(browser: Browser, cmd: CommandId | string): void {
   const tab = browser.activeTab()
   const canvasId = tab ? undefined : browser.space.activeItemId
@@ -218,9 +227,11 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
   }
 }
 
+const PANE_BAR_ACTIONS = new Set<Action['type']>(['back', 'forward', 'reload', 'stop', 'copyUrl', 'devtools', 'devtoolsPopOut'])
+
 function tabFor(browser: Browser, action: Action): LiveTab | undefined {
-  const paneBarAction = action.type === 'back' || action.type === 'forward' || action.type === 'reload' || action.type === 'stop' || action.type === 'copyUrl'
-  return paneBarAction && action.id ? browser.live.get(action.id) : browser.activeTab()
+  const id = PANE_BAR_ACTIONS.has(action.type) && 'id' in action ? action.id : undefined
+  return id ? browser.live.get(id) : browser.activeTab()
 }
 
 export async function dispatch(browser: Browser, action: Action): Promise<void> {
@@ -277,10 +288,13 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
     case 'devtools':
     case 'find': {
       if (!tab) return
+      if (action.type === 'devtools' && browser.docksDevtools(tab)) return browser.devtools.toggle(tab)
       const toast = runPageAction(tab.wc, action)
       if (toast) browser.toast(toast)
       return action.type === 'zoom' ? browser.emitSoon() : undefined
     }
+    case 'devtoolsPopOut':
+      return tab && browser.devtools.popOut(tab)
     case 'newFolder':
       space.pinned.unshift({ kind: 'folder', id: newId(), name: action.name || 'New Folder', open: true, children: [] })
       return browser.changed()

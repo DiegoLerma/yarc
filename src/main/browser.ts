@@ -51,6 +51,8 @@ import { LiveFolders } from './features/live-folders'
 import { logInfo, logProblem, setLogContext } from './core/log'
 import { Media } from './features/media'
 import { Mirror, stillOf } from './features/mirror'
+import { DockedDevtools } from './features/docked-devtools'
+import { dockedDevtoolsLayout } from '../shared/devtools-layout'
 import { Peek, sameSite } from './features/peek'
 import { buildContextMenu } from './features/menus'
 import { Profiles, type ProfileRuntime } from './core/profiles'
@@ -64,7 +66,7 @@ import { HistorySync } from './sync'
 import { adoptedTabView, LiveTab, type OpenDisposition, type TabHost } from './core/tab'
 import { becomeDefaultBrowser } from './core/default-browser'
 import { registerIpc } from './ipc'
-import { dispatch, handleInput, runCommand } from './features/commands'
+import { dispatch, handleDevtoolsInput, handleInput, runCommand } from './features/commands'
 import { Spaces } from './features/spaces'
 import { Splits } from './features/splits'
 import { Tabs } from './features/tabs'
@@ -113,6 +115,13 @@ export class Browser implements TabHost {
   private reportedLost: WindowSession | undefined
   readonly live = new Map<ID, LiveTab>()
   readonly canvases = new Canvases(this)
+  readonly devtools = new DockedDevtools(
+    (tab) => this.inWin(this.winOf(tab), () => this.relayout()),
+    (tab, event, input) => {
+      this.use(this.winOf(tab))
+      handleDevtoolsInput(this, event, input)
+    }
+  )
   readonly tabs = new Tabs(this)
   readonly splits = new Splits(this)
   readonly spaces = new Spaces(this)
@@ -472,6 +481,16 @@ export class Browser implements TabHost {
     this.store.save()
   }
 
+  docksDevtools(tab: LiveTab): boolean {
+    return this.wins.some((window) => window.open && window.main.isShown(tab.view))
+  }
+
+  inspect(tab: LiveTab, x: number, y: number): void {
+    if (!this.docksDevtools(tab)) return tab.wc.inspectElement(x, y)
+    if (this.space.activeItemId !== tab.itemId) this.activate(tab.itemId)
+    void this.devtools.inspect(tab, x, y)
+  }
+
   private winOf(tab: LiveTab): WindowSession {
     return this.wins.find((window) => window.peek?.tab === tab || (window.open && window.main.isShown(tab.view))) ?? this.cur
   }
@@ -760,11 +779,18 @@ export class Browser implements TabHost {
     this.window.setTrafficLights(this.state.settings.sidebarVisible || this.window.overlayMode.kind === 'sidebar', trafficLightsAt(this.frame()))
   }
 
+  private peekArea(): Rect {
+    const { content, devtools = [] } = this.cur.layout
+    const right = Math.max(content.x + content.width, ...devtools.map(({ bar }) => bar.x + bar.width))
+    return { ...content, width: right - content.x }
+  }
+
   private frame(): WindowFrame {
     const settings = this.state.settings
     return {
       size: this.window.size(),
       content: this.cur.layout.content,
+      peekArea: this.peekArea(),
       settings,
       sidebarRevealed: !settings.sidebarVisible && this.window.overlayMode.kind === 'sidebar',
       captionHeight: this.window.captionHeight()
@@ -781,6 +807,8 @@ export class Browser implements TabHost {
     mainWindow.setAppearance(this.space.appearance)
     const views: AppState['layout']['views'] = []
     let splitId: ID | undefined
+    const devtools: NonNullable<AppState['layout']['devtools']> = []
+    let pageArea: Rectangle | undefined
     if (fullscreen && !fullscreen.destroyed) {
       fullscreen.view.setBorderRadius(0)
       this.show([{ view: fullscreen.view, rect: content }])
@@ -804,22 +832,30 @@ export class Browser implements TabHost {
           if (!item) continue
           const tab = this.liveFor(item)
           tab.view.setBorderRadius(8)
+          const devtoolsView = this.devtools.viewOf(tab)
+          const docked = devtoolsView && dockedDevtoolsLayout(pane.rect, settings.devtoolsWidth)
+          const area = docked?.page ?? pane.rect
           if (split) {
-            const { x, y, width, height } = pane.rect
+            const { x, y, width, height } = area
             const bar = { x, y, width, height: PANE_BAR }
             const rect = { x, y: y + PANE_BAR, width, height: Math.max(0, height - PANE_BAR) }
             slots.push({ view: tab.view, rect })
             views.push({ id: pane.id, rect, bar })
             tab.sampleBarColor()
           } else {
-            slots.push({ view: tab.view, rect: pane.rect })
-            views.push(pane)
+            slots.push({ view: tab.view, rect: area })
+            views.push({ id: pane.id, rect: area })
+            pageArea = area
+          }
+          if (devtoolsView && docked) {
+            slots.push({ view: devtoolsView, rect: docked.devtools })
+            devtools.push({ id: pane.id, bar: docked.bar, rect: docked.devtools })
           }
         }
         this.show(slots)
       }
     }
-    this.cur.layout = { content, views, splitId }
+    this.cur.layout = { content: pageArea ?? content, views, splitId, devtools }
     if (this.cur.peek) mainWindow.setTop(this.cur.peek.tab.view, peekRects(content).card)
     const mode = mainWindow.overlayMode.kind === 'peek' ? this.peekMode() : this.placed(mainWindow.overlayMode)
     if (mode.kind !== 'none') mainWindow.setOverlay(mode, overlayRect(mode, this.frame(), !!this.cur.tabDrag))
@@ -870,6 +906,12 @@ export class Browser implements TabHost {
 
   private lend(window: WindowSession, view: View): void {
     window.main.detach(view)
+    const docked = window.layout.devtools ?? []
+    const keptDevtools = docked.filter((shown) => this.devtools.viewOf(this.live.get(shown.id)) !== view)
+    if (keptDevtools.length !== docked.length) {
+      window.layout.devtools = keptDevtools
+      return this.emitSoon()
+    }
     const pane = window.layout.views.find((shown) => this.live.get(shown.id)?.view === view)
     if (!pane) return
     pane.elsewhere = true
@@ -1004,7 +1046,7 @@ export class Browser implements TabHost {
   openPeek(profileId: ID, url: string): void {
     this.dropPeek()
     this.cur.peek = new Peek(this, this.profiles.get(profileId), url)
-    this.window.setTop(this.cur.peek.tab.view, peekRects(this.cur.layout.content).card)
+    this.window.setTop(this.cur.peek.tab.view, peekRects(this.peekArea()).card)
     this.setOverlay(this.peekMode())
     this.cur.peek.tab.wc.focus()
   }
@@ -1042,7 +1084,7 @@ export class Browser implements TabHost {
   }
 
   private peekMode(): OverlayMode {
-    return { kind: 'peek', card: peekRects(this.cur.layout.content).local }
+    return { kind: 'peek', card: peekRects(this.peekArea()).local }
   }
 
   onPeekChanged(tab: LiveTab, change: { url?: string; navigated?: boolean }): void {
@@ -1144,7 +1186,7 @@ export class Browser implements TabHost {
     if (split && paneIds(split.root).includes(space.activeItemId ?? '')) {
       space.activeItemId = tab.itemId
       this.tabs.used(tab.itemId)
-      this.changed()
+      this.relayout()
     }
   }
 

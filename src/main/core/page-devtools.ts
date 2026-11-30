@@ -1,5 +1,5 @@
 // What YARC asks of a page through the DevTools protocol; nothing else attaches a debugger.
-import type { WebContents } from 'electron'
+import { WebContentsView, type WebContents } from 'electron'
 import { logError } from './log'
 
 /** Past this many CSS pixels a screenshot outgrows the GPU's largest texture. */
@@ -63,4 +63,11 @@ export function emulateColorScheme(wc: WebContents, scheme: 'light' | 'dark' | u
     wc.on('devtools-closed', () => sendScheme(wc, wantedScheme.get(wc)))
   }
   sendScheme(wc, scheme)
+}
+
+/** Electron loads its own DevTools front end into the view, with no preload and nothing of YARC's. */
+export function devtoolsViewFor(page: WebContents): WebContentsView {
+  const view = new WebContentsView()
+  page.setDevToolsWebContents(view.webContents)
+  return view
 }

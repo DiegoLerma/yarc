@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { dividers, dragBorder, type Divider } from '../../shared/split'
+import { devtoolsWidthWithin } from '../../shared/devtools-layout'
+import { dividers, dragBorder, SPLIT_GAP, type Divider } from '../../shared/split'
 import { findItem } from '../../shared/tree'
 import type { SwipeHint } from '../../shared/ipc'
 import type { AppState, Rect } from '../../shared/types'
@@ -36,6 +37,7 @@ function App() {
         </>
       ) : null}
       <ContentDecor state={state} />
+      <DevtoolsBars state={state} />
       <SwipeArrow />
       <div className="notices">
         {toast ? <div className="toast">{toast}</div> : null}
@@ -232,6 +234,47 @@ function ContentDecor({ state }: { state: AppState }) {
           />
         )
       })}
+    </>
+  )
+}
+
+function DevtoolsBars({ state }: { state: AppState }) {
+  return (state.layout.devtools ?? []).map((docked) => {
+    const pageX = state.layout.views.find((view) => view.id === docked.id)?.rect.x ?? state.layout.content.x
+    return <DevtoolsBar key={docked.id} id={docked.id} bar={docked.bar} rect={docked.rect} paneWidth={docked.bar.x + docked.bar.width - pageX} />
+  })
+}
+
+function DevtoolsBar({ id, bar, rect, paneWidth }: { id: string; bar: Rect; rect: Rect; paneWidth: number }) {
+  const drag = useRef<{ startX: number; width: number } | undefined>(undefined)
+  return (
+    <>
+      <div
+        className="devtools-resize"
+        style={{ left: bar.x - SPLIT_GAP, top: bar.y, width: SPLIT_GAP, height: bar.height + rect.height }}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId)
+          drag.current = { startX: event.clientX, width: bar.width }
+        }}
+        onPointerMove={(event) => {
+          const start = drag.current
+          if (!start) return
+          const width = devtoolsWidthWithin(paneWidth, start.width + start.startX - event.clientX)
+          if (width !== bar.width) dispatch({ type: 'settings', patch: { devtoolsWidth: width } })
+        }}
+        onPointerUp={() => (drag.current = undefined)}
+        onPointerCancel={() => (drag.current = undefined)}
+        onLostPointerCapture={() => (drag.current = undefined)}
+      />
+      <div className="pane-bar devtools-bar" style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height }}>
+        <span className="devtools-title">Developer Tools</span>
+        <button className="icon-btn" title="Open in a separate window" onClick={() => dispatch({ type: 'devtoolsPopOut', id })}>
+          <Icon name="external" size={14} />
+        </button>
+        <button className="icon-btn" title="Close Developer Tools" onClick={() => dispatch({ type: 'devtools', id })}>
+          <Icon name="x" size={14} />
+        </button>
+      </div>
     </>
   )
 }
