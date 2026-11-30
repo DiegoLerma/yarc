@@ -79,6 +79,8 @@ export class MainWindow {
     this.overlay = uiView('overlay')
     this.overlay.setBackgroundColor('#00000000')
     this.win.once('closed', () => {
+      // Its pointer listeners sit on tab pages that outlive it in other windows.
+      this.watchPointer(undefined)
       if (!this.overlay.webContents.isDestroyed()) this.overlay.webContents.close()
     })
   }
