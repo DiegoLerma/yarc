@@ -129,6 +129,46 @@ test('Inspect docks Developer Tools, and dragging their edge resizes them', asyn
   }
 })
 
+const selectedInElementsPanel = () =>
+  app.evaluate(async () => {
+    const browser = (globalThis as any).arcBrowser
+    const devtools = browser.devtools.viewOf(browser.activeTab())?.webContents
+    if (!devtools?.getURL().startsWith('devtools:')) return ''
+    return devtools.executeJavaScript(`(() => {
+      const roots = [document]
+      for (const root of roots) {
+        const selected = root.querySelector('.elements-tree-outline li.selected')
+        if (selected) return selected.textContent
+        for (const element of root.querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot)
+      }
+      return ''
+    })()`)
+  })
+
+test('Inspect selects the element under the pointer even when it has to dock Developer Tools first', async () => {
+  const tabId = await openTab('devtools-inspect-right-edge')
+  try {
+    const point = await app.evaluate(async () => {
+      const tab = (globalThis as any).arcBrowser.activeTab()
+      return tab.wc.executeJavaScript(`(() => {
+        const edge = document.createElement('div')
+        edge.id = 'right-edge'
+        edge.style.cssText = 'position:fixed;top:0;right:0;width:80px;height:80px'
+        document.body.append(edge)
+        return { x: innerWidth - 40, y: 40 }
+      })()`)
+    })
+    await app.evaluate((_electron, { x, y }) => {
+      const browser = (globalThis as any).arcBrowser
+      browser.inspect(browser.activeTab(), x, y)
+    }, point)
+    await expect.poll(selectedInElementsPanel, { timeout: 15_000 }).toContain('right-edge')
+  } finally {
+    await dispatch({ type: 'devtools' })
+    await dispatch({ type: 'close', id: tabId })
+  }
+})
+
 test('in split view, each pane docks its own Developer Tools, and focusing the other pane leaves them where they are', async () => {
   await dispatch({ type: 'open', url: `${base}/devtools-split-left`, where: 'tab' })
   await dispatch({ type: 'open', url: `${base}/devtools-split-right`, where: 'split' })
@@ -137,10 +177,7 @@ test('in split view, each pane docks its own Developer Tools, and focusing the o
   const leftId = await idOf('left')
   const rightId = await idOf('right')
   try {
-    for (const id of [leftId, rightId]) {
-      await dispatch({ type: 'activate', id })
-      await dispatch({ type: 'devtools' })
-    }
+    for (const id of [leftId, rightId]) await dispatch({ type: 'devtools', id })
     await expect.poll(async () => (await state()).layout.devtools?.length).toBe(2)
     const before = (await state()).layout
     const paneOf = (id: string) => before.views.find((view) => view.id === id)!
