@@ -1,3 +1,18 @@
+diff --git a/dist/cjs/browser-action.js b/dist/cjs/browser-action.js
+index c20b7dc693640cd0e809aa7c8904e804ed8fcb97..1bda2acbb69289ba0cad8d21050c367ead5abe3c 100644
+--- a/dist/cjs/browser-action.js
++++ b/dist/cjs/browser-action.js
+@@ -170,7 +170,9 @@ var injectBrowserAction = () => {
+       }
+       update() {
+         if (this.updateId) return;
+-        this.updateId = requestAnimationFrame(this.updateCallback.bind(this));
++        // YARC: not on the next frame; a sidebar that gets no frames (hidden, or a stalled compositor) would never show its badge.
++        this.updateId = true;
++        queueMicrotask(() => (this.updateId && this.isConnected ? this.updateCallback() : (this.updateId = void 0)));
+       }
+       updateIcon(info) {
+         const iconSize = 32;
 diff --git a/dist/cjs/index.js b/dist/cjs/index.js
 index a91ca8fd07194abb081e9bb35fad0060fefddf91..e161d57e709ba22421fd0674bcccde405962c767 100644
 --- a/dist/cjs/index.js
@@ -116,6 +131,21 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..e161d57e709ba22421fd0674bcccde40
      this.process.stdin.write(buffer);
    }
    sendAndReceive(message) {
+diff --git a/dist/esm/browser-action.mjs b/dist/esm/browser-action.mjs
+index cc2e3ece8344bb82d23c4895462e1191a231d137..5e6cfda652038f79898d35d8bc0b517d22306d85 100644
+--- a/dist/esm/browser-action.mjs
++++ b/dist/esm/browser-action.mjs
+@@ -146,7 +146,9 @@ var injectBrowserAction = () => {
+       }
+       update() {
+         if (this.updateId) return;
+-        this.updateId = requestAnimationFrame(this.updateCallback.bind(this));
++        // YARC: not on the next frame; a sidebar that gets no frames (hidden, or a stalled compositor) would never show its badge.
++        this.updateId = true;
++        queueMicrotask(() => (this.updateId && this.isConnected ? this.updateCallback() : (this.updateId = void 0)));
+       }
+       updateIcon(info) {
+         const iconSize = 32;
 diff --git a/dist/esm/index.mjs b/dist/esm/index.mjs
 index 43929222572e4d6875cc192aca0750da79d8ff14..76d47dbc75b5faddc612c3dc777e5b2afe651e92 100644
 --- a/dist/esm/index.mjs
