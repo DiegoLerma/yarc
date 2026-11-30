@@ -1,0 +1,133 @@
+{
+  "items": [
+    {
+      "id": "title",
+      "kind": "text",
+      "x": 0,
+      "y": 0,
+      "width": 381,
+      "height": 45,
+      "text": "Bend any site your way",
+      "size": "title",
+      "color": "ink",
+      "title": true
+    },
+    {
+      "id": "underline",
+      "kind": "draw",
+      "color": "purple",
+      "x": 2,
+      "y": 50,
+      "width": 384,
+      "height": 12,
+      "drawnWidth": 384,
+      "drawnHeight": 12,
+      "points": [
+        0,
+        7,
+        48,
+        2,
+        100,
+        9,
+        150,
+        3,
+        204,
+        10,
+        256,
+        3,
+        310,
+        9,
+        384,
+        5
+      ]
+    },
+    {
+      "id": "subtitle",
+      "kind": "text",
+      "x": 0,
+      "y": 78,
+      "width": 570,
+      "height": 20,
+      "text": "New in YARC: change how a site looks and what it shows, and it stays that way.",
+      "size": "body",
+      "color": "ink"
+    },
+    {
+      "id": "picture",
+      "kind": "image",
+      "fileId": "spotlight-bends",
+      "x": 0,
+      "y": 132,
+      "width": 1002,
+      "height": 366
+    },
+    {
+      "id": "hint-releases",
+      "kind": "text",
+      "x": 1032,
+      "y": 78,
+      "width": 288,
+      "height": 40,
+      "text": "What else shipped: this is the real page.\nPoint at it and press ▶",
+      "size": "body",
+      "color": "ink"
+    },
+    {
+      "id": "releases",
+      "kind": "capture",
+      "fileId": "releases-still",
+      "source": {
+        "url": "https://github.com/yenebeb/yarc/releases",
+        "title": "YARC releases on GitHub"
+      },
+      "capture": {
+        "viewport": {
+          "width": 1100,
+          "height": 900
+        },
+        "rect": {
+          "x": 304,
+          "y": 180,
+          "width": 788,
+          "height": 640
+        },
+        "scroll": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "x": 1038,
+      "y": 138,
+      "width": 436,
+      "height": 354
+    },
+    {
+      "id": "make-one",
+      "kind": "image",
+      "fileId": "spotlight-bends-make-one",
+      "x": 0,
+      "y": 528,
+      "width": 560,
+      "height": 232
+    },
+    {
+      "id": "what-changes",
+      "kind": "image",
+      "fileId": "spotlight-bends-what-changes",
+      "x": 590,
+      "y": 528,
+      "width": 412,
+      "height": 232
+    },
+    {
+      "id": "from-arc",
+      "kind": "image",
+      "fileId": "spotlight-bends-from-arc",
+      "x": 1032,
+      "y": 528,
+      "width": 448,
+      "height": 232
+    }
+  ],
+  "background": "purple"
+}

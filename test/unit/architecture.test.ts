@@ -102,6 +102,20 @@ test('IPC channels are named in shared/ipc.ts, not where they are used', () => {
   assert.deepEqual(sources('src').filter((file) => literal.test(codeOf(file))), [])
 })
 
+test('script reaches a page from YARC’s fixed scripts, ad blocking’s scriptlets and a Bend’s own script, nowhere else', () => {
+  const runsScript = /\bexecuteJavaScript(InIsolatedWorld)?\s*\(/
+  const runners = sources('src').filter((file) => runsScript.test(codeOf(file)))
+  assert.deepEqual(runners.sort(), [`${MAIN}/core/page-scripts.ts`, 'src/preload/adblock-scriptlets.ts', 'src/preload/bends.ts'])
+})
+
+test('a Bend’s script, the one script YARC did not write, runs in an isolated world of its own and never in the page’s', () => {
+  const preload = codeOf('src/preload/bends.ts')
+  assert.match(preload, /executeJavaScriptInIsolatedWorld\(script\.world,/)
+  assert.doesNotMatch(preload, /\bexecuteJavaScript\s*\(|contextBridge|exposeInMainWorld/)
+  const handsOutScripts = sources('src').filter((file) => /\bserveBends\s*\(/.test(codeOf(file)) && !file.endsWith('core/page-bends.ts'))
+  assert.deepEqual(handsOutScripts, [`${MAIN}/features/bends.ts`], 'only the Bends library gives core/page-bends.ts scripts to serve')
+})
+
 test('preloads are built standalone: a sandboxed preload can’t load a chunk shared with another', () => {
   assert.match(readFileSync('electron.vite.config.ts', 'utf8'), /preload: \{\s*build: \{[^}]*isolatedEntries: true/)
 })

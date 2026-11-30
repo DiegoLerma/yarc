@@ -3,19 +3,21 @@ import type { AppState, DownloadItemInfo } from '../../../shared/types'
 import { arc, cx, dispatch, displayHost } from '../api'
 import { Favicon, Icon, type IconName } from '../icons'
 import { Empty, ListHead, Pane, Rows, SearchField } from './library-controls'
+import { Bends } from './LibraryBends'
 import { History } from './LibraryHistory'
 import { countPinned, formatBytes, groupByDay, timeLabel } from './util'
 import './panels.css'
 import './settings.css'
 import './library.css'
 
-type Tab = 'archive' | 'history' | 'downloads' | 'spaces'
+type Tab = 'archive' | 'history' | 'downloads' | 'spaces' | 'bends'
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'archive', label: 'Archive', icon: 'archive' },
   { id: 'history', label: 'History', icon: 'clock' },
   { id: 'downloads', label: 'Downloads', icon: 'download' },
-  { id: 'spaces', label: 'Spaces', icon: 'sidebar' }
+  { id: 'spaces', label: 'Spaces', icon: 'sidebar' },
+  { id: 'bends', label: 'Bends', icon: 'bend' }
 ]
 
 export function Library({ state, close, initialTab }: { state: AppState; close: () => void; initialTab?: Tab }) {
@@ -23,7 +25,7 @@ export function Library({ state, close, initialTab }: { state: AppState; close: 
   useEffect(() => {
     if (initialTab) setTab(initialTab)
   }, [initialTab])
-  const counts: Partial<Record<Tab, number>> = { archive: state.archive.length, downloads: state.downloads.length, spaces: state.spaces.length }
+  const counts: Partial<Record<Tab, number>> = { archive: state.archive.length, downloads: state.downloads.length, spaces: state.spaces.length, bends: state.bends?.rows?.length }
   const arrowed = useRef(false)
   const onNavKey = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -64,6 +66,7 @@ export function Library({ state, close, initialTab }: { state: AppState; close: 
         {tab === 'history' && <History state={state} close={close} />}
         {tab === 'downloads' && <Downloads state={state} close={close} />}
         {tab === 'spaces' && <Spaces state={state} close={close} />}
+        {tab === 'bends' && <Bends state={state} close={close} />}
       </section>
     </div>
   )

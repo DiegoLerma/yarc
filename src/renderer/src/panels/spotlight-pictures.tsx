@@ -352,7 +352,154 @@ function SpacesSync() {
   )
 }
 
+const BENT_STEP_BY_STEP: { icon: IconName; change: string; result: string }[] = [
+  { icon: 'bolt', change: 'Zap', result: 'The sign-up box is gone' },
+  { icon: 'text', change: 'Text', result: 'Charter, a size larger' },
+  { icon: 'sun', change: 'Colour', result: 'Washed in your Space’s colours' }
+]
+const ZAP_CHOICES = ['Zap', 'Zap all 3 like this', 'Blur', 'Restyle…']
+
+function BendsPlay() {
+  return (
+    <div className="bn-play">
+      <article className="bn-site">
+        <nav>
+          <b>Trailhead</b>
+          <span>Stories</span>
+          <span>Photos</span>
+          <span>Gear</span>
+        </nav>
+        <small>STORY · 6 MIN</small>
+        <h4>Golden hour on the Tagus</h4>
+        <p>Take the last ferry before sunset and stand at the stern. For ten minutes the whole city turns the colour of toast.</p>
+        <aside className="bn-nag">
+          <b>Get Trailhead in your inbox</b>
+          <span>Sign up</span>
+          <div className="bn-pick">
+            <ul>
+              {ZAP_CHOICES.map((choice) => (
+                <li key={choice}>{choice}</li>
+              ))}
+            </ul>
+            <Icon name="pointer" size={22} />
+          </div>
+        </aside>
+        <p>On the south bank the cranes go quiet first, then the bridge lights come on.</p>
+        <i className="bn-photo" />
+      </article>
+      <section className="bn-editor">
+        <header>
+          <b>
+            <Icon name="bend" size={24} stroke={2.2} />
+          </b>
+          <strong>Calm Trailhead</strong>
+          <span>A Bend for trailhead.test</span>
+        </header>
+        <ol>
+          {BENT_STEP_BY_STEP.map(({ icon, change, result }) => (
+            <li key={change}>
+              <b>
+                <Icon name={icon} size={18} stroke={2.2} />
+              </b>
+              <strong>{change}</strong>
+              <span>{result}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  )
+}
+
+function BendsSmall() {
+  return (
+    <div className="bn-scene">
+      <MiniWindow active={1}>
+        <div className="bn-mini">
+          <b />
+          <i />
+          <i />
+          <div className="bn-nag">
+            <div className="bn-pick" />
+          </div>
+          <i />
+          <i />
+        </div>
+      </MiniWindow>
+    </div>
+  )
+}
+
+function Bends() {
+  return (
+    <>
+      <BendsPlay />
+      <BendsSmall />
+    </>
+  )
+}
+
+const MAKE_A_BEND = ['Open the site to change', 'Click Bend in its address field', 'Change its look, zap clutter', 'It’s saved as you go']
+const BENDABLE: { icon: IconName; name: string }[] = [
+  { icon: 'bolt', name: 'Hide or blur' },
+  { icon: 'sun', name: 'Colours' },
+  { icon: 'text', name: 'Font and size' },
+  { icon: 'code', name: 'Your own styles' }
+]
+const BRING_BOOSTS = ['Open Settings', 'Choose Import & Export', 'Bring Boosts from Arc…', 'Pick the ones to keep']
+
+function BendsMakeOne() {
+  return (
+    <section className="hs-fact">
+      <h4>Make one</h4>
+      <ol className="hs-numbered">
+        {MAKE_A_BEND.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      <button className="hs-try" onPointerDown={(event) => event.stopPropagation()} onClick={() => void arc.canvasSpotlightAction('bendSite')}>
+        Bend This Site
+      </button>
+    </section>
+  )
+}
+
+function BendsWhatChanges() {
+  return (
+    <section className="hs-fact">
+      <h4>What a Bend can change</h4>
+      <ul className="hs-places">
+        {BENDABLE.map(({ icon, name }) => (
+          <li key={name}>
+            <Icon name={icon} size={18} stroke={2} />
+            {name}
+          </li>
+        ))}
+      </ul>
+      <p>Also light or dark and letter case, each for the sites and Spaces you pick.</p>
+    </section>
+  )
+}
+
+function BendsFromArc() {
+  return (
+    <section className="hs-fact">
+      <h4>Coming from Arc?</h4>
+      <ol className="hs-numbered">
+        {BRING_BOOSTS.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      <p>Zaps, fonts and styles come over as they were; colours come close.</p>
+    </section>
+  )
+}
+
 const PICTURES: Record<string, () => ReactNode> = {
+  bends: Bends,
+  'bends-make-one': BendsMakeOne,
+  'bends-what-changes': BendsWhatChanges,
+  'bends-from-arc': BendsFromArc,
   'spaces-sync': SpacesSync,
   'history-sync': HistorySync,
   'history-sync-turn-it-on': HistorySyncTurnItOn,
@@ -365,10 +512,12 @@ const PICTURES: Record<string, () => ReactNode> = {
   'floating-player': FloatingPlayer
 }
 
+const WITH_A_BUTTON = ['history-sync-turn-it-on', 'bends-make-one']
+
 export function SpotlightPicture({ id }: { id: string }) {
   const draw = PICTURES[id]
   return (
-    <div className="spotlight-picture" aria-hidden="true">
+    <div className="spotlight-picture" aria-hidden={!WITH_A_BUTTON.includes(id)}>
       {draw ? draw() : <img className="logo" src={logo} alt="" />}
     </div>
   )

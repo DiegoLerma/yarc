@@ -402,7 +402,9 @@ test("an extension's right-click menu opens under its button, from the sidebar s
       }
     })
     const button = page.locator(`button[is="browser-action"][id="${extId}"]`)
+    await button.evaluate((node) => Promise.all(node.closest('.sidebar')!.getAnimations().map((animation) => animation.finished)))
     await button.click({ button: 'right' })
+    const box = (await button.boundingBox())!
     await expect.poll(() => app.evaluate(() => !!(globalThis as any).menuAt)).toBe(true)
     const menuAt: { x: number; y: number } = await app.evaluate(() => {
       const globals = globalThis as any
@@ -411,7 +413,6 @@ test("an extension's right-click menu opens under its button, from the sidebar s
       return at
     })
     const view = page === overlay ? await app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.getBounds()) : { x: 0, y: 0 }
-    const box = (await button.boundingBox())!
     expect(menuAt.x).toBeGreaterThanOrEqual(Math.floor(view.x + box.x))
     expect(menuAt.x).toBeLessThanOrEqual(view.x + box.x + box.width)
     expect(Math.abs(menuAt.y - (view.y + box.y + box.height))).toBeLessThanOrEqual(8)

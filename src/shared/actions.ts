@@ -1,3 +1,4 @@
+import type { BendOp } from './bend-views'
 import type { Side } from './split'
 import type { CloudDrive } from './sync'
 import type { ID, LiveSource, OverlayMode, Rect, Settings, Space, SplitAt } from './types'
@@ -129,5 +130,6 @@ export type Action =
   | { type: 'openBoard'; spotlight: string }
   /** `rect` is in overlay page coordinates. */
   | { type: 'capture'; rect: Rect; to: CaptureTo; whole?: boolean }
+  | ({ type: 'bend' } & BendOp)
 
 export type CaptureTo = ID | 'new' | 'copy' | 'save'

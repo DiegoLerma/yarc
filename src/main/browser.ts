@@ -17,8 +17,11 @@ import {
 import { existsSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Action } from '../shared/actions'
+import { fileKind } from '../shared/bend-formats'
+import type { BendsPanel } from '../shared/bend-views'
 import { withPin } from '../shared/extension-pins'
 import { IPC, TOAST_MS } from '../shared/ipc'
 import type { CommandId } from '../shared/keymap'
@@ -38,6 +41,7 @@ import { isFloating, stepAfter, type TourEvent, type TourStep } from '../shared/
 import { routeFor } from '../shared/link-routes'
 import { hostOf } from '../shared/url'
 import { AdBlock } from './net/adblock'
+import { BEND_SCREENS, Bends } from './features/bends'
 import { Canvases } from './features/canvas'
 import { DownloadList } from './core/download-list'
 import { Extensions } from './net/extensions'
@@ -68,7 +72,6 @@ import { plainWindowForTests, WhatsNew } from './features/whats-new'
 import { Updater } from './update/updater'
 import { MainWindow, PAD, type ViewSlot } from './core/window'
 import { applyView, captureView, cascade, newView, stateForView, viewFromState } from './features/window-state'
-
 
 const HOUSEKEEPING_EVERY = 5 * 60_000
 // Slack past the revealed sidebar's edge: room to grab it to resize, and no enter/leave flicker at the screen's edge.
@@ -103,6 +106,7 @@ export class Browser implements TabHost {
   /** History sync; only the main controller has it, so incognito windows never sync. */
   readonly historySync: HistorySync | undefined
   readonly main: Browser | undefined
+  private ownBends: Bends | undefined
   wins: WindowSession[] = []
   /** The window commands act on; after the last window closes on macOS it stays, closed. */
   cur!: WindowSession
@@ -124,7 +128,8 @@ export class Browser implements TabHost {
     toast: (text) => this.toast(text),
     startedByPage: (page) => [...this.live.values()].some((tab) => tab.wc === page && !tab.userActivated),
     changed: () => this.emitSoon(),
-    progressed: () => this.emitSlowly()
+    progressed: () => this.emitSlowly(),
+    finished: (path, unasked) => this.reviewBendFile(path, unasked)
   })
   extensionList: Record<ID, ExtensionInfo[]> = {}
   private emitTimer: NodeJS.Timeout | undefined
@@ -170,7 +175,11 @@ export class Browser implements TabHost {
         return store.state
       },
       mac: process.platform === 'darwin',
-      applySidebar: (map, links) => this.spaces.takeSynced(map, links),
+      applySidebar: (map, links) => {
+        this.spaces.takeSynced(map, links)
+        this.bends.takeSynced(map, links)
+      },
+      bends: () => this.bends.all(),
       saveState: () => this.store.save(),
       emitSoon: () => this.emitSoon(),
       window: () => (this.window?.win.isDestroyed() === false ? this.window.win : undefined),
@@ -188,6 +197,11 @@ export class Browser implements TabHost {
     this.adblock.sync(this.state.settings)
     void this.adblock.load()
     nativeTheme.themeSource = this.store.state.settings.theme
+    this.ownBends = new Bends(this)
+  }
+
+  get bends(): Bends {
+    return (this.main ?? this).ownBends!
   }
 
   get incognito(): boolean {
@@ -512,14 +526,23 @@ export class Browser implements TabHost {
   }
 
   snapshot(window: WindowSession = this.cur, mode = window.main.overlayMode): AppState {
-    return this.withPanelData(this.snapshotWith(window, this.liveInfo()), mode)
+    return this.withPanelData(window, this.snapshotWith(window, this.liveInfo()), mode)
   }
 
-  private withPanelData(snap: AppState, mode: OverlayMode): AppState {
+  private withPanelData(window: WindowSession, snap: AppState, mode: OverlayMode): AppState {
+    const bends = this.bendsPanel(window, mode)
+    if (bends) snap = { ...snap, bends }
     if (mode.kind === 'library') return { ...snap, archive: this.state.archive }
     if (mode.kind === 'settings') return { ...snap, sitePermissions: Object.fromEntries(this.state.profiles.map((profile) => [profile.id, this.profiles.decisions(profile.id).list()])) }
     if (mode.kind === 'tour' && mode.step === 'import') return { ...snap, importChoices: this.imports.rows() }
     return snap
+  }
+
+  private bendsPanel(window: WindowSession, mode: OverlayMode): BendsPanel | undefined {
+    if (!BEND_SCREENS.includes(mode.kind)) return undefined
+    let panel: BendsPanel | undefined
+    this.inWin(window, () => (panel = this.bends.screens.panel(this, mode)))
+    return panel
   }
 
   private liveInfo(): AppState['live'] {
@@ -529,6 +552,7 @@ export class Browser implements TabHost {
       const info = tab.info()
       info.blocked = this.adblock.count(tab.wc)
       info.shielded = this.adblock.enabled && !this.adblock.isAllowed(info.url)
+      Object.assign(info, this.bends.summaryOf(tab.wc))
       live[id] = info
     }
     return live
@@ -578,7 +602,7 @@ export class Browser implements TabHost {
       const snap = this.snapshotWith(window, live)
       window.main.ui.send(IPC.state, snap)
       const mode = window.main.overlayMode
-      if (mode.kind !== 'none') window.main.sendToOverlay(IPC.state, this.withPanelData(snap, mode))
+      if (mode.kind !== 'none') window.main.sendToOverlay(IPC.state, this.withPanelData(window, snap, mode))
     }
   }
 
@@ -590,9 +614,16 @@ export class Browser implements TabHost {
     this.slowEmitTimer ??= setTimeout(() => this.emit(), 1000)
   }
 
+  emitAllSlowly(): void {
+    for (const browser of Browser.all) browser.emitSlowly()
+  }
+
+  showsAny(kinds: OverlayMode['kind'][]): boolean {
+    return [...Browser.all].some((browser) => browser.wins.some((window) => window.open && kinds.includes(window.main.overlayMode.kind)))
+  }
+
   emitAll(): void {
     for (const browser of Browser.all) browser.emitSoon()
-
   }
 
   toast(text: string): void {
@@ -884,6 +915,7 @@ export class Browser implements TabHost {
     if (current.kind === 'share-picker' && mode.kind !== 'share-picker') this.sharePicker.answer(current.id)
     if (mode.kind !== 'settings') this.recordingShortcut = false
     if (mode.kind !== 'peek') this.dropPeek()
+    this.bends.screenLeft(this, current, mode)
     if (current.kind === 'find' && mode.kind !== 'find') this.activeTab()?.wc.stopFindInPage('keepSelection')
     if (mode.kind !== 'sidebar') this.cur.sidebarReveal = false
     if (mode.kind !== 'sidebar' && mode.kind !== 'split-drop') this.cur.tabDrag = undefined
@@ -1206,9 +1238,26 @@ export class Browser implements TabHost {
     this.focusWindow()
   }
 
+  private reviewBendFile(path: string, unasked = false): boolean {
+    if (this.incognito || fileKind(path) !== 'bend') return false
+    this.ensureWindow()
+    void this.bends.files.reviewFile(this, path, unasked)
+    return true
+  }
+
+  private static pathOf(url: string): string | undefined {
+    try {
+      return fileURLToPath(url)
+    } catch {
+      return undefined
+    }
+  }
+
   /** Links opened from other apps. */
   openExternalUrl(url: string): void {
     if (!/^https?:|^file:/i.test(url)) return
+    const path = /^file:/i.test(url) ? Browser.pathOf(url) : undefined
+    if (path && this.reviewBendFile(path)) return void this.focusWindow()
     const route = routeFor(this.state.settings.linkRoutes, url)
     const space = route && this.store.space(route.spaceId)
     if (!space && this.state.settings.littleArcForExternalLinks) return void this.openLittle(url)
@@ -1246,6 +1295,7 @@ export class Browser implements TabHost {
   shutdown(): void {
     this.quitting = true
     this.historySync?.shutdown()
+    this.ownBends?.flush()
     this.store.flush()
     this.profiles.closeAll()
   }

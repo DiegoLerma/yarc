@@ -63,7 +63,11 @@ const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
   importZen: { type: 'import', source: 'zen' },
   importChrome: { type: 'import', source: 'chrome' },
   exportBookmarks: { type: 'exportBookmarks' },
-  extensions: { type: 'extensionsStore' }
+  extensions: { type: 'extensionsStore' },
+  bendSite: { type: 'bend', op: 'new' },
+  zapSomething: { type: 'bend', op: 'zapSomething' },
+  allBends: { type: 'overlay', mode: { kind: 'library', tab: 'bends' } },
+  reloadWithoutBends: { type: 'bend', op: 'reloadWithout' }
 }
 
 async function exportBookmarks(browser: Browser): Promise<void> {
@@ -114,6 +118,8 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
   if (browser.recordingShortcut) return
   if (input.type === 'keyDown' && input.key === 'Escape' && browser.panelInFront()) {
     event.preventDefault()
+    const mode = browser.window.overlayMode
+    if (mode.kind === 'bend-editor' && mode.picking) return browser.setOverlay({ ...mode, picking: false, repick: undefined })
     browser.setOverlay({ kind: 'none' })
     return
   }
@@ -482,6 +488,8 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
       return
     case 'removeExtension':
       return browser.extensions.remove(action.profileId, action.id)
+    case 'bend':
+      return browser.bends.run(browser, action)
   }
 }
 

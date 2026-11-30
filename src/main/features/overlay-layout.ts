@@ -27,7 +27,13 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
       return { x: settings.sidebarRight ? width - sidebarWidth : 0, y: 0, width: sidebarWidth, height }
     }
     case 'extensions':
+    case 'bends':
       return whole
+    case 'bend-editor': {
+      if (mode.picking) return content
+      const panelWidth = Math.min(BEND_EDITOR.margin + (mode.tab === 'code' ? BEND_EDITOR.wide : BEND_EDITOR.width) + BEND_EDITOR.margin, content.width)
+      return { x: content.x + content.width - panelWidth, y: content.y, width: panelWidth, height: Math.min(content.height, (mode.height ?? content.height) + 2 * BEND_EDITOR.margin) }
+    }
     case 'command':
     case 'split-drop':
     case 'peek':
@@ -51,6 +57,8 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
       return whole
   }
 }
+
+export const BEND_EDITOR = { width: 320, wide: 560, margin: 12 }
 
 const COMMAND_BAR = { maxWidth: 766, windowMargin: 32, pageMargin: 16, topShare: 0.35 }
 

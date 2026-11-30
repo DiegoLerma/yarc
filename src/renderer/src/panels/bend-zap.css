@@ -1,0 +1,124 @@
+.bend-pick-button {
+  flex: none;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--panel-line);
+  background: var(--field);
+  font-weight: 600;
+}
+
+.bend-pick-button[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--white);
+}
+
+.bend-pick-button + .bend-sub {
+  margin-top: -8px;
+}
+
+.bend-zaps {
+  display: flex;
+  flex-direction: column;
+}
+
+.bend-zaps .bend-label {
+  padding-bottom: 8px;
+}
+
+.bend-zap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--panel-line);
+}
+
+.bend-zap-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-weight: 500;
+}
+
+.bend-zap-text > span:first-child,
+.bend-zap-text code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bend-zap-text code {
+  font-size: var(--type-xs);
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.bend-picker {
+  position: absolute;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  cursor: crosshair;
+}
+
+.bend-picked {
+  position: absolute;
+  margin: -4px;
+  padding: 4px;
+  box-sizing: content-box;
+  border: 2px solid var(--space);
+  border-radius: var(--radius-2xl);
+  background: color-mix(in oklab, var(--space) 22%, transparent);
+  pointer-events: none;
+}
+
+.bend-pick-chip {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-lg);
+  background: var(--float);
+  color: var(--float-text);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--type-sm);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.bend-pick-chip button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+}
+
+.bend-pick-chip button:hover {
+  background: var(--float-hover);
+}
+
+.bend-pick-chip button.go {
+  background: var(--space);
+  color: var(--white);
+  font-weight: 600;
+}
+
+.bend-pick-line {
+  width: 1px;
+  height: 16px;
+  background: color-mix(in oklab, var(--float-text) 20%, transparent);
+}
+
+.bend-pick-chip code {
+  max-width: 220px;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--type-xs);
+}

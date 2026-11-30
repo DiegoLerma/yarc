@@ -17,6 +17,18 @@ export interface Spotlight {
 /** Newest first. */
 export const SPOTLIGHTS: Spotlight[] = [
   {
+    id: 'bends',
+    title: 'Bend any site your way',
+    text:
+      'A Bend changes one site and keeps it that way: hide the parts in your way with a click, wash the page in your own colours, ' +
+      'pick its font and text size, or add your own styles. Start from the Bend button in the address field. ' +
+      'Boosts you made in Arc come over from Settings, under Import & Export.',
+    actions: [
+      { label: 'Bend This Site', command: 'bendSite' },
+      { label: 'All Bends', command: 'allBends' }
+    ]
+  },
+  {
     id: 'spaces-sync',
     title: 'Your spaces follow you',
     text:

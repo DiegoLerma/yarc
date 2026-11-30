@@ -102,6 +102,20 @@ export function Sidebar({ state, floating }: { state: AppState; floating?: boole
             {live.shielded && live.blocked > 0 ? <span className="count">{live.blocked > 99 ? '99+' : live.blocked}</span> : null}
           </button>
         ) : null}
+        {live && /^https?:/.test(live.url) ? (
+          <button
+            className={cx('icon-btn bend-button', live.bends > 0 && 'on')}
+            title={live.bends ? `Bends on this site: ${live.bends} on${live.bendsAttention ? ', and one needs a look' : ''}` : 'Bend this site'}
+            onClick={(event) => {
+              event.stopPropagation()
+              const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
+              dispatch({ type: 'bend', op: 'popover', anchor: { x, y, width, height } })
+            }}
+          >
+            <Icon name="bend" size={14} />
+            {live.bendsAttention ? <span className="bend-dot" /> : null}
+          </button>
+        ) : null}
         <span className="extension-bar" onClick={(event) => event.stopPropagation()}>
           <ExtensionBar state={state} profileId={space.profileId} tab={live?.wcId} />
         </span>

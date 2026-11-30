@@ -101,6 +101,12 @@ mac:
       mimeType: text/html
       role: Viewer
       rank: Default
+    # A shared Bend (docs/bends.md): opening one brings up YARC's review sheet.
+    - ext: bend
+      name: YARC Bend
+      description: YARC Bend
+      role: Editor
+      rank: Owner
   extendInfo:
     # Shown by macOS when a website asks for the camera/microphone via YARC.
     NSCameraUsageDescription: Websites you visit in YARC can ask to use your camera.

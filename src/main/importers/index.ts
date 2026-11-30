@@ -9,7 +9,9 @@ import { MAX_ARCHIVE, newId, SPACE_COLORS } from '../core/store'
 import { FIRST_SPACE } from '../../shared/colors'
 import { FAVICON_MAX } from '../core/tab'
 import { SIDEBAR_WIDTH, type ArchivedTab, type ImportChoice, type PersistedState, type PinnedNode, type Profile, type Space, type TabItem } from '../../shared/types'
+import { readArcBoosts } from './arc-boosts'
 import { parseArcSidebar, readArcJson } from './arc-sidebar'
+import { boostParts } from './boost-to-bend'
 import { countTabs, findArcRoot, findChromiumBrowsers, listProfiles, readBookmarks, readHistory, readProfileNames } from './chromium'
 import { findZenProfiles, findZenRoots, readZenContainers, readZenHistory, readZenPrefs, readZenSession, resolveZenProfile, type ZenProfile } from './zen'
 import { parseZenSession } from './zen-session'
@@ -18,13 +20,15 @@ import { mergePinned, sameName, savedUrl, walkPinned } from '../../shared/tree'
 
 export type ImportSource = 'arc' | 'zen' | 'chrome' | 'bookmarks'
 
+// A test run never reads Arc's real Boosts.
+export const boostsDir = (): string | undefined => (process.env.YARC_TEST ? (process.env.YARC_ARC_BOOSTS ?? '') : undefined)
+
 export interface FoundChoice extends ImportChoice {
-  source: 'arc' | 'zen' | 'chromium'
+  source: 'arc' | 'arc-boosts' | 'zen' | 'chromium'
   path: string
   /** Arc's profile folder, or the Chromium profile's name. */
   profile: string
 }
-
 
 export async function runImport(browser: Browser, source: ImportSource, path?: string): Promise<string | undefined> {
   try {
@@ -69,7 +73,13 @@ export async function findImportChoices(): Promise<FoundChoice[]> {
     const profiles = listProfiles(b.userDataDir)
     return profiles.map((p): FoundChoice => ({ id: `chromium:${p.path}`, browser: b.name, name: profiles.length > 1 ? p.name : '', detail: 'Bookmarks and history', ticked: false, source: 'chromium', path: p.path, profile: p.name }))
   })
-  return [...(await findArcChoices()), ...zenChoices, ...chromiumChoices]
+  return [...(await findArcChoices()), ...(await findBoostChoice()), ...zenChoices, ...chromiumChoices]
+}
+
+// Arc keeps its Boosts apart from its sidebar.
+async function findBoostChoice(): Promise<FoundChoice[]> {
+  const boosts = (await readArcBoosts(boostsDir())).filter((boost) => boostParts(boost)).length
+  return boosts ? [{ id: 'arc-boosts', browser: 'Arc', name: 'Boosts', detail: `${plural(boosts, 'Boost')}, as Bends for every space`, ticked: true, source: 'arc-boosts', path: '', profile: '' }] : []
 }
 
 async function findArcChoices(): Promise<FoundChoice[]> {
@@ -98,11 +108,12 @@ async function findArcChoices(): Promise<FoundChoice[]> {
 
 /** One summary per browser; a failed one doesn't stop the rest. */
 export async function importChoices(browser: Browser, chosen: FoundChoice[]): Promise<string> {
-  const arc = chosen.filter((c) => c.source === 'arc')
+  const arc = chosen.filter((choice) => choice.source === 'arc')
   const jobs = [
-    ...(arc.length ? [() => importArc(browser, arc[0].path, new Set(arc.map((c) => c.profile)))] : []),
-    ...chosen.filter((c) => c.source === 'zen').map((c) => () => importZen(browser, c.path)),
-    ...chosen.filter((c) => c.source === 'chromium').map((c) => () => importChromiumSpace(browser, c))
+    ...(arc.length ? [() => importArc(browser, arc[0].path, new Set(arc.map((choice) => choice.profile)))] : []),
+    ...(chosen.some((choice) => choice.source === 'arc-boosts') ? [() => browser.bends.boosts.bringAll(browser)] : []),
+    ...chosen.filter((choice) => choice.source === 'zen').map((choice) => () => importZen(browser, choice.path)),
+    ...chosen.filter((choice) => choice.source === 'chromium').map((choice) => () => importChromiumSpace(browser, choice))
   ]
   const summaries: string[] = []
   for (const job of jobs) {
@@ -387,6 +398,7 @@ async function importArc(browser: Browser, path?: string, profiles?: Set<string>
   const parts = [plural(added.spaces.length, 'space'), plural(pinned, 'pinned tab'), plural(favorites, 'favorite')]
   if (src.userData) parts.push(plural(visits, 'history entry', 'history entries'))
   let summary = `Imported ${list(parts)} from Arc`
+  if (!profiles) void browser.bends.boosts.offer(browser)
   if (failed.length) summary += ` (couldn't read history of ${list(failed)}; quit Arc and import again)`
   return summary
 }

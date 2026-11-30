@@ -139,3 +139,75 @@ export function holdScrollAt(wc: WebContents, x: number, y: number): Promise<voi
   const to = `scrollTo(${Number(x)}, ${Number(y)})`
   return wc.executeJavaScriptInIsolatedWorld(SCROLL_WORLD, [{ code: `${to}; addEventListener('scroll', () => ${to}, { passive: true })` }])
 }
+
+export interface ZapTarget {
+  box: { x: number; y: number; width: number; height: number }
+  candidates: { selector: string; count: number }[]
+  alike?: { selector: string; count: number }
+  label: string
+  anchors: { role?: string; tag?: string; text?: string }
+}
+
+// Build tools generate class names nobody recognises, so readable names come first.
+const ZAP_TARGET = (x: number, y: number, depth: number): string => `(() => {
+  const chain = []
+  for (let element = document.elementFromPoint(${x}, ${y}); element && element !== document.documentElement && element !== document.body; element = element.parentElement) {
+    const rect = element.getBoundingClientRect()
+    if (rect.width < 4 || rect.height < 4) continue
+    const inner = chain[chain.length - 1]
+    if (inner && Math.abs(inner.rect.width - rect.width) < 2 && Math.abs(inner.rect.height - rect.height) < 2) chain.pop()
+    chain.push({ element, rect })
+  }
+  const hit = chain[Math.min(${depth}, chain.length - 1)]
+  if (!hit) return null
+  const target = hit.element
+  const tag = target.localName
+  const readable = (name) => /^[a-zA-Z][\\w-]{1,40}$/.test(name) && !/\\d{3,}|[0-9a-f]{6,}|^(css|sc|jsx|svelte|emotion|chakra|mui|tw)-|__[\\w-]{5,}$|^_|[a-z][A-Z][a-z]*[A-Z0-9]{2,}/.test(name)
+  const count = (selector) => { try { return document.querySelectorAll(selector).length } catch { return 0 } }
+  const quoted = (value) => '"' + value.replace(/["\\\\]/g, '\\\\$&') + '"'
+  const named = (element) => {
+    const names = []
+    if (element.id && readable(element.id)) names.push('#' + CSS.escape(element.id))
+    for (const attribute of ['data-testid', 'data-test', 'data-qa', 'aria-label', 'role', 'name']) {
+      const value = element.getAttribute(attribute)
+      if (value && value.length <= 60 && !/[\\n\\r\\f]/.test(value)) names.push(element.localName + '[' + attribute + '=' + quoted(value) + ']')
+    }
+    const classes = [...element.classList].filter(readable).slice(0, 3)
+    if (classes.length > 1) names.push(element.localName + '.' + classes.map((name) => CSS.escape(name)).join('.'))
+    for (const name of classes) names.push(element.localName + '.' + CSS.escape(name))
+    return names
+  }
+  const place = (element) => {
+    const twins = [...(element.parentElement?.children ?? [])].filter((sibling) => sibling.localName === element.localName)
+    return element.localName + (twins.length > 1 ? ':nth-of-type(' + (twins.indexOf(element) + 1) + ')' : '')
+  }
+  const path = () => {
+    const steps = []
+    for (let element = target; element && element !== document.body && steps.length < 6; element = element.parentElement) {
+      const known = named(element).find((selector) => count(selector) === 1)
+      steps.unshift(known && element !== target ? known : place(element))
+      if (known && element !== target) break
+    }
+    return steps.join(' > ')
+  }
+  const own = named(target)
+  const parents = target.parentElement ? named(target.parentElement).slice(0, 2) : []
+  const selectors = [...own, ...parents.flatMap((parent) => own.slice(0, 3).map((selector) => parent + ' > ' + selector)), ...parents.map((parent) => parent + ' > ' + place(target)), path(), tag]
+  const candidates = [...new Set(selectors)].map((selector) => ({ selector, count: count(selector) })).filter((candidate) => candidate.count > 0 && target.matches(candidate.selector)).slice(0, 15)
+  const alone = candidates.filter((candidate) => candidate.count === 1)
+  const shared = candidates.filter((candidate) => candidate.count > 1 && candidate.selector !== tag).sort((one, other) => one.count - other.count)
+  const text = (target.getAttribute('aria-label') || target.querySelector('h1, h2, h3, h4, strong, [role="heading"]')?.textContent || target.textContent || '').trim().replace(/\\s+/g, ' ')
+  const role = target.getAttribute('role')
+  const left = Math.max(0, hit.rect.left), top = Math.max(0, hit.rect.top)
+  return {
+    box: { x: left, y: top, width: Math.min(innerWidth, hit.rect.right) - left, height: Math.min(innerHeight, hit.rect.bottom) - top },
+    candidates: [...alone, ...shared, ...candidates.filter((candidate) => candidate.selector === tag && candidate.count > 1)],
+    alike: shared[0],
+    label: text.slice(0, 40) || tag,
+    anchors: { ...(role ? { role } : {}), tag, ...(text ? { text: text.slice(0, 40) } : {}) }
+  }
+})()`
+
+export function zapTargetAt(wc: WebContents, x: number, y: number, depth: number): Promise<ZapTarget | null> {
+  return wc.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: ZAP_TARGET(Number(x) || 0, Number(y) || 0, Math.max(0, Math.floor(Number(depth) || 0))) }])
+}

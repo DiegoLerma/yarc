@@ -1,0 +1,318 @@
+.bend-layer {
+  position: fixed;
+  inset: 0;
+}
+
+.bend-panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--active-shadow);
+}
+
+.bend-layer.picking .bend-panel {
+  box-shadow: var(--shadow-lg);
+}
+
+.bend-panel.wide {
+  width: 560px;
+}
+
+.bend-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 10px 10px 14px;
+}
+
+.bend-head-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bend-name {
+  min-width: 0;
+  margin: 0 0 0 -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--type-lg);
+  font-weight: 600;
+  outline: none;
+}
+
+.bend-name:hover,
+.bend-name:focus {
+  background: var(--field);
+}
+
+.bend-fresh {
+  padding: 0 14px 10px;
+  font-size: var(--type-sm);
+}
+
+.bend-tabs {
+  padding: 0 14px 12px;
+}
+
+.bend-seg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--text) 5%, transparent);
+}
+
+.bend-seg button {
+  flex: 1;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+.bend-seg.small {
+  padding: 2px;
+}
+
+.bend-seg.small button {
+  height: 24px;
+}
+
+.bend-seg button.on {
+  background: var(--active);
+  box-shadow: var(--active-shadow);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.bend-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* A scrollbar that takes room (Windows, Linux) would rewrap the content it appears for, and the panel's height follows its content. */
+  scrollbar-width: none;
+  border-top: 1px solid var(--panel-line);
+}
+
+.bend-body-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px;
+}
+
+.bend-body-content > * {
+  flex: none;
+}
+
+.bend-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bend-label {
+  font-size: var(--type-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.bend-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bend-line > span:first-child {
+  flex: 1;
+}
+
+.bend-slider > span:first-child {
+  flex: none;
+  width: 76px;
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+.bend-panel input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.bend-amount {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+.bend-swatch {
+  appearance: none;
+  flex: none;
+  width: 36px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius-md);
+  background: none;
+  overflow: hidden;
+}
+
+.bend-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.bend-swatch::-webkit-color-swatch {
+  border: 0;
+}
+
+.bend-select {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.bend-select.small {
+  flex: none;
+}
+
+.bend-select select {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 26px 0 10px;
+  font-size: var(--type-md);
+}
+
+.bend-select.small select {
+  height: 24px;
+  padding: 0 22px 0 8px;
+  font-size: var(--type-sm);
+}
+
+.bend-select .icon {
+  position: absolute;
+  right: 8px;
+  color: var(--text-2);
+  pointer-events: none;
+}
+
+.bend-stepper {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: var(--field);
+  border: 1px solid var(--panel-line);
+}
+
+.bend-stepper .icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.bend-stepper span {
+  width: 40px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.bend-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--panel-line);
+}
+
+.bend-foot .bend-sub {
+  flex: 1;
+}
+
+.bend-panel .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  font-weight: 500;
+}
+
+.bend-panel .btn.small {
+  height: 24px;
+  padding: 0 8px;
+}
+
+.bend-panel .btn[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--white);
+}
+
+.bend-zap-text code,
+.bend-pick-chip code,
+.bend-code,
+.bend-console {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.bend-group.tight {
+  gap: 6px;
+}
+
+.bend-site {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 4px 0 10px;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--text) 5%, transparent);
+  border: 1px solid var(--panel-line);
+}
+
+.bend-site code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--type-sm);
+}
+
+.bend-site-input {
+  height: 34px;
+}
+
+.bend-panel .btn.grow {
+  flex: 1;
+  justify-content: center;
+}
+
+.bend-panel .btn:disabled {
+  opacity: var(--disabled-opacity);
+}

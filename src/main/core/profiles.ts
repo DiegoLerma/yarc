@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { writeFileAtomic } from './atomic-file'
 import { History } from './history'
+import { bendPages } from './page-bends'
 import { PermissionQueue, type MediaType } from './permission-queue'
 import { SessionCookies, type Cipher } from './session-cookies'
 import { SiteDecisions } from './site-permissions'
@@ -134,6 +135,7 @@ export class Profiles {
     ses.setUserAgent(app.userAgentFallback)
     listenBeforeSendHeaders(ses)
     swipeToNavigate(ses)
+    bendPages(ses)
     this.permissions(ses, id)
     rt = { id, session: ses, history: this.history(id) }
     this.runtimes.set(id, rt)

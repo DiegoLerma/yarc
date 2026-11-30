@@ -39,6 +39,30 @@ rules:
       - pattern: setTimeout("...", ...)
       - pattern: setInterval("...", ...)
 
+  - id: yarc-script-run-in-a-page
+    languages: [typescript]
+    severity: ERROR
+    message: "Script reaches a page from three files only: YARC's fixed scripts (src/main/core/page-scripts.ts), ad blocking's scriptlets (src/preload/adblock-scriptlets.ts) and, as the one script a user wrote, a Bend's (src/preload/bends.ts, served by src/main/core/page-bends.ts and always run in an isolated world of its own). Anything else is code from a string that nobody reviewed."
+    pattern-either:
+      - pattern: $FRAME.executeJavaScript(...)
+      - pattern: $FRAME.executeJavaScriptInIsolatedWorld(...)
+    paths:
+      exclude:
+        - "/src/main/core/page-scripts.ts"
+        - "/src/preload/adblock-scriptlets.ts"
+        - "/src/preload/bends.ts"
+
+  - id: yarc-bend-script-in-the-pages-world
+    languages: [typescript]
+    severity: ERROR
+    message: A Bend's script runs in an isolated world of its own (webFrame.executeJavaScriptInIsolatedWorld), never in the page's world, where it could read the site's variables and the site could replace what it calls.
+    pattern-either:
+      - pattern: webFrame.executeJavaScript(...)
+      - pattern: contextBridge.$METHOD(...)
+    paths:
+      include:
+        - "/src/preload/bends.ts"
+
   - id: yarc-sandbox-switch
     languages: [typescript]
     severity: ERROR

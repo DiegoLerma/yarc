@@ -60,6 +60,10 @@ export type CommandId =
   | 'floatingPlayerDemo'
   | 'newCanvas'
   | 'capture'
+  | 'bendSite'
+  | 'zapSomething'
+  | 'allBends'
+  | 'reloadWithoutBends'
 
 export interface Binding {
   id: CommandId
@@ -68,6 +72,7 @@ export interface Binding {
   other: string[]
   /** Show in the command bar's action list. */
   palette?: boolean
+  alias?: string
 }
 
 const both = (...keys: string[]) => ({ mac: keys.map((k) => k.replace('Mod', 'Cmd')), other: keys.map((k) => k.replace('Mod', 'Ctrl')) })
@@ -140,7 +145,11 @@ export const BINDINGS: Binding[] = [
   { id: 'tour', title: 'Take the YARC Tour', mac: [], other: [], palette: true },
   { id: 'floatingPlayerDemo', title: 'Try the Floating Player', mac: [], other: [], palette: true },
   { id: 'newCanvas', title: 'New Canvas', mac: [], other: [], palette: true },
-  { id: 'capture', title: 'Capture to Canvas', ...both('Mod+Shift+2'), palette: true }
+  { id: 'capture', title: 'Capture to Canvas', ...both('Mod+Shift+2'), palette: true },
+  { id: 'bendSite', title: 'Bend This Site', mac: [], other: [], palette: true, alias: 'Boost This Site' },
+  { id: 'zapSomething', title: 'Zap Something', mac: [], other: [], palette: true, alias: 'Boost: Zap an Element' },
+  { id: 'allBends', title: 'All Bends', mac: [], other: [], palette: true, alias: 'Boosts' },
+  { id: 'reloadWithoutBends', title: 'Reload Without Bends', mac: [], other: [], palette: true, alias: 'Reload Without Boosts' }
 ]
 
 export const commandTitle = (id: CommandId): string => BINDINGS.find((b) => b.id === id)?.title ?? id

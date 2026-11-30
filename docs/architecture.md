@@ -22,7 +22,7 @@ flowchart TB
   uiipc --> core
   pageipc --> core
   core -. "state snapshots" .-> sidebar
-  core -. "fixed scripts only<br>(core/page-scripts.ts)" .-> page
+  core -. "fixed scripts (core/page-scripts.ts)<br>and a Bend's own, sandboxed (core/page-bends.ts)" .-> page
 
   classDef trusted fill:#dcefec,stroke:#0a6c6a,color:#15202b
   classDef own fill:#e6e4f5,stroke:#4b3fa8,color:#15202b
@@ -95,6 +95,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 | A call the UI makes and waits for | `src/main/ipc.ts`, channel in `src/shared/ipc.ts`, exposed in `src/preload/ui.ts`, typed in `src/renderer/src/api.ts` |
 | A message a web page sends | `PAGE_IPC` in `src/shared/ipc.ts`, handler through `core/page-ipc.ts`, sender in `src/preload/` |
 | A script YARC runs in a page | `core/page-scripts.ts` (isolated worlds), `core/page-devtools.ts` (DevTools protocol) |
+| Bends: what a page gets, the library, the screens | `features/bends.ts` (with `bend-screens.ts`, `bend-files.ts`, `bend-boosts.ts`), format in `src/shared/bends.ts`; files in `core/bend-store.ts`; reaching a page in `core/page-bends.ts` and `src/preload/bends.ts` (`docs/bends.md`) |
 | A request YARC makes itself | `net/outbound.ts`; updates in `update/`, sync in `sync/` |
 | A view or window of YARC's own | `uiView` / `uiWindow` in `core/ui-view.ts`; a tab's view in `core/tab.ts` |
 | Sessions, permissions, downloads, cookies | `core/profiles.ts`, `core/site-permissions.ts`, `core/permission-queue.ts`, `core/download-list.ts`, `core/session-cookies.ts` |
@@ -126,3 +127,14 @@ The test's failure message names the file, the rule and where the code belongs. 
 - **A UI call:** add the channel to `IPC`, the handler to `ipc.ts` (coerce every argument: `String(url)`, `Number(offset)`), the method to `preload/ui.ts`.
 - **A page message:** add the channel to `PAGE_IPC` and register with `onPage`/`handlePage`. Check `e.senderFrame` and the shape of every argument; a web page chose them.
 - **A page script:** a function in `core/page-scripts.ts` with fixed code. Only numbers go into the code string, through `Number()`.
+
+## The one script YARC didn't write
+
+Page scripts are fixed so a reviewer can read every one. A Bend's script (`docs/bends.md`) is the single exception: the user wrote it, or turned it on after reading it, for a site they chose. It is kept apart from everything else:
+
+- Only `core/page-bends.ts` hands it out, to the frame that asked and only for that frame's own address, and only `src/preload/bends.ts` runs it.
+- It runs in an isolated world of its own per Bend (`webFrame.executeJavaScriptInIsolatedWorld`, world ids 3000 to 3999), never in the page's world: it shares the DOM and nothing else, with no `require`, no IPC, no `window.arc` and no extension API.
+- It never runs on `yarc://`, extension, DevTools or extension-store pages, whatever the Bend's sites say.
+- It arrives off on every computer; the switch is kept per computer, outside the Bend, for the script as it read when it was turned on.
+
+`test/unit/architecture.test.ts` fails if any other file runs script in a page, and `test/e2e/bend-walls.spec.ts` checks each wall in the built app. The `yarc-script-run-in-a-page` lint rule says the same to a pull request.

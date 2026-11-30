@@ -228,6 +228,34 @@ const paths: Record<string, ReactNode> = {
       <rect x="11.5" y="11.5" width="6.5" height="4.5" rx="1" fill="currentColor" stroke="none" />
     </>
   ),
+  bend: <path d="M3 17c5 0 12-4 12-8a3 3 0 0 0-6 0c0 4 7 8 12 8" />,
+  bolt: <path d="M13 3 5 13h6l-1 8 8-10h-6z" />,
+  code: <path d="m8 8-4 4 4 4m8-8 4 4-4 4M13.5 6l-3 12" />,
+  eye: (
+    <>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="2.5" />
+    </>
+  ),
+  target: (
+    <>
+      <circle cx="12" cy="12" r="6" />
+      <path d="M12 2v4m0 12v4M2 12h4m12 0h4" />
+    </>
+  ),
+  warning: <path d="M12 4 3 19h18zM12 10v4m0 3v.01" />,
+  info: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 11v5m0-8v.01" />
+    </>
+  ),
+  shieldCheck: (
+    <>
+      <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" />
+      <path d="m9 12 2 2 4-4" />
+    </>
+  ),
   toTab: (
     <>
       <rect x="3" y="4" width="18" height="16" rx="3" />

@@ -1,5 +1,6 @@
 // The boards What's New opens for a big feature (docs/whats-new-canvas.md): made by hand on a canvas, saved with the feature.
 import { isBoardBackground, isBoardItem, type CanvasScene } from '../../shared/canvas'
+import bends from './boards/bends.json'
 import canvasNotes from './boards/canvas-notes.json'
 import historySync from './boards/history-sync.json'
 import liveFolders from './boards/live-folders.json'
@@ -14,6 +15,11 @@ const board = (saved: { items: unknown[]; view?: CanvasScene['view']; background
 })
 
 /** By spotlight id (src/shared/spotlights.ts). */
-export const BOARDS: Record<string, CanvasScene> = { 'canvas-notes': board(canvasNotes), 'history-sync': board(historySync), 'live-folders': board(liveFolders) }
+export const BOARDS: Record<string, CanvasScene> = {
+  'bends': board(bends),
+  'canvas-notes': board(canvasNotes),
+  'history-sync': board(historySync),
+  'live-folders': board(liveFolders)
+}
 
 export const hasBoard = (spotlightId: string): boolean => Object.hasOwn(BOARDS, spotlightId)

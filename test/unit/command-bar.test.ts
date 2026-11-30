@@ -219,3 +219,17 @@ describe('what history the bar is given', () => {
     assert.deepEqual(urlsFound(history, 'a_b'), ['https://example.com/a_b'])
   })
 })
+
+describe('a command known by another word', () => {
+  const bendThisSite: Candidate = { source: 'command', alias: 'Boost This Site', result: { kind: 'command', id: 'cmd:bendSite', title: 'Bend This Site' } }
+  const titles = (query: string) => arrange(query, { kind: 'suggestion', id: 'search', title: query }, [bendThisSite, command('New Space')], NOW).map((result) => result.title)
+
+  test('is found by that word, as if it were its title', () => {
+    assert.deepEqual(titles('boost'), ['Bend This Site', 'boost'])
+  })
+
+  test('is still found by its own title, and not by a word in neither', () => {
+    assert.deepEqual(titles('bend'), ['Bend This Site', 'bend'])
+    assert.deepEqual(titles('tweak'), ['tweak'])
+  })
+})

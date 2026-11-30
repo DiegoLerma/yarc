@@ -33,7 +33,8 @@ const EXPOSURE: Record<SyncRecordKind | SyncFileKind, string[]> = {
   sidebar: [
     'Your spaces: names, emoji and colors',
     'Pinned tabs and favorites: addresses, titles and icons, and folder names',
-    'Settings, including Traffic Control rules and the sites ad blocking is off for'
+    'Settings, including Traffic Control rules and the sites ad blocking is off for',
+    'Your Bends: the sites you have them for, and their styles and scripts'
   ]
 }
 

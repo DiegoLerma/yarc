@@ -155,6 +155,7 @@ device that wrote it (`null` = deleted, kept as a tombstone):
 | `children/<space or folder>` | the order of what's in it |
 | `favorite/<id>`, `favorites/<sync key>` | a profile's favorites, and their order |
 | `look/<id>` | a tab's page title and icon, sent once, not each time they change |
+| `bend/<id>` | one whole Bend (`docs/bends.md`): its sites, conditions, look, zaps, styles and script. Its Spaces are space ids, which are the same on every computer once spaces are linked. Never whether its script runs on a computer: that switch, version history and zap counts stay on each one |
 | `setting/<name>` | search engine, archive time, Little Window and Peek, theme, ad blocking and its allowlist, floating videos, Traffic Control rules; `setting/shortcuts/mac` and `/other` keep shortcuts per kind of computer (Cmd vs Ctrl) |
 
 **A pass:** compare what the sidebar says now with the map it was last made from
@@ -168,6 +169,7 @@ Each device's file holds only the winning entries it wrote, so it shrinks when o
   wins, and what it lacks but belongs there goes after it, so neither addition is lost.
 - Anything the map has never heard of (new here, a canvas, a Today tab) keeps its place.
 - A node whose parent was deleted on another computer meanwhile is dropped.
+- A Bend is one record, so the newest change to it wins whole; a deleted Bend is a tombstone and goes on the other computers too. Its tombstone is `{ gone: true }`, not `null`: a YARC from before Bends writes `null` over records it doesn't know, and that must not delete anything. A record this version can't read as a Bend (a newer format, or damage) is left as it is: not shown, not deleted, not overwritten, also when this computer has a Bend with the same id, whose own edits then stay here until the record can be read. A field a newer version added to a Bend stays in its record until the Bend is edited here; that edit writes the Bend as this version knows it, and the field is lost, which is accepted. A Bend arriving with a script arrives with it off, and one whose script changed on another computer is off again here (`Bends.takeSynced` in `src/main/features/bends.ts`; tests: `test/unit/bends-sync.test.ts`, `test/e2e/bends-sync.spec.ts`).
 - A space's profile is its sync key: a space from another computer with a key this one doesn't
   have brings a new profile. A profile is only deleted here when another computer deleted it.
 

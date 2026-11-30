@@ -1,4 +1,5 @@
 import { BrowserWindow, dialog, shell, type WebContents } from 'electron'
+import { execFile } from 'node:child_process'
 import { externalLinkInfo } from './external-link-info'
 
 const alwaysAllowed = new Set<string>()
@@ -6,6 +7,21 @@ const alwaysAllowed = new Set<string>()
 const asking = new Set<number>()
 const cancelledAt = new Map<string, number>()
 const CANCEL_QUIET_MS = 30_000
+
+export interface OpenedForEditing {
+  shownInFolder: boolean
+  problem: string
+}
+
+// On Windows a .js file's default action is Windows Script Host, which runs it with the user's whole account.
+export function openForEditing(file: string): Promise<OpenedForEditing> {
+  if (!/\.js$/i.test(file)) return shell.openPath(file).then((problem) => ({ shownInFolder: false, problem }))
+  if (process.platform !== 'darwin') {
+    shell.showItemInFolder(file)
+    return Promise.resolve({ shownInFolder: true, problem: '' })
+  }
+  return new Promise((resolve) => execFile('open', ['-t', file], (failed) => resolve({ shownInFolder: false, problem: failed?.message ?? '' })))
+}
 
 export async function openExternalLink(from: WebContents, url: string, userActivated = false): Promise<void> {
   const info = externalLinkInfo(url, from.isDestroyed() ? '' : from.getURL())

@@ -1,0 +1,42 @@
+.bend-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bend-pills button {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--panel-line);
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+.bend-pills button[aria-pressed='true'],
+.bend-order.chosen {
+  background: color-mix(in oklab, var(--space) 22%, transparent);
+  border-color: transparent;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.bend-order {
+  background: none;
+  padding-right: 10px;
+  cursor: grab;
+}
+
+.bend-order-place {
+  width: 16px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.bend-order-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

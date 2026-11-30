@@ -99,7 +99,7 @@ export function frecency(visitCount: number, lastVisit: number, now: number): nu
 }
 
 export type Candidate =
-  | { source: 'command'; result: SearchResult }
+  | { source: 'command'; result: SearchResult; alias?: string }
   | { source: 'tab'; result: SearchResult; inActiveSpace: boolean; loaded: boolean }
   | { source: 'history'; result: SearchResult; visitCount: number; lastVisit: number }
   | { source: 'archive'; result: SearchResult }
@@ -111,8 +111,8 @@ interface Ranked {
   score: number
 }
 
-function bestMatch(result: SearchResult, query: string): { match: Match; length: number } {
-  const byTitle = matchText(result.title, query)
+function bestMatch(result: SearchResult, query: string, alias?: string): { match: Match; length: number } {
+  const byTitle = Math.max(matchText(result.title, query), alias ? matchText(alias, query) : Match.none) as Match
   // A past search matches on what was searched, not on the engine's URL.
   if (!result.url || result.kind === 'pastSearch') return { match: byTitle, length: result.title.length }
   const url = bareUrl(result.url)
@@ -120,11 +120,13 @@ function bestMatch(result: SearchResult, query: string): { match: Match; length:
   return byUrl > byTitle ? { match: byUrl, length: url.length } : { match: byTitle, length: result.title.length }
 }
 
+const aliasOf = (candidate: Candidate): string | undefined => (candidate.source === 'command' ? candidate.alias : undefined)
+
 const OWN_BASE = 500
 const HISTORY_BASE = 200
 
 function rankOne(candidate: Candidate, query: string, now: number): Ranked {
-  const { match, length } = bestMatch(candidate.result, query)
+  const { match, length } = bestMatch(candidate.result, query, aliasOf(candidate))
   const coverage = Math.min(1, query.trim().length / Math.max(1, length))
   let within = 0
   switch (candidate.source) {
@@ -157,7 +159,7 @@ export function rank(candidates: Candidate[], query: string, now = Date.now()): 
 /** Above "Search for …". */
 export function isTopHit(candidate: Candidate, query: string, typedUrl: boolean): boolean {
   const { result } = candidate
-  if (candidate.source === 'command' || candidate.source === 'tab' || candidate.source === 'canvas') return bestMatch(result, query).match === Match.start
+  if (candidate.source === 'command' || candidate.source === 'tab' || candidate.source === 'canvas') return bestMatch(result, query, aliasOf(candidate)).match === Match.start
   if (candidate.source !== 'history' || typedUrl || result.kind === 'pastSearch' || !result.url || /\s/.test(query.trim())) return false
   return bareUrl(result.url).toLowerCase().startsWith(query.trim().toLowerCase())
 }

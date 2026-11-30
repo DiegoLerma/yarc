@@ -55,7 +55,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
   for (const b of BINDINGS) {
     if (!b.palette) continue
     const title = b.id === 'installUpdate' ? browser.updater.actionTitle() : b.title
-    if (title) commands.push({ source: 'command', result: { kind: 'command', id: `cmd:${b.id}`, title, target: b.id } })
+    if (title) commands.push({ source: 'command', alias: b.alias, result: { kind: 'command', id: `cmd:${b.id}`, title, target: b.id } })
   }
   for (const space of state.spaces) {
     const title = `Switch to ${space.emoji ?? ''} ${space.name}`.replace(/\s+/g, ' ')

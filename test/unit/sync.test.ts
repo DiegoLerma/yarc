@@ -108,7 +108,8 @@ describe('the sync password', () => {
       'The name of each computer, and whether it’s a Mac, Windows or Linux computer',
       'Your spaces: names, emoji and colors',
       'Pinned tabs and favorites: addresses, titles and icons, and folder names',
-      'Settings, including Traffic Control rules and the sites ad blocking is off for'
+      'Settings, including Traffic Control rules and the sites ad blocking is off for',
+      'Your Bends: the sites you have them for, and their styles and scripts'
     ])
   })
 

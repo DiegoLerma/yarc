@@ -1,5 +1,6 @@
 import { readFileSync, rmSync } from 'node:fs'
 import type { SpaceLinking } from '../../shared/sync'
+import type { Bend } from '../../shared/bends.ts'
 import type { ID, PersistedState } from '../../shared/types'
 import { newSyncId, writeAtomic, type SyncEngine } from './engine.ts'
 import { alive, mergeMaps, ownEntries, settleSavedUrls, sidebarValues, stampChanges, type SidebarMap } from './sidebar-map.ts'
@@ -8,7 +9,7 @@ import { freshInstallLinks, hasOwnSidebar, linkProfiles, newSyncedSpaceIds, spac
 export interface SidebarHost {
   readonly state: PersistedState
   readonly mac: boolean
-  /** Makes the sidebar say what `map` says, then folds each linked space here into its synced space. */
+  bends(): readonly Bend[]
   applySidebar(map: SidebarMap, links: Record<ID, ID>): void
   /** Its history starts over under its new key. */
   profileRekeyed(profileId: ID): void
@@ -54,7 +55,7 @@ export class SidebarSync {
       }
       this.link(remote, freshInstallLinks(state, remote))
     }
-    const local = stampChanges(this.base!, sidebarValues(this.host.state, this.host.mac), this.deviceId)
+    const local = stampChanges(this.base!, this.values(), this.deviceId)
     const merged = mergeMaps(local, remote)
     if (differs(merged, local)) this.host.applySidebar(merged, {})
     this.record(merged)
@@ -109,7 +110,7 @@ export class SidebarSync {
   }
 
   private record(merged: SidebarMap): void {
-    const values = sidebarValues(this.host.state, this.host.mac)
+    const values = this.values()
     const next = stampChanges(merged, values, this.deviceId)
     this.sentValues = comparable(values)
     if (!this.base || differs(next, this.base)) this.save(next)
@@ -121,7 +122,11 @@ export class SidebarSync {
   }
 
   private comparableValues(): string {
-    return comparable(sidebarValues(this.host.state, this.host.mac))
+    return comparable(this.values())
+  }
+
+  private values(): Map<string, unknown> {
+    return sidebarValues(this.host.state, this.host.mac, this.host.bends())
   }
 
   private giveProfilesKeys(): void {

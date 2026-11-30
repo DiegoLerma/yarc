@@ -121,7 +121,9 @@ export class LiveTab {
       zoom: wc.getZoomLevel(),
       blocked: 0,
       shielded: false,
-      barColor: this.barColor
+      barColor: this.barColor,
+      bends: 0,
+      bendsAttention: false
     }
   }
 

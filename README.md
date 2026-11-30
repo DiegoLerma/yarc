@@ -120,13 +120,14 @@ Import your Arc spaces, tabs and history into YARC in one step.
 1. Install YARC.
 2. Press `⌘T` and run **Import from Arc**.
 
-Your spaces, profiles, favorites, pinned tabs, folders, Today tabs, archive and history appear in the sidebar. Moving to another computer? Copy `~/Library/Application Support/Arc` over, then pick **Use a Different Copy…** in the import.
+Your spaces, profiles, favorites, pinned tabs, folders, Today tabs, archive and history appear in the sidebar. On the Mac Arc was signed in on, your Boosts come over too, as **Bends**: YARC's per-site changes to how a page looks and behaves (their zaps, styles, font, text size and colours; colours come close, not identical). YARC offers them after the import, and they are always under **Settings › Import & Export › Bring Boosts from Arc…**. Moving to another computer? Copy `~/Library/Application Support/Arc` over, then pick **Use a Different Copy…** in the import. That folder doesn't hold your Boosts: bring those over on the Mac Arc ran on (below), then move the Bends with sync or as exported files.
 
 Not imported:
 
 - **Passwords and logins:** export your passwords from Arc (`arc://settings/passwords` → ⋮ → Export) into a password manager first.
 - **Easels:** they live on Arc's servers. Export them from Arc's Library before it shuts down.
-- **Boosts and Notes:** YARC doesn't have these yet.
+- **Notes:** YARC doesn't have these yet.
+- **Boosts made before 2023** (the ones with their own folder of files): paste their styles and script into a new Bend.
 - **Extensions:** reinstall them from the Chrome Web Store.
 
 Arc's Little Arc is called **Little Window** in YARC.
@@ -234,7 +235,7 @@ pnpm dev
 
 Where things are: building, releasing and how the code fits together in [docs/development.md](docs/development.md), the look in [docs/design.md](docs/design.md).
 
-**Planned, and open for help:** Boosts, Notes, and code signing to remove the install warnings.
+**Planned, and open for help:** Notes, and code signing to remove the install warnings.
 
 ## FAQ
 

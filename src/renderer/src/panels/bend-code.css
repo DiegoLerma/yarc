@@ -1,0 +1,128 @@
+.bend-code-tools .btn {
+  flex: none;
+}
+
+.bend-code {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  height: 260px;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--text) 5%, transparent);
+  border: 1px solid var(--panel-line);
+  font-size: var(--type-sm);
+  line-height: 1.6;
+  overflow: hidden;
+}
+
+.bend-code-lines {
+  padding: 12px 10px 12px 0;
+  text-align: right;
+  white-space: pre;
+  color: var(--text-3);
+  overflow: hidden;
+  user-select: none;
+}
+
+.bend-code textarea {
+  min-width: 0;
+  padding: 12px 12px 12px 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.bend-code-tools > span {
+  flex: 1;
+}
+
+.bend-code-tools .bend-seg {
+  flex: none;
+}
+
+.bend-code-tools .bend-seg button {
+  padding: 0 12px;
+}
+
+.bend-fact > span:first-child {
+  flex: none;
+  width: 64px;
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+.bend-fact.top {
+  align-items: flex-start;
+}
+
+.bend-fact > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bend-fact strong {
+  font-weight: 500;
+}
+
+.bend-console {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--text) 5%, transparent);
+  font-size: var(--type-sm);
+}
+
+.bend-console-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font);
+  font-size: var(--type-md);
+  font-weight: 500;
+}
+
+.bend-console-status.good .icon {
+  color: var(--success);
+}
+
+.bend-console-status.warn .icon {
+  color: var(--warning);
+}
+
+.bend-console-status.quiet {
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.bend-console code {
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.bend-console code.error {
+  color: var(--danger);
+}
+
+.bend-console .bend-sub {
+  font-family: var(--font);
+}
+
+.bend-network {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bend-network .bend-site .btn {
+  flex: none;
+  margin-right: 4px;
+}

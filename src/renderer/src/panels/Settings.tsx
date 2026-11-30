@@ -374,6 +374,11 @@ function Import() {
             Import from Arc…
           </button>
         </Row>
+        <Row title="Boosts from Arc" hint="Each Boost becomes a Bend: its zaps, styles, font, text size and colours. Read from the copy Arc keeps on this Mac.">
+          <button className="btn" onClick={() => dispatch({ type: 'bend', op: 'scanBoosts' })}>
+            Bring Boosts from Arc…
+          </button>
+        </Row>
         <Row title="Zen" hint="Spaces, pinned tabs, folders, essentials and history.">
           <button className="btn" onClick={() => dispatch({ type: 'import', source: 'zen' })}>
             Import from Zen…

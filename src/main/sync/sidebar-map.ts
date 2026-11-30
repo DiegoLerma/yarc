@@ -1,3 +1,4 @@
+import { validBend, type Bend } from '../../shared/bends.ts'
 import { validSettingsPatch } from '../../shared/settings.ts'
 import { walkPinned } from '../../shared/tree.ts'
 import type { ID, PersistedState, PinnedFolder, PinnedNode, Profile, Settings, Space, TabItem } from '../../shared/types'
@@ -28,6 +29,22 @@ export const SYNCED_SETTINGS = [
 ] as const satisfies (keyof Settings)[]
 
 const MAX_CLOCK_SKEW = 24 * 3600_000
+const BEND = 'bend/'
+// A YARC from before Bends writes `null` over records it doesn't know, so a deleted Bend is written as this instead.
+const BEND_GONE = { gone: true }
+const isBendGone = (value: unknown): boolean => !!value && typeof value === 'object' && (value as { gone?: unknown }).gone === true
+const isBend = (key: string): boolean => key.startsWith(BEND)
+const isUnreadableBend = (key: string, value: unknown): boolean => isBend(key) && value !== null && !isBendGone(value) && !validBend({ ...(value as object), id: key.slice(BEND.length) })
+const isEmpty = (key: string, value: unknown): boolean => value === null || (isBend(key) && isBendGone(value))
+
+export function syncedBends(map: SidebarMap): { bends: Bend[]; deleted: string[] } {
+  const keys = Object.keys(map).filter((key) => key.startsWith(BEND))
+  const id = (key: string) => key.slice(BEND.length)
+  return {
+    bends: keys.flatMap((key) => (alive(map, key) ? (validBend({ ...(map[key].value as object), id: id(key) }) ?? []) : [])),
+    deleted: keys.filter((key) => isBendGone(map[key].value)).map(id)
+  }
+}
 
 /** Profiles another computer deleted: their last space went there. */
 export function deletedProfileKeys(map: SidebarMap): Set<string> {
@@ -44,9 +61,18 @@ export function newer(one: SidebarEntry | undefined, other: SidebarEntry): boole
   return !one || other.time > one.time || (other.time === one.time && other.device > one.device)
 }
 
+// Only a YARC from before Bends writes `null` over a Bend, so that `null` never wins.
+const overwrittenBend = (key: string, entry: SidebarEntry | undefined): boolean => isBend(key) && entry?.value === null
+
 export function mergeMaps(...maps: SidebarMap[]): SidebarMap {
   const merged: SidebarMap = {}
-  for (const map of maps) for (const [key, entry] of Object.entries(map)) if (newer(merged[key], entry)) merged[key] = entry
+  for (const map of maps) {
+    for (const [key, entry] of Object.entries(map)) {
+      const kept = merged[key]
+      const wins = !kept || (overwrittenBend(key, kept) === overwrittenBend(key, entry) ? newer(kept, entry) : overwrittenBend(key, kept))
+      if (wins) merged[key] = entry
+    }
+  }
   return merged
 }
 
@@ -62,7 +88,7 @@ export function nextTime(map: SidebarMap, now = Date.now()): number {
 
 export function alive(map: SidebarMap, key: string): boolean {
   const value = map[key]?.value
-  return value !== undefined && value !== null
+  return value !== undefined && !isEmpty(key, value)
 }
 
 /** Pinned tabs and favorites keep the address they were pinned with, not wherever they were browsed to. */
@@ -73,9 +99,9 @@ export function settleSavedUrls(state: PersistedState): boolean {
   return unsettled.length > 0
 }
 
-/** What this computer's sidebar and settings say, as the flat values the sync compares. Canvases and Today tabs stay on this computer. */
-export function sidebarValues(state: PersistedState, mac: boolean): Values {
+export function sidebarValues(state: PersistedState, mac: boolean, bends: readonly Bend[] = []): Values {
   const values: Values = new Map()
+  for (const bend of bends) values.set(`${BEND}${bend.id}`, bend)
   const keyOf = new Map(state.profiles.map((profile) => [profile.id, profile.syncKey]))
   for (const profile of state.profiles) {
     if (!profile.syncKey) continue
@@ -121,14 +147,20 @@ export function stampChanges(base: SidebarMap, values: Values, device: string, t
   const out: SidebarMap = { ...base }
   for (const [key, value] of values) {
     const before = base[key]
-    const known = before && before.value !== null
-    if (known && (sentOnce(key) || same(before.value, value))) continue
+    const known = before && !isEmpty(key, before.value)
+    if (before && isUnreadableBend(key, before.value)) continue
+    if (known && (sentOnce(key) || same(before.value, value) || sameBend(key, before.value, value))) continue
     out[key] = { time, device, value }
   }
   // A setting is never deleted, and each kind of computer only has its own shortcuts.
-  const deleted = Object.keys(base).filter((key) => base[key].value !== null && !values.has(key) && !key.startsWith('setting/'))
-  for (const key of deleted) out[key] = { time, device, value: null }
+  const deleted = Object.keys(base).filter((key) => !isEmpty(key, base[key].value) && !values.has(key) && !key.startsWith('setting/') && !isUnreadableBend(key, base[key].value))
+  for (const key of deleted) out[key] = { time, device, value: isBend(key) ? BEND_GONE : null }
   return out
+}
+
+// A newer version's record may hold fields this one doesn't know: it stays theirs while the Bend is unchanged here.
+function sameBend(key: string, recorded: unknown, mine: unknown): boolean {
+  return isBend(key) && !!recorded && typeof recorded === 'object' && same(validBend({ ...recorded, id: key.slice(BEND.length) }), mine)
 }
 
 function same(one: unknown, other: unknown): boolean {

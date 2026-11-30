@@ -4,6 +4,7 @@ import type { SitePermissionRow } from './permissions'
 import type { Side } from './split'
 import type { TourStep } from './tour'
 import type { HistorySyncStatus, SyncLocation } from './sync'
+import type { BendEditorTab, BendsPanel } from './bend-views'
 
 export type ID = string
 
@@ -232,6 +233,8 @@ export interface LiveInfo {
   shielded: boolean
   /** The color along the top of the page, for its bar in a split view. */
   barColor?: string
+  bends: number
+  bendsAttention: boolean
 }
 
 export interface DownloadItemInfo {
@@ -277,6 +280,7 @@ export interface AppState extends PersistedState {
   /** Tabs playing out of sight. `cards`: oldest first. `videos`: cards whose video can float again. */
   media: { cards: ID[]; floating?: ID; videos: ID[] }
   historySync: HistorySyncStatus
+  bends?: BendsPanel
 }
 
 /** 'available': Linux, or a Mac that can't replace its app, downloads it by hand. */
@@ -327,7 +331,11 @@ export type OverlayMode =
   /** A short message over the top of the page that doesn't take the keyboard. */
   | { kind: 'notice'; text: string }
   | { kind: 'settings'; section?: SettingsSection }
-  | { kind: 'library'; tab?: 'archive' | 'history' | 'downloads' | 'spaces' }
+  | { kind: 'library'; tab?: 'archive' | 'history' | 'downloads' | 'spaces' | 'bends' }
+  | { kind: 'bends'; anchor: Rect }
+  | { kind: 'bend-editor'; bendId: ID; tab: BendEditorTab; picking?: boolean; repick?: string; height?: number }
+  | { kind: 'bend-import' }
+  | { kind: 'bend-review' }
   | { kind: 'space-editor'; spaceId?: ID }
   /** No `folderId` = a new one. */
   | { kind: 'live-folder'; folderId?: ID }

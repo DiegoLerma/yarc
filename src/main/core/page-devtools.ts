@@ -35,3 +35,32 @@ export function emulateDeviceMetrics(wc: WebContents, metrics: object): boolean 
   wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', metrics).catch(() => {})
   return true
 }
+
+const wantedScheme = new WeakMap<WebContents, 'light' | 'dark'>()
+const schemeWatched = new WeakSet<WebContents>()
+
+function sendScheme(wc: WebContents, scheme: 'light' | 'dark' | undefined): void {
+  try {
+    if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
+  } catch {
+    return
+  }
+  wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme ?? '' }] }).catch(() => {})
+}
+
+// DevTools takes the debugger while it is open, so the scheme is set again when it closes.
+export function emulateColorScheme(wc: WebContents, scheme: 'light' | 'dark' | undefined): void {
+  if (wc.isDestroyed()) return
+  const before = wantedScheme.get(wc)
+  if (!scheme) {
+    if (!before) return
+    wantedScheme.delete(wc)
+    return sendScheme(wc, undefined)
+  }
+  wantedScheme.set(wc, scheme)
+  if (!schemeWatched.has(wc)) {
+    schemeWatched.add(wc)
+    wc.on('devtools-closed', () => sendScheme(wc, wantedScheme.get(wc)))
+  }
+  sendScheme(wc, scheme)
+}

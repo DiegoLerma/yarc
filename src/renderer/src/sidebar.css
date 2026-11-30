@@ -154,6 +154,26 @@
   font-variant-numeric: tabular-nums;
 }
 
+.urlbar .bend-button {
+  position: relative;
+  color: var(--text-3);
+}
+
+.urlbar .bend-button.on {
+  color: var(--accent);
+}
+
+.urlbar .bend-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warning);
+  border: 1.5px solid var(--panel);
+}
+
 .bottombar {
   display: flex;
   align-items: center;

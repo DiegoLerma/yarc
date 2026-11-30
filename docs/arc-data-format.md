@@ -761,6 +761,40 @@ result without throwing. `null`, `{}` and `{sidebar:{containers:"nope"}}` return
 
 ---
 
+## 7b. Boosts: not in Arc's folder at all
+
+Worked out from Arc 1.174.2 on a Mac (2026-11-29) and read by `src/main/importers/arc-boosts.ts` (2026-11-30); the Bend each Boost becomes is `docs/bends.md` section 3.
+
+Boosts are documents on Arc's server. A Mac keeps a copy only in the offline cache of that server database:
+
+```
+~/Library/Application Support/firestore/Arc/bcny-arc-server/main/
+  000NNN.ldb    LevelDB tables
+  000NNN.log    LevelDB write-ahead log: the newest writes
+  MANIFEST-…, CURRENT, LOCK, LOG
+```
+
+It is not under `~/Library/Application Support/Arc`, so a copied Arc folder never has it, and Arc for Windows never had Boosts. The folder is empty or missing when Arc was never signed in on that Mac, and Arc trims it.
+
+**Reading it without Arc noticing.** Open the `.ldb` and `.log` files read-only and nothing else: no `LOCK`, no `MANIFEST`. Every table and log is read and the highest LevelDB sequence number per key wins, so a table LevelDB has dropped but not yet deleted does no harm. A block or log record with a bad CRC32C is skipped (Arc may be writing it).
+
+**Keys.** Firestore's "ordered code": a label, then path segments, each ended by `00 01`, then `80`.
+
+| Bytes | Meaning |
+|---|---|
+| `85` + `remote_document` + `00 01` | the table of documents (the same prefix check keeps `remote_document_read_time` out) |
+| `BE` + `boosts` + `00 01` | first path segment: the collection |
+| `BE` + the Boost's id (36 characters) + `00 01` | second path segment: the document |
+| `80` | end of key |
+
+Inside a segment `00` is written `00 FF` and `FF` is written `FF 00`. After the key come LevelDB's 8 bytes: `(sequence << 8) | type`, type 1 a value and 0 a deletion. Other tables in the same database (`collection_parent`, `document_target`, `query_target`, `target`, `target_document`, `target_global`, `version`) are not needed; the cache seen had no pending-write tables (`mutation…`, overlays), and the reader ignores them.
+
+**Values.** A `firestore.client.MaybeDocument` protobuf. Field 2 is the document (`google.firestore.v1.Document`: 1 name, 2 `fields`, 3 and 4 times); field 1 means the server said the document is gone. Each field is a `Value`: text is field 17, a boolean 1, an integer 2, a double 3, a map 6, a list 9, a time 10, null 11.
+
+**A Boost's fields** are listed in `docs/bends.md` section 3. In the cache seen every field was text (`isActive` the text `"true"` or `"false"`, `data` a JSON text, dates ISO text) except `featuresUsed`, a list of text. `creatorID` is the user's Arc account and is never read into YARC. On that Mac all table blocks were stored uncompressed; the reader also takes snappy blocks, which only its synthetic tests exercise.
+
+**Never commit a real cache**, or anything read from one: it holds the Arc account id and the user's own styles. The tests build theirs from nothing (`test/unit/arc-cache-fixture.ts`).
+
 ## 8. Open questions and uncertainty
 
 1. **No real file was inspected by us.** The shapes come from parsers and fixtures. Vane's spec

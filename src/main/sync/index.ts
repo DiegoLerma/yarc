@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { locationName, type CloudDrive, type HistorySyncStatus, type SyncLocation } from '../../shared/sync'
 import type { HistoryDevice } from '../../shared/ipc-types'
+import type { Bend } from '../../shared/bends'
 import type { ID, PersistedState, Profile } from '../../shared/types'
 import type { History } from '../core/history'
 import { availableDrives, driveApp, driveStore } from './cloud-drives'
@@ -26,6 +27,7 @@ export interface SyncHost {
   readonly state: PersistedState
   readonly mac: boolean
   applySidebar(map: SidebarMap, links: Record<ID, ID>): void
+  bends(): readonly Bend[]
   saveState(): void
   emitSoon(): void
   window(): BrowserWindow | undefined
@@ -538,6 +540,7 @@ export class HistorySync {
         return host.state
       },
       mac: host.mac,
+      bends: () => host.bends(),
       applySidebar: (map, links) => this.host.applySidebar(map, links),
       profileRekeyed: (profileId) => {
         const history = host.history(profileId)
