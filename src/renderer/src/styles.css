@@ -4,20 +4,20 @@
 @import './media-cards.css';
 @import './pane.css';
 
-.content-empty {
-  position: absolute;
-  border-radius: var(--radius-md);
-  background: rgb(255 255 255 / 0.16);
-  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.06);
-  display: grid;
-  place-items: center;
-  color: var(--text-2);
-  text-align: center;
-  line-height: 1.7;
+body.page-index.sea-space {
+  background: none;
 }
 
-[data-appearance='dark'] .content-empty {
-  background: rgb(0 0 0 / 0.18);
+body.page-index.sea-space::before {
+  display: none;
+}
+
+body.sea-space .sidebar:not(.floating) {
+  background: var(--sea-frost);
+}
+
+body.sea-space .sidebar.floating {
+  background: linear-gradient(var(--sea-frost), var(--sea-frost)), var(--panel);
 }
 
 .content-elsewhere {
@@ -41,7 +41,6 @@
   opacity: 0.6;
 }
 
-.content-empty kbd,
 .kbd {
   font-family: var(--font);
   font-size: var(--type-xs);

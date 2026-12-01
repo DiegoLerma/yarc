@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { changesSince, recentChanges, startupScreen, type Changelog } from '../../src/main/features/changelog.ts'
+import { changesSince, recentChanges, type Changelog } from '../../src/main/features/changelog.ts'
 
 // 0.1.11 only had Dependabot bumps, so it has no entry; 0.1.12 has an empty one.
 const changelog: Changelog = {
@@ -67,53 +67,5 @@ describe('Opening What\'s New by hand shows the latest versions up to the runnin
 
   test('not versions newer than the running one', () => {
     assert.deepEqual(versions(recentChanges(changelog, '0.1.9')), ['0.1.9', '0.1.8'])
-  })
-})
-
-describe('A launch shows the welcome screen, What\'s New or nothing', () => {
-  test('first run: the welcome screen, never What\'s New', () => {
-    assert.deepEqual(startupScreen(true, undefined, '0.1.13', changelog), { kind: 'welcome' })
-  })
-
-  test('first launch after an update: What\'s New with the changes since the last version', () => {
-    const screen = startupScreen(false, '0.1.9', '0.1.13', changelog)
-    assert.equal(screen.kind, 'whats-new')
-    assert.deepEqual(screen.kind === 'whats-new' && versions(screen.releases), ['0.1.13', '0.1.10'])
-  })
-
-  test('an existing profile updating to the first version that remembers: What\'s New for that version', () => {
-    const screen = startupScreen(false, undefined, '0.1.13', changelog)
-    assert.deepEqual(screen, { kind: 'whats-new', releases: [{ version: '0.1.13', changes: ['Add incognito windows'], thanks: [] }], spotlights: [] })
-  })
-
-  test('same version as last time: nothing', () => {
-    assert.deepEqual(startupScreen(false, '0.1.13', '0.1.13', changelog), { kind: 'none' })
-  })
-
-  test('an older version than last time (downgrade): nothing', () => {
-    assert.deepEqual(startupScreen(false, '0.1.13', '0.1.10', changelog), { kind: 'none' })
-  })
-
-  test('an update with no listed changes (only Dependabot bumps): nothing', () => {
-    assert.deepEqual(startupScreen(false, '0.1.10', '0.1.12', changelog), { kind: 'none' })
-  })
-})
-
-describe("Spotlights the user hasn't seen open What's New", () => {
-  test('first run: the welcome screen, even with spotlights', () => {
-    assert.deepEqual(startupScreen(true, undefined, '0.1.13', changelog, ['floating-player']), { kind: 'welcome' })
-  })
-
-  test('after an update: the spotlights, then that update\'s changes', () => {
-    const screen = startupScreen(false, '0.1.10', '0.1.13', changelog, ['floating-player'])
-    assert.deepEqual(screen, { kind: 'whats-new', spotlights: ['floating-player'], releases: [{ version: '0.1.13', changes: ['Add incognito windows'], thanks: [] }] })
-  })
-
-  test('an update whose changes are all "none" still shows its spotlights', () => {
-    assert.deepEqual(startupScreen(false, '0.1.10', '0.1.12', changelog, ['floating-player']), { kind: 'whats-new', spotlights: ['floating-player'], releases: [] })
-  })
-
-  test('the same version as last time (a local build): only the spotlights', () => {
-    assert.deepEqual(startupScreen(false, '0.1.13', '0.1.13', changelog, ['floating-player']), { kind: 'whats-new', spotlights: ['floating-player'], releases: [] })
   })
 })

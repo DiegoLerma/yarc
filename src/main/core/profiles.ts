@@ -8,6 +8,7 @@ import { PermissionQueue, type MediaType } from './permission-queue'
 import { SessionCookies, type Cipher } from './session-cookies'
 import { SiteDecisions } from './site-permissions'
 import { swipeToNavigate } from './swipe-nav'
+import { servePractice } from './ui-origin'
 import { CHROME_IDENTITY_URLS, clientHintsFor, userAgentFor } from './useragent'
 import { PERMISSION_KEYS, permissionOrigin } from '../../shared/permissions'
 import type { ID } from '../../shared/types'
@@ -136,6 +137,7 @@ export class Profiles {
     listenBeforeSendHeaders(ses)
     swipeToNavigate(ses)
     bendPages(ses)
+    servePractice(ses)
     this.permissions(ses, id)
     rt = { id, session: ses, history: this.history(id) }
     this.runtimes.set(id, rt)

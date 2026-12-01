@@ -1,4 +1,5 @@
-import { BINDINGS } from '../../shared/keymap'
+import { GET_STARTED_SECTION, stillToStart } from '../../shared/get-started'
+import { BINDINGS, commandTitle } from '../../shared/keymap'
 import { spaceCanvases, spaceItems, tabTitle } from '../../shared/tree'
 import type { SearchResult } from '../../shared/types'
 import { SEARCH_ENGINES, toUrl } from '../../shared/url'
@@ -37,7 +38,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
   }
   if (!query) {
     const weight = (t: Candidate) => (t.source === 'tab' ? (t.inActiveSpace ? 2 : 0) + (t.loaded ? 1 : 0) : 0)
-    return [...tabs].sort((a, b) => weight(b) - weight(a)).slice(0, 8).map((t) => t.result)
+    return [...getStarted(browser), ...[...tabs].sort((a, b) => weight(b) - weight(a)).slice(0, 8).map((t) => t.result)]
   }
 
   const url = toUrl(query)
@@ -86,4 +87,11 @@ export async function suggest(browser: Browser, query: string): Promise<string[]
   if (!q || toUrl(q)) return []
   // Incognito asks through its own in-memory session, never the default one.
   return searchSuggestions(browser.store.state.settings.searchEngine, q, browser.incognito ? browser.profiles.get(browser.space.profileId).session : undefined)
+}
+
+function getStarted(browser: Browser): SearchResult[] {
+  if (browser.incognito) return []
+  const state = browser.store.state
+  const toStart = stillToStart(state.getStartedUsed ?? [], { isDefaultBrowser: browser.defaultBrowser.isYarc, spaceCount: state.spaces.length })
+  return toStart.map((id) => ({ kind: 'command', id: `cmd:${id}`, title: commandTitle(id), target: id, section: GET_STARTED_SECTION }))
 }

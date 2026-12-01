@@ -1,0 +1,72 @@
+import type { Action } from '../../shared/actions'
+import type { CommandId } from '../../shared/keymap'
+import type { AppState, Rect } from '../../shared/types'
+import { activeSpace, dispatch, shortcutLabel } from './api'
+import { Icon } from './icons'
+import { Sea } from './sea/Sea'
+import './start-surface.css'
+
+const GOOD_PARTS: { name: string; line: string; shortcut: CommandId; seeIt: Action }[] = [
+  {
+    name: 'Your data, your terms',
+    line: 'Sync spaces, pinned tabs and history end-to-end encrypted, through a place you pick.',
+    shortcut: 'settings',
+    seeIt: { type: 'overlay', mode: { kind: 'settings', section: 'sync' } }
+  },
+  { name: 'Split view', line: 'Drag a tab onto the page. Up to four tabs, side by side or stacked.', shortcut: 'splitAdd', seeIt: { type: 'startTour', step: 'split' } },
+  { name: 'Canvases', line: 'Capture part of a page onto a board, and play it live.', shortcut: 'capture', seeIt: { type: 'command', id: 'newCanvas' } }
+]
+
+export function StartSurface({ state, rect }: { state: AppState; rect: Rect }) {
+  const spaceDrawsTheSea = activeSpace(state).background === 'sea'
+  return (
+    <div className="start-surface" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
+      {spaceDrawsTheSea ? null : <Sea time="sunrise" moving={state.seaMoving} />}
+      <div className="start-column">
+        <button type="button" className="start-search" onClick={() => dispatch({ type: 'command', id: 'newTab' })}>
+          <Icon name="search" size={20} />
+          <span>Search or Enter URL…</span>
+          <kbd className="kbd">{shortcutLabel('newTab')}</kbd>
+        </button>
+        {state.settings.startSurfaceHidden ? null : <GoodParts />}
+      </div>
+    </div>
+  )
+}
+
+function GoodParts() {
+  return (
+    <>
+      <section className="start-good-parts" aria-labelledby="start-good-parts">
+        <h2 id="start-good-parts">The good parts</h2>
+        <div className="start-cards">
+          {GOOD_PARTS.map((part) => (
+            <article key={part.name} className="start-card">
+              <h3>{part.name}</h3>
+              <p>{part.line}</p>
+              <div className="start-card-end">
+                <button type="button" className="start-see-it" onClick={() => dispatch(part.seeIt)}>
+                  See it →
+                </button>
+                <kbd className="kbd">{shortcutLabel(part.shortcut)}</kbd>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+      <nav className="start-links" aria-label="More">
+        <button type="button" onClick={() => dispatch({ type: 'command', id: 'whatsNew' })}>
+          What's New in YARC
+        </button>
+        <span aria-hidden="true">·</span>
+        <button type="button" onClick={() => dispatch({ type: 'command', id: 'tour' })}>
+          Take the tour again
+        </button>
+        <span className="start-links-gap" />
+        <button type="button" onClick={() => dispatch({ type: 'settings', patch: { startSurfaceHidden: true } })}>
+          Hide these for good
+        </button>
+      </nav>
+    </>
+  )
+}

@@ -1,7 +1,6 @@
 import { nativeTheme, screen, WebContentsView, type BrowserWindow, type BrowserWindowConstructorOptions, type Point, type Rectangle, type View, type WebContents } from 'electron'
 import { release } from 'node:os'
 import { IPC } from '../../shared/ipc'
-import { isFloating } from '../../shared/tour'
 import type { OverlayMode } from '../../shared/types'
 import type { AgentBarView } from './agent-bar-view'
 import type { PromptView } from './prompt-view'
@@ -225,7 +224,7 @@ export class MainWindow {
     this.overlay.setBounds(rect)
     this.overlayAttached = true
     this.raiseOverlay()
-    const keepFocus = mode.kind === 'sidebar' || mode.kind === 'notice' || mode.kind === 'peek' || mode.kind === 'split-drop' || (mode.kind === 'tour' && isFloating(mode.step))
+    const keepFocus = mode.kind === 'sidebar' || mode.kind === 'notice' || mode.kind === 'peek' || mode.kind === 'split-drop' || mode.kind === 'tour'
     if (!keepFocus) this.overlay.webContents.focus()
   }
 

@@ -30,7 +30,8 @@ const SETTINGS = {
   syncSpaces: true,
   syncReminderHidden: false,
   agentControl: false,
-  agentPort: 47821
+  agentPort: 47821,
+  startSurfaceHidden: false
 } satisfies Settings
 
 function tab(id: string, url: string): PinnedTab {
@@ -159,6 +160,33 @@ test('a space deleted on one computer goes on the other; a new one arrives with 
   const school = two.profiles.find((profile) => profile.syncKey === 'bbbbbbbbbbbbbbbb2222')
   assert.equal(school?.name, 'School')
   assert.equal(two.spaces[1].profileId, school?.id)
+})
+
+test('a space put on the Sea is on the Sea on the other computer too, and back on its colour when that changes', () => {
+  const one = computer([space('work', 'Work')])
+  const synced = pass(one, {}, [], 'one', 1)
+  const two = structuredClone(one)
+  one.spaces[0].background = 'sea'
+  const toSea = pass(one, synced, [], 'one', 2)
+  const twoAfterSea = pass(two, synced, [toSea], 'two', 3)
+  assert.equal(two.spaces[0].background, 'sea')
+  one.spaces[0].background = undefined
+  const toColour = pass(one, toSea, [], 'one', 4)
+  pass(two, twoAfterSea, [toColour], 'two', 5)
+  assert.equal(two.spaces[0].background, undefined)
+})
+
+test('a space written by an older YARC, which knows no background, keeps the Sea here', () => {
+  const here = computer([{ ...space('work', 'Work'), background: 'sea' }])
+  const entry = (value: unknown) => ({ time: 5, device: 'older', value })
+  const map: SidebarMap = {
+    'profile/aaaaaaaaaaaaaaaa1111': entry({ name: 'Default' }),
+    spaces: entry(['work']),
+    'space/work': entry({ name: 'Renamed', emoji: null, color: '#123456', color2: null, appearance: null, profile: 'aaaaaaaaaaaaaaaa1111' })
+  }
+  applySidebar(here, map, true, newId)
+  assert.equal(here.spaces[0].name, 'Renamed')
+  assert.equal(here.spaces[0].background, 'sea')
 })
 
 test('favorites sync per profile, settings sync, and shortcuts only between the same kind of computer', () => {

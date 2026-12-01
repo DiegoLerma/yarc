@@ -141,6 +141,13 @@ export function useApp(): void {
 
 export const launchAnotherComputer = (): Promise<ElectronApplication> => launch({}, newUserData())
 
+/** Quits and starts the app on a new profile, as a new install would. */
+export async function restartFresh(env: Record<string, string> = {}): Promise<void> {
+  await app.close()
+  userData = newUserData()
+  app = await launch(env)
+}
+
 /** Quits and starts the app again on the same profile. */
 export async function restart(env: Record<string, string> = {}): Promise<void> {
   await app.close()

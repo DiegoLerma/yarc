@@ -2289,3 +2289,326 @@
   align-self: center;
   color: var(--ag-ai);
 }
+
+/* The Sea's base styles are the end of its loop, so with Reduce Motion the picture shows the finished state. */
+
+.sea-pic-scene {
+  place-self: stretch;
+  display: grid;
+  grid-auto-flow: column;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+  padding: 18px 28px;
+  box-sizing: border-box;
+}
+
+.sea-pic-window {
+  position: relative;
+  width: 330px;
+  aspect-ratio: 16 / 9;
+  display: flex;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(160deg, color-mix(in oklab, var(--space) 40%, var(--panel)), color-mix(in oklab, var(--space) 62%, var(--panel)));
+  box-shadow: var(--shadow-lg);
+  font-size: 7px;
+  color: var(--text);
+  text-align: left;
+}
+
+.sea-pic-sea {
+  position: absolute;
+  inset: 0;
+  animation: sea-pic-rise 12s ease-in-out infinite;
+}
+
+.sea-pic-sidebar {
+  position: relative;
+  width: 26%;
+  flex: none;
+  padding: 1em 0.8em;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--sea-frost);
+  animation: sea-pic-frost 12s ease-in-out infinite;
+}
+
+.sea-pic-sidebar b {
+  margin-bottom: 0.6em;
+  font-size: 1.1em;
+  white-space: nowrap;
+}
+
+.sea-pic-sidebar i {
+  height: 2.4em;
+  margin-top: 0.4em;
+  border-radius: 0.6em;
+  background: var(--active);
+}
+
+.sea-pic-sidebar i.sea-pic-closing {
+  height: 0;
+  margin-top: 0;
+  opacity: 0;
+  animation: sea-pic-close-tab 12s ease-in-out infinite;
+}
+
+.sea-pic-content {
+  position: relative;
+  flex: 1;
+}
+
+.sea-pic-page {
+  position: absolute;
+  inset: 0.8em 0.8em 0.8em 0;
+  padding: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8em;
+  border-radius: 0.8em;
+  background: var(--panel);
+  opacity: 0;
+  animation: sea-pic-leave 12s ease-in-out infinite;
+}
+
+.sea-pic-page b {
+  font-size: 1.6em;
+}
+
+.sea-pic-page i {
+  height: 0.9em;
+  border-radius: 0.45em;
+  background: var(--line);
+}
+
+.sea-pic-page i:last-child {
+  width: 60%;
+}
+
+.sea-pic-start {
+  position: absolute;
+  inset: 18% 8% auto 4%;
+  display: flex;
+  flex-direction: column;
+  gap: 1em;
+  animation: sea-pic-arrive 12s ease-in-out infinite;
+}
+
+.sea-pic-search {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  padding: 1em 1.2em;
+  border-radius: 1em;
+  background: var(--panel);
+  box-shadow: 0 0.4em 1.2em rgb(20 10 40 / 0.16);
+  color: var(--text-2);
+  font-size: 1.1em;
+}
+
+.sea-pic-search svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+
+.sea-pic-heading {
+  margin-top: 0.4em;
+  font-weight: 600;
+  color: var(--sea-ink);
+}
+
+.sea-pic-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.6em;
+}
+
+.sea-pic-cards b {
+  min-height: 4em;
+  padding: 0.8em;
+  border-radius: 0.8em;
+  background: var(--panel);
+  box-shadow: 0 0.4em 1.2em rgb(20 10 40 / 0.14);
+  font-size: 0.9em;
+}
+
+.sea-pic-story {
+  display: none;
+}
+
+@container (min-width: 640px) {
+  .sea-pic-scene {
+    padding: 28px 48px;
+    background: color-mix(in oklab, var(--space) 34%, #12102a);
+  }
+
+  .sea-pic-window {
+    width: auto;
+    height: 310px;
+    font-size: 12px;
+  }
+
+  .sea-pic-story {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    width: 260px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: sea-pic-step;
+    color: #fff;
+    font-size: 17px;
+    font-weight: 600;
+  }
+
+  .sea-pic-story li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    counter-increment: sea-pic-step;
+  }
+
+  .sea-pic-story li::before {
+    content: counter(sea-pic-step);
+    flex: none;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--space) 78%, #fff);
+    color: #14122b;
+    font-size: 14px;
+  }
+
+  .sea-pic-story li:nth-child(1) {
+    animation: sea-pic-story-1 12s ease-in-out infinite;
+  }
+
+  .sea-pic-story li:nth-child(2) {
+    animation: sea-pic-story-2 12s ease-in-out infinite;
+  }
+
+  .sea-pic-story li:nth-child(3) {
+    animation: sea-pic-story-3 12s ease-in-out infinite;
+  }
+}
+
+@keyframes sea-pic-close-tab {
+  0%,
+  22% {
+    height: 2.4em;
+    margin-top: 0.4em;
+    opacity: 1;
+  }
+  28%,
+  94% {
+    height: 0;
+    margin-top: 0;
+    opacity: 0;
+  }
+  100% {
+    height: 2.4em;
+    margin-top: 0.4em;
+    opacity: 1;
+  }
+}
+
+@keyframes sea-pic-leave {
+  0%,
+  24% {
+    opacity: 1;
+    transform: none;
+  }
+  32%,
+  94% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sea-pic-arrive {
+  0%,
+  32% {
+    opacity: 0;
+  }
+  40%,
+  94% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes sea-pic-rise {
+  0%,
+  55% {
+    transform: translateY(100%);
+  }
+  68%,
+  94% {
+    transform: none;
+  }
+  100% {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sea-pic-frost {
+  0%,
+  55% {
+    background-color: transparent;
+  }
+  68%,
+  94% {
+    background-color: var(--sea-frost);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes sea-pic-story-1 {
+  0%,
+  32% {
+    opacity: 1;
+  }
+  36%,
+  100% {
+    opacity: 0.4;
+  }
+}
+
+@keyframes sea-pic-story-2 {
+  0%,
+  32% {
+    opacity: 0.4;
+  }
+  36%,
+  55% {
+    opacity: 1;
+  }
+  60%,
+  100% {
+    opacity: 0.4;
+  }
+}
+
+@keyframes sea-pic-story-3 {
+  0%,
+  55% {
+    opacity: 0.4;
+  }
+  60%,
+  100% {
+    opacity: 1;
+  }
+}

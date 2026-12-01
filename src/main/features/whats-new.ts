@@ -33,7 +33,7 @@ export class WhatsNew {
     state.lastSeenVersion = app.getVersion()
     this.browser.changed()
     if (plainWindowForTests()) return
-    if (this.browser.store.firstRun) this.whenWindowShows(() => this.browser.setOverlay({ kind: 'tour', step: 'welcome' }))
+    if (this.browser.store.firstRun) this.whenWindowShows(() => this.browser.setOverlay({ kind: 'onboarding', screen: 'hello' }))
     else if (this.waitingNews.spotlights.length) this.whenWindowShows(() => this.openWhatsNew())
   }
 

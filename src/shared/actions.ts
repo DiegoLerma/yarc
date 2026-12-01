@@ -2,6 +2,7 @@ import type { AgentNote } from './agent'
 import type { BendOp } from './bend-views'
 import type { Side } from './split'
 import type { CloudDrive } from './sync'
+import type { TourStep } from './tour'
 import type { ID, LiveSource, OverlayMode, Rect, Settings, Space, SplitAt } from './types'
 
 /** `index` is within the target list. */
@@ -45,9 +46,9 @@ export type Action =
   | { type: 'refreshLiveFolder'; id: ID }
   | { type: 'switchSpace'; id: ID }
   | { type: 'switchSpaceRelative'; delta: 1 | -1 }
-  | { type: 'createSpace'; name: string; emoji?: string; color: string; color2?: string; appearance?: Space['appearance']; profileId?: ID | 'new'; profileName?: string }
+  | { type: 'createSpace'; name: string; emoji?: string; color: string; color2?: string; appearance?: Space['appearance']; background?: Space['background']; profileId?: ID | 'new'; profileName?: string }
   /** `color2: ''` goes back to one color, `appearance: ''` to following YARC's own. */
-  | { type: 'updateSpace'; id: ID; name?: string; emoji?: string; color?: string; color2?: string; appearance?: Space['appearance'] | ''; profileId?: ID; agentAccess?: Space['agentAccess'] | '' }
+  | { type: 'updateSpace'; id: ID; name?: string; emoji?: string; color?: string; color2?: string; appearance?: Space['appearance'] | ''; background?: Space['background'] | ''; profileId?: ID; agentAccess?: Space['agentAccess'] | '' }
   /** Shown until the space editor closes; saved only by `updateSpace`/`createSpace`. No `spaceId` = the space being created. */
   | { type: 'previewSpaceColors'; spaceId?: ID; color: string; color2?: string }
   | { type: 'deleteSpace'; id: ID }
@@ -70,7 +71,13 @@ export type Action =
   | { type: 'toggleSidebar' }
   | { type: 'sidebarReveal'; show: boolean }
   | { type: 'overlay'; mode: OverlayMode }
+  /** After the welcome's waves sank. `tour`: Show Me Around. */
+  | { type: 'finishOnboarding'; tour: boolean }
   | { type: 'endTour' }
+  /** On the practice tab; `step`: the card to start on (See it → on the start surface). */
+  | { type: 'startTour'; step?: TourStep }
+  /** The tour card's Skip this one and Back. */
+  | { type: 'moveTourCard'; to: 'next' | 'back' }
   | { type: 'settings'; patch: Partial<Settings> }
   /** While Settings records a shortcut, key presses reach it instead of running commands. */
   | { type: 'recordShortcut'; on: boolean }

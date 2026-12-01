@@ -6,6 +6,7 @@
   --space: #7c6cf2;
   --space-2: var(--space);
   --font: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, sans-serif;
+  --font-display: 'Space Grotesk', var(--font);
   --bg: color-mix(in oklab, var(--space) 26%, #f4f2fb);
   --bg-2: color-mix(in oklab, var(--space-2) 40%, #e8e4f6);
   --text: #1d1b22;
@@ -52,11 +53,45 @@
   --type-2xl: 16px;
   --type-3xl: 20px;
   --type-4xl: 26px;
+  --type-wordmark: 44px;
+  --type-5xl: 60px;
+  --type-6xl: 84px;
+  --type-7xl: 116px;
   --duration-fade: 0.12s;
   --duration-pop: 0.14s;
   --duration-slide: 0.16s;
   --duration-toast: 0.18s;
+  --duration-sink: 0.6s;
+  --duration-twinkle: 4s;
   --ease: ease-out;
+  --gold: #f5c451;
+  --sea-star: #f4f3f8;
+  --sea-ink: #36315f;
+  --sea-ink-strong: #1b1840;
+  --sea-light-text: #f4f3f8;
+  --sea-light-text-2: #d4d1e6;
+  --sea-frost: rgb(240 237 252 / 0.72);
+  --sea-night-sky: linear-gradient(180deg, #0b0d17 0%, #10142b 40%, #1a2048 57%);
+  --sea-night-disc: #f5c451;
+  --sea-night-glow: 0 0 80px 20px rgb(245 196 81 / 0.25);
+  --sea-night-wave-1: #1d2656;
+  --sea-night-wave-2: #162050;
+  --sea-night-wave-3: #0f1a33;
+  --sea-night-wave-4: #0a1124;
+  --sea-dawn-sky: linear-gradient(180deg, #121633 0%, #33336e 32%, #9a7aa8 50%, #f0b49c 58%);
+  --sea-dawn-disc: #ffc98a;
+  --sea-dawn-glow: 0 0 110px 36px rgb(255 201 138 / 0.45);
+  --sea-dawn-wave-1: #5a4f9c;
+  --sea-dawn-wave-2: #463f8a;
+  --sea-dawn-wave-3: #322d6e;
+  --sea-dawn-wave-4: #211f52;
+  --sea-sunrise-sky: linear-gradient(180deg, #cdc4fb 0%, #e6dcfb 38%, #fde3d6 58%);
+  --sea-sunrise-disc: #ffd9b0;
+  --sea-sunrise-glow: 0 0 120px 40px rgb(255 217 176 / 0.55);
+  --sea-sunrise-wave-1: #9d92f5;
+  --sea-sunrise-wave-2: #7568e6;
+  --sea-sunrise-wave-3: #5246c4;
+  --sea-sunrise-wave-4: #352b8f;
 }
 
 :root[data-appearance='dark'] {

@@ -2,7 +2,8 @@ import type { Shortcuts } from './keymap'
 import type { LinkRoute } from './link-routes'
 import type { SitePermissionRow } from './permissions'
 import type { Side } from './split'
-import type { TourStep } from './tour'
+import type { ImportSummary, OnboardingScreen } from './onboarding'
+import type { TourProgress } from './tour'
 import type { HistorySyncStatus, SyncLocation } from './sync'
 import type { BendEditorTab, BendsPanel } from './bend-views'
 
@@ -94,6 +95,8 @@ export interface Space {
   color2?: string
   /** Sidebar text appearance over the theme color; unset follows the system. */
   appearance?: 'light' | 'dark'
+  /** Unset is the colour; the Sea draws its own light look. */
+  background?: 'sea'
   profileId: ID
   pinned: PinnedNode[]
   /** Newest first. */
@@ -152,6 +155,8 @@ export interface Settings {
   /** AI apps can reach YARC's MCP server on 127.0.0.1:`agentPort` (src/main/features/agent.ts). */
   agentControl: boolean
   agentPort: number
+  /** A window without a tab shows only the search field, not the good parts and links. */
+  startSurfaceHidden: boolean
 }
 
 export interface PersistedState {
@@ -166,6 +171,8 @@ export interface PersistedState {
   /** So the next newer version shows What's New. */
   lastSeenVersion?: string
   seenSpotlights?: string[]
+  /** Get-started suggestions the empty command bar no longer shows, because they were used. */
+  getStartedUsed?: string[]
   /** The newest version whose changes the What's New board showed, or its pill was hidden for. */
   whatsNewSeenVersion?: string
   waitingUpdate?: WaitingUpdate
@@ -279,6 +286,8 @@ export interface AppState extends PersistedState {
   tabDrag?: ID
   /** The command bar is open to make a new tab, so the sidebar highlights "New Tab". */
   newTabOpen: boolean
+  /** The window is in front and its start surface shows, so the sea's waves move. */
+  seaMoving: boolean
   peek?: LiveInfo
   /** `elsewhere`: live in another window, shown here as a still. `bar`: a split pane's bar above the page. */
   layout: { content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[] }
@@ -286,8 +295,15 @@ export interface AppState extends PersistedState {
   /** While changes wait that the user hasn't looked at: the sidebar's What's New pill. Nothing opens by itself. */
   whatsNew?: { boards: FeatureBoard[] }
   sitePermissions: Record<ID, SitePermissionRow[]>
-  /** Only on the tour's import step; undefined while still looking. */
+  /** Only on the tour's and the welcome's import step; undefined while still looking. */
   importChoices?: ImportChoice[]
+  /** Only while the welcome shows: what its import brought, and which app opens links. */
+  lastImport?: ImportSummary
+  defaultBrowser?: DefaultBrowserState
+  /** `waiting`: hidden under the welcome. `arriving`: just after it, sliding in once. */
+  sidebarEntrance?: 'waiting' | 'arriving'
+  /** While the practice tour runs. */
+  tour?: TourProgress
   /** Tabs playing out of sight. `cards`: oldest first. `videos`: cards whose video can float again. */
   media: { cards: ID[]; floating?: ID; videos: ID[] }
   historySync: HistorySyncStatus
@@ -370,7 +386,9 @@ export type OverlayMode =
   /** The overlay draws the dimmed backdrop and Peek's buttons beside `card`. */
   | { kind: 'peek'; card: Rect }
   | { kind: 'split-drop' }
-  | { kind: 'tour'; step: TourStep }
+  | { kind: 'tour' }
+  /** The welcome on a new profile, over the whole window. */
+  | { kind: 'onboarding'; screen: OnboardingScreen }
   /** Spotlight cards first, then the releases since the user's last version, newest first. */
   | { kind: 'whats-new'; releases: ReleaseNotes[]; spotlights: string[]; /** The spotlights with a board to try the feature on (src/main/features/whats-new-boards.ts). */ boards: string[] }
   | { kind: 'update' }
@@ -390,4 +408,12 @@ export interface SearchResult {
   /** For tabs and canvases: the item to activate. For commands: the command id. */
   target?: string
   spaceId?: ID
+  /** A heading the command bar shows above the first result of a group. */
+  section?: string
+}
+
+/** `name`: the app that opens web links now, as the system calls it; empty when it doesn't say. */
+export interface DefaultBrowserState {
+  name: string
+  isYarc: boolean
 }

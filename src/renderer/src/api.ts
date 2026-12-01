@@ -81,12 +81,15 @@ function applyAppearance(): void {
 applyAppearance()
 systemDark.addEventListener('change', applyAppearance)
 
-export function useSpaceTheme(space: Pick<Space, 'color' | 'color2'> | undefined, appearance: Space['appearance']): void {
+export function useSpaceTheme(space: Pick<Space, 'color' | 'color2' | 'background'> | undefined, appearance: Space['appearance']): void {
   useEffect(() => {
     if (!space?.color) return
     document.documentElement.style.setProperty('--space', space.color)
     document.documentElement.style.setProperty('--space-2', space.color2 ?? space.color)
   }, [space?.color, space?.color2])
+  useEffect(() => {
+    document.body.classList.toggle('sea-space', space?.background === 'sea')
+  }, [space?.background])
   useEffect(() => {
     spaceAppearance = appearance
     applyAppearance()

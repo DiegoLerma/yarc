@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Action } from '../../shared/actions'
 import { IPC } from '../../shared/ipc'
+import { markGetStartedUsed } from '../../shared/get-started'
 import { commandForInput, type CommandId } from '../../shared/keymap'
 import { validSettingsPatch } from '../../shared/settings'
 import { resizeGroup, splitOf } from '../../shared/split'
-import { nextStep } from '../../shared/tour'
 import { findCanvas, findFolder, findItem, spaceItems } from '../../shared/tree'
 import type { ID } from '../../shared/types'
 import type { Browser } from '../browser'
@@ -16,6 +16,7 @@ import { openInChrome } from '../core/chrome'
 import { newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
 import { importChoices, runImport } from '../importers'
+import { finishOnboarding, importForWelcome } from './onboarding'
 import { bookmarksHtml } from './export-files'
 import { exportEverything } from './export-everything'
 import { FLOATING_DEMO_URL } from './floating-demo'
@@ -39,7 +40,7 @@ const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
   historySync: { type: 'overlay', mode: { kind: 'settings', section: 'sync' } },
   agentSettings: { type: 'overlay', mode: { kind: 'settings', section: 'agents' } },
   newSpace: { type: 'overlay', mode: { kind: 'space-editor' } },
-  tour: { type: 'overlay', mode: { kind: 'tour', step: 'welcome' } },
+  tour: { type: 'startTour' },
   toggleSidebar: { type: 'toggleSidebar' },
   copyUrl: { type: 'copyUrl' },
   copyUrlMarkdown: { type: 'copyUrl', markdown: true },
@@ -123,6 +124,7 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
     event.preventDefault()
     const mode = browser.window.overlayMode
     if (mode.kind === 'bend-editor' && mode.picking) return browser.setOverlay({ ...mode, picking: false, repick: undefined })
+    if (mode.kind === 'onboarding') return finishOnboarding(browser, false)
     browser.setOverlay({ kind: 'none' })
     return
   }
@@ -142,6 +144,7 @@ export function handleDevtoolsInput(browser: Browser, event: Event, input: Input
 }
 
 export function runCommand(browser: Browser, cmd: CommandId | string): void {
+  if (markGetStartedUsed(browser.state, cmd)) browser.changed()
   const tab = browser.activeTab()
   const canvasId = tab ? undefined : browser.space.activeItemId
   if (canvasId && cmd in CANVAS_FIND_OPS && findCanvas(browser.state, canvasId)) return browser.canvases.find(canvasId, CANVAS_FIND_OPS[cmd as keyof typeof CANVAS_FIND_OPS])
@@ -223,6 +226,8 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       return browser.newCanvas()
     case 'capture':
       return browser.startCapture()
+    case 'editSpace':
+      return browser.setOverlay({ kind: 'space-editor', spaceId: browser.space.id })
     case 'whatsNew':
       return browser.whatsNew.openWhatsNew()
     case 'floatingPlayerDemo':
@@ -382,6 +387,12 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
     case 'previewSpaceColors':
       browser.colorPreview = { window: browser.cur, spaceId: action.spaceId, color: action.color, color2: action.color2 || undefined }
       return browser.emitSoon()
+    case 'finishOnboarding':
+      return finishOnboarding(browser, action.tour)
+    case 'startTour':
+      return browser.practice.start(action.step)
+    case 'moveTourCard':
+      return browser.practice.move(action.to)
     case 'endTour':
       browser.tour = undefined
       return browser.setOverlay({ kind: 'none' })
@@ -453,10 +464,10 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
       browser.setOverlay({ kind: 'none' }, false)
       return exportEverything(browser)
     case 'importChoices': {
+      if (browser.window.overlayMode.kind === 'onboarding') return importForWelcome(browser, action.ids)
       const summary = await importChoices(browser, browser.imports.chosen(action.ids))
       if (summary) browser.toast(summary)
       browser.historySync?.profilesChanged()
-      if (browser.tour === 'import') browser.setOverlay({ kind: 'tour', step: nextStep('import')! }, false)
       return
     }
     case 'relaunchUpdate':
@@ -526,7 +537,7 @@ function toggleSidebar(browser: Browser): void {
   browser.cur.sidebarReveal = false
   if (browser.window.overlayMode.kind === 'sidebar') browser.window.setOverlay({ kind: 'none' }, undefined)
   browser.relayout()
-  if (browser.tour && browser.window.overlayMode.kind === 'none') browser.setOverlay({ kind: 'tour', step: browser.tour }, false)
+  if (browser.tour && browser.window.overlayMode.kind === 'none') browser.setOverlay({ kind: 'tour' }, false)
   browser.tourEvent('toggleSidebar')
 }
 

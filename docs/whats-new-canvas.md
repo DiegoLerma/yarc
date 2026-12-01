@@ -8,7 +8,7 @@
 
 Tried in the built app through `YARC_TEST` on a scratch profile (the board is drawn and its row selected); not with a real mouse, and ▶ on the releases card wasn't pressed.
 
-**Built since (2026-11-27, with the `history-sync` board):** a board's own background colour, several pictures per feature, and a button that runs a spotlight's command. **Not built yet:** a checklist that ticks itself, e2e tests. `startupScreen` in `src/main/features/changelog.ts` is now only used by its tests.
+**Built since (2026-11-27, with the `history-sync` board):** a board's own background colour, several pictures per feature, and a button that runs a spotlight's command. **Not built yet:** a checklist that ticks itself, e2e tests. `startupScreen` in `src/main/features/changelog.ts`, by then used only by its tests, was removed on 2026-12-01.
 
 ## Making a board
 
@@ -112,7 +112,7 @@ The weak spot: the crop is by coordinates (selector anchoring, `docs/canvas.md` 
 - **The row**: canvases are `PinnedCanvas` items in `space.pinned` today. This needs a canvas row outside `pinned` that isn't persisted: the one new piece of plumbing in `browser.ts`, and the part to spike first.
 - **Buttons**: a spotlight's `actions` run commands, and no board item does that. A new item kind, `action` (`{ label; command: CommandId }`), exists only in built-in scenes: `isBoardItem` rejects it for anything loaded from disk, imported or pasted, and Keep a Copy drops it. Otherwise a board made from web content could carry a button that runs an app command.
 - **Keep a Copy**: `Canvases.create()` with the scene and its pictures copied into the new canvas's `images/`.
-- **State** (`AppState`): `whatsNewSeenVersion`, `whatsNewShownAt`. `lastSeenVersion` and `seenSpotlights` stay. `startupScreen()` in `src/main/features/changelog.ts` returns `{ kind: 'whats-new-pill' }` or `{ kind: 'whats-new-board' }` in place of today's `whats-new`, from the rules in section 2; it stays pure and unit-tested.
+- **State** (`AppState`): `whatsNewSeenVersion`, `whatsNewShownAt`. `lastSeenVersion` and `seenSpotlights` stay. A pure `startupScreen()` in `src/main/features/changelog.ts` (removed 2026-12-01; bring it back for this) returns `{ kind: 'whats-new-pill' }` or `{ kind: 'whats-new-board' }` in place of today's `whats-new`, from the rules in section 2; it stays pure and unit-tested.
 - **Removed**: `WhatsNew`, `ReleaseList` and the spotlight pager in `Intro.tsx`, the `whats-new` overlay mode.
 
 **Cost in main**: nothing until the board opens. The canvas page's webContents is made on first use, as for any canvas, and no live view exists until ▶.

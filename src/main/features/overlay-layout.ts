@@ -1,6 +1,5 @@
 import type { Point, Rectangle } from 'electron'
 import { FLOATING_SIDEBAR_INSET, SIDEBAR_GAP, SIDEBAR_PAD, TOP_BAR_HEIGHT, URL_FIELD_HEIGHT } from '../../shared/sidebar-geometry'
-import { isFloating } from '../../shared/tour'
 import type { CommandBarPlace, OverlayMode, Rect, Settings } from '../../shared/types'
 import { PROMPT_WIDTH, type PromptAnchor } from '../core/prompt-view'
 import { PAD, TRAFFIC_LIGHTS, TRAFFIC_LIGHTS_WIDTH } from '../core/window'
@@ -51,7 +50,6 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
       return { x: content.x + content.width - cardWidth - 12, y: content.y + 12, width: cardWidth, height: 60 }
     }
     case 'tour': {
-      if (!isFloating(mode.step)) return whole
       const cardWidth = Math.min(460, content.width - 24)
       const cardHeight = 176
       return { x: centeredX(cardWidth), y: content.y + content.height - cardHeight - 16, width: cardWidth, height: cardHeight }

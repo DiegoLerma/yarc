@@ -36,6 +36,7 @@ test("clicking the current space's icon opens its menu", async () => {
 
 test("the space editor's own color picker sets a custom color, and a second color ends the sidebar's gradient", async () => {
   const original = await space()
+  await dispatch({ type: 'updateSpace', id: original.id, background: '' })
   await dispatch({ type: 'overlay', mode: { kind: 'space-editor', spaceId: original.id } })
   const overlay = await pageWithUrl('overlay.html')
   const first = overlay.locator('.color-row').first()
@@ -58,7 +59,7 @@ test("the space editor's own color picker sets a custom color, and a second colo
   const ui = await pageWithUrl('index.html')
   await expect.poll(() => ui.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--space-2'))).toBe('#3dbb8a')
 
-  await dispatch({ type: 'updateSpace', id: original.id, color: original.color, color2: '' })
+  await dispatch({ type: 'updateSpace', id: original.id, color: original.color, color2: '', background: original.background ?? '' })
   await expect.poll(() => ui.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--space-2'))).toBe(original.color)
 })
 
@@ -81,7 +82,7 @@ test("the space editor previews a color in the sidebar until it's saved, and put
   expect(await savedColor()).toBe(original.color)
 })
 
-test('the tour imports the ticked browsers, each into a space of its own', async () => {
+test('the welcome imports the ticked browsers, each into a space of its own', async () => {
   await dispatch({ type: 'open', url: `${base}/before-import`, where: 'tab' })
   const profile = join(userData, 'fake-chrome', 'Default')
   mkdirSync(profile, { recursive: true })
@@ -96,21 +97,21 @@ test('the tour imports the ticked browsers, each into a space of its own', async
   ]
   const before = (await state()).spaces.length
   await app.evaluate((_electron, found) => Object.assign((globalThis as any).arcBrowser.imports, { found, scan: Promise.resolve() }), found)
-  await dispatch({ type: 'overlay', mode: { kind: 'tour', step: 'import' } })
+  await dispatch({ type: 'overlay', mode: { kind: 'onboarding', screen: 'import' } })
   const overlay = await pageWithUrl('overlay.html')
-  const start = overlay.locator('.import-choices + .intro-buttons .btn')
-  await expect(start).toHaveText('Import 2')
-  await overlay.locator('.import-choices label', { hasText: 'Chrome' }).click()
-  await overlay.locator('.import-choices label', { hasText: 'Arc · Personal' }).click()
-  await expect(start).toHaveText('Import 2')
+  const start = overlay.locator('.import-card footer .btn.primary')
+  await expect(start).toHaveText('Bring 2 Aboard')
+  await overlay.locator('.import-card-list label', { hasText: 'Chrome' }).click()
+  await overlay.locator('.import-card-list label', { hasText: 'Arc · Personal' }).click()
+  await expect(start).toHaveText('Bring 2 Aboard')
   await start.click()
-  await expect(overlay.locator('.intro h1')).toHaveText('Make YARC your default browser')
+  await expect(overlay.locator('.all-aboard h1')).toHaveText('All aboard.')
   const snapshot = await state()
   const added = snapshot.spaces.slice(before)
   expect(added.map((addedSpace) => addedSpace.name)).toEqual(['Work', 'Chrome'])
   expect(new Set(snapshot.spaces.map((existing) => existing.profileId)).size).toBe(snapshot.spaces.length)
   expect(added[1].pinned).toMatchObject([{ kind: 'folder', name: 'Bookmarks', children: [{ url: `${base}/bookmarked`, title: 'Kept' }] }])
-  await dispatch({ type: 'endTour' })
+  await dispatch({ type: 'finishOnboarding', tour: false })
   for (const addedSpace of added) await dispatch({ type: 'deleteSpace', id: addedSpace.id })
 })
 
@@ -246,7 +247,7 @@ test('a filled button keeps readable text on a pale space color, in light and da
       // Panels follow the system's appearance, not the space's.
       await overlay.emulateMedia({ colorScheme: appearance })
       for (const { color, ...expected } of cases) {
-        await dispatch({ type: 'updateSpace', id: original.id, color, appearance })
+        await dispatch({ type: 'updateSpace', id: original.id, color, appearance, background: '' })
         for (const page of [ui, overlay])
           await expect
             .poll(() => page.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue('--space'), document.documentElement.dataset.appearance]))
@@ -263,6 +264,36 @@ test('a filled button keeps readable text on a pale space color, in light and da
   } finally {
     await overlay.emulateMedia({ colorScheme: null })
     await dispatch({ type: 'overlay', mode: { kind: 'none' } })
-    await dispatch({ type: 'updateSpace', id: original.id, color: original.color, appearance: original.appearance ?? '' })
+    await dispatch({ type: 'updateSpace', id: original.id, color: original.color, appearance: original.appearance ?? '', background: original.background ?? '' })
+  }
+})
+
+// Last: it shows and hides the window, and a window shown and hidden again gets no animation frames, which Playwright's click waits for.
+test('a space on the Sea draws it behind the sidebar, and its waves move only while the window with the start surface is in front', async () => {
+  const ui = await pageWithUrl('index.html')
+  const current = await space()
+  const tabsBefore = current.today.map((tab) => tab.id)
+  const window = (call: 'showAndFocus' | 'hide') =>
+    app.evaluate((_electron, call) => {
+      const win = (globalThis as any).arcBrowser.window.win
+      if (call === 'hide') return win.hide()
+      win.show()
+      win.focus()
+    }, call)
+  try {
+    await dispatch({ type: 'updateSpace', id: current.id, background: 'sea' })
+    await expect(ui.locator('body')).toHaveClass(/\bsea-space\b/)
+    for (const id of tabsBefore) await dispatch({ type: 'close', id })
+    await expect(ui.locator('.start-surface')).toBeVisible()
+    await window('showAndFocus')
+    await expect(ui.locator('.sea[data-moving]')).toHaveCount(1)
+    await window('hide')
+    await expect(ui.locator('.sea[data-moving]')).toHaveCount(0)
+    await dispatch({ type: 'updateSpace', id: current.id, background: '' })
+    await expect(ui.locator('body')).not.toHaveClass(/\bsea-space\b/)
+    await expect(ui.locator('.start-surface .sea')).toHaveCount(1)
+  } finally {
+    await window('hide')
+    await dispatch({ type: 'updateSpace', id: current.id, background: current.background ?? '' })
   }
 })

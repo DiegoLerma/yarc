@@ -124,18 +124,17 @@ test('Tab to Search: a site name, Tab, then a query searches that site, like Arc
   }
 })
 
-test('launching to an empty window opens the command bar for a new tab, and launching to a page does not', async () => {
+test('launching to an empty window shows the start surface, not the command bar, and its search field opens one', async () => {
   const withStartupScreens = { YARC_STARTUP_SCREENS: '1' }
-  const windowShown = () => app.evaluate(() => (globalThis as any).arcBrowser.window.win.isVisible())
   for (let closed = 0; (await space()).activeItemId && closed < 50; closed++) await dispatch({ type: 'close', id: (await space()).activeItemId! })
   expect((await space()).activeItemId).toBeUndefined()
   await restart(withStartupScreens)
+  const sidebar = await pageWithUrl('index.html')
+  await expect(sidebar.locator('.start-surface')).toBeVisible()
+  expect(await overlayKind()).toBe('none')
+  await sidebar.locator('.start-search').click({ force: true })
   await expect.poll(overlayKind).toBe('command')
   await dispatch({ type: 'overlay', mode: { kind: 'none' } })
-  await dispatch({ type: 'open', url: `${base}/launch-page`, where: 'tab' })
-  await restart(withStartupScreens)
-  await expect.poll(windowShown).toBe(true)
-  expect(await overlayKind()).toBe('none')
 })
 
 test('after Escape closes the command bar on an empty window, ⌘T opens it again', async () => {
@@ -201,6 +200,8 @@ test('the command bar sits centred on the window at 35% of its height, and moves
     app.evaluate((_electron, [width, height]) => (globalThis as any).arcBrowser.window.win.setContentSize(width, height), [width, height] as const)
   const original = await app.evaluate(() => (globalThis as any).arcBrowser.window.win.getContentSize() as [number, number])
   const barInWindow = async () => {
+    // A window that was shown and hidden again gets no animation frames, so the bar's pop-in would stay at its first frame.
+    await overlay.locator('.panel.command').evaluate((bar) => bar.getAnimations().forEach((animation) => animation.finish()))
     const box = await overlay.locator('.panel.command').boundingBox()
     const { bounds, size } = await app.evaluate(() => {
       const window = (globalThis as any).arcBrowser.window

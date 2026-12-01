@@ -5,6 +5,7 @@ import bends from './boards/bends.json'
 import canvasNotes from './boards/canvas-notes.json'
 import historySync from './boards/history-sync.json'
 import liveFolders from './boards/live-folders.json'
+import sea from './boards/sea.json'
 
 /** The id a board's card of the releases page names; the image is written with it (src/main/features/whats-new-releases.png). */
 export const RELEASES_STILL = 'releases-still'
@@ -21,7 +22,8 @@ export const BOARDS: Record<string, CanvasScene> = {
   'bends': board(bends),
   'canvas-notes': board(canvasNotes),
   'history-sync': board(historySync),
-  'live-folders': board(liveFolders)
+  'live-folders': board(liveFolders),
+  'sea': board(sea)
 }
 
 export const hasBoard = (spotlightId: string): boolean => Object.hasOwn(BOARDS, spotlightId)

@@ -213,3 +213,35 @@
   font-size: var(--type-md);
   color: var(--text-3);
 }
+
+.command .section {
+  margin: 0;
+  padding: 8px 14px 6px;
+  font-size: var(--type-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.worth-knowing {
+  padding: 0 10px 12px;
+}
+
+.worth-knowing-keys {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.worth-knowing-key {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+

@@ -62,7 +62,7 @@ export function Sidebar({ state, floating }: { state: AppState; floating?: boole
 
   return (
     <div
-      className={cx('sidebar', floating && 'floating', right && 'right')}
+      className={cx('sidebar', floating && 'floating', right && 'right', !floating && state.sidebarEntrance)}
       style={{ width: state.settings.sidebarWidth, [right ? 'right' : 'left']: 0 }}
       onWheel={switchSpaceOnSwipe}
       onContextMenu={(event) => {

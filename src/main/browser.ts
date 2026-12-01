@@ -29,6 +29,7 @@ import type { CommandId } from '../shared/keymap'
 import { findCanvas, findItem, profileOfItem } from '../shared/tree'
 import type {
   AppState,
+  DefaultBrowserState,
   ExtensionInfo,
   ID,
   OverlayMode,
@@ -38,9 +39,11 @@ import type {
   WindowView
 } from '../shared/types'
 import { layoutPanes, PANE_BAR, paneIds, splitOf } from '../shared/split'
-import { isFloating, stepAfter, type TourEvent, type TourStep } from '../shared/tour'
+import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
 import { hostOf } from '../shared/url'
+import { appearanceOf } from '../shared/sea'
+import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
 import { BEND_SCREENS, Bends } from './features/bends'
 import { Canvases } from './features/canvas'
@@ -66,14 +69,15 @@ import { setSwipeStage } from './core/swipe-nav'
 import { incognitoState, newId, Store } from './core/store'
 import { HistorySync } from './sync'
 import { adoptedTabView, LiveTab, type OpenDisposition, type TabHost } from './core/tab'
-import { becomeDefaultBrowser } from './core/default-browser'
+import { becomeDefaultBrowser, defaultBrowserState } from './core/default-browser'
 import { registerIpc } from './ipc'
 import { dispatch, handleDevtoolsInput, handleInput, runCommand } from './features/commands'
 import { Agent } from './features/agent'
 import { Spaces } from './features/spaces'
 import { Splits } from './features/splits'
 import { Tabs } from './features/tabs'
-import { plainWindowForTests, WhatsNew } from './features/whats-new'
+import { WhatsNew } from './features/whats-new'
+import { Practice } from './features/practice'
 import { Updater } from './update/updater'
 import { MainWindow, PAD, type ViewSlot } from './core/window'
 import { applyView, captureView, cascade, newView, stateForView, viewFromState } from './features/window-state'
@@ -131,6 +135,7 @@ export class Browser implements TabHost {
   readonly splits = new Splits(this)
   readonly spaces = new Spaces(this)
   readonly whatsNew = new WhatsNew(this)
+  readonly practice = new Practice(this)
   readonly liveFolders = new LiveFolders(this)
   readonly media = new Media(this)
   private readonly swipe = new PageSwipe((page) => this.swipeTarget(page))
@@ -154,7 +159,10 @@ export class Browser implements TabHost {
   openLittles(): LittleWindow[] {
     return [...this.littles].filter((little) => !little.win.isDestroyed())
   }
-  tour: TourStep | undefined
+  tour: TourProgress | undefined
+  defaultBrowser: DefaultBrowserState = defaultBrowserState()
+  lastImport: ImportSummary | undefined
+  sidebarArrivesUntil = 0
   readonly imports = new ImportScan(() => this.emitSoon())
   private legacyWindowFile: string | undefined
   private static readonly all = new Set<Browser>()
@@ -281,29 +289,16 @@ export class Browser implements TabHost {
     void this.agent?.sync()
   }
 
-  openCommandBarIfBlank(): void {
-    const activeId = this.space.activeItemId
-    if ((activeId && this.hasItem(activeId)) || this.store.firstRun || plainWindowForTests()) return
-    const window = this.cur
-    const openCommandBar = () => window.main.overlayMode.kind === 'whats-new' || this.inWin(window, () => this.runCommand('newTab'))
-    if (window.main.win.isVisible()) openCommandBar()
-    else window.main.win.once('show', openCommandBar)
-  }
-
   tourEvent(event: TourEvent): void {
-    const step = this.tour
-    if (!step) return
-    const next = stepAfter(step, event)
-    if (next === step) return
-    this.tour = next
-    const kind = this.window.overlayMode.kind
-    const cardCanShow = kind === 'tour' || kind === 'none'
-    if (cardCanShow) this.setOverlay({ kind: 'tour', step: next }, false)
+    const progress = this.tour
+    if (!progress) return
+    const next = afterEvent(progress, event)
+    if (next !== progress) this.practice.show(next)
   }
 
   pageInFront(): boolean {
     const mode = this.window.overlayMode
-    return mode.kind === 'none' || mode.kind === 'notice' || (mode.kind === 'tour' && isFloating(mode.step))
+    return mode.kind === 'none' || mode.kind === 'notice' || mode.kind === 'tour'
   }
 
   panelInFront(): boolean {
@@ -349,6 +344,7 @@ export class Browser implements TabHost {
     )
     win.on('focus', () => {
       this.use(window)
+      this.defaultBrowser = defaultBrowserState()
       this.saveAsLastFocused(window)
       // Takes back the pages it shares with other windows.
       this.layout()
@@ -357,6 +353,7 @@ export class Browser implements TabHost {
     win.on('blur', () =>
       this.inWin(window, () => {
         if (window.sidebarReveal && !window.tabDrag && window.main.overlayMode.kind === 'sidebar') this.setOverlay({ kind: 'none' }, false)
+        this.emitSoon()
       })
     )
     win.on('resize', () =>
@@ -569,8 +566,18 @@ export class Browser implements TabHost {
     if (bends) snap = { ...snap, bends }
     if (mode.kind === 'library') return { ...snap, archive: this.state.archive }
     if (mode.kind === 'settings') return { ...snap, agentConnect: this.agent?.connect(), sitePermissions: Object.fromEntries(this.state.profiles.map((profile) => [profile.id, this.profiles.decisions(profile.id).list()])) }
-    if (mode.kind === 'tour' && mode.step === 'import') return { ...snap, importChoices: this.imports.rows() }
+    if (mode.kind === 'onboarding') return { ...snap, importChoices: this.imports.rows(), lastImport: this.lastImport, defaultBrowser: this.defaultBrowser }
     return snap
+  }
+
+  private sidebarEntrance(window: WindowSession): AppState['sidebarEntrance'] {
+    if (window.main.overlayMode.kind === 'onboarding') return 'waiting'
+    return Date.now() < this.sidebarArrivesUntil ? 'arriving' : undefined
+  }
+
+  private seaShows(window: WindowSession): boolean {
+    const startSurface = window.layout.views.length === 0
+    return startSurface || window.main.overlayMode.kind === 'onboarding'
   }
 
   private bendsPanel(window: WindowSession, mode: OverlayMode): BendsPanel | undefined {
@@ -610,6 +617,9 @@ export class Browser implements TabHost {
       sidebarReveal: window.sidebarReveal,
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
+      seaMoving: open && win.isFocused() && !win.isMinimized() && this.seaShows(window),
+      sidebarEntrance: this.sidebarEntrance(window),
+      tour: this.tour,
       peek: window.peek && !window.peek.tab.destroyed ? window.peek.tab.info() : undefined,
       layout: window.layout,
       update: this.updater.status,
@@ -644,6 +654,7 @@ export class Browser implements TabHost {
       const mode = window.main.overlayMode
       if (mode.kind !== 'none') window.main.sendToOverlay(IPC.state, this.withPanelData(window, snap, mode))
     }
+    this.practice.tell()
   }
 
   emitSoon(): void {
@@ -826,7 +837,7 @@ export class Browser implements TabHost {
     const fullscreen = this.cur.fullscreenTab
     const content = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen)
     this.syncTrafficLights()
-    mainWindow.setAppearance(this.space.appearance)
+    mainWindow.setAppearance(appearanceOf(this.space))
     const views: AppState['layout']['views'] = []
     let splitId: ID | undefined
     const devtools: NonNullable<AppState['layout']['devtools']> = []
@@ -970,12 +981,8 @@ export class Browser implements TabHost {
 
   setOverlay(mode: OverlayMode, refocus = true): void {
     const current = this.window.overlayMode
-    if (mode.kind === 'tour') this.tour = mode.step
-    else if (this.tour && mode.kind === 'none') {
-      const closingCenteredCard = current.kind === 'tour' && !isFloating(current.step)
-      if (closingCenteredCard) this.tour = undefined
-      else mode = { kind: 'tour', step: this.tour }
-    }
+    if (mode.kind === 'tour') this.tour ??= startTour()
+    else if (this.tour && mode.kind === 'none') mode = { kind: 'tour' }
     if (current.kind === 'share-picker' && mode.kind !== 'share-picker') this.sharePicker.answer(current.id)
     if (mode.kind !== 'settings') this.recordingShortcut = false
     if (mode.kind !== 'peek') this.dropPeek()
@@ -1155,6 +1162,7 @@ export class Browser implements TabHost {
   }
 
   onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean }): void {
+    if (tab.wc.isLoading()) this.practice.forget(tab.itemId)
     const item = findItem(this.state, tab.itemId)?.item
     if (!item) return
     let persist = false
@@ -1340,6 +1348,10 @@ export class Browser implements TabHost {
     if (space && space.id !== this.state.activeSpaceId) this.spaces.switchSpace(space.id)
     this.tabs.newTab(url)
     this.focusWindow()
+  }
+
+  windowShowing(id: ID): WindowSession | undefined {
+    return this.wins.find((window) => window.open && window.layout.views.some((view) => view.id === id && !view.elsewhere))
   }
 
   private winFor(wc: WebContents): WindowSession | undefined {

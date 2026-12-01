@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import logo from '../../../../build/icon.svg'
 import { arc } from '../api'
 import { Icon, type IconName } from '../icons'
+import { SeaPicture, SeaStartPage, SeaStill, SeaTurnItOn } from './spotlight-sea'
 import { AiApps, AiAppsConnect, AiAppsInCharge, AiAppsReads } from './spotlight-agent'
 import './spotlights.css'
 
@@ -497,6 +498,10 @@ function BendsFromArc() {
 }
 
 const PICTURES: Record<string, () => ReactNode> = {
+  sea: SeaPicture,
+  'sea-turn-it-on': SeaTurnItOn,
+  'sea-start-page': SeaStartPage,
+  'sea-still': SeaStill,
   'ai-apps': AiApps,
   'ai-apps-connect': AiAppsConnect,
   'ai-apps-reads': AiAppsReads,
@@ -517,7 +522,7 @@ const PICTURES: Record<string, () => ReactNode> = {
   'floating-player': FloatingPlayer
 }
 
-const WITH_A_BUTTON = ['history-sync-turn-it-on', 'bends-make-one', 'ai-apps-connect']
+const WITH_A_BUTTON = ['sea-turn-it-on', 'history-sync-turn-it-on', 'bends-make-one', 'ai-apps-connect']
 
 export function SpotlightPicture({ id }: { id: string }) {
   const draw = PICTURES[id]

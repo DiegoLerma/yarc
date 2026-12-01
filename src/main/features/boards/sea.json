@@ -1,0 +1,137 @@
+{
+  "background": "blue",
+  "items": [
+    {
+      "id": "title",
+      "kind": "text",
+      "x": 0,
+      "y": 0,
+      "width": 418,
+      "height": 45,
+      "text": "The Sea, and a start page",
+      "size": "title",
+      "color": "ink",
+      "title": true
+    },
+    {
+      "id": "underline",
+      "kind": "draw",
+      "color": "blue",
+      "x": 2,
+      "y": 50,
+      "width": 440,
+      "height": 12,
+      "drawnWidth": 440,
+      "drawnHeight": 12,
+      "points": [
+        0,
+        7,
+        44,
+        2,
+        92,
+        9,
+        138,
+        3,
+        186,
+        10,
+        234,
+        3,
+        282,
+        9,
+        330,
+        3,
+        378,
+        10,
+        440,
+        6
+      ]
+    },
+    {
+      "id": "subtitle",
+      "kind": "text",
+      "x": 0,
+      "y": 78,
+      "width": 647,
+      "height": 20,
+      "text": "New in YARC: put a space on the Sea, and a window with no tab open shows a start page.",
+      "size": "body",
+      "color": "ink"
+    },
+    {
+      "id": "picture",
+      "kind": "image",
+      "fileId": "spotlight-sea",
+      "x": 0,
+      "y": 132,
+      "width": 1002,
+      "height": 366
+    },
+    {
+      "id": "hint-releases",
+      "kind": "text",
+      "x": 1032,
+      "y": 78,
+      "width": 288,
+      "height": 40,
+      "text": "What else shipped: this is the real page.\nPoint at it and press ▶",
+      "size": "body",
+      "color": "ink"
+    },
+    {
+      "id": "releases",
+      "kind": "capture",
+      "fileId": "releases-still",
+      "source": {
+        "url": "https://github.com/yenebeb/yarc/releases",
+        "title": "YARC releases on GitHub"
+      },
+      "capture": {
+        "viewport": {
+          "width": 1100,
+          "height": 900
+        },
+        "rect": {
+          "x": 304,
+          "y": 180,
+          "width": 788,
+          "height": 640
+        },
+        "scroll": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "x": 1038,
+      "y": 138,
+      "width": 436,
+      "height": 354
+    },
+    {
+      "id": "turn-it-on",
+      "kind": "image",
+      "fileId": "spotlight-sea-turn-it-on",
+      "x": 0,
+      "y": 528,
+      "width": 560,
+      "height": 232
+    },
+    {
+      "id": "start-page",
+      "kind": "image",
+      "fileId": "spotlight-sea-start-page",
+      "x": 590,
+      "y": 528,
+      "width": 412,
+      "height": 232
+    },
+    {
+      "id": "still",
+      "kind": "image",
+      "fileId": "spotlight-sea-still",
+      "x": 1032,
+      "y": 528,
+      "width": 448,
+      "height": 232
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 @import './tokens.css';
+@import './fonts/fonts.css';
 
 :root {
   color-scheme: light;
@@ -117,8 +118,9 @@ input {
   outline-offset: -2px;
 }
 
+/* The welcome's ending still fades (onboarding.css): without it the window jumps from the sea to the browser. */
 @media (prefers-reduced-motion: reduce) {
-  *:not(.spinner, .progress.indeterminate > div),
+  *:not(.spinner, .progress.indeterminate > div, .onboarding.leaving),
   *::before,
   *::after {
     animation-duration: 0.01ms !important;

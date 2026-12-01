@@ -115,8 +115,8 @@ export function sidebarValues(state: PersistedState, mac: boolean, bends: readon
   const spaces = state.spaces.filter((space) => keyOf.get(space.profileId))
   values.set('spaces', spaces.map((space) => space.id))
   for (const space of spaces) {
-    const { name, emoji, color, color2, appearance } = space
-    values.set(`space/${space.id}`, { name, emoji: emoji ?? null, color, color2: color2 ?? null, appearance: appearance ?? null, profile: keyOf.get(space.profileId) })
+    const { name, emoji, color, color2, appearance, background } = space
+    values.set(`space/${space.id}`, { name, emoji: emoji ?? null, color, color2: color2 ?? null, appearance: appearance ?? null, background: background ?? null, profile: keyOf.get(space.profileId) })
     addChildren(values, space.id, space.pinned)
   }
   for (const name of SYNCED_SETTINGS) values.set(settingKey(name, mac), state.settings[name])
@@ -173,6 +173,8 @@ interface SpaceValue {
   color: string
   color2: string | null
   appearance: 'light' | 'dark' | null
+  /** Missing from records an older YARC wrote. */
+  background?: 'sea' | null
   profile: string
 }
 
@@ -266,6 +268,8 @@ export function applySidebar(state: PersistedState, map: SidebarMap, mac: boolea
     space.color = spaceValue.color
     space.color2 = spaceValue.color2 ?? undefined
     space.appearance = spaceValue.appearance ?? undefined
+    // An older YARC writes the space without it; that keeps this computer's.
+    if ('background' in spaceValue) space.background = spaceValue.background ?? undefined
     space.profileId = profileFor(spaceValue.profile).id
     space.pinned = build(id, space.pinned)
     return [space]

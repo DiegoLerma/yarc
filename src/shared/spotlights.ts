@@ -17,6 +17,14 @@ export interface Spotlight {
 /** Newest first. */
 export const SPOTLIGHTS: Spotlight[] = [
   {
+    id: 'sea',
+    title: 'The Sea, and a start page',
+    text:
+      'Give a space the Sea as its background: slow waves under a frosted sidebar. When no tab is open, a start page waits there ' +
+      'with a search field and a few things worth knowing; hide those for good if you only want the search. New installs start on the Sea.',
+    actions: [{ label: 'Edit Space', command: 'editSpace' }]
+  },
+  {
     id: 'ai-apps',
     title: 'Let AI apps use your tabs',
     text:

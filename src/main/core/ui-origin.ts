@@ -1,11 +1,12 @@
 // Not file://: the UI gets an origin the preload and IPC handlers check, and file:// tabs run without extra privileges.
-import { app, ipcMain, protocol, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { app, ipcMain, protocol, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebContents } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { extname, join, normalize, sep } from 'node:path'
 import { logError } from './log'
 
 const SCHEME = 'yarc'
 const ORIGIN = `${SCHEME}://ui`
+const PRACTICE_PAGE = `${SCHEME}://practice/`
 
 const CSP = [
   "default-src 'self'",
@@ -54,22 +55,55 @@ export function registerUiScheme(): void {
   ])
 }
 
+const rendererRoot = () => join(__dirname, '../renderer')
+
+const notFound = () => new Response('Not found', { status: 404 })
+
+async function fileResponse(file: string): Promise<Response> {
+  try {
+    const body = await readFile(file)
+    const headers: Record<string, string> = { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' }
+    if (extname(file) === '.html') headers['Content-Security-Policy'] = CSP
+    return new Response(body, { headers })
+  } catch {
+    return notFound()
+  }
+}
+
 /** In the default session, the one UI views use; tabs' profile sessions don't have it. */
 export function serveUi(): void {
-  const root = join(__dirname, '../renderer')
+  const root = rendererRoot()
   protocol.handle(SCHEME, async (req) => {
     const url = new URL(req.url)
     const file = normalize(join(root, decodeURIComponent(url.pathname)))
-    if (url.host !== 'ui' || !file.startsWith(root + sep)) return new Response('Not found', { status: 404 })
-    try {
-      const body = await readFile(file)
-      const headers: Record<string, string> = { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' }
-      if (extname(file) === '.html') headers['Content-Security-Policy'] = CSP
-      return new Response(body, { headers })
-    } catch {
-      return new Response('Not found', { status: 404 })
-    }
+    if (url.host !== 'ui' || !file.startsWith(root + sep)) return notFound()
+    return fileResponse(file)
   })
+}
+
+/** The tour's practice tab is a real tab, so pin, split and Little Window work on it. In a profile's session: only the practice page and the files it loads, never yarc://ui/, and no preload. */
+export function servePractice(ses: Session): void {
+  const root = rendererRoot()
+  const assets = join(root, 'assets') + sep
+  ses.protocol.handle(SCHEME, async (req) => {
+    const url = new URL(req.url)
+    if (url.host !== 'practice') return notFound()
+    if (url.pathname === '/') return fileResponse(join(root, 'practice.html'))
+    const file = normalize(join(root, decodeURIComponent(url.pathname)))
+    return file.startsWith(assets) ? fileResponse(file) : notFound()
+  })
+}
+
+/** In development the practice page comes from the dev server, like the UI. `second`: the tab the split step drags. */
+export function practiceUrl(second = false): string {
+  const dev = devServer()
+  const page = dev ? `${dev}/practice.html` : PRACTICE_PAGE
+  return second ? `${page}?second` : page
+}
+
+export function isPracticeUrl(url: string): boolean {
+  const dev = devServer()
+  return url.startsWith(PRACTICE_PAGE) || (!!dev && url.startsWith(`${dev}/practice.html`))
 }
 
 export function fromUi(e: IpcMainInvokeEvent | IpcMainEvent): boolean {

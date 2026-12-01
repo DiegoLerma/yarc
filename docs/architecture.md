@@ -116,6 +116,8 @@ Pure logic (layout maths, parsers, ranking) sits next to its feature without Ele
 
 The test's failure message names the file, the rule and where the code belongs. Move the code; don't add an exception.
 
+**`yarc://practice`**, the tour's practice tab, is the one YARC page that is a web page in a tab: each profile's session serves it (`servePractice` in `core/ui-origin.ts`), and only `practice.html` and the built `assets/` under that host, never `yarc://ui/`. It gets no `ui.js` preload and no `window.arc`. YARC talks to it through one fixed function, `tellPracticePage` in `core/page-scripts.ts`, which sends the tour's progress, whether the waves move and where the page sits in its window, and only while the tab still shows the practice page. History and the archive keep only http(s) pages, so it is in neither.
+
 ## Why this shape
 
 - **Chromium** lets a layer depend only downward and has a security owner review every IPC definition, because the IPC contract is what hostile content can reach. Here: `core/` imports nothing above it, and both IPC surfaces are single files on the high-risk list.

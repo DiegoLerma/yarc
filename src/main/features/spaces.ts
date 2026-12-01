@@ -42,6 +42,7 @@ export class Spaces {
       color: action.color || SPACE_COLORS[this.browser.state.spaces.length % SPACE_COLORS.length],
       color2: action.color2 || undefined,
       appearance: action.appearance,
+      background: action.background || undefined,
       profileId,
       pinned: [],
       today: [],
@@ -169,6 +170,7 @@ export class Spaces {
     if (action.color2 !== undefined) space.color2 = action.color2 || undefined
     if (action.appearance !== undefined) space.appearance = action.appearance || undefined
     if (action.agentAccess !== undefined) space.agentAccess = action.agentAccess === 'read' || action.agentAccess === 'act' ? action.agentAccess : undefined
+    if (action.background !== undefined) space.background = action.background || undefined
     if (action.profileId && action.profileId !== space.profileId && this.browser.store.profile(action.profileId)) {
       for (const item of spaceItems(this.browser.state, space)) this.browser.dropLive(item.id)
       space.profileId = action.profileId

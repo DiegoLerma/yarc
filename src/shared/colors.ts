@@ -1,7 +1,7 @@
 export const SPACE_COLORS = ['#7c6cf2', '#e0607e', '#3fa7d6', '#3dbb8a', '#f2a541', '#c06cf2', '#5b7bd6', '#8a8a8a']
 
 /** The space a new install starts with. */
-export const FIRST_SPACE = { name: 'Personal', emoji: '🌱', color: SPACE_COLORS[0] }
+export const FIRST_SPACE = { name: 'Personal', emoji: '🌱', color: SPACE_COLORS[0], background: 'sea' as const }
 
 /** Hue in degrees; saturation and value from 0 to 1. */
 export interface Hsv {

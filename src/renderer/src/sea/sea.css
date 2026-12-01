@@ -1,0 +1,87 @@
+.sea {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--sea-sky);
+}
+
+.sea[data-time='night'] {
+  --sea-sky: var(--sea-night-sky);
+  --sea-disc: var(--sea-night-disc);
+  --sea-glow: var(--sea-night-glow);
+  --sea-wave-1: var(--sea-night-wave-1);
+  --sea-wave-2: var(--sea-night-wave-2);
+  --sea-wave-3: var(--sea-night-wave-3);
+  --sea-wave-4: var(--sea-night-wave-4);
+  --star-opacity: 1;
+}
+
+.sea[data-time='dawn'] {
+  --sea-sky: var(--sea-dawn-sky);
+  --sea-disc: var(--sea-dawn-disc);
+  --sea-glow: var(--sea-dawn-glow);
+  --sea-wave-1: var(--sea-dawn-wave-1);
+  --sea-wave-2: var(--sea-dawn-wave-2);
+  --sea-wave-3: var(--sea-dawn-wave-3);
+  --sea-wave-4: var(--sea-dawn-wave-4);
+  --star-opacity: 0.35;
+}
+
+.sea[data-time='sunrise'] {
+  --sea-sky: var(--sea-sunrise-sky);
+  --sea-disc: var(--sea-sunrise-disc);
+  --sea-glow: var(--sea-sunrise-glow);
+  --sea-wave-1: var(--sea-sunrise-wave-1);
+  --sea-wave-2: var(--sea-sunrise-wave-2);
+  --sea-wave-3: var(--sea-sunrise-wave-3);
+  --sea-wave-4: var(--sea-sunrise-wave-4);
+  --star-opacity: 0;
+}
+
+.sea-star {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--sea-star);
+  opacity: var(--star-opacity);
+  animation: sea-twinkle var(--duration-twinkle) ease-in-out infinite;
+}
+
+.sea-disc {
+  position: absolute;
+  translate: -50% -50%;
+  border-radius: var(--radius-pill);
+  background: var(--sea-disc);
+  box-shadow: var(--sea-glow);
+}
+
+.sea-wave {
+  position: absolute;
+  left: 0;
+  width: 200%;
+  animation: sea-drift linear infinite;
+  will-change: transform;
+}
+
+.sea-wave:nth-of-type(1) { fill: var(--sea-wave-1); }
+.sea-wave:nth-of-type(2) { fill: var(--sea-wave-2); }
+.sea-wave:nth-of-type(3) { fill: var(--sea-wave-3); }
+.sea-wave:nth-of-type(4) { fill: var(--sea-wave-4); }
+
+.sea:not([data-moving]) :is(.sea-wave, .sea-star) {
+  animation-play-state: paused;
+}
+
+@keyframes sea-drift {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes sea-twinkle {
+  50% {
+    opacity: calc(var(--star-opacity) * 0.25);
+  }
+}

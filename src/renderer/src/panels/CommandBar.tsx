@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { WORTH_KNOWING } from '../../../shared/get-started'
 import type { CommandId } from '../../../shared/keymap'
 import { matchSiteSearch, siteSearchUrl, type SiteSearch } from '../../../shared/site-search'
 import type { AppState, OverlayMode, SearchResult } from '../../../shared/types'
@@ -65,7 +66,8 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
     const extra: SearchResult[] = suggestions
       .filter((suggestion) => !seen.has(suggestion.toLowerCase()))
       .map((suggestion) => ({ kind: 'suggestion', id: `sug:${suggestion}`, title: suggestion, url: suggestion, subtitle: '' }))
-    return [...local, ...extra].slice(0, MAX_RESULTS)
+    const suggested = local.filter((result) => result.section).length
+    return [...local, ...extra].slice(0, MAX_RESULTS + suggested)
   }, [local, suggestions, site, query])
 
   const tabSite = site ? undefined : matchSiteSearch(query)
@@ -182,11 +184,33 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
       {results.length > 0 ? (
         <div className="results" ref={listRef}>
           {results.map((result, index) => (
-            <ResultRow key={result.id} result={result} selected={index === sel} activeSpaceId={state.activeSpaceId} onHover={() => setSel(index)} onClick={(event) => run(result, event.shiftKey)} />
+            <Fragment key={result.id}>
+              {result.section && result.section !== results[index - 1]?.section ? <h2 className="section">{result.section}</h2> : null}
+              <ResultRow result={result} selected={index === sel} activeSpaceId={state.activeSpaceId} onHover={() => setSel(index)} onClick={(event) => run(result, event.shiftKey)} />
+            </Fragment>
           ))}
         </div>
       ) : null}
+      {!query && !site ? <WorthKnowing /> : null}
     </div>
+  )
+}
+
+function WorthKnowing() {
+  return (
+    <section className="worth-knowing" aria-labelledby="worth-knowing">
+      <h2 id="worth-knowing" className="section">
+        Worth knowing
+      </h2>
+      <div className="worth-knowing-keys">
+        {WORTH_KNOWING.map(({ id, label }) => (
+          <span key={id} className="worth-knowing-key">
+            <kbd className="kbd">{shortcutLabel(id)}</kbd>
+            {label}
+          </span>
+        ))}
+      </div>
+    </section>
   )
 }
 

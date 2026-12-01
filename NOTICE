@@ -8,3 +8,7 @@ importing data from Arc.
 
 YARC's code and artwork are its own. It is built on Electron and Chromium,
 which have their own licenses.
+
+YARC bundles the Space Grotesk typeface (src/renderer/src/fonts/), Copyright
+2020 The Space Grotesk Project Authors, licensed under the SIL Open Font
+License 1.1 (src/renderer/src/fonts/OFL.txt).

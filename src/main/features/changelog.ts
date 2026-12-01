@@ -49,13 +49,3 @@ export function parseChangelog(json: unknown): Changelog {
   const thanks = json && typeof json === 'object' && 'thanks' in json ? listsOfText(json.thanks) : {}
   return { changes: listsOfText(json), thanks }
 }
-
-export type StartupScreen = { kind: 'none' } | { kind: 'welcome' } | { kind: 'whats-new'; releases: ReleaseNotes[]; spotlights: string[] }
-
-/** `unseen`: spotlights (src/shared/spotlights.ts) the user hasn't seen. `lastSeen`: the version the user last ran. */
-export function startupScreen(firstRun: boolean, lastSeen: string | undefined, current: string, changelog: Changelog, unseen: string[] = []): StartupScreen {
-  if (firstRun) return { kind: 'welcome' }
-  const newer = !lastSeen || compareVersions(current, lastSeen) > 0
-  const releases = newer ? changesSince(changelog, lastSeen, current) : []
-  return releases.length || unseen.length ? { kind: 'whats-new', releases, spotlights: unseen } : { kind: 'none' }
-}

@@ -34,6 +34,14 @@
   animation: slide-in var(--duration-slide) var(--ease);
 }
 
+.sidebar.waiting {
+  visibility: hidden;
+}
+
+.sidebar.arriving {
+  animation: slide-in var(--duration-slide) var(--ease);
+}
+
 @keyframes slide-in {
   from {
     transform: translateX(-24px);

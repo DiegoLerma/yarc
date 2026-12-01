@@ -43,6 +43,7 @@ export type CommandId =
   | 'historySync'
   | 'agentSettings'
   | 'newSpace'
+  | 'editSpace'
   | 'newFolder'
   | 'newLiveFolder'
   | 'duplicate'
@@ -130,6 +131,7 @@ export const BINDINGS: Binding[] = [
   { id: 'historySync', title: 'History Sync Settings', mac: [], other: [], palette: true },
   { id: 'agentSettings', title: 'AI Apps Settings', mac: [], other: [], palette: true },
   { id: 'newSpace', title: 'New Space', mac: [], other: [], palette: true },
+  { id: 'editSpace', title: 'Edit Space', mac: [], other: [], palette: true },
   { id: 'newFolder', title: 'New Folder', ...both('Mod+Alt+Shift+N'), palette: true },
   { id: 'newLiveFolder', title: 'New Live Folder (GitHub Pull Requests or a Feed)', mac: [], other: [], palette: true },
   { id: 'duplicate', title: 'Duplicate Tab', ...both('Mod+Shift+D'), palette: true },
