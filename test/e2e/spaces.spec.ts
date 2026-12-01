@@ -196,3 +196,73 @@ test('two exported spaces with the same name come back as two spaces', async () 
   await expect.poll(async () => (await state()).spaces.filter((one) => one.name === 'Personal').length, 'one merges into the existing space, the other is its own').toBe(personalBefore + 1)
 })
 
+test('a filled button keeps readable text on a pale space color, in light and dark, at rest and on hover, and in Settings', async () => {
+  const original = await space()
+  const ui = await pageWithUrl('index.html')
+  await dispatch({ type: 'overlay', mode: { kind: 'settings' } })
+  const overlay = await pageWithUrl('overlay.html')
+  await expect(overlay.locator('.panel.sheet.settings')).toBeVisible()
+  const placeButton = (page: typeof ui, holder: string) =>
+    page.evaluate((selector) => {
+      document.getElementById('test-button')?.remove()
+      const button = document.querySelector(selector)!.appendChild(document.createElement('button'))
+      button.id = 'test-button'
+      button.className = 'btn primary'
+      button.textContent = 'Continue'
+    }, holder)
+  const lightOrDark = (color: string) => {
+    const [first, second, third] = color.match(/[\d.]+/g)!.map(Number)
+    const lightness = color.startsWith('oklch') ? first : (first + second + third) / 765
+    return lightness > 0.95 ? 'white' : lightness < 0.3 ? 'dark' : `grey ${color}`
+  }
+  const textOn = async (page: typeof ui, hovered: boolean) => {
+    const button = page.locator('#test-button')
+    if (hovered) await button.hover()
+    else await page.mouse.move(0, 0)
+    return lightOrDark(await button.evaluate((element) => getComputedStyle(element).color))
+  }
+  const checkedSwitchKnob = async () =>
+    lightOrDark(
+      await overlay.evaluate(() => {
+        const toggle = document.querySelector('.panel.sheet.settings')!.appendChild(document.createElement('input'))
+        toggle.type = 'checkbox'
+        toggle.className = 'switch'
+        toggle.checked = true
+        const knob = getComputedStyle(toggle, '::before').backgroundColor
+        toggle.remove()
+        return knob
+      })
+    )
+  // From each fill's oklch lightness: dark text from 0.58 up, white below. Settings' hover darkens its fill 12%.
+  const cases = [
+    { color: '#eeeeee', light: { page: 'dark', settings: 'dark', settingsHover: 'dark' }, dark: { page: 'dark', settings: 'dark', settingsHover: 'dark' } },
+    { color: '#dcdddc', light: { page: 'dark', settings: 'dark', settingsHover: 'dark' }, dark: { page: 'dark', settings: 'dark', settingsHover: 'dark' } },
+    { color: '#a0a0a0', light: { page: 'dark', settings: 'dark', settingsHover: 'white' }, dark: { page: 'dark', settings: 'white', settingsHover: 'white' } },
+    { color: '#787778', light: { page: 'white', settings: 'white', settingsHover: 'white' }, dark: { page: 'dark', settings: 'white', settingsHover: 'white' } },
+    { color: '#1f2f80', light: { page: 'white', settings: 'white', settingsHover: 'white' }, dark: { page: 'white', settings: 'white', settingsHover: 'white' } }
+  ] as const
+  try {
+    for (const appearance of ['light', 'dark'] as const) {
+      // Panels follow the system's appearance, not the space's.
+      await overlay.emulateMedia({ colorScheme: appearance })
+      for (const { color, ...expected } of cases) {
+        await dispatch({ type: 'updateSpace', id: original.id, color, appearance })
+        for (const page of [ui, overlay])
+          await expect
+            .poll(() => page.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue('--space'), document.documentElement.dataset.appearance]))
+            .toEqual([color, appearance])
+        await placeButton(ui, 'body')
+        await placeButton(overlay, '.panel.sheet.settings')
+        const label = `${color} in ${appearance} appearance`
+        expect(await textOn(ui, false), label).toBe(expected[appearance].page)
+        expect(await textOn(overlay, false), `${label}, in Settings`).toBe(expected[appearance].settings)
+        expect(await textOn(overlay, true), `${label}, in Settings, hovered`).toBe(expected[appearance].settingsHover)
+        expect(await checkedSwitchKnob(), `${label}, a switch that is on`).toBe(expected[appearance].page)
+      }
+    }
+  } finally {
+    await overlay.emulateMedia({ colorScheme: null })
+    await dispatch({ type: 'overlay', mode: { kind: 'none' } })
+    await dispatch({ type: 'updateSpace', id: original.id, color: original.color, appearance: original.appearance ?? '' })
+  }
+})

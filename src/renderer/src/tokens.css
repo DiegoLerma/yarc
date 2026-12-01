@@ -1,3 +1,7 @@
+@function --text-on(--fill) {
+  result: oklch(from var(--fill) calc(0.22 + 0.78 * round(up, clamp(0, 0.58 - l, 1), 1)) 0 0);
+}
+
 :root {
   --space: #7c6cf2;
   --space-2: var(--space);
@@ -15,6 +19,7 @@
   --panel-line: rgb(0 0 0 / 0.08);
   --field: rgb(255 255 255 / 0.55);
   --accent: color-mix(in oklab, var(--space) 85%, #000);
+  --on-accent: --text-on(var(--accent));
   --shadow-lg: 0 24px 64px rgb(20 10 40 / 0.28), 0 2px 8px rgb(20 10 40 / 0.12);
   --urlfield: rgb(0 0 0 / 0.07);
   --danger: #d33;

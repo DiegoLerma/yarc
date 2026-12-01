@@ -7,8 +7,8 @@
   --set-input-line: rgb(0 0 0 / 0.1);
   --set-seg-on: #fff;
   --set-off: rgb(29 27 34 / 0.16);
-  /* Filled buttons and the selected icon: dark enough for white text in both themes. */
   --set-fill: var(--accent);
+  --on-set-fill: --text-on(var(--set-fill));
   flex-direction: row;
   top: 8vh;
   width: min(840px, calc(100vw - 48px));
@@ -88,7 +88,7 @@
 }
 
 .settings .set-nav-item[aria-selected='true'] .set-nav-icon {
-  color: var(--white);
+  color: var(--on-set-fill);
   background: var(--set-fill);
   box-shadow: 0 1px 3px color-mix(in oklab, var(--space) 45%, transparent);
 }
@@ -256,12 +256,14 @@
 .settings .btn.primary {
   background: var(--set-fill);
   border-color: transparent;
-  color: var(--white);
+  color: var(--on-set-fill);
   box-shadow: 0 1px 2px color-mix(in oklab, var(--space) 40%, transparent);
 }
 
 .settings .btn.primary:hover {
-  background: color-mix(in oklab, var(--set-fill) 88%, var(--black));
+  --hovered-fill: color-mix(in oklab, var(--set-fill) 88%, var(--black));
+  background: var(--hovered-fill);
+  color: --text-on(var(--hovered-fill));
 }
 
 .settings .set-select {
@@ -413,6 +415,7 @@
 
 .settings .switch:checked::before {
   transform: translateX(16px);
+  background: var(--on-accent);
 }
 
 .settings .switch:focus-visible {
@@ -735,7 +738,7 @@
 .settings .set-steps .now b {
   border-color: transparent;
   background: var(--set-fill);
-  color: var(--white);
+  color: var(--on-set-fill);
 }
 
 .settings .set-steps .done b {
@@ -812,7 +815,7 @@
 .settings .recommended .set-place-icon,
 .settings .set-callout .set-place-icon {
   background: var(--set-fill);
-  color: var(--white);
+  color: var(--on-set-fill);
 }
 
 .settings .recommended .set-place-go {

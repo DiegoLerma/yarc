@@ -45,7 +45,9 @@
 }
 
 .sheet .btn.primary:hover {
-  background: color-mix(in oklab, var(--accent) 88%, var(--black));
+  --hovered-fill: color-mix(in oklab, var(--accent) 88%, var(--black));
+  background: var(--hovered-fill);
+  color: --text-on(var(--hovered-fill));
 }
 
 .sheet .btn.small {
