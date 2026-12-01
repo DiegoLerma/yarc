@@ -8,6 +8,9 @@ import type { BendEditorTab, BendsPanel } from './bend-views'
 
 export type ID = string
 
+/** What AI apps may do in a space; unset is nothing. `act`: also open, navigate, click and type, asking before anything that sends data (src/shared/agent.ts). */
+export type AgentAccess = 'read' | 'act'
+
 export interface TabItem {
   id: ID
   url: string
@@ -97,6 +100,8 @@ export interface Space {
   today: TabItem[]
   splits: Split[]
   activeItemId?: ID
+  /** What AI apps may do here over MCP (src/main/features/agent.ts); unset is nothing. Not synced: it is this computer's choice. */
+  agentAccess?: AgentAccess
 }
 
 export interface ArchivedTab {
@@ -112,7 +117,7 @@ export type SearchEngine = 'google' | 'duckduckgo' | 'bing' | 'kagi' | 'brave'
 
 export const SIDEBAR_WIDTH = { min: 200, max: 480 }
 
-export type SettingsSection = 'general' | 'traffic' | 'profiles' | 'sync' | 'sites' | 'import' | 'extensions' | 'shortcuts' | 'about'
+export type SettingsSection = 'general' | 'traffic' | 'profiles' | 'sync' | 'sites' | 'import' | 'extensions' | 'shortcuts' | 'agents' | 'about'
 
 export interface Settings {
   sidebarVisible: boolean
@@ -144,6 +149,9 @@ export interface Settings {
   syncSpaces: boolean
   /** Settings → Sync no longer says how to add the other computer. */
   syncReminderHidden: boolean
+  /** AI apps can reach YARC's MCP server on 127.0.0.1:`agentPort` (src/main/features/agent.ts). */
+  agentControl: boolean
+  agentPort: number
 }
 
 export interface PersistedState {
@@ -236,6 +244,8 @@ export interface LiveInfo {
   barColor?: string
   bends: number
   bendsAttention: boolean
+  /** An AI app read or acted on this tab in the last 30 seconds. */
+  agent?: boolean
 }
 
 export interface DownloadItemInfo {
@@ -282,6 +292,19 @@ export interface AppState extends PersistedState {
   media: { cards: ID[]; floating?: ID; videos: ID[] }
   historySync: HistorySyncStatus
   bends?: BendsPanel
+  /** AI apps that called a tool in the last minute. */
+  agentClients: string[]
+  /** The user paused AI apps: their next call waits. */
+  agentPaused: boolean
+  /** Only while Settings is open. */
+  agentConnect?: AgentConnect
+}
+
+/** The token stays in main: Copy Command puts it on the clipboard from there. */
+export interface AgentConnect {
+  listening: boolean
+  error?: string
+  address: string
 }
 
 /** 'available': Linux, or a Mac that can't replace its app, downloads it by hand. */
@@ -353,6 +376,8 @@ export type OverlayMode =
   | { kind: 'update' }
   /** `page`: where the active page sits in the overlay, which covers the content area. */
   | { kind: 'capture'; page: Rect }
+  /** `page`: in overlay pixels. `readable`: its space is shared with AI apps, so a click can point at an element. */
+  | { kind: 'agent-note'; itemId: ID; page: Rect; readable: boolean }
 
 export interface SearchResult {
   /** `pastSearch`: something searched for before, found in history; its `url` is the query. */

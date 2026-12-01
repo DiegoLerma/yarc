@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import logo from '../../../../build/icon.svg'
 import { arc } from '../api'
 import { Icon, type IconName } from '../icons'
+import { AiApps, AiAppsConnect, AiAppsInCharge, AiAppsReads } from './spotlight-agent'
 import './spotlights.css'
 
 export function MiniWindow({ tabs = 4, active = 0, children }: { tabs?: number; active?: number; children?: ReactNode }) {
@@ -496,6 +497,10 @@ function BendsFromArc() {
 }
 
 const PICTURES: Record<string, () => ReactNode> = {
+  'ai-apps': AiApps,
+  'ai-apps-connect': AiAppsConnect,
+  'ai-apps-reads': AiAppsReads,
+  'ai-apps-in-charge': AiAppsInCharge,
   bends: Bends,
   'bends-make-one': BendsMakeOne,
   'bends-what-changes': BendsWhatChanges,
@@ -512,7 +517,7 @@ const PICTURES: Record<string, () => ReactNode> = {
   'floating-player': FloatingPlayer
 }
 
-const WITH_A_BUTTON = ['history-sync-turn-it-on', 'bends-make-one']
+const WITH_A_BUTTON = ['history-sync-turn-it-on', 'bends-make-one', 'ai-apps-connect']
 
 export function SpotlightPicture({ id }: { id: string }) {
   const draw = PICTURES[id]

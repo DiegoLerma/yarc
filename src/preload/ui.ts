@@ -47,6 +47,9 @@ const api: ArcApi = {
   onCanvasShown: (cb) => listen(IPC.canvasShown, cb),
   capturePick: (x, y, depth) => ipcRenderer.invoke(IPC.capturePick, x, y, depth),
   bendPick: (x, y, depth) => ipcRenderer.invoke(IPC.bendPick, x, y, depth),
+  agentPick: (x, y) => ipcRenderer.invoke(IPC.agentPick, x, y),
+  onAgentBar: (cb) => listen(IPC.agentBar, cb),
+  agentBar: (op) => ipcRenderer.invoke(IPC.agentBarOp, op),
   dragDownload: (id) => ipcRenderer.send(IPC.downloadDrag, id)
 }
 

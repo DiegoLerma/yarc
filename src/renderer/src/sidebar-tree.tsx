@@ -411,6 +411,11 @@ function TabRow({ item, ctx, section, folderId, index, onDrop }: { item: TabItem
           {title}
         </span>
       )}
+      {live?.agent && (
+        <span className="agent-mark" title="An AI app is reading this tab">
+          <Icon name="sparkle" size={13} />
+        </span>
+      )}
       {status}
       {(pos === 'split-left' || pos === 'split-right') && ctx.dragTab ? (
         <SplitPreview state={state} items={[item]} beside={item.id} dragged={ctx.dragTab} side={pos === 'split-left' ? 'left' : 'right'} />

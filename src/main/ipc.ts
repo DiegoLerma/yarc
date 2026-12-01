@@ -59,6 +59,10 @@ export function registerIpc(browsers: Iterable<Browser>): void {
     const browser = browserOf(event)
     return browser.bends.screens.pick(browser, Number(x), Number(y), Number(depth))
   })
+  handleUi(IPC.agentPick, (event, x: number, y: number) => {
+    const browser = browserOf(event)
+    return browser.window.overlayMode.kind === 'agent-note' ? browser.agent?.pick(Number(x), Number(y)) : undefined
+  })
   handleUi(IPC.littleOp, (event, op: LittleOp, at?: LittleAnchor) => {
     for (const little of browserOf(event).openLittles()) if (little.win.webContents === event.sender) return little.op(op, at)
   })

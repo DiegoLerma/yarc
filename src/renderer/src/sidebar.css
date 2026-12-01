@@ -287,6 +287,15 @@
   place-items: center;
   font-size: var(--type-lg);
   color: var(--text-3);
+  position: relative;
+}
+
+.space-agent {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  color: var(--accent);
 }
 
 .space-dot .dot {

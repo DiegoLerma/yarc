@@ -168,6 +168,7 @@ export class Spaces {
     if (action.color) space.color = action.color
     if (action.color2 !== undefined) space.color2 = action.color2 || undefined
     if (action.appearance !== undefined) space.appearance = action.appearance || undefined
+    if (action.agentAccess !== undefined) space.agentAccess = action.agentAccess === 'read' || action.agentAccess === 'act' ? action.agentAccess : undefined
     if (action.profileId && action.profileId !== space.profileId && this.browser.store.profile(action.profileId)) {
       for (const item of spaceItems(this.browser.state, space)) this.browser.dropLive(item.id)
       space.profileId = action.profileId

@@ -17,6 +17,14 @@ export interface Spotlight {
 /** Newest first. */
 export const SPOTLIGHTS: Spotlight[] = [
   {
+    id: 'ai-apps',
+    title: 'Let AI apps use your tabs',
+    text:
+      'Claude Code, Cursor, Codex and other AI apps can now read and use the tabs of the spaces you choose, over MCP, on this computer only. ' +
+      'They ask before going to a new site after reading, typing a password, or sending most forms. Pause one from the bar at the top, point at part of a page and tell it what to do there. Off until you turn it on.',
+    actions: [{ label: 'Set Up AI Apps', command: 'agentSettings' }]
+  },
+  {
     id: 'bends',
     title: 'Bend any site your way',
     text:

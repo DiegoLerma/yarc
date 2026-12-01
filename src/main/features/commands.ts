@@ -37,6 +37,7 @@ const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
   settings: { type: 'overlay', mode: { kind: 'settings' } },
   trafficControl: { type: 'overlay', mode: { kind: 'settings', section: 'traffic' } },
   historySync: { type: 'overlay', mode: { kind: 'settings', section: 'sync' } },
+  agentSettings: { type: 'overlay', mode: { kind: 'settings', section: 'agents' } },
   newSpace: { type: 'overlay', mode: { kind: 'space-editor' } },
   tour: { type: 'overlay', mode: { kind: 'tour', step: 'welcome' } },
   toggleSidebar: { type: 'toggleSidebar' },
@@ -485,6 +486,13 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
     case 'renameCanvas':
       browser.canvases.rename(action.id, String(action.name))
       return browser.changed()
+    case 'agentNewToken':
+      return browser.agent?.newToken()
+    case 'agentCopyCommand':
+      return browser.agent?.copyCommand()
+    case 'agentNote':
+      browser.setOverlay({ kind: 'none' }, false)
+      return browser.agent?.addNote(String(action.itemId), String(action.text), action.pick)
     case 'hideWhatsNew':
       browser.whatsNew.markWhatsNewSeen()
       return browser.changed()
@@ -527,6 +535,7 @@ function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settin
   browser.adblock.sync(browser.state.settings)
   if (patch.theme) nativeTheme.themeSource = patch.theme
   if (patch.autoUpdate !== undefined) browser.updater.sync()
+  if (patch.agentControl !== undefined || patch.agentPort !== undefined) void browser.agent?.sync()
   if (patch.syncSpaces !== undefined) browser.historySync?.spacesSwitched()
   if (patch.sidebarRight !== undefined) for (const other of browser.wins) if (other !== browser.cur) browser.inWin(other, () => browser.layout())
   browser.relayout()

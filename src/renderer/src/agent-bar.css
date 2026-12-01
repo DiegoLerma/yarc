@@ -1,0 +1,142 @@
+body.page-agent-bar,
+body.page-agent-bar #root {
+  background: transparent;
+  overflow: hidden;
+}
+
+.agent-bar {
+  width: max-content;
+  max-width: 516px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 12px;
+  font-size: var(--type-md);
+}
+
+.agent-bar-pill,
+.agent-bar-ask {
+  background: var(--float);
+  color: var(--float-text);
+}
+
+.agent-bar-ask {
+  box-shadow: var(--shadow-lg);
+}
+
+/* The view is cut to the bar with a small margin, so only a shadow that fits it. */
+.agent-bar-pill {
+  box-shadow: var(--active-shadow);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 12px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.agent-bar-label {
+  min-width: 0;
+  max-width: 300px;
+  margin-right: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.agent-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--tile);
+  color: var(--float-text);
+  font-weight: 500;
+}
+
+.agent-bar button:hover {
+  background: var(--float-hover);
+}
+
+.agent-bar .agent-bar-stop:hover {
+  background: var(--danger);
+  color: var(--white);
+}
+
+.agent-bar-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 100%;
+  padding: 12px 14px;
+  border-radius: var(--radius-xl);
+}
+
+.agent-bar-ask p {
+  margin: 0;
+}
+
+.agent-bar-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.agent-bar.asking {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  padding-top: 12px;
+  justify-content: flex-start;
+  background: var(--scrim);
+  animation: agent-bar-dim var(--duration-fade) var(--ease);
+}
+
+.agent-bar.asking .agent-bar-ask {
+  margin: auto 0;
+  align-items: center;
+  gap: 12px;
+  max-width: 560px;
+  padding: 22px 24px;
+  border: 2px solid var(--accent);
+  text-align: center;
+  font-size: var(--type-lg);
+  animation: agent-bar-pop var(--duration-pop) var(--ease);
+}
+
+.agent-bar-ask-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.agent-bar-ask small {
+  opacity: 0.7;
+  font-size: var(--type-sm);
+}
+
+.agent-bar.asking .agent-bar-answers {
+  justify-content: center;
+}
+
+@keyframes agent-bar-dim {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes agent-bar-pop {
+  from {
+    transform: scale(0.96);
+    opacity: 0;
+  }
+}

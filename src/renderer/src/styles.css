@@ -473,3 +473,17 @@ select:focus {
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
+
+.agent-edge {
+  position: absolute;
+  border-radius: var(--radius-md);
+  box-shadow: var(--agent-edge);
+  pointer-events: none;
+  animation: agent-edge-in var(--duration-slide) var(--ease);
+}
+
+@keyframes agent-edge-in {
+  from {
+    opacity: 0;
+  }
+}

@@ -355,3 +355,7 @@ All four phases of section 8, in one pull request.
 - Restyling a picked element without CSS, editing a site's own colour variables, and a community list: the plan's "Later".
 
 **Seen while testing:** right after an action, a state update to the screens can arrive late while Playwright questions the main process without pause; the tests wait for the screen itself first. It didn't happen with real clicks and no such questioning.
+
+## AI apps
+
+AI apps make and change Bends over MCP (`docs/agents.md`): `inspect` gives them the zap picker's selectors and the element's ancestors with what each paints, so a zap or a style names the real element instead of a guess; `write_bend` saves it, its script off until the user turns it on.

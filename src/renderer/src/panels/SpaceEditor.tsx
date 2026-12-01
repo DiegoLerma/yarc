@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import type { AppState, Space } from '../../../shared/types'
+import { AGENT_LEVELS } from '../../../shared/agent'
+import type { AgentAccess, AppState, Space } from '../../../shared/types'
 import { cx, dispatch, isMac } from '../api'
 import { Icon } from '../icons'
 import { CustomColor } from './ColorPicker'
@@ -37,6 +38,8 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
   const [appearance, setAppearance] = useState<Appearance>(space?.appearance ?? '')
   const [profileId, setProfileId] = useState<string>(space?.profileId ?? 'new')
   const [profileName, setProfileName] = useState('')
+  const [agentAccess, setAgentAccess] = useState<AgentAccess | '' | undefined>()
+  const shownAgentAccess = agentAccess ?? space?.agentAccess ?? ''
 
   useEffect(() => {
     if (HEX.test(color)) dispatch({ type: 'previewSpaceColors', spaceId: space?.id, color, color2: HEX.test(color2) ? color2 : undefined })
@@ -59,7 +62,7 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
     const c = HEX.test(color) ? color : (space?.color ?? SPACE_COLORS[0])
     const c2 = HEX.test(color2) ? color2 : ''
     if (space) {
-      dispatch({ type: 'updateSpace', id: space.id, name: n, emoji, color: c, color2: c2, appearance, profileId: profileChanged ? profileId : undefined })
+      dispatch({ type: 'updateSpace', id: space.id, name: n, emoji, color: c, color2: c2, appearance, profileId: profileChanged ? profileId : undefined, agentAccess })
     } else {
       dispatch({
         type: 'createSpace',
@@ -177,6 +180,19 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
               ))}
             </div>
           </div>
+
+          {space && state.settings.agentControl && (
+            <div className="field">
+              <span>AI apps</span>
+              <div className="segmented compact" role="radiogroup" aria-label="AI apps">
+                {AGENT_LEVELS.map(({ value, label }) => (
+                  <button type="button" role="radio" aria-checked={shownAgentAccess === value} key={label} className={cx(shownAgentAccess === value && 'on')} onClick={() => setAgentAccess(value)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="field">
             <span>Profile</span>

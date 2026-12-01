@@ -58,6 +58,7 @@ import { buildContextMenu } from './features/menus'
 import { Profiles, type ProfileRuntime } from './core/profiles'
 import { commandBarPlace, overlayRect, peekRects, promptAnchor, trafficLightsAt, type WindowFrame } from './features/overlay-layout'
 import { PageSwipe, type SwipeTarget } from './features/page-swipe'
+import { AgentBarView } from './core/agent-bar-view'
 import { PromptView } from './core/prompt-view'
 import { SharePicker } from './core/share-picker'
 import { setSwipeStage } from './core/swipe-nav'
@@ -67,6 +68,7 @@ import { adoptedTabView, LiveTab, type OpenDisposition, type TabHost } from './c
 import { becomeDefaultBrowser } from './core/default-browser'
 import { registerIpc } from './ipc'
 import { dispatch, handleDevtoolsInput, handleInput, runCommand } from './features/commands'
+import { Agent } from './features/agent'
 import { Spaces } from './features/spaces'
 import { Splits } from './features/splits'
 import { Tabs } from './features/tabs'
@@ -107,6 +109,8 @@ export class Browser implements TabHost {
   readonly updater: Updater
   /** History sync; only the main controller has it, so incognito windows never sync. */
   readonly historySync: HistorySync | undefined
+  /** AI apps over MCP; only the main controller has it, so incognito windows are never reachable. */
+  readonly agent: Agent | undefined
   readonly main: Browser | undefined
   private ownBends: Bends | undefined
   wins: WindowSession[] = []
@@ -164,6 +168,7 @@ export class Browser implements TabHost {
       this.adblock = main.adblock
       this.updater = main.updater
       this.historySync = undefined
+      this.agent = undefined
       return
     }
     const userData = app.getPath('userData')
@@ -207,6 +212,7 @@ export class Browser implements TabHost {
     void this.adblock.load()
     nativeTheme.themeSource = this.store.state.settings.theme
     this.ownBends = new Bends(this)
+    this.agent = new Agent(this)
   }
 
   get bends(): Bends {
@@ -271,6 +277,7 @@ export class Browser implements TabHost {
     this.updater.sync()
     this.whatsNew.showStartupScreen()
     this.historySync?.start()
+    void this.agent?.sync()
   }
 
   openCommandBarIfBlank(): void {
@@ -323,6 +330,14 @@ export class Browser implements TabHost {
       this.handleInput(event, input)
     }
     for (const wc of [win.webContents, window.main.overlay.webContents]) wc.on('before-input-event', onInput)
+    window.main.agentBar = new AgentBarView(
+      win,
+      (op) => {
+        this.use(window)
+        ;(this.main ?? this).agent?.barOp(op, this)
+      },
+      () => this.inWin(window, () => this.focusWhatIsShown())
+    )
     window.main.prompt = new PromptView(
       win,
       (id, answer) => {
@@ -552,7 +567,7 @@ export class Browser implements TabHost {
     const bends = this.bendsPanel(window, mode)
     if (bends) snap = { ...snap, bends }
     if (mode.kind === 'library') return { ...snap, archive: this.state.archive }
-    if (mode.kind === 'settings') return { ...snap, sitePermissions: Object.fromEntries(this.state.profiles.map((profile) => [profile.id, this.profiles.decisions(profile.id).list()])) }
+    if (mode.kind === 'settings') return { ...snap, agentConnect: this.agent?.connect(), sitePermissions: Object.fromEntries(this.state.profiles.map((profile) => [profile.id, this.profiles.decisions(profile.id).list()])) }
     if (mode.kind === 'tour' && mode.step === 'import') return { ...snap, importChoices: this.imports.rows() }
     return snap
   }
@@ -572,6 +587,7 @@ export class Browser implements TabHost {
       info.blocked = this.adblock.count(tab.wc)
       info.shielded = this.adblock.enabled && !this.adblock.isAllowed(info.url)
       Object.assign(info, this.bends.summaryOf(tab.wc))
+      info.agent = this.agent?.actedOn(id)
       live[id] = info
     }
     return live
@@ -600,7 +616,9 @@ export class Browser implements TabHost {
       archive: [],
       sitePermissions: {},
       media: this.media.snapshot(),
-      historySync: (this.main ?? this).historySync?.status ?? { state: 'off', drives: [], icloud: false }
+      historySync: (this.main ?? this).historySync?.status ?? { state: 'off', drives: [], icloud: false },
+      agentClients: this.agent?.clients() ?? [],
+      agentPaused: !!this.agent?.paused
     }
   }
 
@@ -620,6 +638,8 @@ export class Browser implements TabHost {
       if (!window.open) continue
       const snap = this.snapshotWith(window, live)
       window.main.ui.send(IPC.state, snap)
+      const { content } = window.layout
+      window.main.agentBar?.show((this.main ?? this).agent?.barState(), content)
       const mode = window.main.overlayMode
       if (mode.kind !== 'none') window.main.sendToOverlay(IPC.state, this.withPanelData(window, snap, mode))
     }
@@ -1344,6 +1364,7 @@ export class Browser implements TabHost {
   shutdown(): void {
     this.quitting = true
     this.historySync?.shutdown()
+    this.agent?.shutdown()
     this.ownBends?.flush()
     this.store.flush()
     this.profiles.closeAll()

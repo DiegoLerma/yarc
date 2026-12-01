@@ -77,6 +77,7 @@ Leave a tab while its video plays and it keeps going in a small player in front 
 - **Bends** change a site for good: zap parts of it, restyle it, or give it a small script. Arc's Boosts import as Bends.
 - **Several windows**, all with the same sidebar.
 - **Sync** of your spaces, pinned tabs, favorites, settings and history between your computers, end-to-end encrypted, through Google Drive, OneDrive, Dropbox, iCloud Drive, a folder you already sync, your own server, or directly between computers on the same network. No YARC account and no YARC server. [How it works](docs/history-sync.md).
+- **AI apps** like Claude Code, Cursor and Codex can read and use the tabs of the spaces you choose, and your Bends, over MCP, on your computer only. They ask before going to new sites after reading, typing passwords, or sending most forms, and a bar at the top of the window shows when they're at work, with Pause and Stop. Off until you turn it on in **Settings → AI Apps**. [How it works](docs/agents.md).
 - **Import** from Arc, Zen, Chrome, Edge and Brave, or a bookmarks file from any browser. *Export Everything* takes it all with you if you leave.
 - Find in page, a `Ctrl+Tab` switcher, the Library, light and dark themes, and *Open in Chrome* for the odd site that needs it.
 
@@ -292,6 +293,7 @@ One person, in their spare time. YARC is independent and not affiliated with The
 | Sync: this computer's random ID, the key derived from your sync password, and the sign-in for your cloud drive or server | `Sync/device.json`, `Sync/key.json` (DPAPI-protected) | same (not encrypted, like the cookies and history) |
 | Sync: the spaces and settings last merged from your other computers | `Sync/sidebar.json` | same |
 | Cookies, site storage, cache | `Partitions/profile-<id>` | same |
+| The token AI apps connect with | `agent-token` | same |
 | Error log | `logs\main.log` | `~/Library/Logs/YARC/main.log` |
 
 </details>

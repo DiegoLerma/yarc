@@ -1,3 +1,4 @@
+import type { AgentNote } from './agent'
 import type { BendOp } from './bend-views'
 import type { Side } from './split'
 import type { CloudDrive } from './sync'
@@ -46,7 +47,7 @@ export type Action =
   | { type: 'switchSpaceRelative'; delta: 1 | -1 }
   | { type: 'createSpace'; name: string; emoji?: string; color: string; color2?: string; appearance?: Space['appearance']; profileId?: ID | 'new'; profileName?: string }
   /** `color2: ''` goes back to one color, `appearance: ''` to following YARC's own. */
-  | { type: 'updateSpace'; id: ID; name?: string; emoji?: string; color?: string; color2?: string; appearance?: Space['appearance'] | ''; profileId?: ID }
+  | { type: 'updateSpace'; id: ID; name?: string; emoji?: string; color?: string; color2?: string; appearance?: Space['appearance'] | ''; profileId?: ID; agentAccess?: Space['agentAccess'] | '' }
   /** Shown until the space editor closes; saved only by `updateSpace`/`createSpace`. No `spaceId` = the space being created. */
   | { type: 'previewSpaceColors'; spaceId?: ID; color: string; color2?: string }
   | { type: 'deleteSpace'; id: ID }
@@ -128,6 +129,9 @@ export type Action =
   | { type: 'renameCanvas'; id: ID; name: string }
   | { type: 'canvasMenu'; id: ID }
   | { type: 'hideWhatsNew' }
+  | { type: 'agentNewToken' }
+  | { type: 'agentCopyCommand' }
+  | { type: 'agentNote'; itemId: ID; text: string; pick?: AgentNote['pick'] }
   /** The canvas made for a big feature (docs/whats-new-canvas.md). */
   | { type: 'openBoard'; spotlight: string }
   /** `rect` is in overlay page coordinates. */

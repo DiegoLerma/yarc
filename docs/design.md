@@ -97,7 +97,7 @@ On a canvas: title 36/700, heading 24/600, body 16/400, line height 1.25.
 
 Without a token: 3 favicon, 16 Settings and Library sheet, 20 tour panel.
 
-Shadows: `--active-shadow` for a selected row or tab, `--shadow-lg` for every floating panel, `0 1px 3px rgb(0 0 0 / 0.12)` for pills and media cards.
+Shadows: `--active-shadow` for a selected row or tab, `--shadow-lg` for every floating panel, `--agent-edge` for the ring around a page an AI app works in, `0 1px 3px rgb(0 0 0 / 0.12)` for pills and media cards.
 
 ## Motion
 

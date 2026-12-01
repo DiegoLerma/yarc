@@ -8,6 +8,7 @@ import { SEARCH_ENGINES } from '../../../shared/url'
 import { activeSpace, dispatch } from '../api'
 import { Icon, type IconName } from '../icons'
 import { Group, HoursSelect, patch, Row, Select, ToggleRow, type HoursOption } from './settings-controls'
+import { AgentSettings } from './AgentSettings'
 import { ShortcutSettings } from './ShortcutSettings'
 import { SyncSettings } from './SyncSettings'
 import './panels.css'
@@ -22,6 +23,7 @@ const SECTIONS: { id: Section; label: string; icon?: IconName }[] = [
   { id: 'import', label: 'Import & Export', icon: 'download' },
   { id: 'extensions', label: 'Extensions', icon: 'puzzle' },
   { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: 'command' },
+  { id: 'agents', label: 'AI Apps', icon: 'sparkle' },
   { id: 'about', label: 'About' }
 ]
 
@@ -86,6 +88,7 @@ export function Settings({ state, section: initial = 'general', close }: { state
           {section === 'import' && <Import />}
           {section === 'extensions' && <Extensions state={state} />}
           {section === 'shortcuts' && <ShortcutSettings shortcuts={state.settings.shortcuts} />}
+          {section === 'agents' && <AgentSettings state={state} />}
           {section === 'about' && <About />}
         </div>
       </section>

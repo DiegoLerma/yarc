@@ -40,6 +40,7 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
     case 'command':
     case 'split-drop':
     case 'capture':
+    case 'agent-note':
       return content
     case 'notice': {
       const cardWidth = Math.min(440, content.width - 24)

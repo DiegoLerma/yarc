@@ -18,6 +18,7 @@ import { BendEditor } from './panels/BendEditor'
 import { BendImport } from './panels/BendImport'
 import { BendReview } from './panels/BendReview'
 import { BendsPopover } from './panels/BendsPopover'
+import { AgentNote } from './panels/AgentNote'
 import { Capture } from './panels/Capture'
 import { CommandBar } from './panels/CommandBar'
 import './styles.css'
@@ -119,6 +120,8 @@ function App() {
       return <PeekFrame card={mode.card} />
     case 'split-drop':
       return <SplitDropZones state={state} overlayInWindow={state.layout.content} />
+    case 'agent-note':
+      return <AgentNote key={freshOnEachOpen} state={state} itemId={mode.itemId} pageInOverlay={mode.page} readable={mode.readable} close={close} />
     case 'capture':
       return <Capture key={freshOnEachOpen} state={state} pageInOverlay={mode.page} close={close} />
     case 'tour':

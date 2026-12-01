@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { AGENT_DEFAULT_PORT } from '../../shared/agent'
 import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors'
 import { writeFileAtomic } from './atomic-file'
 import { upgradeSplit } from '../../shared/split'
@@ -31,7 +32,9 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   syncHistory: false,
   syncSpaces: true,
-  syncReminderHidden: false
+  syncReminderHidden: false,
+  agentControl: false,
+  agentPort: AGENT_DEFAULT_PORT
 }
 
 export function defaultState(): PersistedState {

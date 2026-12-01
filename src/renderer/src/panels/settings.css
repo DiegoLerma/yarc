@@ -327,6 +327,18 @@
   transition: background var(--duration-fade), color var(--duration-fade);
 }
 
+.settings .set-command {
+  display: block;
+  margin: 0 16px 12px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--set-input);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--type-xs);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
 .settings .set-seg button:hover:not(.on) {
   color: var(--text);
 }
@@ -1036,4 +1048,34 @@
 
 .settings .set-dismiss:hover {
   background: color-mix(in oklab, var(--text) 8%, transparent);
+}
+
+.settings .set-port {
+  width: 84px;
+}
+
+.settings .set-risks {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklab, var(--warning) 9%, transparent);
+  font-size: var(--type-md);
+  line-height: 1.5;
+}
+
+.settings .set-risks strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warning);
+}
+
+.settings .set-risks ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+
+.settings .set-risks li + li {
+  margin-top: 4px;
 }

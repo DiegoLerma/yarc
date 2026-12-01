@@ -21,6 +21,7 @@
   --accent: color-mix(in oklab, var(--space) 85%, #000);
   --on-accent: --text-on(var(--accent));
   --shadow-lg: 0 24px 64px rgb(20 10 40 / 0.28), 0 2px 8px rgb(20 10 40 / 0.12);
+  --agent-edge: 0 0 0 3px var(--accent), 0 0 16px 3px color-mix(in oklab, var(--accent) 45%, transparent);
   --urlfield: rgb(0 0 0 / 0.07);
   --danger: #d33;
   --warning: #d97706;

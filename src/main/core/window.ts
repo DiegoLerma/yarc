@@ -3,6 +3,7 @@ import { release } from 'node:os'
 import { IPC } from '../../shared/ipc'
 import { isFloating } from '../../shared/tour'
 import type { OverlayMode } from '../../shared/types'
+import type { AgentBarView } from './agent-bar-view'
 import type { PromptView } from './prompt-view'
 import { uiView, uiWindow } from './ui-view'
 
@@ -37,6 +38,7 @@ export class MainWindow {
   private overlayAttached = false
   private top: WebContentsView | undefined
   prompt: PromptView | undefined
+  agentBar: AgentBarView | undefined
   /** Unset follows the system. */
   private appearance: 'light' | 'dark' | undefined
   private captionDark: boolean | undefined
@@ -141,6 +143,7 @@ export class MainWindow {
     this.shown = next
     if (this.overlayAttached) this.raiseOverlay()
     else this.prompt?.raise()
+    this.agentBar?.raise()
     this.listenForPointer()
   }
 
@@ -151,6 +154,7 @@ export class MainWindow {
     if (rect) view.setBounds(rect)
     this.win.contentView.addChildView(view)
     this.prompt?.raise()
+    this.agentBar?.raise()
     this.listenForPointer()
   }
 
@@ -230,6 +234,7 @@ export class MainWindow {
     this.win.contentView.addChildView(this.overlay)
     if (this.top) this.win.contentView.addChildView(this.top)
     this.prompt?.raise()
+    this.agentBar?.raise()
     this.listenForPointer()
   }
 }

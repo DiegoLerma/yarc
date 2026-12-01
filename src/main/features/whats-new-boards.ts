@@ -1,5 +1,6 @@
 // The boards What's New opens for a big feature (docs/whats-new-canvas.md): made by hand on a canvas, saved with the feature.
 import { isBoardBackground, isBoardItem, type CanvasScene } from '../../shared/canvas'
+import aiApps from './boards/ai-apps.json'
 import bends from './boards/bends.json'
 import canvasNotes from './boards/canvas-notes.json'
 import historySync from './boards/history-sync.json'
@@ -16,6 +17,7 @@ const board = (saved: { items: unknown[]; view?: CanvasScene['view']; background
 
 /** By spotlight id (src/shared/spotlights.ts). */
 export const BOARDS: Record<string, CanvasScene> = {
+  'ai-apps': board(aiApps),
   'bends': board(bends),
   'canvas-notes': board(canvasNotes),
   'history-sync': board(historySync),

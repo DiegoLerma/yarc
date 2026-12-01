@@ -43,6 +43,10 @@ async function startServer(): Promise<void> {
   server = createServer((req, res) => {
     hits.push(req.url ?? '')
     if (req.url === '/never-loads') return
+    const redirectElsewhere = () => res.writeHead(302, { Location: `${base.replace('127.0.0.1', 'localhost')}/agent-redirected` }).end()
+    if (req.url === '/agent-slow-page') return void setTimeout(() => res.end('<!doctype html><title>slow</title><p>agent-slow-page'), 3000)
+    if (req.url === '/redirect-elsewhere') return redirectElsewhere()
+    if (req.url === '/slow-redirect-elsewhere') return void setTimeout(redirectElsewhere, 11_000)
     if (req.url === '/feed.xml') {
       res.setHeader('content-type', 'application/rss+xml')
       return res.end(`<rss><channel>${feedPosts.map((post) => `<item><title>Post ${post}</title><link>${base}/post-${post}</link></item>`).join('')}</channel></rss>`)

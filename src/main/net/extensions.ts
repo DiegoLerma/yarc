@@ -145,8 +145,14 @@ export class Extensions {
     await profile.session.clearStorageData({ origin: `chrome-extension://${extensionId}` })
   }
 
+  /** The library makes a tab it adds the active one when its own active tab is gone; YARC selects tabs itself (`activate`). */
   addTab(tab: LiveTab, win: BaseWindow): void {
-    this.byProfile.get(tab.profileId)?.library.addTab(tab.wc, win)
+    this.selecting = true
+    try {
+      this.byProfile.get(tab.profileId)?.library.addTab(tab.wc, win)
+    } finally {
+      this.selecting = false
+    }
   }
 
   selectTab(tab: LiveTab): void {

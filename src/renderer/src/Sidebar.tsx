@@ -370,6 +370,11 @@ function BottomBar({ ctx }: { ctx: Ctx }) {
               }}
             >
               {space.emoji ? <span className="emoji">{space.emoji}</span> : <span className="dot" />}
+              {space.agentAccess && state.settings.agentControl && (
+                <span className="space-agent" title="AI apps can read this space">
+                  <Icon name="sparkle" size={9} stroke={2} />
+                </span>
+              )}
             </button>
           )
         })}

@@ -28,7 +28,9 @@ const SETTINGS = {
   theme: 'system',
   syncHistory: false,
   syncSpaces: true,
-  syncReminderHidden: false
+  syncReminderHidden: false,
+  agentControl: false,
+  agentPort: 47821
 } satisfies Settings
 
 function tab(id: string, url: string): PinnedTab {

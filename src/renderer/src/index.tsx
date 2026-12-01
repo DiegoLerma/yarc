@@ -38,6 +38,7 @@ function App() {
       ) : null}
       <ContentDecor state={state} />
       <DevtoolsBars state={state} />
+      <AgentEdges state={state} />
       <SwipeArrow />
       <div className="notices">
         {toast ? <div className="toast">{toast}</div> : null}
@@ -167,6 +168,19 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
           </button>
         </div>
       </div>
+    </>
+  )
+}
+
+/** Behind the page, in the gap around it: a page an AI app is working in is ringed, so it reads at a glance as not quite the user's own. */
+function AgentEdges({ state }: { state: AppState }) {
+  return (
+    <>
+      {state.layout.views
+        .filter((view) => !view.elsewhere && state.live[view.id]?.agent)
+        .map((view) => (
+          <div key={view.id} className="agent-edge" style={{ left: view.rect.x, top: view.rect.y, width: view.rect.width, height: view.rect.height }} />
+        ))}
     </>
   )
 }

@@ -36,6 +36,7 @@ export function validSettingsPatch(current: Settings, patch: unknown, mac: boole
     }
     if (typeof value !== typeof now) continue
     if (typeof value === 'number' && !Number.isFinite(value)) continue
+    if (key === 'agentPort' && !(Number.isInteger(value) && (value as number) >= 1024 && (value as number) <= 65535)) continue
     const allowed = ENUMS[key as keyof Settings]
     if (allowed && !allowed.includes(value as string)) continue
     clean[key] = value

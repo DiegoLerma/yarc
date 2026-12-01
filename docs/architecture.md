@@ -72,7 +72,7 @@ Teal is **sensitive**: the security gate rates a change there high risk, and `CO
 | Tier | Holds | Rule |
 |---|---|---|
 | `core/` | Everything that creates a view or window, owns a session, answers a permission, registers IPC, runs a script in a page, starts another program, or reads and writes YARC's own files | Imports only `core/` and `shared/` |
-| `net/` | What filters or makes requests: ad blocking, extension APIs and their net rules, `outbound.ts` (every request a feature makes itself) | |
+| `net/` | What filters, makes or answers requests: ad blocking, extension APIs and their net rules, `outbound.ts` (every request a feature makes itself), `agent-server.ts` (the MCP server AI apps connect to) | |
 | `update/` | Finding, checking and installing an update | |
 | `sync/` | History sync: crypto, stores, cloud drives | |
 | `importers/` | Reading other browsers' profiles | |
@@ -96,6 +96,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 | A message a web page sends | `PAGE_IPC` in `src/shared/ipc.ts`, handler through `core/page-ipc.ts`, sender in `src/preload/` |
 | A script YARC runs in a page | `core/page-scripts.ts` (isolated worlds), `core/page-devtools.ts` (DevTools protocol) |
 | Bends: what a page gets, the library, the screens | `features/bends.ts` (with `bend-screens.ts`, `bend-files.ts`, `bend-boosts.ts`), format in `src/shared/bends.ts`; files in `core/bend-store.ts`; reaching a page in `core/page-bends.ts` and `src/preload/bends.ts` (`docs/bends.md`) |
+| What AI apps can do over MCP | `features/agent.ts` with `agent-tools.ts`, `agent-bends.ts`, `agent-approvals.ts`; rules in `src/shared/agent.ts`; the server in `net/agent-server.ts`; a page through `core/page-devtools.ts` and `core/page-control.ts`; the bar in `core/agent-bar-view.ts` (`docs/agents.md`) |
 | A request YARC makes itself | `net/outbound.ts`; updates in `update/`, sync in `sync/` |
 | A view or window of YARC's own | `uiView` / `uiWindow` in `core/ui-view.ts`; a tab's view in `core/tab.ts` |
 | Sessions, permissions, downloads, cookies | `core/profiles.ts`, `core/site-permissions.ts`, `core/permission-queue.ts`, `core/download-list.ts`, `core/session-cookies.ts` |
