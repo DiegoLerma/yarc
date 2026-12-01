@@ -1,4 +1,4 @@
-import { app, clipboard, Notification } from 'electron'
+import { app, clipboard, Notification, type PostBody, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { AGENT_ACTIVE_MS, AGENT_INSTRUCTIONS, noteBlocks, readableItem, type AgentBarOp, type AgentBarState, type AgentNote, type AgentPick } from '../../shared/agent'
@@ -120,6 +120,14 @@ export class Agent {
 
   actedOn(id: ID): boolean {
     return this.toolbox.actedOn(id)
+  }
+
+  openedByApp(openerId: ID, opener: WebContents, url: string, postBody?: PostBody): boolean {
+    return this.toolbox.openedByApp(openerId, opener, url, postBody)
+  }
+
+  actingIn(page: WebContents): boolean {
+    return !!this.approvals.actingIn(page)
   }
 
   sessionsChanged(): void {

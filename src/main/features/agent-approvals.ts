@@ -30,6 +30,11 @@ export class AgentApprovals {
     this.changed = changed
   }
 
+  /** Changes when the session ends: work started before it must not go on. */
+  get epoch(): number {
+    return this.session
+  }
+
   get current(): AgentApproval | undefined {
     return this.asking[0]?.approval
   }
@@ -85,12 +90,22 @@ export class AgentApprovals {
     return allowed
   }
 
+  private sinceInput(page: WebContents): number {
+    return Date.now() - (this.lastInput.get(page) ?? 0)
+  }
+
+  /** The app whose input is behind what the page does now, if any: a tab it opens is the app's too. */
+  actingIn(page: WebContents): string | undefined {
+    if (!isGuarded(page) || !(this.typed.has(page) || this.sinceInput(page) < INPUT_ECHO_MS)) return undefined
+    return this.lastApp.get(page)
+  }
+
   /** Holds the page's requests; those right after the app's input are checked like its own. */
   async guard(page: WebContents, client: string): Promise<boolean> {
     this.lastApp.set(page, client)
     if (isGuarded(page)) return true
     const session = this.session
-    const since = () => Date.now() - (this.lastInput.get(page) ?? 0)
+    const since = () => this.sinceInput(page)
     this.trackLoads(page, since)
     const theApps = (request: GuardedRequest) =>
       this.typed.has(page) || since() < INPUT_ECHO_MS || (request.navigation && (since() < NAVIGATION_ECHO_MS || this.appLoading.has(page)))

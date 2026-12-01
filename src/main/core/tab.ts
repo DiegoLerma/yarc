@@ -5,6 +5,7 @@ import {
   type ContextMenuParams,
   type Event,
   type Input,
+  type PostBody,
   type Result,
   type Session,
   type WebContents
@@ -24,6 +25,8 @@ export interface TabHost {
   onTabFullscreen(tab: LiveTab, on: boolean): void
   onFoundInPage(tab: LiveTab, result: Result): void
   /** A page opened a tab: adopt the page Electron made from `options`, or, without them, open `url` in a new tab. */
+  /** A page the AI app's input opens; return true if it was opened elsewhere, held. */
+  openedByApp?(opener: LiveTab, url: string, postBody?: PostBody): boolean
   adoptOpenedPage(opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string): WebContents
   showContextMenu(tab: LiveTab, params: ContextMenuParams): void
   /** A link the user clicked is about to replace the page; return true to open it elsewhere instead. */
@@ -242,14 +245,11 @@ export class LiveTab {
       const clicked = Date.now() - this.lastClick < LINK_CLICK_MS
       if (clicked && this.host.interceptLink?.(this, url)) e.preventDefault()
     })
-    wc.setWindowOpenHandler(({ url, disposition, features }) => {
+    wc.setWindowOpenHandler(({ url, disposition, features, postBody }) => {
       if (!WEB_SCHEMES.test(url)) {
         void openExternalLink(wc, url, this.userActivated)
         return { action: 'deny' }
       }
-      // Input events from a real mouse carry no modifiers; a featureless new window right after a click is a shift-click.
-      const shiftClicked = disposition === 'new-window' && !features && Date.now() - this.lastClick < LINK_CLICK_MS
-      if (shiftClicked && this.host.peekLink?.(this, url)) return { action: 'deny' }
       if (!this.userActivated) {
         if (Date.now() - this.lastUnrequestedPopup < UNREQUESTED_POPUP_MS) {
           this.host.onPopupBlocked?.(this, url)
@@ -257,6 +257,10 @@ export class LiveTab {
         }
         this.lastUnrequestedPopup = Date.now()
       }
+      if (this.host.openedByApp?.(this, url, postBody)) return { action: 'deny' }
+      // Input events from a real mouse carry no modifiers; a featureless new window right after a click is a shift-click.
+      const shiftClicked = disposition === 'new-window' && !features && Date.now() - this.lastClick < LINK_CLICK_MS
+      if (shiftClicked && this.host.peekLink?.(this, url)) return { action: 'deny' }
       // Sized windows (OAuth/SSO) stay popups so window.opener works.
       if (disposition === 'new-window' && features) {
         return { action: 'allow', overrideBrowserWindowOptions: popupOptions(this.session) }

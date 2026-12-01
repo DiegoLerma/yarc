@@ -10,6 +10,7 @@ import {
   type Input,
   type Point,
   type Rectangle,
+  type PostBody,
   type Result,
   type View,
   type WebContents
@@ -1119,8 +1120,13 @@ export class Browser implements TabHost {
     this.toast(`Blocked a pop-up from ${hostOf(tab.wc.getURL()) || 'this page'}${hostOf(url) ? ` to ${hostOf(url)}` : ''}`)
   }
 
+  openedByApp(opener: LiveTab, url: string, postBody?: PostBody): boolean {
+    return this.agent?.openedByApp(opener.itemId, opener.wc, url, postBody) ?? false
+  }
+
+  /** Peek loads outside the tab's guarded requests, so a link the AI app clicks stays in the tab. */
   interceptLink(tab: LiveTab, url: string): boolean {
-    if (!this.state.settings.peekPinnedLinks || !/^https?:/i.test(url)) return false
+    if (!this.state.settings.peekPinnedLinks || !/^https?:/i.test(url) || this.agent?.actingIn(tab.wc)) return false
     const found = findItem(this.state, tab.itemId)
     if (!found || found.loc.kind === 'today' || sameSite(tab.wc.getURL(), url)) return false
     this.openPeek(tab.profileId, url)

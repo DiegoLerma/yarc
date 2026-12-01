@@ -63,6 +63,10 @@ async function startServer(): Promise<void> {
     res.setHeader('content-type', 'text/html')
     // The same server under another name is another site: `localhost` beside 127.0.0.1.
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${base.replace('127.0.0.1', 'localhost')}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
+    if (req.url === '/agent-new-tab')
+      return res.end(
+        `<!doctype html><title>New tab</title><a href="${base.replace('127.0.0.1', 'localhost')}/agent-new-tab-landed" target="_blank">elsewhere</a><form method="post" action="${base.replace('127.0.0.1', 'localhost')}/agent-new-tab-posted" target="_blank"><input name="q" aria-label="Query"></form>`
+      )
     if (req.url === '/blog') return res.end('<!doctype html><title>Blog</title><link rel="alternate" type="application/rss+xml" href="/feed.xml">')
     if (req.url === '/still-loading') return res.end('<!doctype html><title>Still loading</title><script>window.seenByPage = window.scriptlets ?? 0</script><img src="/never-loads">')
     if (req.url === '/dnr-page') return res.end('<!doctype html><title>dnr</title><script src="/dnr-static.js"></script><script src="/dnr-dynamic.js"></script><script src="/dnr-redirect.js"></script><script src="/dnr-kept.js"></script>')

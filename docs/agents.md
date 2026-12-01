@@ -61,9 +61,9 @@ In an Act space the app works without asking, except where it could send what it
 
 The question covers the page area, dimmed, with the app waiting until it is answered; when no YARC window has focus, the Dock icon bounces (macOS), the taskbar button flashes (Windows) and a notification names it. The answers: *Deny*, *Allow Once*, *Allow on* the site (for the rest of the session), *Allow All for 30 min*. Escape denies; nothing on the keyboard allows. A question nobody answers is denied after two minutes. The session ends, and every allowance with it, when AI apps are turned off, the port or token changes, or Stop is pressed.
 
-How: YARC holds the requests of a tab the app acts in (the DevTools protocol's request interception, on that tab only) and checks those in the second after the app's input, and all of a page's requests once the app has typed into it. A site is the exact host: allowing `alice.github.io` doesn't allow `bob.github.io`, nor `example.com` `www.example.com`.
+How: YARC holds the requests of a tab the app acts in (the DevTools protocol's request interception, on that tab only) and checks those in the second after the app's input, and all of a page's requests once the app has typed into it. A tab or window such a page opens then (a link or form with `target=_blank`, `window.open`) opens as a Today tab whose requests are held from the first one, like the app's own `open_tab`; it loses `window.opener`, and a pinned tab's link to another site opens in the tab rather than in Peek. A site is the exact host: allowing `alice.github.io` doesn't allow `bob.github.io`, nor `example.com` `www.example.com`.
 
-What this can't catch: once the app types something into a page, that page's own scripts can read it and send it however they like, an image request included, and no check on requests stops all of those. The question that holds is the one before the app goes to a new site after reading: only send an app to sites you trust with what it has read. Not caught either: a link the app clicks that opens in a new tab (that tab's requests aren't held), and anything the app passes to its other tools outside YARC (its own permissions cover those).
+What this can't catch: once the app types something into a page, that page's own scripts can read it and send it however they like, an image request included, and no check on requests stops all of those. The question that holds is the one before the app goes to a new site after reading: only send an app to sites you trust with what it has read. Not caught either: anything the app passes to its other tools outside YARC (its own permissions cover those).
 
 ## Bends
 
@@ -99,7 +99,6 @@ MCP lets only the app start a call, so YARC can't speak first: a note rides back
 
 Found in review and left as they are for now:
 
-- **A link that opens a new tab isn't held.** The guard is on the tab the app acts in, so the new tab's first request goes out without the *new site after reading* question. The app can't choose a link's address, but a form that opens a new tab can carry what it typed. Fix: guard a tab opened within a moment of the app's click before its first request.
 - **Allowances are shared by every app**, and an app's name is what it says it is. All apps hold the same token, from the same user. A question about a page's request names the app that first acted in that tab.
 - **Reading a Bend shows all of it**: its code, sites and the ids of the spaces it applies in, even ones not shared, once one of its spaces is shared.
 - **A question asked before a space stopped being shared can still be allowed**: the request is released without checking the space again. The user answering sees what it is.

@@ -371,6 +371,47 @@ test('a redirect from an allowed site to a new one is asked about too', async ()
   expect(hits).not.toContain('/agent-redirected')
 })
 
+test('a link or form the app uses that opens a new tab is held like its own tab', async () => {
+  await dispatch({ type: 'settings', patch: { agentControl: false } })
+  await connect()
+  await dispatch({ type: 'updateSpace', id: (await space()).id, agentAccess: 'act' })
+  await textOf('list_tabs')
+  const ask = (await pageWithUrl('agent-bar.html')).locator('.agent-bar-ask')
+  const answer = async (label: string) => {
+    await expect(ask).toBeVisible()
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    await ask.getByRole('button', { name: label }).click()
+  }
+  const opened = callTool('open_tab', { url: `${base}/agent-new-tab` })
+  await answer('Allow on 127.0.0.1')
+  const tabId = /Opened tab ([\w-]+)/.exec((await opened).content[0].text!)![1]
+  const tree = await textOf('read_page', { tab_id: tabId })
+  const link = Number(/link "elsewhere" \[ref=(\d+)\]/.exec(tree)![1])
+  const query = Number(/textbox "Query" \[ref=(\d+)\]/.exec(tree)![1])
+
+  await textOf('click', { tab_id: tabId, ref: link })
+  await expect(ask).toContainText('wants to go to localhost')
+  await answer('Deny')
+  await textOf('type', { tab_id: tabId, ref: query, text: 'what it read' })
+  await textOf('press_key', { tab_id: tabId, key: 'Enter' })
+  await expect(ask).toContainText('wants to send data to localhost')
+  await answer('Deny')
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(hits.filter((hit) => hit.startsWith('/agent-new-tab-'))).toEqual([])
+
+  await textOf('click', { tab_id: tabId, ref: link })
+  await answer('Allow Once')
+  await expect.poll(() => hits).toContain('/agent-new-tab-landed')
+  await pageWithUrl('/agent-new-tab-landed')
+
+  const opener = await pageWithUrl('/agent-new-tab')
+  await app.evaluate((_electron, id) => ((globalThis as any).arcBrowser.live.get(id).lastActivation = 0), tabId)
+  await opener.evaluate(() => [1, 2].forEach((each) => window.open(`/agent-new-tab-popup-${each}`)))
+  await expect.poll(() => hits.filter((hit) => hit.startsWith('/agent-new-tab-popup-'))).toEqual(['/agent-new-tab-popup-1'])
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(hits.filter((hit) => hit.startsWith('/agent-new-tab-popup-'))).toEqual(['/agent-new-tab-popup-1'])
+})
+
 test('a form waiting for the user is not sent when Stop ends the session', async () => {
   await dispatch({ type: 'settings', patch: { agentControl: false } })
   await connect()

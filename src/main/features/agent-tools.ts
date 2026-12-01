@@ -1,4 +1,4 @@
-import type { WebContents } from 'electron'
+import type { LoadURLOptions, PostBody, WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { actableItem, AGENT_KEYS, type AxNode, AGENT_TOUCH_MS, agentSpaces, agentTabs, findInPage, historyReadable, isWebUrl, pageText, pageTree, readableItem, untrusted } from '../../shared/agent'
 import type { ID } from '../../shared/types'
@@ -62,9 +62,9 @@ const gone = (id: ID, acting: boolean) => new Error(`No tab ${id} in a space you
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The load's error, if it failed; another navigation taking over (a redirect by script) isn't a failure. */
-async function load(page: WebContents, url: string): Promise<string | undefined> {
+async function load(page: WebContents, url: string, options?: LoadURLOptions): Promise<string | undefined> {
   const aborted = -3
-  const outcome = page.loadURL(url).then(
+  const outcome = page.loadURL(url, options).then(
     () => undefined,
     (err: { errno?: number; message?: string }) => (err.errno === aborted ? undefined : String(err.message ?? err))
   )
@@ -209,6 +209,31 @@ export class AgentTools {
     await loaded(page)
     this.still(item.id, false, page, live)
     return fromPages(`Opened tab ${item.id} in ${space.name}: ${page.getURL()}, “${page.getTitle()}”.`)
+  }
+
+  /** A tab or window the app's input opens comes here instead, held from its first request like open_tab's. */
+  openedByApp(openerId: ID, opener: WebContents, url: string, postBody?: PostBody): boolean {
+    const client = this.approvals.actingIn(opener)
+    if (!client) return false
+    void this.openHeld(openerId, url, client, postBody).catch(() => {})
+    return true
+  }
+
+  private async openHeld(openerId: ID, url: string, client: string, postBody?: PostBody): Promise<void> {
+    if (!isWebUrl(url) || !actableItem(this.browser.state, openerId)) return
+    // A form's POST is asked about by the guard, once, as sending data.
+    const epoch = this.approvals.epoch
+    const stillAllowed = () => epoch === this.approvals.epoch && actableItem(this.browser.state, openerId)
+    if (!postBody && !(await this.approvals.allow({ url, method: 'GET', navigation: true }, client))) return
+    const opener = stillAllowed()
+    if (!opener) return
+    const item = this.browser.tabs.newTab('about:blank', { spaceId: opener.space.id, activate: false })
+    const page = await this.page(item.id, true).catch(() => undefined)
+    if (page && stillAllowed()) this.show(item.id)
+    if (!page || !stillAllowed() || !(await this.approvals.guard(page, client)) || !stillAllowed()) return this.browser.tabs.close(item.id)
+    this.approvals.inputSent(page)
+    const contentType = postBody && `Content-Type: ${postBody.contentType}${postBody.boundary ? `; boundary=${postBody.boundary}` : ''}`
+    await load(page, url, postBody && { postData: postBody.data, extraHeaders: contentType })
   }
 
   private async inspect(page: WebContents, target: number, levels: number): Promise<AgentContent[]> {
