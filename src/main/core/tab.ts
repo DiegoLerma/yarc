@@ -37,7 +37,8 @@ const USER_ACTIVATION_MS = 5000
 const LINK_CLICK_MS = 1000
 /** One unrequested window is always allowed: clicks in a cross-site frame ("Sign in with Google") don't reach the tab's input events. */
 const UNREQUESTED_POPUP_MS = 30_000
-const ERR_ABORTED = -3
+const LOAD_RETRIES = 3
+const LOAD_RETRY_MS = 1500
 const PAINT_DELAY_MS = 200
 
 const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
@@ -95,14 +96,29 @@ export class LiveTab {
     return this.wc.isDestroyed()
   }
 
+  private wantedUrl?: string
+  private loadAttempts = 0
+
   async load(url: string): Promise<void> {
+    this.wantedUrl = url
     try {
       await this.wc.loadURL(url)
+      this.loadAttempts = 0
     } catch (err) {
       const code = (err as { errno?: number }).errno
       // The origin only: a URL can hold tokens, and an incognito tab's shouldn't reach any log.
-      if (code !== ERR_ABORTED) console.warn('[tab] load failed', originOf(url), (err as Error).message)
+      console.warn('[tab] load failed', originOf(url), code, (err as Error).message)
+      // Right after waking or unlocking, the Mac's network is often still coming back and the first load fails.
+      if (this.neverLoaded && this.loadAttempts++ < LOAD_RETRIES) setTimeout(() => this.loadIfEmpty(), LOAD_RETRY_MS * this.loadAttempts)
     }
+  }
+
+  get neverLoaded(): boolean {
+    return !this.wc.isDestroyed() && this.wc.getURL() === '' && !this.wc.isLoading()
+  }
+
+  loadIfEmpty(): void {
+    if (this.wantedUrl && this.neverLoaded) void this.load(this.wantedUrl)
   }
 
   info(): LiveInfo {

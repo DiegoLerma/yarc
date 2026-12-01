@@ -748,6 +748,7 @@ export class Browser implements TabHost {
     found.item.lastActive = Date.now()
     this.tabs.used(id)
     const tab = this.liveFor(found.item)
+    tab.loadIfEmpty()
     this.extensions.selectTab(tab)
     this.layout()
     if (focus && this.pageInFront()) tab.wc.focus()
