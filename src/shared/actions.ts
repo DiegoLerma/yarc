@@ -85,6 +85,7 @@ export type Action =
   /** `keepOverlay`: from the welcome screen, which stays open for its other steps. */
   | { type: 'import'; source: 'arc' | 'zen' | 'chrome' | 'bookmarks'; path?: string; keepOverlay?: boolean }
   | { type: 'exportBookmarks' }
+  | { type: 'exportEverything' }
   | { type: 'importChoices'; ids: string[] }
   | { type: 'command'; id: string; keepOverlay?: boolean }
   | { type: 'relaunchUpdate' }

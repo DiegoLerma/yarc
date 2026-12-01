@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, base, captureNextMenu, dispatch, pageWithUrl, space, state, useApp, userData } from './app'
 
@@ -157,6 +157,29 @@ test('a bookmarks file brings back the spaces YARC exported, and another browser
   await dispatch({ type: 'import', source: 'bookmarks', path: file })
   await expect.poll(async () => (await pinnedFolders()).length).toBe(1)
   expect(JSON.stringify(await pinnedFolders())).toContain(`${base}/from-firefox`)
+})
+
+test('Export Everything writes bookmarks with open tabs, history, extensions and a note into one folder', async () => {
+  await dispatch({ type: 'open', url: `${base}/leaving`, where: 'tab' })
+  await pageWithUrl('/leaving')
+  const folder = join(userData, 'leaving-export')
+  await app.evaluate(({ dialog }, path) => {
+    const globals = globalThis as any
+    globals.realShowSaveDialog = dialog.showSaveDialog
+    dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path })) as typeof dialog.showSaveDialog
+  }, folder)
+  try {
+    await dispatch({ type: 'exportEverything' })
+    await expect.poll(() => existsSync(join(folder, 'Read me.txt'))).toBe(true)
+    expect(readFileSync(join(folder, 'Bookmarks.html'), 'utf8')).toMatch(new RegExp(`YARC_TODAY="">Open tabs</H3>[\\s\\S]*${base}/leaving`))
+    expect(readFileSync(join(folder, 'History.csv'), 'utf8')).toContain(`"${base}/leaving"`)
+    expect(readFileSync(join(folder, 'Extensions.html'), 'utf8')).toContain('<TITLE>Extensions</TITLE>')
+  } finally {
+    await app.evaluate(({ dialog }) => {
+      dialog.showSaveDialog = (globalThis as any).realShowSaveDialog
+    })
+    await dispatch({ type: 'close', id: (await space()).activeItemId! })
+  }
 })
 
 test('two exported spaces with the same name come back as two spaces', async () => {

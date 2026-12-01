@@ -401,6 +401,11 @@ function Import() {
             Export as Bookmarks…
           </button>
         </Row>
+        <Row title="Everything" hint="Bookmarks, history, your extensions and Bends in one folder, with a note on where each goes in another browser.">
+          <button className="btn" onClick={() => dispatch({ type: 'exportEverything' })}>
+            Export Everything…
+          </button>
+        </Row>
       </Group>
     </>
   )

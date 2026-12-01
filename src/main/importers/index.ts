@@ -564,11 +564,15 @@ async function importBookmarksFile(browser: Browser, path?: string): Promise<str
         restyled++
       }
       bookmarks += newTabs(existing.pinned, space.pinned)
+      const open = new Set(existing.today.map(savedUrl))
+      const reopened = space.today.filter((tab) => !open.has(tab.url) && open.add(tab.url))
+      existing.today.push(...reopened)
+      bookmarks += reopened.length
       continue
     }
     const color = space.color ?? SPACE_COLORS[state.spaces.length % SPACE_COLORS.length]
-    state.spaces.push({ id: newId(), name: space.name, emoji: space.emoji, color, color2: space.color2, profileId: active.profileId, pinned: space.pinned, today: [], splits: [] })
-    bookmarks += countTabs(space.pinned)
+    state.spaces.push({ id: newId(), name: space.name, emoji: space.emoji, color, color2: space.color2, profileId: active.profileId, pinned: space.pinned, today: space.today, splits: [] })
+    bookmarks += countTabs(space.pinned) + space.today.length
     spaces++
   }
   for (const group of parsed.favorites) {

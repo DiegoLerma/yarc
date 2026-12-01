@@ -77,7 +77,7 @@ Leave a tab while its video plays and it keeps going in a small player in front 
 - **Bends** change a site for good: zap parts of it, restyle it, or give it a small script. Arc's Boosts import as Bends.
 - **Several windows**, all with the same sidebar.
 - **Sync** of your spaces, pinned tabs, favorites, settings and history between your computers, end-to-end encrypted, through Google Drive, OneDrive, Dropbox, iCloud Drive, a folder you already sync, your own server, or directly between computers on the same network. No YARC account and no YARC server. [How it works](docs/history-sync.md).
-- **Import** from Arc, Zen, Chrome, Edge and Brave, or a bookmarks file from any browser. *Export Spaces as Bookmarks* writes one that brings your spaces back.
+- **Import** from Arc, Zen, Chrome, Edge and Brave, or a bookmarks file from any browser. *Export Everything* takes it all with you if you leave.
 - Find in page, a `Ctrl+Tab` switcher, the Library, light and dark themes, and *Open in Chrome* for the odd site that needs it.
 
 ## Install
@@ -132,6 +132,17 @@ Not imported:
 - **Extensions:** reinstall them from the Chrome Web Store.
 
 Arc's Little Arc is called **Little Window** in YARC.
+
+## Leaving YARC
+
+Leaving should be as easy as joining. Press `⌘T` and run **Export Everything** (also in **Settings › Import & Export**). It writes one folder:
+
+- **Bookmarks.html**: every space's pinned tabs, folders and open tabs, and your favorites. Every browser imports it as a bookmarks HTML file.
+- **History.csv**: every visit. Browsers don't import history from a file, so it is yours to keep or open in a spreadsheet.
+- **Extensions.html**: a Chrome Web Store link for each extension, to install them again.
+- **Bends**: as user styles (Stylus) and userscripts (Tampermonkey, Violentmonkey).
+
+YARC keeps no passwords, so there are none to export; sign in again on your sites. Then pick your new default browser in your system's settings and delete YARC like any other app.
 
 ## Keyboard shortcuts
 

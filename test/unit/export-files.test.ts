@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bookmarksHtml } from '../../src/main/features/bookmarks-export.ts'
+import { bendFiles, bookmarksHtml, extensionsHtml, historyCsv } from '../../src/main/features/export-files.ts'
+import type { Bend } from '../../src/shared/bends.ts'
 import type { Profile, Space, TabItem } from '../../src/shared/types.ts'
 
 const tab = (url: string, title: string, saved?: Partial<TabItem>): TabItem => ({ id: url, url, title, lastActive: 0, ...saved })
@@ -32,8 +33,9 @@ test('bookmarksHtml writes a folder per space with its pinned tabs and folders, 
   assert.ok(html.includes('<DT><H3 YARC_SPACE="" YARC_EMOJI="💼" YARC_COLOR="#000000">💼 Work</H3>'))
   assert.ok(html.includes('<A HREF="https://docs.example/?a=1&amp;b=2">Docs &lt;home&gt;</A>'))
   assert.ok(html.includes('        <DT><H3>Reading</H3>\n        <DL><p>\n            <DT><A HREF="https://news.example/">News &quot;daily&quot;</A>'))
-  assert.ok(html.includes('<DT><H3 YARC_SPACE="" YARC_COLOR="#000000">Empty</H3>\n    <DL><p>\n    </DL><p>'))
-  assert.ok(!html.includes('Board') && !html.includes('today.example') && !html.includes('now.example'))
+  assert.ok(html.includes('<DT><H3 YARC_SPACE="" YARC_COLOR="#000000">Empty</H3>\n    <DL><p>\n        <DT><H3 YARC_TODAY="">Open tabs</H3>'))
+  assert.ok(html.includes('<DT><H3 YARC_TODAY="">Open tabs</H3>\n        <DL><p>\n            <DT><A HREF="https://today.example/">Today tab</A>'))
+  assert.ok(!html.includes('Board') && !html.includes('now.example'))
   assert.ok(html.trimEnd().endsWith('</DL><p>'))
 })
 
@@ -45,4 +47,27 @@ test('bookmarksHtml names favorites by profile when there are several, and skips
   const html = bookmarksHtml({ profiles, spaces: [] })
   assert.ok(html.includes('<H3 YARC_FAVORITES="Home">Favorites (Home)</H3>'))
   assert.ok(!html.includes('Favorites (Work)'))
+})
+
+test('extensionsHtml links each profile’s extensions to the Chrome Web Store', () => {
+  const profiles: Profile[] = [
+    { id: 'a', name: 'Home', favorites: [] },
+    { id: 'b', name: 'Work', favorites: [] }
+  ]
+  const html = extensionsHtml(profiles, { a: [{ id: 'abc', name: 'Dark <Reader>' }] })
+  assert.ok(html.includes('<DT><H3>Home</H3>\n    <DL><p>\n        <DT><A HREF="https://chromewebstore.google.com/detail/abc">Dark &lt;Reader&gt;</A>'))
+  assert.ok(!html.includes('Work'))
+})
+
+test('historyCsv quotes every cell and keeps a title from running as a formula', () => {
+  const csv = historyCsv([{ profile: 'Me', time: Date.UTC(2026, 0, 2), title: '=HYPERLINK("x")', url: 'https://a.example/?q=1,2' }])
+  assert.equal(csv, 'Visited,Title,URL,Profile\r\n"2026-01-02T00:00:00.000Z","\'=HYPERLINK(""x"")","https://a.example/?q=1,2","Me"\r\n')
+})
+
+test('bendFiles writes styles and scripts under names that don’t collide', () => {
+  const bend = (name: string, extra: Partial<Bend>): Bend => ({ id: name, name, sites: ['a.example'], when: {}, look: {}, zaps: [], css: '', order: 0, ...extra }) as Bend
+  const files = bendFiles([bend('Quiet/news', { css: 'p { color: red }' }), bend('quiet news', { script: { code: 'alert(1)', runAt: 'ready' } } as Partial<Bend>), bend('Empty', {})])
+  assert.deepEqual(files.map((file) => file.name), ['Quiet news.user.css', 'quiet news 2.user.js'])
+  assert.match(files[0].content, /color: red/)
+  assert.match(files[1].content, /@match\s+\*:\/\/a\.example\/\*/)
 })

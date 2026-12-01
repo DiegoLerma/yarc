@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bookmarksHtml } from '../../src/main/features/bookmarks-export.ts'
+import { bookmarksHtml } from '../../src/main/features/export-files.ts'
 import { parseBookmarksHtml } from '../../src/main/importers/bookmarks-file.ts'
 import type { PinnedNode, Profile, Space } from '../../src/shared/types.ts'
 
@@ -21,7 +21,7 @@ test('a file YARC exported comes back as its spaces, with emoji, colors, folders
         { kind: 'tab', id: 't', url: 'https://docs.example/?a=1&b=2', title: 'Docs <home>', savedUrl: 'https://docs.example/?a=1&b=2', lastActive: 0 },
         { kind: 'folder', id: 'f', name: 'Reading', open: true, children: [{ kind: 'tab', id: 'n', url: 'https://news.example/', title: 'News', lastActive: 0 }] }
       ],
-      today: [],
+      today: [{ id: 'o', url: 'https://open.example/', title: 'Open now', lastActive: 0 }],
       splits: []
     }
   ]
@@ -33,6 +33,15 @@ test('a file YARC exported comes back as its spaces, with emoji, colors, folders
   assert.deepEqual(outline(file.spaces[0].pinned), ['Docs <home> <https://docs.example/?a=1&b=2>', '[Reading: News <https://news.example/>]'])
   assert.deepEqual(file.favorites.map((group) => [group.profile, group.items.map((item) => item.url)]), [['', ['https://mail.example/']]])
   assert.deepEqual(file.loose, [])
+})
+
+test('a space’s open tabs come back open, not pinned', () => {
+  const spaces: Space[] = [
+    { id: 's', name: 'Home', color: '#000000', profileId: 'p', pinned: [], today: [{ id: 'o', url: 'https://open.example/', title: 'Open now', lastActive: 0 }], splits: [] }
+  ]
+  const [space] = parseBookmarksHtml(bookmarksHtml({ profiles: [], spaces })).spaces
+  assert.deepEqual(space.pinned, [])
+  assert.deepEqual(space.today.map((tab) => tab.url), ['https://open.example/'])
 })
 
 test('another browser’s file comes in as folders and links; scripts and browser pages are left out', () => {

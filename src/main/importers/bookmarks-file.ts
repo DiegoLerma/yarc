@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import type { PinnedNode, TabItem } from '../../shared/types'
 
-/** A space as YARC's own export writes it (features/bookmarks-export.ts), so the file round-trips. */
+/** A space as YARC's own export writes it (features/export-files.ts), so the file round-trips. */
 export interface FileSpace {
   name: string
   emoji?: string
   color?: string
   color2?: string
   pinned: PinnedNode[]
+  today: TabItem[]
 }
 
 export interface BookmarksFile {
@@ -66,7 +67,9 @@ export function parseBookmarksHtml(html: string, now = Date.now()): BookmarksFil
 function spaceFrom(folder: RawFolder, now: number): FileSpace {
   const { YARC_EMOJI: emoji, YARC_COLOR: color, YARC_COLOR2: color2 } = folder.attributes
   const name = emoji && folder.name.startsWith(emoji) ? folder.name.slice(emoji.length).trim() : folder.name
-  return { name: name || 'Space', emoji, color: validColor(color), color2: validColor(color2), pinned: pinnedFrom(folder.children, now) }
+  const isToday = (child: RawFolder['children'][number]) => 'children' in child && 'YARC_TODAY' in child.attributes
+  const today = folder.children.filter(isToday).flatMap((child) => tabsIn(child as RawFolder, now))
+  return { name: name || 'Space', emoji, color: validColor(color), color2: validColor(color2), pinned: pinnedFrom(folder.children.filter((child) => !isToday(child)), now), today }
 }
 
 function pinnedFrom(children: RawFolder['children'], now: number): PinnedNode[] {

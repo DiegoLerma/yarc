@@ -16,7 +16,8 @@ import { openInChrome } from '../core/chrome'
 import { newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
 import { importChoices, runImport } from '../importers'
-import { bookmarksHtml } from './bookmarks-export'
+import { bookmarksHtml } from './export-files'
+import { exportEverything } from './export-everything'
 import { FLOATING_DEMO_URL } from './floating-demo'
 import { buildAppMenu, buildCanvasMenu, buildFolderMenu, buildItemMenu, buildSidebarMenu, buildSpaceMenu, buildSplitMenu } from './menus'
 import { runPageAction } from './page-actions'
@@ -63,6 +64,7 @@ const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
   importZen: { type: 'import', source: 'zen' },
   importChrome: { type: 'import', source: 'chrome' },
   exportBookmarks: { type: 'exportBookmarks' },
+  exportEverything: { type: 'exportEverything' },
   extensions: { type: 'extensionsStore' },
   bendSite: { type: 'bend', op: 'new' },
   zapSomething: { type: 'bend', op: 'zapSomething' },
@@ -446,6 +448,9 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
     case 'exportBookmarks':
       browser.setOverlay({ kind: 'none' }, false)
       return exportBookmarks(browser)
+    case 'exportEverything':
+      browser.setOverlay({ kind: 'none' }, false)
+      return exportEverything(browser)
     case 'importChoices': {
       const summary = await importChoices(browser, browser.imports.chosen(action.ids))
       if (summary) browser.toast(summary)

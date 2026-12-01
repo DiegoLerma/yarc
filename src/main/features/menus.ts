@@ -246,7 +246,8 @@ function appMenuGroups(browser: Browser) {
       opensDialog('importZen'),
       item('importChrome', 'Import from Chrome…'),
       { type: 'separator' as const },
-      opensDialog('exportBookmarks')
+      opensDialog('exportBookmarks'),
+      opensDialog('exportEverything')
     ],
     toggleSidebar: item('toggleSidebar'),
     devtools: item('devtools')
