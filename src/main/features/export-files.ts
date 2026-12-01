@@ -76,14 +76,18 @@ export interface VisitRow {
 const cell = (value: string): string => `"${(/^[=+\-@\t\r]/.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`
 
 export function historyCsv(visits: VisitRow[]): string {
-  const rows = visits.map((visit) => [new Date(visit.time).toISOString(), visit.title, visit.url, visit.profile].map(cell).join(','))
+  const rows = visits.toSorted((newer, older) => older.time - newer.time).map((visit) => [new Date(visit.time).toISOString(), visit.title, visit.url, visit.profile].map(cell).join(','))
   return `${['Visited,Title,URL,Profile', ...rows].join('\r\n')}\r\n`
 }
+
+// Windows opens the device, not a file, for these names whatever the extension.
+const WINDOWS_DEVICES = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i
 
 export function bendFiles(bends: Bend[]): { name: string; content: string }[] {
   const taken = new Set<string>()
   return bends.flatMap((bend) => {
-    const plain = bend.name.replace(/[^\w .-]+/g, ' ').trim() || 'Bend'
+    const cleaned = bend.name.replace(/[^\w .-]+/g, ' ').trim() || 'Bend'
+    const plain = WINDOWS_DEVICES.test(cleaned) ? `Bend ${cleaned}` : cleaned
     let name = plain
     for (let copy = 2; taken.has(name.toLowerCase()); copy++) name = `${plain} ${copy}`
     taken.add(name.toLowerCase())

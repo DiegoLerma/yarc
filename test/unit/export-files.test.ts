@@ -71,3 +71,16 @@ test('bendFiles writes styles and scripts under names that don’t collide', () 
   assert.match(files[0].content, /color: red/)
   assert.match(files[1].content, /@match\s+\*:\/\/a\.example\/\*/)
 })
+
+test('historyCsv puts every profile’s visits newest first', () => {
+  const csv = historyCsv([
+    { profile: 'A', time: 1, title: 'old', url: 'https://a.example/' },
+    { profile: 'B', time: 2, title: 'new', url: 'https://b.example/' }
+  ])
+  assert.ok(csv.indexOf('"new"') < csv.indexOf('"old"'))
+})
+
+test('bendFiles keeps a Bend named after a Windows device from becoming that device', () => {
+  const bend = (name: string) => ({ id: name, name, sites: [], when: {}, look: {}, zaps: [], css: 'p {}', order: 0 }) as unknown as Bend
+  assert.deepEqual(bendFiles([bend('nul'), bend('COM1.txt'), bend('Console')]).map((file) => file.name), ['Bend nul.user.css', 'Bend COM1.txt.user.css', 'Console.user.css'])
+})

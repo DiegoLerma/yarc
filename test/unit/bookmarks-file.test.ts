@@ -42,6 +42,7 @@ test('a space’s open tabs come back open, not pinned', () => {
   const [space] = parseBookmarksHtml(bookmarksHtml({ profiles: [], spaces })).spaces
   assert.deepEqual(space.pinned, [])
   assert.deepEqual(space.today.map((tab) => tab.url), ['https://open.example/'])
+  assert.equal(space.today[0].savedUrl, undefined)
 })
 
 test('another browser’s file comes in as folders and links; scripts and browser pages are left out', () => {
