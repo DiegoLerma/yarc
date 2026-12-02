@@ -14,12 +14,12 @@ export class SharePicker {
   constructor(private show: (mode: PickerMode, page: WebContents | undefined) => void) {}
 
   answerFor(session: Session): void {
-    session.setDisplayMediaRequestHandler((request, reply) => void this.pick(request, reply), { useSystemPicker: true })
+    // Not macOS's own picker (useSystemPicker) until Electron 46: Electron 45 shows it again whenever a page restarts the capture, as Meet does right after the first pick.
+    session.setDisplayMediaRequestHandler((request, reply) => void this.pick(request, reply))
   }
 
   private async pick(req: DisplayMediaRequestHandlerHandlerRequest, reply: Reply): Promise<void> {
-    // macOS shows its own picker (useSystemPicker); YARC has none there.
-    if (!req.videoRequested || process.platform === 'darwin') return reply(null)
+    if (!req.videoRequested) return reply(null)
     let sources: DesktopCapturerSource[]
     try {
       sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 } })

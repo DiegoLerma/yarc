@@ -858,9 +858,14 @@ granted the microphone by a person, then updated with `mac-update.ts`:
 - **Ad-hoc**, 0.1.0 → 0.1.1: tccd logged `Failed to match existing code requirement for subject …
   and service kTCCServiceMicrophone` and asked again.
 
-Not tested: the camera (same check), and screen recording (pages share the screen through
-macOS's own picker, `setDisplayMediaRequestHandler` with `useSystemPicker`, which doesn't need
-YARC to have Screen Recording permission). Switching from ad-hoc to a certificate re-asks once, because
+Not tested: the camera (same check), and Screen Recording. Pages share the screen through YARC's
+own picker (`core/share-picker.ts`) on macOS too, so YARC needs that permission, and macOS 15+
+asks every so often whether YARC may keep recording the screen. macOS's own picker
+(`useSystemPicker`) needs neither, but Electron 45 shows it again every time a page restarts the
+capture (Meet does, right after the first pick), so every share took two picks (2026-12-02).
+Electron's 46 branch fixes that (patch
+`feat_use_the_macos_native_picker_only_for_picker-issued_capture_ids`); go back to
+`useSystemPicker` once YARC is on 46. Switching from ad-hoc to a certificate re-asks once, because
 existing grants name the old cdhash.
 
 Release builds are signed this way now: section 9.
