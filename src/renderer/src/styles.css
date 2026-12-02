@@ -20,6 +20,17 @@ body.sea-space .sidebar.floating {
   background: linear-gradient(var(--sea-frost), var(--sea-frost)), var(--panel);
 }
 
+/* White like the tab view's own background (src/main/core/tab.ts), which it doesn't draw before the first paint. */
+.page-blank {
+  position: absolute;
+  border-radius: var(--radius-md);
+  background: var(--white);
+}
+
+.page-blank.edge {
+  border-radius: 0;
+}
+
 .content-elsewhere {
   position: absolute;
   padding: 0;

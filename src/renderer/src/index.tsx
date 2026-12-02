@@ -196,6 +196,7 @@ function ContentDecor({ state }: { state: AppState }) {
   const stills = useStills()
 
   if (views.length === 0) return <StartSurface state={state} rect={content} />
+  const blanks = <PageBlanks state={state} />
   const elsewhere = views
     .filter((v) => v.elsewhere)
     .map((v) => (
@@ -210,13 +211,20 @@ function ContentDecor({ state }: { state: AppState }) {
       </button>
     ))
   const split = splitId ? space.splits.find((sp) => sp.id === splitId) : undefined
-  if (!split || views.length < 2) return <>{elsewhere}</>
+  if (!split || views.length < 2)
+    return (
+      <>
+        {blanks}
+        {elsewhere}
+      </>
+    )
   const panes = views.filter((v): v is PaneView => !!v.bar)
   const active = panes.find((v) => v.id === space.activeItemId)
   const along = (d: Divider, e: { clientX: number; clientY: number }) => (d.dir === 'row' ? e.clientX : e.clientY)
 
   return (
     <>
+      {blanks}
       {panes.map((v) => (
         <PaneBar key={`bar-${v.id}`} state={state} view={v} active={v === active} />
       ))}
@@ -252,6 +260,15 @@ function ContentDecor({ state }: { state: AppState }) {
       })}
     </>
   )
+}
+
+/** A tab's view is see-through until its page first paints: on the Sea, a blank page waits there instead of the whole sea. Not under canvases, which draw on the space. */
+function PageBlanks({ state }: { state: AppState }) {
+  if (activeSpace(state).background !== 'sea') return null
+  const tabs = state.layout.views.filter((view) => !view.elsewhere && state.live[view.id])
+  return tabs.map(({ id, rect }) => (
+    <div key={`blank-${id}`} className={cx('page-blank', rect.x === 0 && rect.y === 0 && 'edge')} style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }} />
+  ))
 }
 
 function DevtoolsBars({ state }: { state: AppState }) {
