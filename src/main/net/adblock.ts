@@ -18,7 +18,7 @@ const FILTERS_CHECK_INTERVAL = 3600_000
 export class AdBlock {
   private engine: ElectronBlocker | undefined
   private sessions = new WeakSet<Session>()
-  private blocked = new Map<number, number>()
+  private blocked = new Map<number, { total: number; hosts: Map<string, number> }>()
   private pendingReloads = new Map<WebContents, NodeJS.Timeout>()
   enabled = true
   allowlist = new Set<string>()
@@ -55,10 +55,14 @@ export class AdBlock {
   private use(engine: ElectronBlocker): void {
     this.engine = engine
     // Redirects swap an ad script for a harmless stub; they count as blocked too.
-    const count = (request: { tabId?: number | string }) => {
+    const count = (request: { tabId?: number | string; domain?: string; hostname?: string }) => {
       const id = request.tabId
       if (typeof id !== 'number') return
-      this.blocked.set(id, (this.blocked.get(id) ?? 0) + 1)
+      const page = this.blocked.get(id) ?? { total: 0, hosts: new Map<string, number>() }
+      const host = request.domain || request.hostname || '?'
+      page.total++
+      page.hosts.set(host, (page.hosts.get(host) ?? 0) + 1)
+      this.blocked.set(id, page)
       this.onChange()
     }
     engine.on('request-blocked', count)
@@ -86,7 +90,11 @@ export class AdBlock {
   }
 
   count(wc: WebContents): number {
-    return this.blocked.get(wc.id) ?? 0
+    return this.blocked.get(wc.id)?.total ?? 0
+  }
+
+  blockedHosts(wc: WebContents): { host: string; count: number }[] {
+    return [...(this.blocked.get(wc.id)?.hosts ?? [])].map(([host, count]) => ({ host, count })).sort((a, b) => b.count - a.count || a.host.localeCompare(b.host))
   }
 
   resetCount(wc: WebContents): void {

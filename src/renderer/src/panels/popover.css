@@ -1,0 +1,82 @@
+.popover {
+  position: fixed;
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  animation: fade var(--duration-fade) var(--ease);
+}
+
+.popover-title {
+  padding: 4px 8px 6px;
+  font-size: var(--type-sm);
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.popover-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.popover-row:hover {
+  background: var(--hover);
+}
+
+.popover-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.popover-row.action {
+  padding-left: 11px;
+  gap: 13px;
+}
+
+.popover-row .pin:not(.on) {
+  opacity: 0.35;
+}
+
+.popover-row:hover .pin:not(.on) {
+  opacity: 0.7;
+}
+
+.popover-line {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--panel-line);
+}
+
+.adblock-host {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+.adblock-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+.adblock-empty {
+  padding: 3px 8px;
+  font-size: var(--type-sm);
+  color: var(--text-3);
+}

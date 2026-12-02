@@ -27,6 +27,7 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
       return { x: settings.sidebarRight ? width - sidebarWidth : 0, y: 0, width: sidebarWidth, height }
     }
     case 'extensions':
+    case 'adblock':
     case 'bends':
       return whole
     case 'bend-editor': {

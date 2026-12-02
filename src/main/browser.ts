@@ -569,6 +569,10 @@ export class Browser implements TabHost {
     if (bends) snap = { ...snap, bends }
     if (mode.kind === 'library') return { ...snap, archive: this.state.archive }
     if (mode.kind === 'settings') return { ...snap, agentConnect: this.agent?.connect(), sitePermissions: Object.fromEntries(this.state.profiles.map((profile) => [profile.id, this.profiles.decisions(profile.id).list()])) }
+    if (mode.kind === 'adblock') {
+      const tab = this.live.get(mode.itemId)
+      return { ...snap, blockedHosts: tab && !tab.destroyed ? this.adblock.blockedHosts(tab.wc) : [] }
+    }
     if (mode.kind === 'onboarding') return { ...snap, importChoices: this.imports.rows(), lastImport: this.lastImport, defaultBrowser: this.defaultBrowser }
     return snap
   }
@@ -629,6 +633,8 @@ export class Browser implements TabHost {
       whatsNew: this.whatsNew.whatsNewPill(),
       archive: [],
       sitePermissions: {},
+      blockedHosts: [],
+      adblockOn: this.adblock.enabled,
       media: this.media.snapshot(),
       historySync: (this.main ?? this).historySync?.status ?? { state: 'off', drives: [], icloud: false },
       agentClients: this.agent?.clients() ?? [],

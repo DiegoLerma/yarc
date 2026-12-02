@@ -57,6 +57,42 @@ test('ad requests on a page are blocked, and blocking can be turned off for one 
   await expect.poll(async () => (await state()).live[id]?.shielded).toBe(true)
 })
 
+test('the shield’s popover lists what was blocked and turns blocking off everywhere', async () => {
+  await expect.poll(adblockReady).toBe(true)
+  const id = await openTab('/ads-popover')
+  await pageLoadsAds()
+  expect((await state()).live[id].blocked).toBe(2)
+
+  await dispatch({ type: 'adblockPopover', anchor: { x: 10, y: 10, width: 28, height: 24 } })
+
+  const popover = await overlay()
+  await expect(popover.locator('.adblock-host', { hasText: 'doubleclick.net' })).toBeVisible()
+  await expect(popover.locator('.adblock-host', { hasText: 'googlesyndication.com' })).toBeVisible()
+
+  await popover.locator('.popover-row', { hasText: 'Turn off everywhere' }).click()
+
+  await expect.poll(async () => (await state()).settings.adblock).toBe(false)
+  expect(await overlayKind()).toBe('none')
+  await expect((await sidebar()).locator('.urlbar .shield')).toHaveCount(0)
+  await dispatch({ type: 'settings', patch: { adblock: true } })
+})
+
+test('the shield in Peek allows ads on the Peek’s site with one click and leaves Peek open', async () => {
+  await expect.poll(adblockReady).toBe(true)
+  await openTab('/peek-owner')
+  await app.evaluate((_electron, url) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.openPeek(browser.space.profileId, url)
+  }, `${base}/peeked`)
+  await expect.poll(async () => (await state()).peek?.loading).toBe(false)
+
+  await dispatch({ type: 'adblockPopover', anchor: { x: 10, y: 10, width: 28, height: 24 } })
+
+  await expect.poll(async () => (await state()).settings.adblockAllowlist).toContain('127.0.0.1')
+  expect((await state()).peek?.url).toBe(`${base}/peeked`)
+  expect(await overlayKind()).toBe('peek')
+})
+
 // Shaped like Ghostery's: helpers declared at top level, keeping state on the function, wrapping Function.prototype.toString.
 const SCRIPTLET = `class Helper {}
 function wrapToString() {
@@ -206,7 +242,7 @@ test('an extension pinned from the puzzle button’s list shows in the address f
   const unpinned = await installExtension(popupExtension('unpinned'))
   const ui = await sidebar()
   await puzzleButton(ui).click()
-  const row = (await overlay()).locator(`.extension-row[data-id="${pinned}"]`)
+  const row = (await overlay()).locator(`.popover-row[data-id="${pinned}"]`)
 
   await row.getByRole('button', { name: 'Pin', exact: true }).click()
   await expect(actionButton(ui, pinned)).toBeVisible()
@@ -328,7 +364,7 @@ test('an extension opened from the puzzle button’s list opens inside the windo
   const width = await ui.evaluate(() => window.innerWidth)
   const openFromList = async (list: Page) => {
     await keepNextPopup()
-    await list.locator(`.extension-row[data-id="${id}"] button[is="browser-action"]`).click()
+    await list.locator(`.popover-row[data-id="${id}"] button[is="browser-action"]`).click()
     expect(insideWindow(await placedPopup(false))).toBe(true)
   }
 
@@ -344,7 +380,7 @@ test('an extension opened from the puzzle button’s list opens inside the windo
   const revealed = await revealHiddenSidebar('right')
   await puzzleButton(revealed).click()
   await expect.poll(overlayKind).toBe('extensions')
-  const card = (await revealed.locator('.extensions-popover').boundingBox())!
+  const card = (await revealed.locator('.popover').boundingBox())!
   expect(card.x, 'the list opens beside the hidden sidebar').toBeGreaterThan((await revealed.evaluate(() => window.innerWidth)) / 2)
   await openFromList(revealed)
 })

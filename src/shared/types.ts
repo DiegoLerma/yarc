@@ -295,6 +295,10 @@ export interface AppState extends PersistedState {
   /** While changes wait that the user hasn't looked at: the sidebar's What's New pill. Nothing opens by itself. */
   whatsNew?: { boards: FeatureBoard[] }
   sitePermissions: Record<ID, SitePermissionRow[]>
+  /** Only while the shield's popover is open: what was blocked on its tab's page, most first. */
+  blockedHosts: { host: string; count: number }[]
+  /** The blocker every window shares; an incognito window's settings are a copy. */
+  adblockOn: boolean
   /** Only on the tour's and the welcome's import step; undefined while still looking. */
   importChoices?: ImportChoice[]
   /** Only while the welcome shows: what its import brought, and which app opens links. */
@@ -382,6 +386,7 @@ export type OverlayMode =
   | { kind: 'sidebar' }
   /** `anchor`: the puzzle button, in window coordinates. */
   | { kind: 'extensions'; profileId: ID; anchor: Rect }
+  | { kind: 'adblock'; itemId: ID; anchor: Rect }
   | { kind: 'switcher'; order: ID[]; index: number }
   /** The overlay draws the dimmed backdrop and Peek's buttons beside `card`. */
   | { kind: 'peek'; card: Rect }

@@ -6,6 +6,7 @@ import { findItem, tabTitle } from '../../shared/tree'
 import type { AppState, ID, Rect } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, useAppState, useOverlayMode, useSpaceTheme, useToast } from './api'
 import { Favicon, Icon } from './icons'
+import { AdblockPopover } from './panels/AdblockPopover'
 import { ExtensionsPopover } from './panels/ExtensionsPopover'
 import { UpdateReady, WhatsNew } from './panels/Intro'
 import { TourCard } from './panels/TourCard'
@@ -65,6 +66,8 @@ function App() {
       )
     case 'extensions':
       return <ExtensionsPopover key={freshOnEachOpen} state={state} profileId={mode.profileId} anchor={mode.anchor} close={close} />
+    case 'adblock':
+      return <AdblockPopover key={freshOnEachOpen} state={state} itemId={mode.itemId} anchor={mode.anchor} close={close} />
     case 'settings':
       return (
         <>
