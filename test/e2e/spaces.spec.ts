@@ -1,299 +1,306 @@
-import { expect, test } from '@playwright/test'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { expect, test, type Page } from '@playwright/test'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, base, captureNextMenu, dispatch, pageWithUrl, space, state, useApp, userData } from './app'
+import { answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlay, pageWithUrl, scratchFolder, sidebar, space, state, useApp } from './app'
 
 useApp()
 
-test('starts with a default space and the sidebar', async () => {
-  const ui = await pageWithUrl('index.html')
+const cssVariable = (page: Page, name: string) => page.evaluate((variable) => getComputedStyle(document.documentElement).getPropertyValue(variable), name)
+
+/** The space as saved, without the space editor's preview. */
+const saved = (id: string): Promise<{ color: string; color2?: string }> =>
+  app.evaluate((_electron, spaceId) => (globalThis as any).arcBrowser.state.spaces.find((candidate: { id: string }) => candidate.id === spaceId), id)
+
+async function importBookmarksFile(html: string): Promise<void> {
+  const file = join(scratchFolder(), 'bookmarks.html')
+  writeFileSync(file, html)
+  await dispatch({ type: 'import', source: 'bookmarks', path: file })
+}
+
+const exportedSpace = (name: string, color: string, path: string) =>
+  `<DT><H3 YARC_SPACE="" YARC_COLOR="${color}">${name}</H3><DL><p><DT><A HREF="${base}/${path}">${path}</A></DL><p>`
+
+async function saveSpaceEditor(editor: Page): Promise<void> {
+  await editor.getByRole('button', { name: 'Save' }).click()
+  await expect(editor.locator('.space-editor')).toBeHidden()
+}
+
+async function openSpaceEditor(): Promise<Page> {
+  await dispatch({ type: 'overlay', mode: { kind: 'space-editor', spaceId: (await space()).id } })
+  const editor = await overlay()
+  await expect(editor.locator('.space-editor')).toBeVisible()
+  return editor
+}
+
+test("a new install starts with the Personal space and the sidebar, and clicking the space's icon opens its menu", async () => {
+  const ui = await sidebar()
+
   await expect(ui.locator('.sidebar')).toBeVisible()
   await expect(ui.locator('.space-name')).toContainText('Personal')
-})
 
-test('a bookmarks file with only a restyled first space gives the new install\'s space that look', async () => {
-  const file = join(userData, 'personal-look.html')
-  writeFileSync(file, `<DL><p><DT><H3 YARC_SPACE="" YARC_EMOJI="📚" YARC_COLOR="#e8590c">📚 Personal</H3><DL><p></DL><p></DL><p>`)
-  await app.evaluate(() => {
-    const browser = (globalThis as any).arcBrowser
-    const toast = browser.toast.bind(browser)
-    browser.toast = (text: string) => {
-      ;(globalThis as any).lastToast = text
-      toast(text)
-    }
-  })
-  await dispatch({ type: 'import', source: 'bookmarks', path: file })
-  await expect.poll(async () => (await state()).spaces.find((one) => one.name === 'Personal')).toMatchObject({ emoji: '📚', color: '#e8590c' })
-  expect(await app.evaluate(() => (globalThis as any).lastToast), 'the change is saved and reported, not “Nothing new”').toBe('Restored the look of 1 space')
-})
-
-test("clicking the current space's icon opens its menu", async () => {
-  const ui = await pageWithUrl('index.html')
-  await captureNextMenu('poppedMenu')
+  await captureNextMenu('spaceMenu')
   await ui.locator('.space-dot.active').click()
-  await expect.poll(() => app.evaluate(() => (globalThis as any).poppedMenu?.items.map((item: Electron.MenuItem) => item.label))).toContain('Edit Space…')
+
+  expect(await capturedMenuLabels('spaceMenu')).toContain('Edit Space…')
 })
 
-test("the space editor's own color picker sets a custom color, and a second color ends the sidebar's gradient", async () => {
-  const original = await space()
-  await dispatch({ type: 'updateSpace', id: original.id, background: '' })
-  await dispatch({ type: 'overlay', mode: { kind: 'space-editor', spaceId: original.id } })
-  const overlay = await pageWithUrl('overlay.html')
-  const first = overlay.locator('.color-row').first()
-  const picker = overlay.locator('.color-picker').first()
-  await first.locator('.custom-sw').click()
+test("a bookmarks file with only a restyled first space gives the new install's space that look, and says so", async () => {
+  await importBookmarksFile(`<DL><p><DT><H3 YARC_SPACE="" YARC_EMOJI="📚" YARC_COLOR="#e8590c">📚 Personal</H3><DL><p></DL><p></DL><p>`)
+
+  expect((await state()).spaces.find((one) => one.name === 'Personal')).toMatchObject({ emoji: '📚', color: '#e8590c' })
+  await expect((await sidebar()).locator('.notices .toast'), 'the change is saved and reported, not “Nothing new”').toHaveText('Restored the look of 1 space')
+})
+
+test("the space editor saves a custom color from its own picker, and a second color that ends the sidebar's gradient until it's removed", async () => {
+  const { id } = await space()
+  await dispatch({ type: 'updateSpace', id, background: '' })
+  let editor = await openSpaceEditor()
+  const colors = editor.getByRole('group', { name: 'Color', exact: true })
+  const picker = colors.locator('.color-picker')
+  await colors.getByRole('button', { name: 'Custom color' }).click()
   await expect(picker).toBeVisible()
-  await picker.locator('.cp-hex').fill('#336699')
-  await expect(first.locator('.hex')).toHaveText('#336699')
-  await picker.locator('.cp-hue').fill('0')
-  await expect(first.locator('.hex')).toHaveText('#993333')
-  await overlay.locator('.space-editor header').click()
+
+  await picker.getByRole('textbox', { name: 'Hex color' }).fill('#336699')
+  await expect(colors.locator('.hex')).toHaveText('#336699')
+  await picker.getByRole('slider', { name: 'Hue' }).fill('0')
+  await expect(colors.locator('.hex')).toHaveText('#993333')
+  await editor.locator('.space-editor header').click()
   await expect(picker).toBeHidden()
-  await expect(first.locator('.custom-sw')).toHaveClass(/\bon\b/)
+  await expect(colors.getByRole('button', { name: 'Custom color' })).toHaveClass(/\bon\b/)
+  await saveSpaceEditor(editor)
 
-  await overlay.locator('.add-color').click()
-  const second = overlay.locator('.color-row').nth(1)
-  await second.locator('.sw[title="#3dbb8a"]').click()
-  await overlay.getByRole('button', { name: 'Save' }).click()
-  await expect.poll(async () => [(await space()).color, (await space()).color2]).toEqual(['#993333', '#3dbb8a'])
-  const ui = await pageWithUrl('index.html')
-  await expect.poll(() => ui.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--space-2'))).toBe('#3dbb8a')
+  await expect.poll(async () => (await saved(id)).color).toBe('#993333')
 
-  await dispatch({ type: 'updateSpace', id: original.id, color: original.color, color2: '', background: original.background ?? '' })
-  await expect.poll(() => ui.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--space-2'))).toBe(original.color)
+  editor = await openSpaceEditor()
+  await editor.getByRole('button', { name: 'Second color', exact: true }).click()
+  await editor.getByRole('button', { name: 'Second color #3dbb8a' }).click()
+  await saveSpaceEditor(editor)
+
+  await expect.poll(async () => (await saved(id)).color2).toBe('#3dbb8a')
+  const ui = await sidebar()
+  await expect.poll(() => cssVariable(ui, '--space-2')).toBe('#3dbb8a')
+
+  editor = await openSpaceEditor()
+  await editor.getByRole('button', { name: 'Remove', exact: true }).click()
+  await saveSpaceEditor(editor)
+
+  await expect.poll(async () => (await saved(id)).color2).toBeUndefined()
+  await expect.poll(() => cssVariable(ui, '--space-2')).toBe('#993333')
 })
 
-test("the space editor previews a color in the sidebar until it's saved, and puts the old one back when cancelled", async () => {
-  const original = await space()
-  const ui = await pageWithUrl('index.html')
-  const sidebarColor = () => ui.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--space'))
-  const savedColor = () => app.evaluate((_electron, id) => (globalThis as any).arcBrowser.state.spaces.find((candidate: { id: string }) => candidate.id === id).color, original.id)
-  const overlay = await pageWithUrl('overlay.html')
-  for (const close of [() => overlay.locator('.actions').getByRole('button', { name: 'Cancel' }).click(), () => overlay.locator('.scrim').click({ position: { x: 5, y: 5 } })]) {
-    await dispatch({ type: 'overlay', mode: { kind: 'space-editor', spaceId: original.id } })
-    const swatch = overlay.locator(`.color-row .sw:not(.custom-sw):not([title="${original.color}"])`).first()
-    const picked = (await swatch.getAttribute('title'))!
-    await swatch.click()
-    await expect.poll(sidebarColor).toBe(picked)
-    expect(await savedColor()).toBe(original.color)
-    await close()
-    await expect.poll(sidebarColor).toBe(original.color)
+test("a color picked in the space editor shows in the sidebar before it is saved, and closing the editor with Cancel or a click beside it puts the old color back", async () => {
+  const { id, color } = await space()
+  await dispatch({ type: 'updateSpace', id, background: '' })
+  const ui = await sidebar()
+  for (const close of [
+    (editor: Page) => editor.locator('.actions').getByRole('button', { name: 'Cancel' }).click(),
+    (editor: Page) => editor.locator('.scrim').click({ position: { x: 5, y: 5 } })
+  ]) {
+    const editor = await openSpaceEditor()
+    await editor.getByRole('button', { name: 'Color #e0607e', exact: true }).click()
+    await expect.poll(() => cssVariable(ui, '--space')).toBe('#e0607e')
+    expect((await saved(id)).color).toBe(color)
+
+    await close(editor)
+
+    await expect(editor.locator('.space-editor')).toBeHidden()
+    await expect.poll(() => cssVariable(ui, '--space')).toBe(color)
+    expect((await saved(id)).color).toBe(color)
   }
-  expect(await savedColor()).toBe(original.color)
 })
 
 test('the welcome imports the ticked browsers, each into a space of its own', async () => {
-  await dispatch({ type: 'open', url: `${base}/before-import`, where: 'tab' })
-  const profile = join(userData, 'fake-chrome', 'Default')
-  mkdirSync(profile, { recursive: true })
-  writeFileSync(join(profile, 'Bookmarks'), JSON.stringify({ roots: { bookmark_bar: { children: [{ type: 'url', name: 'Kept', url: `${base}/bookmarked` }] } } }))
-  const arc = join(userData, 'fake-arc')
+  // A new install's untouched space would be taken over by the first space imported.
+  await openTab('/before-import')
+  const folder = scratchFolder()
+  const chrome = join(folder, 'chrome', 'Default')
+  mkdirSync(chrome, { recursive: true })
+  writeFileSync(join(chrome, 'Bookmarks'), JSON.stringify({ roots: { bookmark_bar: { children: [{ type: 'url', name: 'Kept', url: `${base}/bookmarked` }] } } }))
+  const arc = join(folder, 'arc')
   mkdirSync(arc)
   writeFileSync(join(arc, 'StorableSidebar.json'), readFileSync('docs/fixtures/StorableSidebar.sample.json'))
   const found = [
     { id: 'arc:Default', browser: 'Arc', name: 'Personal', detail: '1 space', ticked: true, source: 'arc', path: arc, profile: 'Default' },
     { id: 'arc:Profile 1', browser: 'Arc', name: 'Work', detail: '1 space', ticked: true, source: 'arc', path: arc, profile: 'Profile 1' },
-    { id: 'chromium:x', browser: 'Chrome', name: '', detail: 'Bookmarks and history', ticked: false, source: 'chromium', path: profile, profile: 'Default' }
+    { id: 'chromium:x', browser: 'Chrome', name: '', detail: 'Bookmarks and history', ticked: false, source: 'chromium', path: chrome, profile: 'Default' }
   ]
+  // Arc is only looked for on macOS and Windows: say what the search found, and that it has ended.
+  await app.evaluate((_electron, choices) => Object.assign((globalThis as any).arcBrowser.imports, { found: choices, scan: Promise.resolve() }), found)
   const before = (await state()).spaces.length
-  await app.evaluate((_electron, found) => Object.assign((globalThis as any).arcBrowser.imports, { found, scan: Promise.resolve() }), found)
   await dispatch({ type: 'overlay', mode: { kind: 'onboarding', screen: 'import' } })
-  const overlay = await pageWithUrl('overlay.html')
-  const start = overlay.locator('.import-card footer .btn.primary')
+  const welcome = await overlay()
+  const start = welcome.locator('.import-card footer .btn.primary')
   await expect(start).toHaveText('Bring 2 Aboard')
-  await overlay.locator('.import-card-list label', { hasText: 'Chrome' }).click()
-  await overlay.locator('.import-card-list label', { hasText: 'Arc · Personal' }).click()
+  await welcome.locator('.import-card-list label', { hasText: 'Chrome' }).click()
+  await welcome.locator('.import-card-list label', { hasText: 'Arc · Personal' }).click()
   await expect(start).toHaveText('Bring 2 Aboard')
+
   await start.click()
-  await expect(overlay.locator('.all-aboard h1')).toHaveText('All aboard.')
+
+  await expect(welcome.locator('.all-aboard h1')).toHaveText('All aboard.')
   const snapshot = await state()
   const added = snapshot.spaces.slice(before)
   expect(added.map((addedSpace) => addedSpace.name)).toEqual(['Work', 'Chrome'])
   expect(new Set(snapshot.spaces.map((existing) => existing.profileId)).size).toBe(snapshot.spaces.length)
   expect(added[1].pinned).toMatchObject([{ kind: 'folder', name: 'Bookmarks', children: [{ url: `${base}/bookmarked`, title: 'Kept' }] }])
-  await dispatch({ type: 'finishOnboarding', tour: false })
-  for (const addedSpace of added) await dispatch({ type: 'deleteSpace', id: addedSpace.id })
 })
 
-test('spaces with their own profile do not share storage', async () => {
-  await dispatch({ type: 'open', url: `${base}/storage`, where: 'tab' })
+test('a new space with a profile of its own becomes the current space, and shares no storage or cookies with the first', async () => {
+  await openTab('/storage')
   const firstPage = await pageWithUrl('/storage')
   await firstPage.evaluate(() => localStorage.setItem('who', 'space-a'))
   const first = await space()
-  const spaces = (await state()).spaces.length
+
   await dispatch({ type: 'createSpace', name: 'Work', emoji: '💼', color: '#3fa7d6', profileId: 'new' })
+
   const snapshot = await state()
-  expect(snapshot.spaces).toHaveLength(spaces + 1)
+  expect(snapshot.spaces).toHaveLength(2)
   expect(snapshot.activeSpaceId).not.toBe(first.id)
   expect((await space()).profileId).not.toBe(first.profileId)
-  const firstSpace = first.id
-  await dispatch({ type: 'open', url: `${base}/storage-b`, where: 'tab' })
+
+  await openTab('/storage-b')
+
   const secondPage = await pageWithUrl('/storage-b')
   expect(await secondPage.evaluate(() => localStorage.getItem('who'))).toBeNull()
-  // Same origin, different profile: cookies are separate too.
-  await secondPage.evaluate(() => (document.cookie = 'k=b'))
+  // Same origin, different profile: cookies are separate too. The cookie store has it once the promise resolves.
+  await secondPage.evaluate(() => (window as any).cookieStore.set('k', 'b'))
   expect(await firstPage.evaluate(() => document.cookie)).not.toContain('k=b')
-  await dispatch({ type: 'switchSpace', id: firstSpace })
-  expect((await state()).activeSpaceId).toBe(firstSpace)
 })
 
-test('a bookmarks file brings back the spaces YARC exported, and another browser’s file lands as one folder, once', async () => {
-  const file = join(userData, 'bookmarks.html')
-  writeFileSync(
-    file,
-    `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+test('bookmarks files YARC exported bring back their spaces: two with the same name as two, and of two named like one already here, one joins it', async () => {
+  await importBookmarksFile(`<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <DL><p>
     <DT><H3 YARC_SPACE="" YARC_EMOJI="📚" YARC_COLOR="#e8590c">📚 Reading</H3>
     <DL><p>
         <DT><A HREF="${base}/long-read">Long read</A>
     </DL><p>
-</DL><p>`
-  )
-  await dispatch({ type: 'import', source: 'bookmarks', path: file })
-  await expect.poll(async () => (await state()).spaces.find((one) => one.name === 'Reading')).toMatchObject({ emoji: '📚', color: '#e8590c', pinned: [{ savedUrl: `${base}/long-read` }] })
+</DL><p>`)
 
-  writeFileSync(file, `<DL><p><DT><H3>Toolbar</H3><DL><p><DT><A HREF="${base}/from-firefox">Firefox</A></DL><p></DL><p>`)
+  expect((await state()).spaces.find((one) => one.name === 'Reading')).toMatchObject({ emoji: '📚', color: '#e8590c', pinned: [{ savedUrl: `${base}/long-read` }] })
+
+  await importBookmarksFile(`<DL><p>${exportedSpace('Twins', '#3fa7d6', 'twin-one')}${exportedSpace('Twins', '#e0607e', 'twin-two')}</DL><p>`)
+
+  expect((await state()).spaces.filter((one) => one.name === 'Twins').map((one) => one.color)).toEqual(['#3fa7d6', '#e0607e'])
+
+  await importBookmarksFile(`<DL><p>${exportedSpace('Personal', '#3fa7d6', 'personal-one')}${exportedSpace('Personal', '#e0607e', 'personal-two')}</DL><p>`)
+
+  expect((await state()).spaces.filter((one) => one.name === 'Personal')).toHaveLength(2)
+})
+
+test('another browser’s bookmarks file lands as one folder, however often it is imported', async () => {
+  const html = `<DL><p><DT><H3>Toolbar</H3><DL><p><DT><A HREF="${base}/from-firefox">Firefox</A></DL><p></DL><p>`
   const pinnedFolders = async () => (await space()).pinned.filter((node) => node.kind === 'folder' && node.name === 'Bookmarks from bookmarks')
-  await dispatch({ type: 'import', source: 'bookmarks', path: file })
-  await dispatch({ type: 'import', source: 'bookmarks', path: file })
-  await expect.poll(async () => (await pinnedFolders()).length).toBe(1)
+
+  await importBookmarksFile(html)
+  await importBookmarksFile(html)
+
+  expect(await pinnedFolders()).toHaveLength(1)
   expect(JSON.stringify(await pinnedFolders())).toContain(`${base}/from-firefox`)
 })
 
 test('Export Everything writes bookmarks with open tabs, history, extensions and a note into one folder', async () => {
-  await dispatch({ type: 'open', url: `${base}/leaving`, where: 'tab' })
-  await pageWithUrl('/leaving')
-  const folder = join(userData, 'leaving-export')
-  await app.evaluate(({ dialog }, path) => {
-    const globals = globalThis as any
-    globals.realShowSaveDialog = dialog.showSaveDialog
-    dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path })) as typeof dialog.showSaveDialog
-  }, folder)
-  try {
-    await dispatch({ type: 'exportEverything' })
-    await expect.poll(() => existsSync(join(folder, 'Read me.txt'))).toBe(true)
-    expect(readFileSync(join(folder, 'Bookmarks.html'), 'utf8')).toMatch(new RegExp(`YARC_TODAY="">Open tabs</H3>[\\s\\S]*${base}/leaving`))
-    expect(readFileSync(join(folder, 'History.csv'), 'utf8')).toContain(`"${base}/leaving"`)
-    expect(readFileSync(join(folder, 'Extensions.html'), 'utf8')).toContain('<TITLE>Extensions</TITLE>')
-  } finally {
-    await app.evaluate(({ dialog }) => {
-      dialog.showSaveDialog = (globalThis as any).realShowSaveDialog
-    })
-    await dispatch({ type: 'close', id: (await space()).activeItemId! })
-  }
+  await openTab('/leaving')
+  const folder = join(scratchFolder(), 'leaving-export')
+  await answerSaveDialogWith(folder)
+
+  await dispatch({ type: 'exportEverything' })
+
+  expect(readFileSync(join(folder, 'Read me.txt'), 'utf8')).toContain('Everything YARC keeps')
+  expect(readFileSync(join(folder, 'Bookmarks.html'), 'utf8')).toMatch(new RegExp(`YARC_TODAY="">Open tabs</H3>[\\s\\S]*${base}/leaving`))
+  expect(readFileSync(join(folder, 'History.csv'), 'utf8')).toContain(`"${base}/leaving"`)
+  expect(readFileSync(join(folder, 'Extensions.html'), 'utf8')).toContain('<TITLE>Extensions</TITLE>')
 })
 
-test('two exported spaces with the same name come back as two spaces', async () => {
-  const file = join(userData, 'two-spaces.html')
-  const exported = (color: string, url: string) =>
-    `<DT><H3 YARC_SPACE="" YARC_COLOR="${color}">Twins</H3><DL><p><DT><A HREF="${base}/${url}">${url}</A></DL><p>`
-  writeFileSync(file, `<DL><p>${exported('#3fa7d6', 'twin-one')}${exported('#e0607e', 'twin-two')}</DL><p>`)
-  await dispatch({ type: 'import', source: 'bookmarks', path: file })
-  await expect.poll(async () => (await state()).spaces.filter((one) => one.name === 'Twins').map((one) => one.color)).toEqual(['#3fa7d6', '#e0607e'])
+type Shade = 'white' | 'dark'
+// From each fill's oklch lightness: dark text from 0.58 up, white below. Settings' hover darkens its fill 12%.
+const READABLE_ON: { color: string; light: Record<'page' | 'settings' | 'settingsHover', Shade>; dark: Record<'page' | 'settings' | 'settingsHover', Shade> }[] = [
+  { color: '#eeeeee', light: { page: 'dark', settings: 'dark', settingsHover: 'dark' }, dark: { page: 'dark', settings: 'dark', settingsHover: 'dark' } },
+  { color: '#dcdddc', light: { page: 'dark', settings: 'dark', settingsHover: 'dark' }, dark: { page: 'dark', settings: 'dark', settingsHover: 'dark' } },
+  { color: '#a0a0a0', light: { page: 'dark', settings: 'dark', settingsHover: 'white' }, dark: { page: 'dark', settings: 'white', settingsHover: 'white' } },
+  { color: '#787778', light: { page: 'white', settings: 'white', settingsHover: 'white' }, dark: { page: 'dark', settings: 'white', settingsHover: 'white' } },
+  { color: '#1f2f80', light: { page: 'white', settings: 'white', settingsHover: 'white' }, dark: { page: 'white', settings: 'white', settingsHover: 'white' } }
+]
 
-  const personalBefore = (await state()).spaces.filter((one) => one.name === 'Personal').length
-  writeFileSync(file, `<DL><p>${exported('#3fa7d6', 'personal-one').replace('Twins', 'Personal')}${exported('#e0607e', 'personal-two').replace('Twins', 'Personal')}</DL><p>`)
-  await dispatch({ type: 'import', source: 'bookmarks', path: file })
-  await expect.poll(async () => (await state()).spaces.filter((one) => one.name === 'Personal').length, 'one merges into the existing space, the other is its own').toBe(personalBefore + 1)
-})
+const shadeOf = (color: string) => {
+  const [first, second, third] = color.match(/[\d.]+/g)!.map(Number)
+  const lightness = color.startsWith('oklch') ? first : (first + second + third) / 765
+  return lightness > 0.95 ? 'white' : lightness < 0.3 ? 'dark' : `grey ${color}`
+}
 
-test('a filled button keeps readable text on a pale space color, in light and dark, at rest and on hover, and in Settings', async () => {
-  const original = await space()
-  const ui = await pageWithUrl('index.html')
-  await dispatch({ type: 'overlay', mode: { kind: 'settings' } })
-  const overlay = await pageWithUrl('overlay.html')
-  await expect(overlay.locator('.panel.sheet.settings')).toBeVisible()
-  const placeButton = (page: typeof ui, holder: string) =>
-    page.evaluate((selector) => {
-      document.getElementById('test-button')?.remove()
-      const button = document.querySelector(selector)!.appendChild(document.createElement('button'))
-      button.id = 'test-button'
-      button.className = 'btn primary'
-      button.textContent = 'Continue'
-    }, holder)
-  const lightOrDark = (color: string) => {
-    const [first, second, third] = color.match(/[\d.]+/g)!.map(Number)
-    const lightness = color.startsWith('oklch') ? first : (first + second + third) / 765
-    return lightness > 0.95 ? 'white' : lightness < 0.3 ? 'dark' : `grey ${color}`
-  }
-  const textOn = async (page: typeof ui, hovered: boolean) => {
-    const button = page.locator('#test-button')
+async function paintSpace(color: string, appearance: 'light' | 'dark', ...pages: Page[]): Promise<void> {
+  await dispatch({ type: 'updateSpace', id: (await space()).id, color, appearance, background: '' })
+  for (const page of pages)
+    await expect
+      .poll(() => page.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue('--space'), document.documentElement.dataset.appearance]))
+      .toEqual([color, appearance])
+}
+
+async function filledButtonIn(page: Page, holder: string) {
+  await page.evaluate((selector) => {
+    document.getElementById('test-button')?.remove()
+    const button = document.querySelector(selector)!.appendChild(document.createElement('button'))
+    button.id = 'test-button'
+    button.className = 'btn primary'
+    button.textContent = 'Continue'
+  }, holder)
+  const button = page.locator('#test-button')
+  return async (hovered: boolean) => {
     if (hovered) await button.hover()
     else await page.mouse.move(0, 0)
-    return lightOrDark(await button.evaluate((element) => getComputedStyle(element).color))
+    return shadeOf(await button.evaluate((element) => getComputedStyle(element).color))
   }
-  const checkedSwitchKnob = async () =>
-    lightOrDark(
-      await overlay.evaluate(() => {
+}
+
+async function openSettings(appearance: 'light' | 'dark'): Promise<Page> {
+  await dispatch({ type: 'overlay', mode: { kind: 'settings' } })
+  const settings = await overlay()
+  // Panels follow the system's appearance, not the space's.
+  await settings.emulateMedia({ colorScheme: appearance })
+  await expect(settings.locator('.panel.sheet.settings')).toBeVisible()
+  return settings
+}
+
+for (const appearance of ['light', 'dark'] as const)
+  test(`filled buttons in the sidebar and in Settings, and switches that are on, stay readable on any space color, also on hover, in ${appearance} appearance`, async () => {
+    const ui = await sidebar()
+    const settings = await openSettings(appearance)
+    for (const { color, ...expected } of READABLE_ON) {
+      await paintSpace(color, appearance, ui, settings)
+
+      const textInSidebar = await filledButtonIn(ui, 'body')
+      const textInSettings = await filledButtonIn(settings, '.panel.sheet.settings')
+
+      expect(await textInSidebar(false), `${color}, in the sidebar`).toBe(expected[appearance].page)
+      expect(await textInSettings(false), color).toBe(expected[appearance].settings)
+      expect(await textInSettings(true), `${color}, hovered`).toBe(expected[appearance].settingsHover)
+
+      const knob = await settings.evaluate(() => {
         const toggle = document.querySelector('.panel.sheet.settings')!.appendChild(document.createElement('input'))
         toggle.type = 'checkbox'
         toggle.className = 'switch'
         toggle.checked = true
-        const knob = getComputedStyle(toggle, '::before').backgroundColor
-        toggle.remove()
-        return knob
+        return getComputedStyle(toggle, '::before').backgroundColor
       })
-    )
-  // From each fill's oklch lightness: dark text from 0.58 up, white below. Settings' hover darkens its fill 12%.
-  const cases = [
-    { color: '#eeeeee', light: { page: 'dark', settings: 'dark', settingsHover: 'dark' }, dark: { page: 'dark', settings: 'dark', settingsHover: 'dark' } },
-    { color: '#dcdddc', light: { page: 'dark', settings: 'dark', settingsHover: 'dark' }, dark: { page: 'dark', settings: 'dark', settingsHover: 'dark' } },
-    { color: '#a0a0a0', light: { page: 'dark', settings: 'dark', settingsHover: 'white' }, dark: { page: 'dark', settings: 'white', settingsHover: 'white' } },
-    { color: '#787778', light: { page: 'white', settings: 'white', settingsHover: 'white' }, dark: { page: 'dark', settings: 'white', settingsHover: 'white' } },
-    { color: '#1f2f80', light: { page: 'white', settings: 'white', settingsHover: 'white' }, dark: { page: 'white', settings: 'white', settingsHover: 'white' } }
-  ] as const
-  try {
-    for (const appearance of ['light', 'dark'] as const) {
-      // Panels follow the system's appearance, not the space's.
-      await overlay.emulateMedia({ colorScheme: appearance })
-      for (const { color, ...expected } of cases) {
-        await dispatch({ type: 'updateSpace', id: original.id, color, appearance, background: '' })
-        for (const page of [ui, overlay])
-          await expect
-            .poll(() => page.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue('--space'), document.documentElement.dataset.appearance]))
-            .toEqual([color, appearance])
-        await placeButton(ui, 'body')
-        await placeButton(overlay, '.panel.sheet.settings')
-        const label = `${color} in ${appearance} appearance`
-        expect(await textOn(ui, false), label).toBe(expected[appearance].page)
-        expect(await textOn(overlay, false), `${label}, in Settings`).toBe(expected[appearance].settings)
-        expect(await textOn(overlay, true), `${label}, in Settings, hovered`).toBe(expected[appearance].settingsHover)
-        expect(await checkedSwitchKnob(), `${label}, a switch that is on`).toBe(expected[appearance].page)
-      }
-    }
-  } finally {
-    await overlay.emulateMedia({ colorScheme: null })
-    await dispatch({ type: 'overlay', mode: { kind: 'none' } })
-    await dispatch({ type: 'updateSpace', id: original.id, color: original.color, appearance: original.appearance ?? '', background: original.background ?? '' })
-  }
-})
 
-// Last: it shows and hides the window, and a window shown and hidden again gets no animation frames, which Playwright's click waits for.
-test('a space on the Sea draws it behind the sidebar, and its waves move only while the window with the start surface is in front', async () => {
-  const ui = await pageWithUrl('index.html')
-  const current = await space()
-  const tabsBefore = current.today.map((tab) => tab.id)
-  const window = (call: 'showAndFocus' | 'hide') =>
-    app.evaluate((_electron, call) => {
-      const win = (globalThis as any).arcBrowser.window.win
-      if (call === 'hide') return win.hide()
-      win.show()
-      win.focus()
-    }, call)
-  try {
-    await dispatch({ type: 'updateSpace', id: current.id, background: 'sea' })
-    await expect(ui.locator('body')).toHaveClass(/\bsea-space\b/)
-    for (const id of tabsBefore) await dispatch({ type: 'close', id })
-    await expect(ui.locator('.start-surface')).toBeVisible()
-    await window('showAndFocus')
-    await expect(ui.locator('.sea[data-moving]')).toHaveCount(1)
-    await window('hide')
-    await expect(ui.locator('.sea[data-moving]')).toHaveCount(0)
-    await dispatch({ type: 'updateSpace', id: current.id, background: '' })
-    await expect(ui.locator('body')).not.toHaveClass(/\bsea-space\b/)
-    await expect(ui.locator('.start-surface .sea')).toHaveCount(1)
-  } finally {
-    await window('hide')
-    await dispatch({ type: 'updateSpace', id: current.id, background: current.background ?? '' })
-  }
+      expect(shadeOf(knob), `${color}, a switch`).toBe(expected[appearance].page)
+    }
+  })
+
+test("a space's Sea background is drawn behind the sidebar until it's turned off, then the start surface shows the sea; its waves move while the window is in front, and stop once it is hidden", async () => {
+  const ui = await sidebar()
+  const { id } = await space()
+  await expect(ui.locator('.start-surface')).toBeVisible()
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.focus())
+  await dispatch({ type: 'updateSpace', id, background: 'sea' })
+  await expect(ui.locator('body')).toHaveClass(/\bsea-space\b/)
+  await expect(ui.locator('.sea[data-moving]')).toHaveCount(1)
+
+  await dispatch({ type: 'updateSpace', id, background: '' })
+
+  await expect(ui.locator('body')).not.toHaveClass(/\bsea-space\b/)
+  await expect(ui.locator('.start-surface .sea')).toHaveCount(1)
+  await expect(ui.locator('.sea[data-moving]')).toHaveCount(1)
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.hide())
+  await expect(ui.locator('.sea[data-moving]')).toHaveCount(0)
 })

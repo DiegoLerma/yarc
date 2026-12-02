@@ -9,7 +9,7 @@ const root = new URL('../../', import.meta.url)
 const config = readFileSync(new URL('electron-builder.yml', root), 'utf8')
 const hooks = [...config.matchAll(/^\s*(\w+):\s*(\.\/scripts\/[\w.-]+\.m?js)\s*$/gm)].map(([, key, path]) => ({ key, path }))
 
-test('electron-builder.yml names the afterPack and macOS sign hooks', () => {
+test('packaging runs an after-pack script and, on a Mac, a signing script', () => {
   assert.deepEqual(
     hooks.map((h) => h.key),
     ['afterPack', 'sign']

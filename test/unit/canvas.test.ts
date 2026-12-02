@@ -293,9 +293,10 @@ describe('deleting a canvas', () => {
       canvas.writeScene(noItems)
       canvas.trash()
     }
-    const longAgo = new Date(Date.now() - 31 * DAY)
+    const now = Date.now()
+    const longAgo = new Date(now - 31 * DAY)
     utimesSync(join(profileCanvases, '.trash', 'deleted-long-ago'), longAgo, longAgo)
-    emptyOldTrash(profileCanvases)
+    emptyOldTrash(profileCanvases, now)
     assert.deepEqual(readdirSync(join(profileCanvases, '.trash')), ['deleted-today'])
   })
 })

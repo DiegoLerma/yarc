@@ -22,6 +22,7 @@ export const IPC = {
   action: 'arc:action',
   getState: 'arc:get-state',
   getOverlay: 'arc:get-overlay',
+  getToast: 'arc:get-toast',
   search: 'arc:search',
   suggest: 'arc:suggest',
   history: 'arc:history',
@@ -130,6 +131,8 @@ export interface ArcApi {
   platform: NodeJS.Platform
   getState(): Promise<AppState>
   getOverlay(): Promise<OverlayMode>
+  /** A toast sent before this screen listened, while it would still show. */
+  getToast(): Promise<string | undefined>
   onState(cb: (s: AppState) => void): () => void
   onOverlay(cb: (m: OverlayMode) => void): () => void
   onToast(cb: (text: string) => void): () => void

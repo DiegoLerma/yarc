@@ -3,9 +3,9 @@ import { test } from 'node:test'
 import { BINDINGS, commandForInput, type KeyInput } from '../../src/shared/keymap.ts'
 import { findItem, isAwayFromSaved, profileOfItem, spaceItems } from '../../src/shared/tree.ts'
 import type { PersistedState } from '../../src/shared/types.ts'
-import { resolveInput, toUrl, withoutTracking } from '../../src/shared/url.ts'
+import { addressAfterNavigation, resolveInput, toUrl, withoutTracking } from '../../src/shared/url.ts'
 
-test('toUrl recognises URLs, hosts and localhost', () => {
+test('a typed URL, host name or localhost is read as an address', () => {
   assert.equal(toUrl('github.com'), 'https://github.com')
   assert.equal(toUrl('news.ycombinator.com/item?id=1'), 'https://news.ycombinator.com/item?id=1')
   assert.equal(toUrl('localhost:5173'), 'http://localhost:5173')
@@ -16,12 +16,12 @@ test('toUrl recognises URLs, hosts and localhost', () => {
   assert.equal(toUrl('arc'), undefined)
 })
 
-test('resolveInput falls back to the search engine', () => {
+test('typed words that are not an address are searched with the chosen search engine', () => {
   assert.equal(resolveInput('cats and dogs', 'google'), 'https://www.google.com/search?q=cats%20and%20dogs')
   assert.equal(resolveInput('cats', 'duckduckgo'), 'https://duckduckgo.com/?q=cats')
 })
 
-test('withoutTracking drops tracking parameters and keeps the rest as written', () => {
+test('a link loses its tracking parameters and keeps the rest as written', () => {
   assert.equal(withoutTracking('https://example.com/a?id=42&utm_source=news&utm_medium=email&fbclid=IwAR3x#top'), 'https://example.com/a?id=42#top')
   assert.equal(withoutTracking('https://example.com/?utm_campaign=x'), 'https://example.com/')
   assert.equal(withoutTracking('https://example.com/s?q=a%20b,c&gclid=1&flag'), 'https://example.com/s?q=a%20b,c&flag')
@@ -113,7 +113,7 @@ function sample(): PersistedState {
   }
 }
 
-test('findItem locates favorites, nested pinned tabs and Today tabs', () => {
+test('a tab is found whether it is a favorite, a pinned tab in a folder or a Today tab', () => {
   const s = sample()
   assert.equal(findItem(s, 'f1')?.loc.kind, 'favorite')
   const pinned = findItem(s, 't2')
@@ -130,15 +130,22 @@ test('items resolve to the profile of their space', () => {
   assert.equal(profileOfItem(s, 't3'), 'p2')
 })
 
-test('spaceItems orders favorites, pinned, then Today', () => {
+test('a space lists its favorites first, then its pinned tabs, then Today', () => {
   const s = sample()
   assert.deepEqual(spaceItems(s, s.spaces[0]).map((i) => i.id), ['f1', 't2', 't1'])
   assert.deepEqual(spaceItems(s, s.spaces[1]).map((i) => i.id), ['t3'])
 })
 
-test('isAwayFromSaved ignores hashes and trailing slashes', () => {
+test('a pinned tab has not left its saved page when only a hash or a trailing slash differs', () => {
   const item = { id: 'x', url: '', title: '', lastActive: 0, savedUrl: 'https://x.example/app' }
   assert.equal(isAwayFromSaved(item, 'https://x.example/app/#inbox'), false)
   assert.equal(isAwayFromSaved(item, 'https://x.example/app/settings'), true)
   assert.equal(isAwayFromSaved({ ...item, savedUrl: undefined }, 'https://y.example'), false)
+})
+
+test('a tab showing a page’s source keeps its view-source address as it navigates', () => {
+  assert.equal(addressAfterNavigation('view-source:https://example.com/', 'https://example.com/'), 'view-source:https://example.com/')
+  assert.equal(addressAfterNavigation('view-source:https://example.com/', 'https://example.com/other'), 'view-source:https://example.com/other')
+  assert.equal(addressAfterNavigation('https://example.com/', 'https://example.com/other'), 'https://example.com/other')
+  assert.equal(addressAfterNavigation('https://example.com/', 'view-source:https://example.com/'), 'view-source:https://example.com/')
 })

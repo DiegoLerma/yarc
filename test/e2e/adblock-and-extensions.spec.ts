@@ -1,31 +1,60 @@
-import { expect, test, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, base, dispatch, extensionDir, hits, overlayKind, pageWithUrl, space, state, useApp, userData } from './app'
+import {
+  app,
+  base,
+  captureNextMenu,
+  capturedMenuLabels,
+  chooseFromCapturedMenu,
+  dispatch,
+  extensionDir,
+  hits,
+  inActiveTab,
+  openTab,
+  overlay,
+  overlayKind,
+  sidebar,
+  space,
+  state,
+  restart,
+  useApp,
+  userData
+} from './app'
 
 useApp()
 
 const adblockReady = () => app.evaluate(() => !!(globalThis as any).arcBrowser.adblock.engine)
+const ADS = ['https://securepubads.g.doubleclick.net/tag/js/gpt.js', 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js']
 
-test('built-in ad blocking blocks ad requests and can be turned off per site', async () => {
-  await expect.poll(adblockReady).toBe(true)
-  await dispatch({ type: 'open', url: `${base}/ads`, where: 'tab' })
-  await expect.poll(async () => (await state()).live[(await space()).activeItemId!]?.loading).toBe(false)
-  const id = (await space()).activeItemId!
-  // Injected from the main process: a Playwright-attached page doesn't survive the reload below in packaged builds.
-  await app.evaluate(
-    (_electron, src) => (globalThis as any).arcBrowser.activeTab().wc.executeJavaScript(src),
-    `for (const src of ['https://securepubads.g.doubleclick.net/tag/js/gpt.js', 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js']) {
-      const script = document.createElement('script'); script.src = src; document.head.appendChild(script)
-    }`
+/** The page in front asks for two ad scripts; this returns once both requests have ended, blocked or not. */
+const pageLoadsAds = () =>
+  inActiveTab(
+    `Promise.all(${JSON.stringify(ADS)}.map((src) => new Promise((ended) => {
+      const script = document.createElement('script'); script.src = src; script.onload = script.onerror = ended; document.head.append(script)
+    })))`
   )
-  await expect.poll(async () => (await state()).live[id]?.blocked ?? 0).toBeGreaterThanOrEqual(2)
-  expect((await state()).live[id].shielded).toBe(true)
+
+test('ad requests on a page are blocked, and blocking can be turned off for one site and back on', async () => {
+  await expect.poll(adblockReady).toBe(true)
+  const id = await openTab('/ads')
+
+  await pageLoadsAds()
+  expect((await state()).live[id]).toMatchObject({ blocked: 2, shielded: true })
+  await inActiveTab('window.beforeReload = true')
+
   await dispatch({ type: 'adblockToggleSite' })
+
   expect((await state()).settings.adblockAllowlist).toContain('127.0.0.1')
   await expect.poll(async () => (await state()).live[id]?.shielded).toBe(false)
+  await expect.poll(() => inActiveTab('window.beforeReload ?? false'), { message: 'the page reloaded' }).toBe(false)
+  await pageLoadsAds()
+  expect((await state()).live[id].blocked).toBe(0)
+
   await dispatch({ type: 'adblockToggleSite' })
+
   expect((await state()).settings.adblockAllowlist).not.toContain('127.0.0.1')
+  await expect.poll(async () => (await state()).live[id]?.shielded).toBe(true)
 })
 
 // Shaped like Ghostery's: helpers declared at top level, keeping state on the function, wrapping Function.prototype.toString.
@@ -38,114 +67,156 @@ function wrapToString() {
 wrapToString()
 window.scriptlets = (window.scriptlets ?? 0) + 1`
 
-test('ad block scriptlets run before the page’s own scripts, each in its own scope, and one that throws is caught', async () => {
+/** Opens a page that never finishes loading, for which ad blocking has twelve copies of SCRIPTLET and then one that throws, as if its lists had them. */
+async function openPageWithScriptlets(): Promise<void> {
   await expect.poll(adblockReady).toBe(true)
   await app.evaluate((_electron, scriptlet) => {
     const engine = (globalThis as any).arcBrowser.adblock.engine
     const original = engine.getCosmeticsFilters
-    engine.restoreForTest = () => (engine.getCosmeticsFilters = original)
     engine.getCosmeticsFilters = function (request: { url: string; getInjectionRules: boolean }) {
       const result = original.call(this, request)
       if (!request.url.includes('/still-loading') || !request.getInjectionRules) return result
       return { ...result, scripts: [...Array(12).fill(scriptlet), 'throw new Error("scriptlet")'] }
     }
   }, SCRIPTLET)
-  try {
-    await dispatch({ type: 'open', url: `${base}/still-loading`, where: 'tab' })
-    const ran = () =>
-      app.evaluate(async () => {
-        const wc = (globalThis as any).arcBrowser.activeTab().wc
-        return { loading: wc.isLoading(), count: await wc.mainFrame.executeJavaScript('window.scriptlets ?? 0'), seenByPage: await wc.mainFrame.executeJavaScript('window.seenByPage') }
-      })
-    await expect.poll(async () => (await ran()).count).toBe(12)
-    expect(await ran()).toMatchObject({ loading: true, seenByPage: 12 })
-    expect(await app.evaluate(() => (globalThis as any).arcBrowser.activeTab().wc.mainFrame.executeJavaScript('Function.prototype.toString.call(alert)'))).toContain('[native code]')
-    const log = readFileSync(join(userData, 'logs', 'main.log'), 'utf8')
-    expect(log).not.toContain('Script failed to execute')
-    expect(log).not.toContain('MaxListenersExceededWarning')
-  } finally {
-    await app.evaluate(() => (globalThis as any).arcBrowser.adblock.engine.restoreForTest())
-    await dispatch({ type: 'close', id: (await space()).activeItemId! })
-  }
+  await dispatch({ type: 'open', url: `${base}/still-loading`, where: 'tab' })
+  await expect.poll(() => inActiveTab('typeof window.seenByPage'), { message: 'the page’s own script ran' }).toBe('number')
+}
+
+test('ad block scriptlets run before the page’s own scripts, each in its own scope, and one that throws is caught', async () => {
+  await openPageWithScriptlets()
+
+  expect(await inActiveTab('window.seenByPage')).toBe(12)
+  expect(await inActiveTab('window.scriptlets')).toBe(12)
+  expect(await inActiveTab('Function.prototype.toString.call(alert)')).toContain('[native code]')
+  const log = readFileSync(join(userData, 'logs', 'main.log'), 'utf8')
+  expect(log).not.toContain('Script failed to execute')
+  expect(log).not.toContain('MaxListenersExceededWarning')
 })
 
-const removeExtension = (id: string) =>
-  app.evaluate((_electron, id) => {
-    const browser = (globalThis as any).arcBrowser
-    browser.profiles.get(browser.store.activeSpace.profileId).session.extensions.removeExtension(id)
-  }, id)
+/** The id of the profile of the space in front, started, so an extension loaded now gets YARC's APIs. */
+async function profileInFront(): Promise<string> {
+  const { profileId } = await space()
+  await app.evaluate((_electron, id) => void (globalThis as any).arcBrowser.profiles.get(id), profileId)
+  return profileId
+}
+
+/** Loads an extension made of `files` into the profile in front and gives its id once YARC lists it. */
+async function installExtension(files: Record<string, unknown>): Promise<string> {
+  const profileId = await profileInFront()
+  const id: string = await app.evaluate(
+    async (_electron, [profile, dir]) => (await (globalThis as any).arcBrowser.profiles.get(profile).session.extensions.loadExtension(dir)).id,
+    [profileId, extensionDir(files)]
+  )
+  await expect.poll(async () => (await state()).extensions[profileId]?.map((extension) => extension.id)).toContain(id)
+  return id
+}
+
+/** Loads an extension made of `files` and gives the first line its service worker logs that starts with `prefix`. */
+async function installAndHear(files: Record<string, unknown>, prefix: string): Promise<string> {
+  const profileId = await profileInFront()
+  return app.evaluate(
+    async (_electron, { profile, dir, wanted }) => {
+      const profileSession = (globalThis as any).arcBrowser.profiles.get(profile).session
+      const heard = new Promise<string>((resolve) =>
+        profileSession.serviceWorkers.on('console-message', (_event: unknown, details: { message: string }) => details.message.startsWith(wanted) && resolve(details.message))
+      )
+      await profileSession.extensions.loadExtension(dir)
+      return heard
+    },
+    { profile: profileId, dir: extensionDir(files), wanted: prefix }
+  )
+}
+
+const popupExtension = (name: string, popup = 'popup') => ({ 'manifest.json': { manifest_version: 3, name, version: '1.0', action: { default_popup: 'popup.html' } }, 'popup.html': popup })
+const pin = async (extensionId: string) => dispatch({ type: 'extensionPin', profileId: (await space()).profileId, extensionId, pinned: true })
+const actionButton = (page: Page, extensionId: string) => page.locator(`button[is="browser-action"][id="${extensionId}"]`)
+async function pinsInFront(): Promise<string[]> {
+  const { profileId } = await space()
+  return (await state()).profiles.find((profile) => profile.id === profileId)?.pinnedExtensions ?? []
+}
+const puzzleButton = (page: Page) => page.getByRole('button', { name: 'Extensions', exact: true })
 
 // electron-chrome-extensions only fills `chrome`; extensions written against `browser.*` (1Password
 // reads browser.windows when its background starts) need the same APIs there.
 test('extensions get the chrome.* APIs on browser.* too', async () => {
-  const dir = extensionDir({
-    'manifest.json': { manifest_version: 3, name: 'browser namespace', version: '1.0', background: { service_worker: 'bg.js', type: 'module' } },
-    'bg.js': 'console.log(`browser.windows: ${typeof browser.windows}, browser.tabs.query: ${typeof browser.tabs.query}`)'
-  })
-  const logged = await app.evaluate(async (_electron, extDir) => {
-    const browser = (globalThis as any).arcBrowser
-    const ses = browser.profiles.get(browser.store.activeSpace.profileId).session
-    const message = new Promise<string>((resolve) =>
-      ses.serviceWorkers.on('console-message', (_event: unknown, details: { message: string }) => details.message.startsWith('browser.') && resolve(details.message))
-    )
-    const ext = await ses.extensions.loadExtension(extDir)
-    const result = await message
-    ses.extensions.removeExtension(ext.id)
-    return result
-  }, dir)
+  const logged = await installAndHear(
+    {
+      'manifest.json': { manifest_version: 3, name: 'browser namespace', version: '1.0', background: { service_worker: 'bg.js', type: 'module' } },
+      'bg.js': 'console.log(`browser.windows: ${typeof browser.windows}, browser.tabs.query: ${typeof browser.tabs.query}`)'
+    },
+    'browser.'
+  )
+
   expect(logged).toBe('browser.windows: object, browser.tabs.query: function')
 })
 
 // Electron has no declarativeNetRequest: YARC's own one makes MV3 blockers (uBlock Origin Lite) block.
-test('an extension’s declarativeNetRequest rules block requests, from its manifest and from its code, and redirect once granted the site', async () => {
+test('an extension’s request rules block and redirect what a page loads', async () => {
   const blockScript = (id: number, urlFilter: string) => ({ id, action: { type: 'block' }, condition: { urlFilter, resourceTypes: ['script'] } })
   // Redirects need the site's permission, which this extension only asks for at runtime.
   const redirectScript = { id: 2, action: { type: 'redirect', redirect: { url: `${base}/dnr-redirected.js` } }, condition: { urlFilter: '/dnr-redirect.js', resourceTypes: ['script'] } }
-  const dir = extensionDir({
-    'manifest.json': {
-      manifest_version: 3,
-      name: 'dnr blocker',
-      version: '1.0',
-      permissions: ['declarativeNetRequest'],
-      optional_host_permissions: ['<all_urls>'],
-      background: { service_worker: 'bg.js' },
-      declarative_net_request: { rule_resources: [{ id: 'on', enabled: true, path: 'on.json' }, { id: 'off', enabled: false, path: 'off.json' }] }
+  const ready = await installAndHear(
+    {
+      'manifest.json': {
+        manifest_version: 3,
+        name: 'dnr blocker',
+        version: '1.0',
+        permissions: ['declarativeNetRequest'],
+        optional_host_permissions: ['<all_urls>'],
+        background: { service_worker: 'bg.js' },
+        declarative_net_request: { rule_resources: [{ id: 'on', enabled: true, path: 'on.json' }, { id: 'off', enabled: false, path: 'off.json' }] }
+      },
+      'on.json': [blockScript(1, '/dnr-static.js')],
+      'off.json': [blockScript(1, '/dnr-kept.js')],
+      'bg.js': `chrome.permissions.request({ origins: ['<all_urls>'] })
+        .then(() => chrome.declarativeNetRequest.updateDynamicRules({ addRules: ${JSON.stringify([blockScript(1, '||127.0.0.1^*/dnr-dynamic.js'), redirectScript])} }))
+        .then(() => chrome.declarativeNetRequest.getEnabledRulesets())
+        .then((ids) => console.log('dnr ready: ' + ids.join(',')))`
     },
-    'on.json': [blockScript(1, '/dnr-static.js')],
-    'off.json': [blockScript(1, '/dnr-kept.js')],
-    'bg.js': `chrome.permissions.request({ origins: ['<all_urls>'] })
-      .then(() => chrome.declarativeNetRequest.updateDynamicRules({ addRules: ${JSON.stringify([blockScript(1, '||127.0.0.1^*/dnr-dynamic.js'), redirectScript])} }))
-      .then(() => chrome.declarativeNetRequest.getEnabledRulesets())
-      .then((ids) => console.log('dnr ready: ' + ids.join(',')))`
-  })
-  const extId = await app.evaluate(async (_electron, extDir) => {
-    const browser = (globalThis as any).arcBrowser
-    const ses = browser.profiles.get(browser.store.activeSpace.profileId).session
-    const ready = new Promise<string>((resolve) =>
-      ses.serviceWorkers.on('console-message', (_event: unknown, details: { message: string }) => details.message.startsWith('dnr ready') && resolve(details.message))
-    )
-    const ext = await ses.extensions.loadExtension(extDir)
-    if ((await ready) !== 'dnr ready: on') throw new Error('unexpected rulesets')
-    return ext.id
-  }, dir)
+    'dnr ready'
+  )
+  expect(ready, 'only the rule set the manifest turns on').toBe('dnr ready: on')
+
+  await openTab('/dnr-page')
+
   const scripts = ['/dnr-static.js', '/dnr-dynamic.js', '/dnr-redirect.js', '/dnr-redirected.js', '/dnr-kept.js']
-  await dispatch({ type: 'open', url: `${base}/dnr-page`, where: 'tab' })
-  const tabId = (await space()).activeItemId!
-  try {
-    // The redirect is an extra hop, so its script can come after the last one in the page.
-    await expect.poll(() => hits.includes('/dnr-kept.js') && hits.includes('/dnr-redirected.js'), { timeout: 15_000 }).toBe(true)
-    expect(scripts.filter((script) => hits.includes(script))).toEqual(['/dnr-redirected.js', '/dnr-kept.js'])
-  } finally {
-    await dispatch({ type: 'close', id: tabId })
-    await removeExtension(extId)
-  }
+  expect(scripts.filter((script) => hits.includes(script))).toEqual(['/dnr-redirected.js', '/dnr-kept.js'])
 })
 
-const loadExtension = (dir: string): Promise<string> =>
-  app.evaluate(async (_electron, extDir) => {
-    const browser = (globalThis as any).arcBrowser
-    return (await browser.profiles.get(browser.store.activeSpace.profileId).session.extensions.loadExtension(extDir)).id
-  }, dir)
+test('a profile from before pins starts with every extension it has pinned', async () => {
+  const installed = 'abcdefghijklmnopabcdefghijklmnop'
+  const profileId = await profileInFront()
+  const profileFolder = await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.profiles.dir(id) as string, profileId)
+  mkdirSync(join(profileFolder, 'Extensions', installed, '1.0'), { recursive: true })
+  await app.evaluate((_electron, id) => {
+    const store = (globalThis as any).arcBrowser.store
+    delete store.profile(id).pinnedExtensions
+    store.flush()
+  }, profileId)
+
+  await restart()
+  await profileInFront()
+
+  expect((await state()).profiles.find((profile) => profile.id === profileId)?.pinnedExtensions).toEqual([installed])
+})
+
+test('an extension pinned from the puzzle button’s list shows in the address field until it is unpinned, and the puzzle button stays', async () => {
+  const pinned = await installExtension(popupExtension('pinned'))
+  const unpinned = await installExtension(popupExtension('unpinned'))
+  const ui = await sidebar()
+  await puzzleButton(ui).click()
+  const row = (await overlay()).locator(`.extension-row[data-id="${pinned}"]`)
+
+  await row.getByRole('button', { name: 'Pin', exact: true }).click()
+  await expect(actionButton(ui, pinned)).toBeVisible()
+  await expect(actionButton(ui, unpinned)).toHaveCount(0)
+  await expect(puzzleButton(ui)).toBeVisible()
+
+  await row.getByRole('button', { name: 'Unpin' }).click()
+  await expect(actionButton(ui, pinned)).toHaveCount(0)
+  await expect(puzzleButton(ui)).toBeVisible()
+})
 
 const badgeInMain = (extensionId: string): Promise<string | undefined> =>
   app.evaluate((_electron, id) => {
@@ -155,301 +226,234 @@ const badgeInMain = (extensionId: string): Promise<string | undefined> =>
 
 /** What the sidebar knows about an extension's button, for a failure message: main held the badge on the 1 in 15 Ubuntu runs where the button drew none. */
 const sidebarReport = (ui: Page, extensionId: string) =>
-  ui.evaluate(async (id) => {
-    const button = document.querySelector(`button[is="browser-action"][id="${id}"]`)
-    const paints = await Promise.race([new Promise((resolve) => requestAnimationFrame(() => resolve(true))), new Promise((resolve) => setTimeout(() => resolve(false), 1000))])
+  ui.evaluate((id) => {
     const cached = (globalThis as any).browserAction.getAction(id)
-    return JSON.stringify({ button: button?.outerHTML ?? null, cachedText: cached ? (cached.text ?? null) : 'no action', paints, visibility: document.visibilityState })
+    const button = document.querySelector(`button[is="browser-action"][id="${id}"]`)
+    return JSON.stringify({ button: button?.outerHTML ?? null, cachedText: cached ? (cached.text ?? null) : 'no action', visibility: document.visibilityState })
   }, extensionId)
 
-test('only pinned extensions show in the address field, after the puzzle button opens the rest', async () => {
-  const action = { default_popup: 'popup.html' }
-  const first = await loadExtension(extensionDir({ 'manifest.json': { manifest_version: 3, name: 'pinned', version: '1.0', action }, 'popup.html': 'popup' }))
-  const second = await loadExtension(
-    extensionDir({
-      'manifest.json': { manifest_version: 3, name: 'badged', version: '1.0', action, background: { service_worker: 'bg.js' } },
-      'bg.js': "chrome.action.setBadgeText({ text: '7' })",
-      'popup.html': 'popup'
+test('a pinned extension’s button shows its badge', async () => {
+  const id = await installExtension({
+    'manifest.json': { manifest_version: 3, name: 'badged', version: '1.0', action: { default_popup: 'popup.html' }, background: { service_worker: 'bg.js' } },
+    'bg.js': "chrome.action.setBadgeText({ text: '7' })",
+    'popup.html': 'popup'
+  })
+  await expect.poll(() => badgeInMain(id), { message: 'the extension set its badge' }).toBe('7')
+
+  await pin(id)
+
+  const ui = await sidebar()
+  await expect(actionButton(ui, id).locator('.badge'))
+    .toHaveText('7')
+    .catch(async (error: Error) => {
+      throw new Error(`${error.message}\n${await sidebarReport(ui, id)}`)
     })
-  )
-  const { profileId } = await space()
-  const ui = app.windows().find((page) => page.url().endsWith('index.html'))!
-  const button = (id: string) => ui.locator(`button[is="browser-action"][id="${id}"]`)
-  const pin = (extensionId: string, pinned: boolean) => dispatch({ type: 'extensionPin', profileId, extensionId, pinned })
-  try {
-    await pin(first, true)
-    await expect(button(first)).toBeVisible()
-    await expect(button(second)).toHaveCount(0)
-    await expect(ui.locator('.extensions-button')).toBeVisible()
-    await pin(first, false)
-    await expect(button(first)).toHaveCount(0)
-    await expect(ui.locator('.extensions-button')).toBeVisible()
-    await expect.poll(() => badgeInMain(second), { timeout: 15_000 }).toBe('7')
-    await pin(second, true)
-    await expect(button(second).locator('.badge'))
-      .toHaveText('7')
-      .catch(async (error: Error) => {
-        throw new Error(`${error.message}\n${await sidebarReport(ui, second)}`)
-      })
-    await removeExtension(second)
-    await expect(button(second)).toHaveCount(0)
-  } finally {
-    await pin(first, false)
-    await pin(second, false)
-    await removeExtension(first)
-    await removeExtension(second)
-  }
 })
 
-/** Clicking opens an extension popup; it must lie within the main window's width. */
-async function expectPopupInsideWindow(click: () => Promise<void>): Promise<void> {
-  await app.evaluate(() => {
-    const browser = (globalThis as any).arcBrowser
-    browser.extensions.byProfile.get(browser.store.activeSpace.profileId).library.once('browser-action-popup-created', (popup: unknown) => ((globalThis as any).popup = popup))
+test('the puzzle button of a profile without extensions offers to get some', async () => {
+  await puzzleButton(await sidebar()).click()
+
+  await expect.poll(overlayKind).toBe('extensions')
+  await expect((await overlay()).getByRole('button', { name: 'Get extensions' })).toBeVisible()
+})
+
+test('a pinned extension shows in a space whose profile started after the sidebar', async () => {
+  await sidebar()
+  await dispatch({ type: 'createSpace', name: 'Late', emoji: '🐢', color: '#3fa7d6', profileId: 'new' })
+  await openTab('/late-profile')
+  const id = await installExtension(popupExtension('late profile'))
+
+  await pin(id)
+
+  await expect(actionButton(await sidebar(), id)).toBeVisible()
+})
+
+test('an incognito window has no puzzle button', async () => {
+  const main = await sidebar()
+  await expect(puzzleButton(main)).toBeVisible()
+
+  await app.evaluate((_electron, url) => void (globalThis as any).arcBrowser.openIncognito(url), `${base}/incognito-page`)
+
+  const sidebars = () => app.windows().filter((page) => page.url().endsWith('index.html'))
+  await expect.poll(() => sidebars().length).toBe(2)
+  const incognito = sidebars().find((page) => page !== main)!
+  await expect(incognito.locator('.urlbar')).toBeVisible()
+  await expect(puzzleButton(incognito)).toHaveCount(0)
+})
+
+/** Closes the popup kept before, and keeps the next extension popup that opens in main, for `placedPopup`. */
+const keepNextPopup = () =>
+  app.evaluate(() => {
+    const globals = globalThis as any
+    globals.popup?.destroy()
+    globals.popup = undefined
+    const browser = globals.arcBrowser
+    browser.extensions.byProfile.get(browser.store.activeSpace.profileId).library.once('browser-action-popup-created', (popup: unknown) => (globals.popup = popup))
   })
-  await click()
-  await expect.poll(() => app.evaluate(() => !!(globalThis as any).popup)).toBe(true)
-  const inside = await app.evaluate(() => {
+
+type Bounds = { x: number; y: number; width: number; height: number }
+
+/** Where the popup `keepNextPopup` kept is, and the window and the button it opened from, in screen coordinates. */
+async function placedPopup(fromOverlay: boolean): Promise<{ popup: Bounds; window: Bounds; button: Bounds }> {
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).popup), { message: 'the popup opened' }).toBe(true)
+  return app.evaluate((_electron, inOverlay) => {
     const globals = globalThis as any
     const popup = globals.popup
-    globals.popup = undefined
-    // A hidden window doesn't render under test, so the popup never reports a size: size and place it as the library then would.
+    // Under Playwright Electron never emits preferred-size-changed, which the popup waits for: size and place it as the library then would.
     popup.setSize({ width: 300, height: 200 })
     popup.updatePosition()
-    const popupBounds = popup.browserWindow.getBounds()
-    const windowBounds = globals.arcBrowser.window.win.getBounds()
-    popup.destroy()
-    return popupBounds.x >= windowBounds.x && popupBounds.x + popupBounds.width <= windowBounds.x + windowBounds.width
-  })
-  expect(inside).toBe(true)
+    const window = globals.arcBrowser.window
+    const view = inOverlay ? window.overlay.getBounds() : { x: 0, y: 0 }
+    const content = window.win.getContentBounds()
+    const anchor = popup.anchorRect
+    return { popup: popup.browserWindow.getBounds(), window: window.win.getBounds(), button: { ...anchor, x: content.x + view.x + anchor.x, y: content.y + view.y + anchor.y } }
+  }, fromOverlay)
 }
 
-const popupExtensionDir = (name: string) =>
-  extensionDir({ 'manifest.json': { manifest_version: 3, name, version: '1.0', action: { default_popup: 'popup.html' } }, 'popup.html': 'popup' })
+const insideWindow = ({ popup, window }: { popup: Bounds; window: Bounds }) => popup.x >= window.x && popup.x + popup.width <= window.x + window.width
 
-test('a profile with no extensions offers Get extensions, and one pinned once its extensions start still shows', async () => {
-  const before = await space()
-  await dispatch({ type: 'createSpace', name: 'Late', emoji: '🐢', color: '#3fa7d6', profileId: 'new' })
-  const late = await space()
-  const ui = app.windows().find((page) => page.url().endsWith('index.html'))!
-  const overlay = await pageWithUrl('overlay.html')
-  await ui.locator('.extensions-button').click()
+/** Hides the sidebar on `side` and slides it out, as the pointer at the window's edge does. */
+async function revealHiddenSidebar(side: 'left' | 'right'): Promise<Page> {
+  // The revealed sidebar slides away once the real pointer, which a test can't move, is elsewhere: keep it out.
+  await app.evaluate(() => ((globalThis as any).arcBrowser.watchSidebarReveal = () => {}))
+  await dispatch({ type: 'settings', patch: { sidebarVisible: false, sidebarRight: side === 'right' } })
+  await dispatch({ type: 'sidebarReveal', show: true })
+  return overlay()
+}
+
+test('an extension opened from the puzzle button’s list opens inside the window, with the sidebar on the left, on the right, and hidden on the right', async () => {
+  const id = await installExtension(popupExtension('popover open'))
+  await openTab('/popover-open')
+  const ui = await sidebar()
+  const width = await ui.evaluate(() => window.innerWidth)
+  const openFromList = async (list: Page) => {
+    await keepNextPopup()
+    await list.locator(`.extension-row[data-id="${id}"] button[is="browser-action"]`).click()
+    expect(insideWindow(await placedPopup(false))).toBe(true)
+  }
+
+  for (const side of ['left', 'right'] as const) {
+    await dispatch({ type: 'settings', patch: { sidebarRight: side === 'right' } })
+    await expect.poll(async () => (await puzzleButton(ui).boundingBox())!.x > width / 2).toBe(side === 'right')
+    await puzzleButton(ui).click()
+    await expect.poll(overlayKind).toBe('extensions')
+    await openFromList(await overlay())
+    await expect.poll(overlayKind, 'the list closed').toBe('none')
+  }
+
+  const revealed = await revealHiddenSidebar('right')
+  await puzzleButton(revealed).click()
   await expect.poll(overlayKind).toBe('extensions')
-  await expect(overlay.locator('.extension-row', { hasText: 'Get extensions' })).toBeVisible()
-  await dispatch({ type: 'overlay', mode: { kind: 'none' } })
-  await dispatch({ type: 'open', url: `${base}/late-profile`, where: 'tab' })
-  const extId = await loadExtension(popupExtensionDir('late profile'))
-  try {
-    await dispatch({ type: 'extensionPin', profileId: late.profileId, extensionId: extId, pinned: true })
-    await expect(ui.locator(`button[is="browser-action"][id="${extId}"]`)).toBeVisible()
-  } finally {
-    await removeExtension(extId)
-    await dispatch({ type: 'switchSpace', id: before.id })
-    await dispatch({ type: 'deleteSpace', id: late.id })
-  }
+  const card = (await revealed.locator('.extensions-popover').boundingBox())!
+  expect(card.x, 'the list opens beside the hidden sidebar').toBeGreaterThan((await revealed.evaluate(() => window.innerWidth)) / 2)
+  await openFromList(revealed)
 })
 
-test('an incognito window shows no puzzle button: it has no extensions to get', async () => {
-  const sidebars = () => app.windows().filter((page) => page.url().endsWith('index.html'))
-  const before = sidebars()
-  await expect(before[0].locator('.extensions-button')).toBeVisible()
-  await app.evaluate((_electron, url) => ((globalThis as any).incognitoBrowser = (globalThis as any).arcBrowser.openIncognito(url)), `${base}/incognito-page`)
-  try {
-    await expect.poll(() => sidebars().length).toBe(before.length + 1)
-    const incognito = sidebars().find((page) => !before.includes(page))!
-    await expect(incognito.locator('.urlbar')).toBeVisible()
-    await expect(incognito.locator('.extensions-button')).toHaveCount(0)
-  } finally {
-    await app.evaluate(() => (globalThis as any).incognitoBrowser.window.win.close())
-    await expect.poll(() => sidebars().length).toBe(before.length)
-  }
-})
-
-test('the extensions popover pins and unpins', async () => {
-  const extId = await loadExtension(popupExtensionDir('popover pin'))
-  const { profileId } = await space()
-  const ui = app.windows().find((page) => page.url().endsWith('index.html'))!
-  const overlay = await pageWithUrl('overlay.html')
-  const pins = async () => (await state()).profiles.find((profile) => profile.id === profileId)!.pinnedExtensions ?? []
-  const inBar = ui.locator(`button[is="browser-action"][id="${extId}"]`)
-  try {
-    await ui.locator('.extensions-button').click()
-    await expect.poll(overlayKind).toBe('extensions')
-    const pin = overlay.locator(`.extension-row[data-id="${extId}"] .pin`)
-    await pin.click()
-    await expect.poll(pins).toContain(extId)
-    await expect(inBar).toBeVisible()
-    await pin.click()
-    await expect.poll(pins).not.toContain(extId)
-    await expect(inBar).toHaveCount(0)
-  } finally {
-    await dispatch({ type: 'overlay', mode: { kind: 'none' } })
-    await removeExtension(extId)
-  }
-})
-
-test('an extension opened from the popover opens inside the window, whichever side the sidebar is on', async () => {
-  const extId = await loadExtension(popupExtensionDir('popover open'))
-  await dispatch({ type: 'open', url: `${base}/popover-open`, where: 'tab' })
-  const tabId = (await space()).activeItemId!
-  const ui = app.windows().find((page) => page.url().endsWith('index.html'))!
-  const overlay = await pageWithUrl('overlay.html')
-  try {
-    for (const sidebarRight of [false, true]) {
-      await dispatch({ type: 'settings', patch: { sidebarRight } })
-      const puzzle = ui.locator('.extensions-button')
-      const width = await ui.evaluate(() => window.innerWidth)
-      await expect.poll(async () => (await puzzle.boundingBox())!.x > width / 2).toBe(sidebarRight)
-      await puzzle.click()
-      await expect.poll(overlayKind).toBe('extensions')
-      await expectPopupInsideWindow(() => overlay.locator(`.extension-row[data-id="${extId}"] button[is="browser-action"]`).click())
-      expect(await overlayKind()).toBe('none')
-    }
-    await dispatch({ type: 'settings', patch: { sidebarVisible: false, sidebarRight: true } })
-    await dispatch({ type: 'sidebarReveal', show: true })
-    await overlay.locator('.extensions-button').click()
-    await expect.poll(overlayKind).toBe('extensions')
-    const card = (await overlay.locator('.extensions-popover').boundingBox())!
-    expect(card.x).toBeGreaterThan((await overlay.evaluate(() => window.innerWidth)) / 2)
-    await expectPopupInsideWindow(() => overlay.locator(`.extension-row[data-id="${extId}"] button[is="browser-action"]`).click())
-  } finally {
-    await dispatch({ type: 'settings', patch: { sidebarVisible: true, sidebarRight: false } })
-    await dispatch({ type: 'close', id: tabId })
-    await removeExtension(extId)
-  }
-})
-
-test("an extension's right-click menu can unpin it", async () => {
-  const extId = await loadExtension(popupExtensionDir('menu unpin'))
-  const { profileId } = await space()
-  const ui = app.windows().find((page) => page.url().endsWith('index.html'))!
-  const pins = async () => (await state()).profiles.find((profile) => profile.id === profileId)!.pinnedExtensions ?? []
-  await dispatch({ type: 'extensionPin', profileId, extensionId: extId, pinned: true })
-  await app.evaluate(({ Menu }) => {
-    const globals = globalThis as any
-    globals.realPopup = Menu.prototype.popup
-    Menu.prototype.popup = function (this: Electron.Menu) {
-      globals.shownMenu = this
-    }
-  })
-  try {
-    await ui.locator(`button[is="browser-action"][id="${extId}"]`).click({ button: 'right' })
-    await expect.poll(() => app.evaluate(() => (globalThis as any).shownMenu?.items.some((item: Electron.MenuItem) => item.label === 'Unpin') ?? false)).toBe(true)
-    await app.evaluate(() => (globalThis as any).shownMenu.items.find((item: Electron.MenuItem) => item.label === 'Unpin').click())
-    await expect.poll(pins).not.toContain(extId)
-  } finally {
-    await app.evaluate(({ Menu }) => {
-      const globals = globalThis as any
-      Menu.prototype.popup = globals.realPopup
-      globals.shownMenu = undefined
-    })
-    await dispatch({ type: 'extensionPin', profileId, extensionId: extId, pinned: false })
-    await removeExtension(extId)
-  }
-})
-
-test("an extension's right-click menu opens in the window it was clicked in", async () => {
-  const extId = await loadExtension(popupExtensionDir('menu window'))
-  const { profileId } = await space()
-  await dispatch({ type: 'extensionPin', profileId, extensionId: extId, pinned: true })
-  await dispatch({ type: 'command', id: 'newWindow' })
-  await expect.poll(() => app.windows().filter((page) => page.url().endsWith('index.html')).length).toBe(2)
-  const openedId: number = await app.evaluate(() => (globalThis as any).arcBrowser.cur.main.win.id)
-  const clickedId = await app.evaluate(({ Menu }, opened) => {
-    const globals = globalThis as any
-    const browser = globals.arcBrowser
-    const other = browser.wins.find((window: any) => window.main.win.id !== opened).main
-    void other.ui.executeJavaScript(`document.title = 'clicked'`)
-    globals.realPopup = Menu.prototype.popup
+/** The next native menu YARC pops up is not shown; where it would have been is kept, for `poppedMenuPlace`. */
+const keepNextMenuPlace = () =>
+  app.evaluate(({ Menu }) => {
+    ;(globalThis as any).menuPlace = undefined
+    const popup = Menu.prototype.popup
     Menu.prototype.popup = function (options?: Electron.PopupOptions) {
-      globals.menuWindowId = options?.window?.id
+      ;(globalThis as any).menuPlace = { x: options?.x, y: options?.y, windowId: options?.window?.id }
+      Menu.prototype.popup = popup
     }
-    return other.win.id
-  }, openedId)
-  try {
-    const sidebars = () => app.windows().filter((page) => page.url().endsWith('index.html'))
-    const titled = async () => (await Promise.all(sidebars().map(async (page) => ((await page.title()) === 'clicked' ? page : undefined)))).find(Boolean)
-    await expect.poll(async () => !!(await titled())).toBe(true)
-    const page = (await titled())!
-    await page.locator(`button[is="browser-action"][id="${extId}"]`).click({ button: 'right' })
-    await expect.poll(() => app.evaluate(() => (globalThis as any).menuWindowId)).toBe(clickedId)
-  } finally {
-    await app.evaluate(({ BrowserWindow, Menu }, opened) => {
-      const globals = globalThis as any
-      Menu.prototype.popup = globals.realPopup
-      globals.menuWindowId = undefined
-      BrowserWindow.fromId(opened)?.close()
-    }, openedId)
-    await expect.poll(() => app.windows().filter((page) => page.url().endsWith('index.html')).length).toBe(1)
-    await dispatch({ type: 'extensionPin', profileId, extensionId: extId, pinned: false })
-    await removeExtension(extId)
-  }
-})
-
-test("an extension's right-click menu opens under its button, from the sidebar shown or hidden, on either side", async () => {
-  const extId = await loadExtension(popupExtensionDir('menu place'))
-  const { profileId } = await space()
-  await dispatch({ type: 'extensionPin', profileId, extensionId: extId, pinned: true })
-  const ui = app.windows().find((page) => page.url().endsWith('index.html'))!
-  const overlay = await pageWithUrl('overlay.html')
-  const menuUnderButton = async (page: Page) => {
-    await app.evaluate(({ Menu }) => {
-      const globals = globalThis as any
-      globals.realPopup = Menu.prototype.popup
-      Menu.prototype.popup = function (options?: Electron.PopupOptions) {
-        globals.menuAt = { x: options?.x, y: options?.y }
-        Menu.prototype.popup = globals.realPopup
-      }
-    })
-    const button = page.locator(`button[is="browser-action"][id="${extId}"]`)
-    await button.evaluate((node) => Promise.all(node.closest('.sidebar')!.getAnimations().map((animation) => animation.finished)))
-    await button.click({ button: 'right' })
-    const box = (await button.boundingBox())!
-    await expect.poll(() => app.evaluate(() => !!(globalThis as any).menuAt)).toBe(true)
-    const menuAt: { x: number; y: number } = await app.evaluate(() => {
-      const globals = globalThis as any
-      const at = globals.menuAt
-      globals.menuAt = undefined
-      return at
-    })
-    const view = page === overlay ? await app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.getBounds()) : { x: 0, y: 0 }
-    expect(menuAt.x).toBeGreaterThanOrEqual(Math.floor(view.x + box.x))
-    expect(menuAt.x).toBeLessThanOrEqual(view.x + box.x + box.width)
-    expect(Math.abs(menuAt.y - (view.y + box.y + box.height))).toBeLessThanOrEqual(8)
-  }
-  // The hidden sidebar slides away once the real pointer leaves it; keep it out while its button is clicked.
-  await app.evaluate(() => {
-    const browser = (globalThis as any).arcBrowser
-    browser.realWatchSidebarReveal = browser.watchSidebarReveal
-    browser.watchSidebarReveal = () => {}
   })
-  try {
-    for (const sidebarRight of [false, true]) {
-      await dispatch({ type: 'settings', patch: { sidebarVisible: true, sidebarRight } })
-      await expect(ui.locator(`button[is="browser-action"][id="${extId}"]`)).toHaveAttribute('alignment', sidebarRight ? 'bottom left' : 'bottom right')
-      await menuUnderButton(ui)
-      await dispatch({ type: 'settings', patch: { sidebarVisible: false } })
-      await dispatch({ type: 'sidebarReveal', show: true })
-      await expect(overlay.locator(`button[is="browser-action"][id="${extId}"]`)).toHaveAttribute('alignment', sidebarRight ? 'bottom left' : 'bottom right')
-      await menuUnderButton(overlay)
-    }
-  } finally {
-    await app.evaluate(({ Menu }) => {
-      const globals = globalThis as any
-      const browser = globals.arcBrowser
-      browser.watchSidebarReveal = browser.realWatchSidebarReveal
-      if (globals.realPopup) Menu.prototype.popup = globals.realPopup
-    })
-    await dispatch({ type: 'settings', patch: { sidebarVisible: true, sidebarRight: false } })
-    await dispatch({ type: 'extensionPin', profileId, extensionId: extId, pinned: false })
-    await removeExtension(extId)
+
+async function poppedMenuPlace(): Promise<{ x: number; y: number; windowId: number }> {
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).menuPlace), { message: 'the menu popped up' }).toBe(true)
+  return app.evaluate(() => (globalThis as any).menuPlace)
+}
+
+test('an extension’s right-click menu opens in the window it was clicked in, and can unpin it', async () => {
+  const id = await installExtension(popupExtension('menu window'))
+  await pin(id)
+  const first = await sidebar()
+  await expect(actionButton(first, id)).toBeVisible()
+  const currentWindowId = () => app.evaluate(() => (globalThis as any).arcBrowser.window.win.id as number)
+  const firstWindowId = await currentWindowId()
+  await dispatch({ type: 'command', id: 'newWindow' })
+  await expect.poll(currentWindowId, 'the new window is the current one').not.toBe(firstWindowId)
+  await keepNextMenuPlace()
+
+  await actionButton(first, id).click({ button: 'right' })
+  expect((await poppedMenuPlace()).windowId).toBe(firstWindowId)
+
+  await captureNextMenu('extensionMenu')
+  await actionButton(first, id).click({ button: 'right' })
+  expect(await capturedMenuLabels('extensionMenu')).toContain('Unpin')
+  await chooseFromCapturedMenu('extensionMenu', 'Unpin')
+  expect(await pinsInFront()).not.toContain(id)
+})
+
+/** The pinned extension's button in the sidebar on `side`, shown or hidden and slid out. */
+async function pinnedButtonIn(extensionId: string, side: 'left' | 'right', shown: boolean): Promise<Locator> {
+  if (shown) await dispatch({ type: 'settings', patch: { sidebarRight: side === 'right' } })
+  const page = shown ? await sidebar() : await revealHiddenSidebar(side)
+  const button = actionButton(page, extensionId)
+  await expect(button).toHaveAttribute('alignment', side === 'right' ? 'bottom left' : 'bottom right')
+  return button
+}
+
+test('an extension’s right-click menu and popup open under its button, from the sidebar shown or hidden on either side', async () => {
+  await openTab('/popup-anchor')
+  const id = await installExtension(popupExtension('placed'))
+  await pin(id)
+  const layouts = [
+    { side: 'left', shown: true },
+    { side: 'right', shown: true },
+    { side: 'right', shown: false },
+    { side: 'left', shown: false }
+  ] as const
+
+  for (const { side, shown } of layouts) {
+    const button = await pinnedButtonIn(id, side, shown)
+    await button.evaluate((node) => Promise.all(node.closest('.sidebar')!.getAnimations().map((animation) => animation.finished)))
+    await keepNextMenuPlace()
+
+    await button.click({ button: 'right' })
+    const menu = await poppedMenuPlace()
+    const box = (await button.boundingBox())!
+    const view = shown ? { x: 0, y: 0 } : await app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.getBounds())
+    expect(menu.x, `menu, sidebar ${shown ? 'shown' : 'hidden'} on the ${side}`).toBeGreaterThanOrEqual(Math.floor(view.x + box.x))
+    expect(menu.x).toBeLessThanOrEqual(view.x + box.x + box.width)
+    expect(Math.abs(menu.y - (view.y + box.y + box.height))).toBeLessThanOrEqual(8)
+
+    await keepNextPopup()
+    await button.click()
+    const placed = await placedPopup(!shown)
+    const buttonCenter = placed.button.x + placed.button.width / 2
+    expect(placed.popup.x, `popup, sidebar ${shown ? 'shown' : 'hidden'} on the ${side}`).toBeLessThanOrEqual(buttonCenter)
+    expect(placed.popup.x + placed.popup.width).toBeGreaterThanOrEqual(buttonCenter)
+    expect(Math.abs(placed.popup.y - (placed.button.y + placed.button.height))).toBeLessThan(40)
   }
 })
 
-async function clickAndWaitForPopup(extId: string): Promise<{ open: boolean; finishedLoading: boolean; created: number }> {
-  const ui = app.windows().find((page) => page.url().endsWith('index.html'))!
+/** A pinned extension whose popup page is `popup`, on an open page, with main counting the clicks on its button that it has handled. */
+async function pinnedExtensionCountingClicks(popup: string): Promise<string> {
+  const id = await installExtension(popupExtension('clicked', popup))
+  await pin(id)
+  await openTab('/popup-clicks')
+  await app.evaluate(() => {
+    const globals = globalThis as any
+    const library = globals.arcBrowser.extensions.byProfile.get(globals.arcBrowser.store.activeSpace.profileId).library
+    globals.browserActions = library.api.browserAction
+    globals.clicksHandled = 0
+    globals.popupsCreated = 0
+    library.on('browser-action-popup-created', () => globals.popupsCreated++)
+    const activateClick = globals.browserActions.activateClick
+    globals.browserActions.activateClick = function (details: unknown) {
+      activateClick.call(this, details)
+      globals.clicksHandled++
+    }
+  })
+  return id
+}
+
+/** Clicks the extension's button and, once main has handled the click, says whether its popup is open and how many popups opened so far. */
+async function clickAndSeePopup(extensionId: string): Promise<{ open: boolean; finishedLoading: boolean; created: number }> {
   const handled = await app.evaluate(() => (globalThis as any).clicksHandled)
-  await ui.locator(`button[is="browser-action"][id="${extId}"]`).click()
+  await actionButton(await sidebar(), extensionId).click()
   await expect.poll(() => app.evaluate(() => (globalThis as any).clicksHandled)).toBe(handled + 1)
   return app.evaluate(() => {
     const globals = globalThis as any
@@ -458,150 +462,39 @@ async function clickAndWaitForPopup(extId: string): Promise<{ open: boolean; fin
   })
 }
 
-async function withClickCounting(extId: string, run: () => Promise<void>): Promise<void> {
-  const { profileId } = await space()
-  await dispatch({ type: 'extensionPin', profileId, extensionId: extId, pinned: true })
-  await dispatch({ type: 'open', url: `${base}/popup-clicks`, where: 'tab' })
-  const tabId = (await space()).activeItemId!
-  await app.evaluate(() => {
-    const globals = globalThis as any
-    const library = globals.arcBrowser.extensions.byProfile.get(globals.arcBrowser.store.activeSpace.profileId).library
-    globals.browserActions = library.api.browserAction
-    globals.clicksHandled = 0
-    globals.popupsCreated = 0
-    globals.countPopups = () => globals.popupsCreated++
-    library.on('browser-action-popup-created', globals.countPopups)
-    globals.realActivateClick = globals.browserActions.activateClick
-    globals.browserActions.activateClick = function (details: unknown) {
-      globals.realActivateClick.call(this, details)
-      globals.clicksHandled++
-    }
-  })
-  try {
-    await run()
-  } finally {
-    await app.evaluate(() => {
-      const globals = globalThis as any
-      const library = globals.arcBrowser.extensions.byProfile.get(globals.arcBrowser.store.activeSpace.profileId).library
-      library.off('browser-action-popup-created', globals.countPopups)
-      globals.browserActions.activateClick = globals.realActivateClick
-      globals.browserActions.popup?.destroy()
-      globals.browserActions.popup = undefined
-    })
-    await dispatch({ type: 'extensionPin', profileId, extensionId: extId, pinned: false })
-    await dispatch({ type: 'close', id: tabId })
-    await removeExtension(extId)
-  }
-}
+const popupStillLoading = () => `<img src="${base}/never-loads">`
 
-test('a popup still loading stays open on a second click, closes on the next one, and a click after that opens it again', async () => {
-  const extId = await loadExtension(
-    extensionDir({
-      'manifest.json': { manifest_version: 3, name: 'slow popup', version: '1.0', action: { default_popup: 'popup.html' } },
-      'popup.html': `<img src="${base}/never-loads">`
-    })
-  )
-  await withClickCounting(extId, async () => {
-    expect(await clickAndWaitForPopup(extId)).toEqual({ open: true, finishedLoading: false, created: 1 })
-    expect(await clickAndWaitForPopup(extId)).toEqual({ open: true, finishedLoading: false, created: 1 })
-    expect((await clickAndWaitForPopup(extId)).open).toBe(false)
-    expect(await clickAndWaitForPopup(extId)).toEqual({ open: true, finishedLoading: false, created: 2 })
-  })
+test('an extension popup still loading stays open on a second click, closes on the third, and opens again on the fourth', async () => {
+  const id = await pinnedExtensionCountingClicks(popupStillLoading())
+
+  expect(await clickAndSeePopup(id)).toEqual({ open: true, finishedLoading: false, created: 1 })
+  expect(await clickAndSeePopup(id)).toEqual({ open: true, finishedLoading: false, created: 1 })
+  expect((await clickAndSeePopup(id)).open).toBe(false)
+  expect(await clickAndSeePopup(id)).toEqual({ open: true, finishedLoading: false, created: 2 })
 })
 
-test('a popup that has loaded closes on the next click', async () => {
-  const extId = await loadExtension(popupExtensionDir('loaded popup'))
-  await withClickCounting(extId, async () => {
-    expect((await clickAndWaitForPopup(extId)).open).toBe(true)
-    await expect.poll(() => app.evaluate(() => !!(globalThis as any).browserActions.popup?.finishedLoading)).toBe(true)
-    expect((await clickAndWaitForPopup(extId)).open).toBe(false)
-  })
+test('an extension popup that has loaded closes on the next click', async () => {
+  const id = await pinnedExtensionCountingClicks('popup')
+  expect((await clickAndSeePopup(id)).open).toBe(true)
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).browserActions.popup?.finishedLoading)).toBe(true)
+
+  expect((await clickAndSeePopup(id)).open).toBe(false)
 })
 
-test('an extension popup opens next to its button, from the sidebar shown or hidden, on either side', async () => {
-  const dir = extensionDir({
-    'manifest.json': { manifest_version: 3, name: 'popup side', version: '1.0', action: { default_popup: 'popup.html' } },
-    'popup.html': 'popup'
-  })
-  const extId = await loadExtension(dir)
-  const { profileId } = await space()
-  await dispatch({ type: 'extensionPin', profileId, extensionId: extId, pinned: true })
-  await dispatch({ type: 'open', url: `${base}/popup-anchor`, where: 'tab' })
-  const tabId = (await space()).activeItemId!
-  const ui = app.windows().find((page) => page.url().endsWith('index.html'))!
-  const overlay = await pageWithUrl('overlay.html')
-  const popupNextToButton = async (page: Page) => {
-    await app.evaluate(() => {
-      const browser = (globalThis as any).arcBrowser
-      browser.extensions.byProfile.get(browser.store.activeSpace.profileId).library.once('browser-action-popup-created', (popup: unknown) => ((globalThis as any).popup = popup))
-    })
-    await page.locator(`button[is="browser-action"][id="${extId}"]`).click()
-    await expect.poll(() => app.evaluate(() => !!(globalThis as any).popup)).toBe(true)
-    const { popupBounds, button } = await app.evaluate((_electron, fromOverlay) => {
-      const globals = globalThis as any
-      const popup = globals.popup
-      globals.popup = undefined
-      // Under Playwright Electron never emits preferred-size-changed, which the popup waits for: size and place it as the library then would.
-      popup.setSize({ width: 300, height: 200 })
-      popup.updatePosition()
-      const window = globals.arcBrowser.window
-      const view = fromOverlay ? window.overlay.getBounds() : { x: 0, y: 0 }
-      const content = window.win.getContentBounds()
-      const anchor = popup.anchorRect
-      const placed = { popupBounds: popup.browserWindow.getBounds(), button: { ...anchor, x: content.x + view.x + anchor.x, y: content.y + view.y + anchor.y } }
-      popup.destroy()
-      return placed
-    }, page === overlay)
-    const buttonCenter = button.x + button.width / 2
-    expect(popupBounds.x).toBeLessThanOrEqual(buttonCenter)
-    expect(popupBounds.x + popupBounds.width).toBeGreaterThanOrEqual(buttonCenter)
-    expect(Math.abs(popupBounds.y - (button.y + button.height))).toBeLessThan(40)
-  }
-  // The hidden sidebar slides away once the real pointer leaves it; keep it out while its button is clicked.
-  await app.evaluate(() => {
-    const browser = (globalThis as any).arcBrowser
-    browser.realWatchSidebarReveal = browser.watchSidebarReveal
-    browser.watchSidebarReveal = () => {}
-  })
-  try {
-    for (const sidebarRight of [false, true]) {
-      await dispatch({ type: 'settings', patch: { sidebarVisible: true, sidebarRight } })
-      await expect(ui.locator(`button[is="browser-action"][id="${extId}"]`)).toHaveAttribute('alignment', sidebarRight ? 'bottom left' : 'bottom right')
-      await popupNextToButton(ui)
-      await dispatch({ type: 'settings', patch: { sidebarVisible: false } })
-      await dispatch({ type: 'sidebarReveal', show: true })
-      await expect(overlay.locator(`button[is="browser-action"][id="${extId}"]`)).toHaveAttribute('alignment', sidebarRight ? 'bottom left' : 'bottom right')
-      await popupNextToButton(overlay)
-    }
-  } finally {
-    await app.evaluate(() => {
-      const browser = (globalThis as any).arcBrowser
-      browser.watchSidebarReveal = browser.realWatchSidebarReveal
-    })
-    await dispatch({ type: 'settings', patch: { sidebarVisible: true, sidebarRight: false } })
-    await dispatch({ type: 'extensionPin', profileId, extensionId: extId, pinned: false })
-    await dispatch({ type: 'close', id: tabId })
-    await removeExtension(extId)
-  }
-})
-
-// electron-chrome-extensions wrote to a host's closed stdin with no error listener: an uncaught EPIPE crashed the app (#122).
 test('Remove in Settings uninstalls an extension once the question is confirmed, and drops its pin', async () => {
-  const dir = extensionDir({ 'manifest.json': { manifest_version: 3, name: 'removable', version: '1.0' } })
-  const extId = await loadExtension(dir)
-  const { profileId } = await space()
-  const pins = async () => (await state()).profiles.find((profile) => profile.id === profileId)!.pinnedExtensions ?? []
-  await dispatch({ type: 'extensionPin', profileId, extensionId: extId, pinned: true })
+  const id = await installExtension({ 'manifest.json': { manifest_version: 3, name: 'removable', version: '1.0', action: {} } })
+  await pin(id)
+  const ui = await sidebar()
+  await expect(actionButton(ui, id)).toBeVisible()
   await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'extensions' } })
-  const overlay = await pageWithUrl('overlay.html')
-  const row = overlay.locator('.set-ext', { hasText: 'removable' })
-  try {
-    overlay.once('dialog', (question) => void question.accept())
-    await row.getByRole('button', { name: 'Remove' }).click()
-    await expect(row).toHaveCount(0)
-    expect(Object.values((await state()).extensions).flat().map((extension) => extension.id)).not.toContain(extId)
-    await expect.poll(pins).not.toContain(extId)
-  } finally {
-    await dispatch({ type: 'overlay', mode: { kind: 'none' } })
-  }
+  const settings = await overlay()
+  const row = settings.locator('.set-ext', { hasText: 'removable' })
+  settings.once('dialog', (question) => void question.accept())
+
+  await row.getByRole('button', { name: 'Remove' }).click()
+
+  await expect(row).toHaveCount(0)
+  expect(Object.values((await state()).extensions).flat().map((extension) => extension.id)).not.toContain(id)
+  await expect.poll(pinsInFront).not.toContain(id)
+  await expect(actionButton(ui, id)).toHaveCount(0)
 })

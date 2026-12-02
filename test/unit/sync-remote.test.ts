@@ -154,7 +154,7 @@ describe('syncing through a cloud drive', () => {
     for (const path of uploaded) assert.ok(readFileSync(join(sameLaptopFreshCopy.root, path)))
   })
 
-  test('a password change here is uploaded, not replaced by the drive’s older sync.json', async () => {
+  test('a password change here is uploaded, not undone by the drive’s copy from before the change', async () => {
     const drive = new MemoryStore()
     const laptop = computer(drive)
     const { header, keyring } = await laptop.startSync('old password')

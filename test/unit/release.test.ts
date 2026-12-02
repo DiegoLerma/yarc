@@ -10,7 +10,7 @@ import {
   type GithubRelease
 } from '../../src/main/update/release.ts'
 
-test('compareVersions orders release versions numerically', () => {
+test('release versions are compared by number, not as text', () => {
   assert.equal(compareVersions('0.1.10', '0.1.9'), 1)
   assert.equal(compareVersions('0.2.0', '0.10.0'), -1)
   assert.equal(compareVersions('1.0.0', '1.0.0'), 0)
@@ -19,14 +19,14 @@ test('compareVersions orders release versions numerically', () => {
   assert.equal(compareVersions('1.0.0+build.5', '1.0.0'), 0)
 })
 
-test('compareVersions puts pre-releases before their release', () => {
+test('a pre-release comes before its release', () => {
   assert.equal(compareVersions('1.0.0-beta.1', '1.0.0'), -1)
   assert.equal(compareVersions('1.0.0', '1.0.0-rc.1'), 1)
   assert.equal(compareVersions('1.0.0-beta.2', '1.0.0-beta.10'), -1)
   assert.equal(compareVersions('1.0.1-beta.1', '1.0.0'), 1)
 })
 
-test('isNewer only reports a strictly newer version', () => {
+test('only a strictly newer version counts as an update', () => {
   assert.equal(isNewer('v0.1.3', '0.1.2'), true)
   assert.equal(isNewer('0.1.2', '0.1.2'), false)
   assert.equal(isNewer('0.1.1', '0.1.2'), false)
@@ -51,22 +51,22 @@ const release: GithubRelease = {
 }
 const url = (name: string) => `https://github.com/yenebeb/yarc/releases/download/v0.1.3/${name}`
 
-test('pickDownload picks the DMG for this Mac’s CPU', () => {
+test('a Mac downloads the disk image for its own CPU', () => {
   assert.equal(pickDownload(release, 'darwin', 'arm64'), url('YARC-0.1.3-arm64.dmg'))
   assert.equal(pickDownload(release, 'darwin', 'x64'), url('YARC-0.1.3-x64.dmg'))
 })
 
-test('pickDownload picks the AppImage on Linux', () => {
+test('Linux downloads the AppImage', () => {
   assert.equal(pickDownload(release, 'linux', 'x64'), url('YARC-0.1.3-x64.AppImage'))
 })
 
-test('pickDownload falls back to the release page', () => {
+test('with no installer for this computer, the update links to the release page', () => {
   assert.equal(pickDownload(release, 'linux', 'arm64'), release.html_url)
   assert.equal(pickDownload({ ...release, assets: [] }, 'darwin', 'arm64'), release.html_url)
   assert.equal(pickDownload(release, 'freebsd', 'x64'), release.html_url)
 })
 
-test('pickMacUpdate picks the signed zip for this Mac’s CPU', () => {
+test('a Mac updates itself from the signed zip for its own CPU', () => {
   assert.deepEqual(pickMacUpdate(release, 'arm64'), {
     name: 'YARC-0.1.3-arm64-mac.zip',
     url: url('YARC-0.1.3-arm64-mac.zip'),
@@ -74,12 +74,12 @@ test('pickMacUpdate picks the signed zip for this Mac’s CPU', () => {
   })
 })
 
-test('pickMacUpdate needs a signature', () => {
+test('a Mac does not update itself from a zip without a signature', () => {
   assert.equal(pickMacUpdate(release, 'x64'), undefined)
   assert.equal(pickMacUpdate({ ...release, assets: [] }, 'arm64'), undefined)
 })
 
-test('windowsInstallerName and releaseAssetUrl find the installer’s signature', () => {
+test('the Windows installer’s signature is found in the release', () => {
   const name = windowsInstallerName('0.1.3', 'x64')
   assert.equal(name, 'YARC-Setup-0.1.3-x64.exe')
   assert.equal(releaseAssetUrl('0.1.3', `${name}.sig`), url('YARC-Setup-0.1.3-x64.exe.sig'))

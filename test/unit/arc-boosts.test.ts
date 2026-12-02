@@ -41,7 +41,7 @@ test('a Boost comes back with its own fields, and never the Arc account', async 
   assert.doesNotMatch(JSON.stringify(boosts), /creatorID|arc-account-1/)
 })
 
-test('an installed Boost keeps where it came from; data and isActive may be real values instead of text', async (context) => {
+test('an installed Boost keeps where it came from; its look and whether it is on may be real values instead of text', async (context) => {
   const look = { zaps: [], textZoom: { level: 150 }, shift: -5, saturation: 0.5, invert: true, nothing: null }
   const installed = { ...news, type: 'installed', title: 'Calm', author: 'someone', isActive: true, forkedFromBoostID: 'origin', forkedFromSnapshotID: 'snapshot', data: look }
   const dir = await cacheOf(context, { '000005.ldb': table([[put(1, documentKey('users', 'me', 'boosts', 'calm'), document(installed))]]) })
@@ -106,7 +106,7 @@ test('damaged files give fewer Boosts, never an error', async (context) => {
   assert.deepEqual(await readArcBoosts(join(dir, 'no-such-folder')), [])
 })
 
-test('readTable reads keys that share a prefix, over several blocks, compressed or not', () => {
+test('a cache table gives back keys that share a prefix, over several blocks, compressed or not', () => {
   const rows = Array.from({ length: 50 }, (_, index) => put(index + 1, Buffer.from(`shared/prefix/${String(index).padStart(2, '0')}`), Buffer.from(`value ${index}`)))
   const removed = tombstone(51, Buffer.from('shared/prefix/removed'))
   const expected = [...rows.map((_, index) => [`shared/prefix/${String(index).padStart(2, '0')}`, index + 1, true, `value ${index}`]), ['shared/prefix/removed', 51, false, '']]
@@ -117,7 +117,7 @@ test('readTable reads keys that share a prefix, over several blocks, compressed 
   }
 })
 
-test('readLog numbers each write of a batch, and joins a batch split over two blocks', () => {
+test('each write in a batch of the cache log gets its own number, even when the batch is split over two blocks', () => {
   const large = Buffer.alloc(40000, 'x')
   const file = log([batch(7, [{ key: Buffer.from('small'), value: Buffer.from('one') }, { key: Buffer.from('gone') }]), batch(9, [{ key: Buffer.from('large'), value: large }])])
   assert.ok(file.length > LOG_BLOCK)
@@ -132,7 +132,7 @@ test('readLog numbers each write of a batch, and joins a batch split over two bl
   assert.deepEqual(readLog(file.subarray(0, LOG_BLOCK + 100)).map((entry) => entry.key.toString()), ['small', 'gone'])
 })
 
-test('snappyDecompress copies literals and earlier output', () => {
+test('compressed cache data unpacks into its plain bytes and its copies of earlier bytes', () => {
   const literalAbc = [0x08, 0x61, 0x62, 0x63]
   // Copy with a one-byte offset: 6 bytes from 3 back, so it reads what it is writing.
   assert.equal(snappyDecompress(Buffer.from([9, ...literalAbc, 0x09, 3])).toString(), 'abcabcabc')
@@ -142,7 +142,7 @@ test('snappyDecompress copies literals and earlier output', () => {
   assert.deepEqual(snappyDecompress(snappyLiterals(long)), long)
 })
 
-test('snappyDecompress rejects broken data', () => {
+test('broken or cut-off compressed data is refused', () => {
   assert.throws(() => snappyDecompress(Buffer.from([9, 0x08, 0x61, 0x62, 0x63, 0x09, 4])), /Corrupt/)
   assert.throws(() => snappyDecompress(Buffer.from([9, 0x08, 0x61, 0x62, 0x63])), /Corrupt/)
   assert.throws(() => snappyDecompress(Buffer.from([3, 0x08, 0x61])), /Truncated/)

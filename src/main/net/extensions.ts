@@ -1,8 +1,8 @@
 import { MenuItem, session, type BaseWindow, type ContextMenuParams, type Menu, type Point, type Rectangle, type Session, type WebContents } from 'electron'
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { installChromeWebStore, uninstallExtension, updateExtensions } from 'electron-chrome-web-store'
+import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { everyInstalledPinned } from '../../shared/extension-pins'
 import type { ID } from '../../shared/types'
 import type { Browser } from '../browser'
 import { NetRules } from './declarative-net-request'
@@ -39,8 +39,13 @@ export class Extensions {
 
   async setup(rt: ProfileRuntime): Promise<void> {
     const b = this.browser
-    const firstStartWithPins = !b.store.profile(rt.id)?.pinnedExtensions
     const folder = join(b.profiles.dir(rt.id), 'Extensions')
+    const profile = b.store.profile(rt.id)
+    // A profile from before pins starts with every extension it has pinned: decided before any loads, so one loaded or a pin changed meanwhile isn't overwritten.
+    if (profile && !profile.pinnedExtensions) {
+      profile.pinnedExtensions = installedIds(folder)
+      b.store.save()
+    }
     const grants = new ExtensionGrants(join(b.profiles.dir(rt.id), 'extension-permissions.json'))
     const rules = new NetRules(
       rt.session,
@@ -125,11 +130,6 @@ export class Extensions {
       console.error('[extensions] web store setup failed', err)
     }
     refresh()
-    const profile = b.store.profile(rt.id)
-    if (profile && firstStartWithPins) {
-      profile.pinnedExtensions = everyInstalledPinned(profile.pinnedExtensions, b.extensionList[rt.id])
-      b.changed()
-    }
     const update = () => updateExtensions(rt.session).catch((err: unknown) => console.warn('[extensions] update failed', err))
     setTimeout(update, 60_000)
     setInterval(update, UPDATE_EVERY)
@@ -176,5 +176,16 @@ export class Extensions {
 
   contextMenuItems(tab: LiveTab, params: ContextMenuParams): MenuItem[] {
     return this.byProfile.get(tab.profileId)?.library.getContextMenuItems(tab.wc, params) ?? []
+  }
+}
+
+/** The ids in a profile's Extensions folder (`<id>/<version>/`), read without loading any. */
+function installedIds(folder: string): string[] {
+  try {
+    return readdirSync(folder, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+  } catch {
+    return []
   }
 }

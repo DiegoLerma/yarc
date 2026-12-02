@@ -8,18 +8,14 @@ import { EMPTY_PR_LEDGER, prFile } from '../../.github/security/gate.ts'
 import { budgetFile, readJson, readLedger } from '../../.github/security/ledger.ts'
 import { loadPolicy } from '../../.github/security/policy.ts'
 import { gate } from '../../.github/security/pull-request.ts'
-import { fakeGitHub, usePolicy, type PullState } from './security-fixture.ts'
-
-// The pipeline only runs on Linux runners, and these tests build git repositories with POSIX symlinks and paths.
-if (process.platform === 'win32') process.exit(0)
+import { fakeGitHub, notOnWindows, usePolicy, type PullState } from './security-fixture.ts'
 
 const shipped = loadPolicy()
 usePolicy(false)
 const policy = loadPolicy()
 const [maintainer] = policy.maintainers
-const github = fakeGitHub()
+const NOW = new Date('2026-11-27T12:00:00Z')
 const outputFile = join(mkdtempSync(join(tmpdir(), 'security-out-')), 'output')
-process.env.GITHUB_OUTPUT = outputFile
 
 async function event(pull: PullState, action: string, sender: string, label?: string): Promise<Record<string, string>> {
   writeFileSync(outputFile, '')
@@ -27,9 +23,11 @@ async function event(pull: PullState, action: string, sender: string, label?: st
   await gate({ action, sender: { login: sender }, label: label ? { name: label } : undefined, pull_request: { number: pull.number, head: { sha: pull.head } } })
   return Object.fromEntries(readFileSync(outputFile, 'utf8').trim().split('\n').map((line) => line.split('=')))
 }
-const comment = (): string => github.comments.at(-1)?.body ?? ''
 
-describe('With the AI reviewer switched off', () => {
+describe('With the AI reviewer switched off', notOnWindows, () => {
+  const github = fakeGitHub()
+  process.env.GITHUB_OUTPUT = outputFile
+  const comment = (): string => github.comments.at(-1)?.body ?? ''
   const pull = github.openPull(7, 'mallory', { 'src/main/update/updater.ts': 'export const feed = "elsewhere"\n' })
   const target = { kind: 'pr' as const, pr: 7, head: pull.head, base: github.mainSha }
 
@@ -51,9 +49,9 @@ describe('With the AI reviewer switched off', () => {
     assert.equal(outputs.review, 'false')
     assert.deepEqual(pull.labels, [])
     assert.match(comment(), /AI review is switched off/)
-    assert.deepEqual(reserveReview(target), { proceed: false, id: '', reason: REVIEWER_OFF })
-    assert.equal(await settleReview(target, '', 'none.json', REVIEWER_OFF), true)
-    assert.deepEqual(readLedger(github.origin, (dir) => readJson(dir, budgetFile(new Date()), [])), [])
+    assert.deepEqual(reserveReview(target, NOW), { proceed: false, id: '', reason: REVIEWER_OFF })
+    assert.equal(await settleReview(target, '', 'none.json', REVIEWER_OFF, NOW), true)
+    assert.deepEqual(readLedger(github.origin, (dir) => readJson(dir, budgetFile(NOW), [])), [])
     assert.equal(github.lastStatus(pull.head), 'pending')
   })
 

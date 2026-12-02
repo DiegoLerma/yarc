@@ -1,7 +1,7 @@
 // The tour's practice tab: a web page in a tab, with no preload and no window.arc. YARC tells it how far the tour got through one event (core/page-scripts.ts).
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { PRACTICE_EVENT, type PracticeView } from '../../shared/practice'
+import { PRACTICE_EVENT, PRACTICE_VIEW, type PracticeView } from '../../shared/practice'
 import { TOUR_CHECKLIST, TOUR_STEPS } from '../../shared/tour'
 import { Sea } from './sea/Sea'
 import './base.css'
@@ -15,6 +15,7 @@ function usePracticeView(): PracticeView | undefined {
   useEffect(() => {
     const hear = (event: Event) => event instanceof CustomEvent && setView(event.detail)
     window.addEventListener(PRACTICE_EVENT, hear)
+    setView((window as unknown as Record<string, PracticeView | undefined>)[PRACTICE_VIEW])
     return () => window.removeEventListener(PRACTICE_EVENT, hear)
   }, [])
   return view

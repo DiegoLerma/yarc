@@ -57,3 +57,10 @@ export function withoutTracking(url: string): string {
 export function hostOf(url: string): string {
   return URL.parse(url)?.hostname.replace(/^www\./, '') ?? ''
 }
+
+const VIEW_SOURCE = 'view-source:'
+
+/** The address a tab keeps once it navigated: Chromium reports a page's source by the page's own address. */
+export function addressAfterNavigation(kept: string, reported: string): string {
+  return kept.startsWith(VIEW_SOURCE) && !reported.startsWith(VIEW_SOURCE) ? VIEW_SOURCE + reported : reported
+}

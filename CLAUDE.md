@@ -46,6 +46,7 @@ Open-source Arc-browser replacement (Electron 45 / Chromium 156, React 19, TypeS
   - None fits: reuse the nearest; a really new value becomes a token there and a line in `docs/design.md`.
   - `test/unit/design-tokens.test.ts` fails on a hex colour; don't add exceptions to it.
   - Own values only in `panels/spotlights.css` and for what is drawn on a canvas (`canvas.css`).
+- Tests follow `docs/testing.md`: names in plain words, every test stands alone (each e2e test gets a new app and profile), no fixed waits, no cleanup code, no retries, no internet.
 - Unit tests run under `node --experimental-strip-types`: no parameter properties, enums or namespaces in anything they import.
 - e2e tests reach `Browser` untyped (`globalThis.arcBrowser`), so after renaming a member grep `test/`. Wait for the page's DOM to show a change before measuring it; main's state alone races.
 

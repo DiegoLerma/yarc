@@ -41,7 +41,7 @@ import type {
 import { layoutPanes, PANE_BAR, paneIds, splitOf } from '../shared/split'
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
-import { hostOf } from '../shared/url'
+import { addressAfterNavigation, hostOf } from '../shared/url'
 import { appearanceOf } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
@@ -79,6 +79,7 @@ import { Splits } from './features/splits'
 import { Tabs } from './features/tabs'
 import { WhatsNew } from './features/whats-new'
 import { Practice } from './features/practice'
+import { Toasts } from './features/toasts'
 import { Updater } from './update/updater'
 import { MainWindow, PAD, type ViewSlot } from './core/window'
 import { applyView, captureView, cascade, newView, stateForView, viewFromState } from './features/window-state'
@@ -124,6 +125,7 @@ export class Browser implements TabHost {
   cur!: WindowSession
   private reportedLost: WindowSession | undefined
   readonly live = new Map<ID, LiveTab>()
+  readonly toasts = new Toasts()
   readonly canvases = new Canvases(this)
   readonly devtools = new DockedDevtools(
     (tab) => this.inWin(this.winOf(tab), () => this.relayout()),
@@ -686,9 +688,9 @@ export class Browser implements TabHost {
       const mode = this.window.overlayMode
       if (mode.kind === 'none' || mode.kind === 'notice') return this.showNotice(text, TOAST_MS)
       const overlay = overlayRect(mode, this.frame(), !!this.cur.tabDrag)
-      if (overlay && overlay.height >= this.frame().content.height) return this.window.sendToOverlay(IPC.toast, text)
+      if (overlay && overlay.height >= this.frame().content.height) return this.toasts.send(this.window.overlay.webContents, text)
     }
-    win.webContents.send(IPC.toast, text)
+    this.toasts.send(win.webContents, text)
   }
 
   private showNotice(text: string, closeAfterMs: number): void {
@@ -1167,8 +1169,9 @@ export class Browser implements TabHost {
     const item = findItem(this.state, tab.itemId)?.item
     if (!item) return
     let persist = false
-    if (change.url && change.url !== item.url) {
-      item.url = change.url
+    const url = change.url && addressAfterNavigation(item.url, change.url)
+    if (url && url !== item.url) {
+      item.url = url
       persist = true
     }
     if (change.title && change.title !== item.title) {

@@ -24,6 +24,8 @@ const scratch = mkdtempSync(join(tmpdir(), 'security-out-'))
 const outputFile = join(scratch, 'output')
 process.env.GITHUB_OUTPUT = outputFile
 
+const NOW = new Date('2026-11-27T12:00:00Z')
+const DAY = 86_400_000
 const UI_CHANGE = { 'src/renderer/src/Sidebar.tsx': 'export const width = 260\n' }
 const cleanReport: Report = { assessment: 'no_concerns_found', summary: 'A width change.', purposeMatch: 'Yes.', sensitivePaths: [], findings: [], unverified: [], manualChecks: [], recommendation: 'approve_after_manual_checks' }
 
@@ -35,7 +37,7 @@ async function event(pull: PullState, action: string, sender: string, label?: st
 }
 
 const ledgerOf = (pull: PullState): PullRequestLedger => readLedger(github.origin, (dir) => readJson(dir, prFile(pull.number), EMPTY_PR_LEDGER))
-const budget = (): BudgetEntry[] => readLedger(github.origin, (dir) => readJson(dir, budgetFile(new Date()), []))
+const budget = (): BudgetEntry[] => readLedger(github.origin, (dir) => readJson(dir, budgetFile(NOW), []))
 const comment = (): string => github.comments.at(-1)?.body ?? ''
 const targetOf = (pull: PullState): ReviewTarget => ({ kind: 'pr', pr: pull.number, head: pull.head, base: github.mainSha })
 
@@ -48,9 +50,9 @@ function resultFile(pull: PullState, changes: object = {}): string {
 }
 
 async function reviewed(pull: PullState): Promise<void> {
-  const reservation = reserveReview(targetOf(pull))
+  const reservation = reserveReview(targetOf(pull), NOW)
   assert.ok(reservation.proceed, reservation.reason)
-  assert.ok(await settleReview(targetOf(pull), reservation.id, resultFile(pull), ''))
+  assert.ok(await settleReview(targetOf(pull), reservation.id, resultFile(pull), '', NOW))
 }
 
 describe('Only a maintainer can start a paid review or sign off', () => {
@@ -114,7 +116,7 @@ describe('Only a maintainer can start a paid review or sign off', () => {
     const outputs = await event(pull, 'labeled', maintainer, reviewLabel)
     assert.equal(outputs.review, 'false')
     assert.match(comment(), /already reviewed/)
-    assert.deepEqual(reserveReview(targetOf(pull)), { proceed: false, id: '', reason: 'cached' })
+    assert.deepEqual(reserveReview(targetOf(pull), NOW), { proceed: false, id: '', reason: 'cached' })
     assert.equal(budget().length, before)
   })
 
@@ -129,7 +131,7 @@ describe('Only a maintainer can start a paid review or sign off', () => {
     assert.equal(github.lastStatus(approvedHead), 'success', 'the approval stays with the commit it was given to')
     assert.match(comment(), /Security gate: high risk · waiting/)
     assert.match(comment(), /network request/)
-    assert.ok(reserveReview(targetOf(pull)).proceed, 'the new commit is not covered by the old review')
+    assert.ok(reserveReview(targetOf(pull), NOW).proceed, 'the new commit is not covered by the old review')
   })
 
   test('a run for a commit that is no longer the head does nothing', async () => {
@@ -168,15 +170,15 @@ describe('When the AI review cannot run, the gate stays closed', () => {
   test('budget used up: no review, a clear reason, and nothing spent', async () => {
     const pull = github.openPull(20, 'mallory', UI_CHANGE)
     await event(pull, 'opened', 'mallory')
-    const month = budgetFile(new Date())
+    const month = budgetFile(NOW)
     const earlier = budget()
-    const used: BudgetEntry = { id: 'earlier', kind: 'release', sha: 'x', reservedUsd: monthlyBudgetUsd(policy), spentUsd: monthlyBudgetUsd(policy) - 0.01, at: new Date(Date.now() - 86_400_000 * 2).toISOString() }
+    const used: BudgetEntry = { id: 'earlier', kind: 'release', sha: 'x', reservedUsd: monthlyBudgetUsd(policy), spentUsd: monthlyBudgetUsd(policy) - 0.01, at: new Date(NOW.getTime() - 2 * DAY).toISOString() }
     updateLedger(github.origin, 'a month of reviews', (dir) => writeJson(dir, month, [...earlier, used]))
 
-    const reservation = reserveReview(targetOf(pull))
+    const reservation = reserveReview(targetOf(pull), NOW)
     assert.equal(reservation.proceed, false)
     assert.match(reservation.reason, /monthly AI budget is used up/)
-    assert.equal(await settleReview(targetOf(pull), '', join(scratch, 'none.json'), reservation.reason), false)
+    assert.equal(await settleReview(targetOf(pull), '', join(scratch, 'none.json'), reservation.reason, NOW), false)
     assert.equal(github.lastStatus(pull.head), 'pending')
     assert.match(comment(), /did not run to completion.*monthly AI budget is used up/)
     assert.equal(budget().length, earlier.length + 1)
@@ -193,9 +195,9 @@ describe('When the AI review cannot run, the gate stays closed', () => {
 
   test('the review crashed or timed out: counted as not reviewed, and the reservation is charged', async () => {
     const pull = github.openPull(21, 'mallory', UI_CHANGE)
-    const reservation = reserveReview(targetOf(pull))
+    const reservation = reserveReview(targetOf(pull), NOW)
     assert.ok(reservation.proceed)
-    assert.equal(await settleReview(targetOf(pull), reservation.id, join(scratch, 'none.json'), ''), false)
+    assert.equal(await settleReview(targetOf(pull), reservation.id, join(scratch, 'none.json'), '', NOW), false)
     assert.equal(github.lastStatus(pull.head), 'pending')
     assert.equal(ledgerOf(pull).reviews[0].outcome, 'failed')
     assert.equal(budget().find((entry) => entry.id === reservation.id)?.spentUsd, worstCaseUsd(policy.reviewer))
@@ -203,9 +205,11 @@ describe('When the AI review cannot run, the gate stays closed', () => {
 
   test('the provider failed, or the result is for another commit or malformed', async () => {
     const pull = github.openPull(22, 'mallory', UI_CHANGE)
-    for (const changes of [{ outcome: 'failed', failure: '529 overloaded', report: undefined }, { headSha: github.mainSha }, { policyVersion: 'older-rules' }, { report: { assessment: 'safe' } }]) {
-      const reservation = reserveReview(targetOf(pull), new Date(Date.now() - 2 * 86_400_000 - Math.random() * 1e6))
-      assert.equal(await settleReview(targetOf(pull), reservation.id, resultFile(pull, changes), ''), false, JSON.stringify(changes))
+    const results = [{ outcome: 'failed', failure: '529 overloaded', report: undefined }, { headSha: github.mainSha }, { policyVersion: 'older-rules' }, { report: { assessment: 'safe' } }]
+    for (const [index, changes] of results.entries()) {
+      const reservedAt = new Date(NOW.getTime() - 2 * DAY - index * 60_000)
+      const reservation = reserveReview(targetOf(pull), reservedAt)
+      assert.equal(await settleReview(targetOf(pull), reservation.id, resultFile(pull, changes), '', reservedAt), false, JSON.stringify(changes))
     }
     assert.ok(ledgerOf(pull).reviews.every((record) => record.outcome === 'failed' && record.report === undefined))
     assert.equal(github.lastStatus(pull.head), 'pending')

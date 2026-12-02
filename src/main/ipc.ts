@@ -36,6 +36,7 @@ export function registerIpc(browsers: Iterable<Browser>): void {
   handleUi(IPC.action, (event, action: Action) => browserOf(event).dispatch(action))
   handleUi(IPC.getState, (event) => browserOf(event).snapshot())
   handleUi(IPC.getOverlay, (event) => browserOf(event).window.overlayMode)
+  handleUi(IPC.getToast, (event) => browserOf(event).toasts.showing(event.sender))
   handleUi(IPC.search, (event, query: string) => search(browserOf(event), String(query)))
   handleUi(IPC.suggest, (event, query: string) => suggest(browserOf(event), String(query)))
   handleUi(IPC.history, (event, query: string, offset: number, device?: string) => {

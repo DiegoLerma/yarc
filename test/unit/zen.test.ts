@@ -40,7 +40,7 @@ test('readMozLz4 rejects other files and broken data', () => {
   assert.throws(() => readMozLz4(mozLz4([0x10, 0x61, 9, 0], 5)), /Corrupt/) // match before the start
 })
 
-test('parseProfilesIni puts the install default first and keeps absolute paths', () => {
+test('Zen’s profiles list the install’s default first and keep absolute paths', () => {
   const ini = `[Install6ED35B3CA1B5D3AF]\r\nDefault=Profiles/b.Default (release)\r\nLocked=1\r\n\r\n[Profile1]\r\nName=Old\r\nIsRelative=1\r\nPath=Profiles/a.default\r\nDefault=1\r\n\r\n[Profile0]\r\nName=Default (release)\r\nIsRelative=1\r\nPath=Profiles/b.Default (release)\r\n\r\n[Profile2]\r\nName=Elsewhere\r\nIsRelative=0\r\nPath=/Volumes/USB/zen\r\n\r\n[General]\r\nVersion=2\r\n`
   assert.deepEqual(parseProfilesIni(ini), [
     { name: 'Default (release)', path: 'Profiles/b.Default (release)', relative: true },
@@ -49,7 +49,7 @@ test('parseProfilesIni puts the install default first and keeps absolute paths',
   ])
 })
 
-test('parsePrefs and parseContainers read Zen settings and container names', () => {
+test('Zen’s settings and container names are read', () => {
   const prefs = parsePrefs('// Mozilla User Preferences\nuser_pref("zen.workspaces.active", "{s2}");\nuser_pref("zen.workspaces.container-specific-essentials-enabled", true);\nuser_pref("browser.x", 3);\n')
   assert.equal(prefs.get('zen.workspaces.active'), '{s2}')
   assert.equal(prefs.get('zen.workspaces.container-specific-essentials-enabled'), true)
@@ -101,7 +101,7 @@ const session = {
 
 const outline = (nodes: PinnedNode[]): unknown[] => nodes.map((n) => (n.kind === 'folder' ? { [`${n.name}${n.open ? '' : ' (closed)'}`]: outline(n.children) } : n.kind === 'tab' ? n.title : n.name))
 
-test('parseZenSession turns spaces into spaces with a profile per container', () => {
+test('Zen’s spaces become spaces, with a profile per container', () => {
   const parsed = parseZenSession(session, { palette: ['#123456'], containers: new Map([[2, 'Work']]), activeSpace: '{s2}', now: NOW })
   assert.deepEqual(
     parsed.profiles.map((p) => [p.key, p.name]),
@@ -116,7 +116,7 @@ test('parseZenSession turns spaces into spaces with a profile per container', ()
   assert.equal(parsed.activeSpaceId, '{s2}')
 })
 
-test('parseZenSession keeps pinned tabs at their pinned URL, in folders, with renamed titles', () => {
+test('Zen’s pinned tabs keep their pinned URL, folders and renamed titles', () => {
   const [home] = parseZenSession(session, { now: NOW }).spaces
   assert.deepEqual(outline(home.pinned), ['My docs', { 'Reading (closed)': [{ Inner: ['News'] }, 'Blog'] }, { Empty: [] }])
   const docs = home.pinned[0]
@@ -128,7 +128,7 @@ test('parseZenSession keeps pinned tabs at their pinned URL, in folders, with re
   assert.equal(docs.favicon, icon)
 })
 
-test('parseZenSession makes other web tabs Today tabs, newest first, without Glance tabs', () => {
+test('Zen’s other web tabs become Today tabs, newest first, without Glance tabs', () => {
   const [home, second] = parseZenSession(session, { now: NOW }).spaces
   assert.deepEqual(
     home.today.map((t) => [t.title, t.savedUrl]),
@@ -159,7 +159,7 @@ test('essentials become favorites in every profile, or only their container’s 
   )
 })
 
-test('parseZenSession survives missing or odd data', () => {
+test('a Zen session with missing or odd data still imports', () => {
   assert.deepEqual(parseZenSession(undefined), { profiles: [], spaces: [], essentials: 0, activeSpaceId: undefined })
   const looped = parseZenSession(
     {

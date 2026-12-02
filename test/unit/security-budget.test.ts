@@ -2,10 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { budgetFile, costUsd, monthlyBudgetUsd, readJson, readLedger, reserve, settle, updateLedger, worstCaseUsd, writeJson, type BudgetEntry } from '../../.github/security/ledger.ts'
 import { loadPolicy, type Policy } from '../../.github/security/policy.ts'
-import { fakeGitHub, usePolicy } from './security-fixture.ts'
-
-// The pipeline only runs on Linux runners, and these tests build git repositories with POSIX symlinks and paths.
-if (process.platform === 'win32') process.exit(0)
+import { fakeGitHub, notOnWindows, usePolicy } from './security-fixture.ts'
 
 usePolicy(true)
 const base = loadPolicy()
@@ -16,7 +13,7 @@ const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_00
 const spent = (kind: 'pr' | 'release', usd: number, pr = 1, at = minutesAgo(24 * 60 + 1)): BudgetEntry => ({ id: `${kind}-${pr}-${usd}-${at.getTime()}`, kind, pr, sha: 'a', reservedUsd: usd, spentUsd: usd, at: at.toISOString() })
 const ask = (entries: BudgetEntry[], kind: 'pr' | 'release' = 'pr', pr = 9, rules = policy) => reserve(entries, { id: `new-${entries.length}`, kind, pr, sha: 'b', now }, rules)
 
-describe('The monthly AI budget', () => {
+describe('The monthly AI budget', notOnWindows, () => {
   test('defaults to 20 euros, with part kept for release reviews', () => {
     assert.equal(base.budget.monthlyEur, 20)
     assert.ok(base.budget.releaseReservePercent > 0)
@@ -70,7 +67,7 @@ describe('The monthly AI budget', () => {
   })
 })
 
-describe('Pull request spam cannot drain it', () => {
+describe('Pull request spam cannot drain it', notOnWindows, () => {
   test('one pull request gets a few reviews a day', () => {
     const entries = Array.from({ length: base.budget.maxReviewsPerPrPerDay }, (_unused, index) => spent('pr', 0.1, 9, minutesAgo(index + 1)))
     const refused = ask(entries, 'pr', 9, base)
@@ -93,7 +90,7 @@ describe('Pull request spam cannot drain it', () => {
   })
 })
 
-describe('Two reviews reserving at the same moment', () => {
+describe('Two reviews reserving at the same moment', notOnWindows, () => {
   test('only one gets the last of the budget', () => {
     const { origin } = fakeGitHub()
     const file = budgetFile(now)

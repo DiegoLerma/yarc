@@ -30,7 +30,7 @@ test('spaces map to Arc profile dirs', () => {
   assert.deepEqual(parsed.profiles.map((p) => p.key), ['Default', 'Profile 1'])
 })
 
-test('favorites per profile, in order, with savedUrl', () => {
+test('favorites come in per profile, in order, each saved at its own address', () => {
   const [def, p1] = parsed.profiles
   assert.deepEqual(def.favorites.map((f) => f.title), ['Inbox (3) - Gmail', 'YouTube'])
   assert.deepEqual(p1.favorites.map((f) => f.title), ['Google Calendar - Week of October 26, 2026'])
@@ -46,7 +46,7 @@ test('pinned tree keeps folder nesting and order, skips non-web URLs', () => {
   assert.deepEqual(outline(work.pinned), [{ 'Project X': ['Project X › Active issues', 'Designs'] }, 'Team Wiki'])
 })
 
-test('pinned tabs: custom title wins over page title and becomes savedTitle', () => {
+test('a pinned tab renamed in Arc keeps that name over the page title', () => {
   const reading = personal.pinned[1]
   assert.equal(reading.kind, 'folder')
   const mdn = reading.kind === 'folder' ? reading.children[0] : undefined
@@ -60,7 +60,7 @@ test('pinned tabs: custom title wins over page title and becomes savedTitle', ()
   assert.equal(hn.kind === 'tab' && hn.title, 'Hacker News')
 })
 
-test('today tabs: split view flattened in place, no savedUrl, lastActive = now', () => {
+test('a split view’s Today tabs come in its place one after another, with no saved page, last used at import time', () => {
   assert.deepEqual(personal.today.map((t) => t.title), [
     'electron/electron: Build cross-platform desktop apps',
     'Introduction | Electron',
@@ -120,7 +120,7 @@ test('named Arc icons become emoji; unknown ones fall back to the initial', () =
   assert.equal(out.spaces[1].emoji, undefined)
 })
 
-test('falls back to newContainerIDs and parentID scanning', () => {
+test('pinned tabs are still found when a space doesn’t list its containers or a folder doesn’t list its children', () => {
   const json = structuredClone(fixture)
   const c = json.sidebar.containers[1]
   c.spaces[3].containerIDs = []
@@ -151,7 +151,7 @@ test('cached icons are attached by Arc item id', () => {
   assert.equal(parseArcSidebar(fixture).spaces[0].today[0]?.favicon, undefined)
 })
 
-test('topApps fallback without topAppsContainerIDs', () => {
+test('favorites are still found when the sidebar doesn’t say where each profile’s favorites are', () => {
   const json = structuredClone(fixture)
   delete json.sidebar.containers[1].topAppsContainerIDs
   const out = parseArcSidebar(json)
@@ -194,7 +194,7 @@ test('cycles and dangling children are skipped', () => {
   assert.ok(out.warnings.some((w) => w.includes('missing')))
 })
 
-test('readArcJson repairs raw backslashes from Windows paths', () => {
+test('an Arc file from Windows with unescaped backslashes in its paths still reads', () => {
   const text = '{"url":"file:///C:\\Users\\me\\a.html","home":"C:\\users","ok":"\\u0041"}'
   assert.throws(() => JSON.parse(text))
   assert.deepEqual(readArcJson(text), { url: 'file:///C:\\Users\\me\\a.html', home: 'C:\\users', ok: 'A' })

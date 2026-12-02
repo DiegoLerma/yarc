@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
+export const notOnWindows = { skip: process.platform === 'win32' && 'the pipeline only runs on Linux runners, and these tests build git repositories with POSIX symlinks and paths' }
+
 /** The shipped policy with the AI reviewer on or off, as a file the scripts load instead of their own. */
 export function usePolicy(reviewerEnabled: boolean): void {
   const shipped = JSON.parse(readFileSync(new URL('../../.github/security/policy.json', import.meta.url), 'utf8'))

@@ -10,7 +10,7 @@ test('the site search list: 19 sites and 8 search engines, each with a %s search
   assert.equal(new Set(SITE_SEARCHES.map((s) => s.keyword)).size, SITE_SEARCHES.length)
 })
 
-test('matchSiteSearch matches keyword and name prefixes', () => {
+test('a site search is offered for the start of a site’s keyword or name', () => {
   assert.equal(name('youtube'), 'YouTube')
   assert.equal(name('you'), 'YouTube')
   assert.equal(name('YouTube.com'), 'YouTube')
@@ -30,7 +30,7 @@ test('matchSiteSearch matches keyword and name prefixes', () => {
   for (const s of SITE_SEARCHES) assert.equal(matchSiteSearch(s.keyword), s, s.keyword)
 })
 
-test('matchSiteSearch ignores single letters, queries and other sites', () => {
+test('single letters, searches and other sites offer no site search', () => {
   assert.equal(name(''), undefined)
   assert.equal(name('y'), undefined)
   assert.equal(name('youtube cats'), undefined)
@@ -38,7 +38,7 @@ test('matchSiteSearch ignores single letters, queries and other sites', () => {
   assert.equal(name('example.com'), undefined)
 })
 
-test('siteSearchUrl encodes the query into the site\'s URL', () => {
+test('a site search puts the encoded query into the site\'s URL', () => {
   const site = (n: string) => SITE_SEARCHES.find((s) => s.name === n)!
   assert.equal(siteSearchUrl(site('YouTube'), ' lofi beats '), 'https://www.youtube.com/results?search_query=lofi%20beats')
   assert.equal(siteSearchUrl(site('Spotify'), 'a&b'), 'https://open.spotify.com/search/a%26b')

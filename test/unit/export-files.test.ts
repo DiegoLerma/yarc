@@ -17,7 +17,7 @@ const space = (name: string, pinned: Space['pinned'], emoji?: string): Space => 
   splits: []
 })
 
-test('bookmarksHtml writes a folder per space with its pinned tabs and folders, and the favorites', () => {
+test('exported bookmarks have a folder per space with its pinned tabs and folders, and the favorites', () => {
   const profiles: Profile[] = [{ id: 'p', name: 'Me', favorites: [tab('https://mail.example/', 'Mail')] }]
   const spaces = [
     space('Work', [
@@ -39,7 +39,7 @@ test('bookmarksHtml writes a folder per space with its pinned tabs and folders, 
   assert.ok(html.trimEnd().endsWith('</DL><p>'))
 })
 
-test('bookmarksHtml names favorites by profile when there are several, and skips empty ones', () => {
+test('exported bookmarks name the favorites by profile when there are several, and skip empty ones', () => {
   const profiles: Profile[] = [
     { id: 'a', name: 'Home', favorites: [tab('https://a.example/', 'A')] },
     { id: 'b', name: 'Work', favorites: [] }
@@ -49,7 +49,7 @@ test('bookmarksHtml names favorites by profile when there are several, and skips
   assert.ok(!html.includes('Favorites (Work)'))
 })
 
-test('extensionsHtml links each profile’s extensions to the Chrome Web Store', () => {
+test('the exported extension list links each profile’s extensions to the Chrome Web Store', () => {
   const profiles: Profile[] = [
     { id: 'a', name: 'Home', favorites: [] },
     { id: 'b', name: 'Work', favorites: [] }
@@ -59,12 +59,12 @@ test('extensionsHtml links each profile’s extensions to the Chrome Web Store',
   assert.ok(!html.includes('Work'))
 })
 
-test('historyCsv quotes every cell and keeps a title from running as a formula', () => {
+test('exported history quotes every cell and keeps a title from running as a spreadsheet formula', () => {
   const csv = historyCsv([{ profile: 'Me', time: Date.UTC(2026, 0, 2), title: '=HYPERLINK("x")', url: 'https://a.example/?q=1,2' }])
   assert.equal(csv, 'Visited,Title,URL,Profile\r\n"2026-01-02T00:00:00.000Z","\'=HYPERLINK(""x"")","https://a.example/?q=1,2","Me"\r\n')
 })
 
-test('bendFiles writes styles and scripts under names that don’t collide', () => {
+test('exported Bends save their styles and scripts under names that don’t collide', () => {
   const bend = (name: string, extra: Partial<Bend>): Bend => ({ id: name, name, sites: ['a.example'], when: {}, look: {}, zaps: [], css: '', order: 0, ...extra }) as Bend
   const files = bendFiles([bend('Quiet/news', { css: 'p { color: red }' }), bend('quiet news', { script: { code: 'alert(1)', runAt: 'ready' } } as Partial<Bend>), bend('Empty', {})])
   assert.deepEqual(files.map((file) => file.name), ['Quiet news.user.css', 'quiet news 2.user.js'])
@@ -72,7 +72,7 @@ test('bendFiles writes styles and scripts under names that don’t collide', () 
   assert.match(files[1].content, /@match\s+\*:\/\/a\.example\/\*/)
 })
 
-test('historyCsv puts every profile’s visits newest first', () => {
+test('exported history lists every profile’s visits newest first', () => {
   const csv = historyCsv([
     { profile: 'A', time: 1, title: 'old', url: 'https://a.example/' },
     { profile: 'B', time: 2, title: 'new', url: 'https://b.example/' }
@@ -80,7 +80,7 @@ test('historyCsv puts every profile’s visits newest first', () => {
   assert.ok(csv.indexOf('"new"') < csv.indexOf('"old"'))
 })
 
-test('bendFiles keeps a Bend named after a Windows device from becoming that device', () => {
+test('an exported Bend named after a Windows device does not become that device', () => {
   const bend = (name: string) => ({ id: name, name, sites: [], when: {}, look: {}, zaps: [], css: 'p {}', order: 0 }) as unknown as Bend
   assert.deepEqual(bendFiles([bend('nul'), bend('COM1.txt'), bend('Console')]).map((file) => file.name), ['Bend nul.user.css', 'Bend COM1.txt.user.css', 'Console.user.css'])
 })

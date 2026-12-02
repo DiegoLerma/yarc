@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { profileDir } from '../../src/main/core/profile-dir.ts'
 
-test('profileDir keeps an Arc Shell profile and otherwise uses the YARC one', (t) => {
+test('an existing Arc Shell profile is kept, and otherwise YARC uses its own', (t) => {
   const appData = mkdtempSync(join(tmpdir(), 'yarc-appdata-'))
   t.after(() => rmSync(appData, { recursive: true, force: true }))
 

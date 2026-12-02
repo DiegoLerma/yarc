@@ -3,26 +3,39 @@ import { expect, test } from '@playwright/test'
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash, generateKeyPairSync } from 'node:crypto'
-import { app, extensionDir, useApp, userData } from './app'
+import { app, extensionDir, space, state, useApp, userData } from './app'
 
 useApp()
 
-/** Loads the extension and resolves with the first line its service worker logs that starts with `prefix`. */
-const loadAndHear = (dir: string, prefix: string) =>
-  app.evaluate(
-    async (_electron, { extDir, wanted }) => {
-      const browser = (globalThis as any).arcBrowser
-      const ses = browser.profiles.get(browser.store.activeSpace.profileId).session
+/** The id of the profile of the space in front, started, so an extension loaded now gets YARC's APIs. */
+async function profileInFront(): Promise<string> {
+  const { profileId } = await space()
+  await app.evaluate((_electron, id) => void (globalThis as any).arcBrowser.profiles.get(id), profileId)
+  return profileId
+}
+
+/** Loads an extension made of `files` and gives its id and the rest of the first line its service worker logs that starts with `prefix`. */
+async function loadAndHear(files: Record<string, unknown>, prefix: string): Promise<{ id: string; message: string }> {
+  const profileId = await profileInFront()
+  return app.evaluate(
+    async (_electron, { profile, dir, wanted }) => {
+      const profileSession = (globalThis as any).arcBrowser.profiles.get(profile).session
       const heard = new Promise<string>((resolve) =>
-        ses.serviceWorkers.on('console-message', (_event: unknown, details: { message: string }) => details.message.startsWith(wanted) && resolve(details.message))
+        profileSession.serviceWorkers.on('console-message', (_event: unknown, details: { message: string }) => details.message.startsWith(wanted) && resolve(details.message))
       )
-      const ext = await ses.extensions.loadExtension(extDir)
-      const message = await heard
-      ses.extensions.removeExtension(ext.id)
-      return { id: ext.id as string, message: message.slice(wanted.length) }
+      const { id } = await profileSession.extensions.loadExtension(dir)
+      return { id: id as string, message: (await heard).slice(wanted.length) }
     },
-    { extDir: dir, wanted: prefix }
+    { profile: profileId, dir: extensionDir(files), wanted: prefix }
   )
+}
+
+/** Runs `body`, the body of an async function, in a new extension's service worker and gives what it returns. */
+async function runInExtension(permissions: string[], body: string, files: Record<string, string> = {}): Promise<unknown> {
+  const workerScript = `;(async () => { ${body} })().then((result) => console.log('RESULT ' + JSON.stringify(result)), (error) => console.log('RESULT ' + JSON.stringify({ error: String(error) })))`
+  const manifest = { manifest_version: 3, name: 'everyday apis', version: '1.0', permissions, background: { service_worker: 'bg.js' } }
+  return JSON.parse((await loadAndHear({ 'manifest.json': manifest, 'bg.js': workerScript, ...files }, 'RESULT ')).message)
+}
 
 /** A manifest key and the extension ID Chrome derives from it, so a native host can list the ID before the extension loads. */
 function fixedId(): { key: string; id: string } {
@@ -41,38 +54,32 @@ function installHost(name: string, extensionId: string, script: string): void {
   writeFileSync(join(folder, `${name}.json`), JSON.stringify({ name, description: 'e2e', path: `${name}.sh`, type: 'stdio', allowed_origins: [`chrome-extension://${extensionId}/`] }))
 }
 
-test('an extension’s alarms fire, its offscreen document answers, and idle, session storage and privacy settings respond', async () => {
-  const dir = extensionDir({
-    'manifest.json': {
-      manifest_version: 3,
-      name: 'everyday apis',
-      version: '1.0',
-      permissions: ['alarms', 'offscreen', 'idle', 'storage', 'privacy'],
-      background: { service_worker: 'bg.js' }
-    },
-    'bg.js': `const fired = new Promise((resolve) => chrome.alarms.onAlarm.addListener((alarm) => resolve(alarm.name)))
-      ;(async () => {
-        await chrome.alarms.create('auto-lock', { delayInMinutes: 0.02 })
-        const scheduled = (await chrome.alarms.get('auto-lock'))?.name
-        await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['CLIPBOARD'], justification: 'copy a password' })
-        const offscreen = await chrome.runtime.sendMessage({ ping: 'offscreen' })
-        await chrome.storage.session.set({ unlocked: true })
-        const session = (await chrome.storage.session.get('unlocked')).unlocked
-        chrome.idle.setDetectionInterval(60)
-        const idle = await chrome.idle.queryState(60)
-        const privacy = typeof chrome.privacy.services.passwordSavingEnabled.get
-        console.log('RESULT ' + JSON.stringify({ scheduled, offscreen, session, idle, privacy, fired: await fired }))
-      })().catch((error) => console.log('RESULT ' + JSON.stringify({ error: String(error) })))`,
-    'offscreen.html': '<!doctype html><script src="offscreen.js"></script>',
-    'offscreen.js': `chrome.runtime.onMessage.addListener((message, _sender, reply) => {
-      if (message.ping === 'offscreen') reply('pong, clipboard ' + typeof navigator.clipboard.writeText)
-    })`
-  })
-  const { message } = await loadAndHear(dir, 'RESULT ')
-  const { idle, ...rest } = JSON.parse(message)
+test('an extension’s alarm fires, its offscreen document answers its messages, and it can read the idle state, keep session storage and reach privacy settings', async () => {
+  const { alarm, offscreen, idle, ...rest } = (await runInExtension(
+    ['alarms', 'offscreen', 'idle', 'storage', 'privacy'],
+    `const fired = new Promise((resolve) => chrome.alarms.onAlarm.addListener((alarm) => resolve(alarm.name)))
+    await chrome.alarms.create('auto-lock', { delayInMinutes: 0.02 })
+    const scheduled = (await chrome.alarms.get('auto-lock'))?.name
+    await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['CLIPBOARD'], justification: 'copy a password' })
+    const offscreen = await chrome.runtime.sendMessage({ ping: 'offscreen' })
+    await chrome.storage.session.set({ unlocked: true })
+    const session = (await chrome.storage.session.get('unlocked')).unlocked
+    chrome.idle.setDetectionInterval(60)
+    const idle = await chrome.idle.queryState(60)
+    return { alarm: { scheduled, fired: await fired }, offscreen, session, idle, privacy: typeof chrome.privacy.services.passwordSavingEnabled.get }`,
+    {
+      'offscreen.html': '<!doctype html><script src="offscreen.js"></script>',
+      'offscreen.js': `chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+        if (message.ping === 'offscreen') reply('pong, clipboard ' + typeof navigator.clipboard.writeText)
+      })`
+    }
+  )) as { alarm: unknown; offscreen: unknown; idle: string }
+
+  expect(alarm).toEqual({ scheduled: 'auto-lock', fired: 'auto-lock' })
+  expect(offscreen).toBe('pong, clipboard function')
   // An unattended CI runner has had no input for a while, so it is idle or locked rather than active.
   expect(['active', 'idle', 'locked']).toContain(idle)
-  expect(rest).toEqual({ scheduled: 'auto-lock', offscreen: 'pong, clipboard function', session: true, privacy: 'function', fired: 'auto-lock' })
+  expect(rest).toEqual({ session: true, privacy: 'function' })
 })
 
 test('a native messaging host found by a relative path gets and sends whole messages, however the pipe splits them', async () => {
@@ -98,9 +105,11 @@ process.stdin.on('data', (chunk) => {
 })
 `
   )
-  const dir = extensionDir({
-    'manifest.json': { manifest_version: 3, name: 'echo host', version: '1.0', key, permissions: ['nativeMessaging'], background: { service_worker: 'bg.js' } },
-    'bg.js': `;(async () => {
+
+  const result = await loadAndHear(
+    {
+      'manifest.json': { manifest_version: 3, name: 'echo host', version: '1.0', key, permissions: ['nativeMessaging'], background: { service_worker: 'bg.js' } },
+      'bg.js': `;(async () => {
         const once = await chrome.runtime.sendNativeMessage('org.yarc.echo_host', { text: 'héllo ✓' })
         const port = chrome.runtime.connectNative('org.yarc.echo_host')
         const replies = []
@@ -111,22 +120,31 @@ process.stdin.on('data', (chunk) => {
         port.disconnect()
         console.log('RESULT ' + JSON.stringify({ once: once.echo + ':' + once.filler.length, replies }))
       })().catch((error) => console.log('RESULT ' + JSON.stringify({ error: String(error) })))`
-  })
-  const result = await loadAndHear(dir, 'RESULT ')
+    },
+    'RESULT '
+  )
+
   expect(result.id).toBe(id)
   expect(JSON.parse(result.message)).toEqual({ once: 'héllo ✓:200000', replies: ['first:200000', 'second:200000'] })
 })
 
+// electron-chrome-extensions wrote to a host's closed stdin with no error listener: an uncaught EPIPE crashed the app (#122).
 test('an extension whose native messaging host stops reading gets a disconnect, and the app keeps running', async () => {
   test.skip(process.platform === 'win32', 'Windows finds hosts in the registry')
   const { key, id } = fixedId()
-  installHost('org.yarc.closed_host', id, '#!/bin/sh\nexec 0<&-\nsleep 30\n')
-  const dir = extensionDir({
-    'manifest.json': { manifest_version: 3, name: 'closed host', version: '1.0', key, permissions: ['nativeMessaging'], background: { service_worker: 'bg.js' } },
-    'bg.js': `const port = chrome.runtime.connectNative('org.yarc.closed_host')
-      const ping = setInterval(() => port.postMessage({ ping: true }), 100)
-      port.onDisconnect.addListener(() => { clearInterval(ping); console.log('native host disconnected') })`
-  })
-  expect((await loadAndHear(dir, 'native host disconnected')).id).toBe(id)
+  installHost('org.yarc.closed_host', id, '#!/bin/sh\nexec 0<&-\nexec sleep 30\n')
+
+  const heard = await loadAndHear(
+    {
+      'manifest.json': { manifest_version: 3, name: 'closed host', version: '1.0', key, permissions: ['nativeMessaging'], background: { service_worker: 'bg.js' } },
+      'bg.js': `const port = chrome.runtime.connectNative('org.yarc.closed_host')
+        const ping = setInterval(() => port.postMessage({ ping: true }), 100)
+        port.onDisconnect.addListener(() => { clearInterval(ping); console.log('native host disconnected') })`
+    },
+    'native host disconnected'
+  )
+
+  expect(heard.id).toBe(id)
   expect(readFileSync(join(userData, 'logs', 'main.log'), 'utf8')).not.toContain('EPIPE')
+  expect((await state()).spaces.length).toBeGreaterThan(0)
 })

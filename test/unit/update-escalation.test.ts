@@ -78,7 +78,7 @@ describe('An update is a security update when it changes Electron', () => {
     assert.equal(isSecurityUpdate('45.2.3', { electron: '45.2.3' }), false)
   })
 
-  test('an older release without release.json, or one we could not read: a normal update', () => {
+  test('an older release that doesn’t say its Electron version, or one we could not read: a normal update', () => {
     assert.equal(isSecurityUpdate('45.2.3', undefined), false)
     assert.equal(isSecurityUpdate('45.2.3', 'Not Found'), false)
     assert.equal(isSecurityUpdate('45.2.3', {}), false)

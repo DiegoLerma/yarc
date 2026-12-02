@@ -1,67 +1,107 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { spawn } from 'node:child_process'
-import { app, base, dispatch, overlayKind, pageWithUrl, restart, space, state, useApp, userData } from './app'
+import {
+  app,
+  base,
+  captureNextMenu,
+  chooseFromCapturedMenu,
+  dispatch,
+  openTab,
+  overlayKind,
+  pageWithUrl,
+  restart,
+  scratchFolder,
+  space,
+  state,
+  useApp,
+  userData
+} from './app'
 
 useApp()
 
-test('Little Window opens a mini window and can move the page into the main window', async () => {
-  await dispatch({ type: 'littleArc', url: `${base}/little` })
-  await pageWithUrl('little.html')
-  await pageWithUrl(`${base}/little`)
-  const count = (await space()).today.length
-  await app.evaluate(() => {
-    const browser = (globalThis as any).arcBrowser
-    const little = browser.openLittles()[0]
-    little.op('openInMain')
-  })
-  await expect.poll(async () => (await space()).today.length).toBe(count + 1)
-  expect((await space()).today[0].url).toBe(`${base}/little`)
+type LittleInfo = { profile: string; url: string; size: number[] }
+const littles = (): Promise<LittleInfo[]> =>
+  app.evaluate(() => (globalThis as any).arcBrowser.openLittles().map((little: any) => ({ profile: little.profile.id, url: little.url, size: little.win.getSize() })))
 
-  // Once the Little Window has closed, the page can still be left and selected again.
-  const moved = (await space()).today[0]
-  await dispatch({ type: 'open', url: `${base}/after-little`, where: 'tab' })
-  await expect.poll(async () => (await space()).activeItemId).not.toBe(moved.id)
-  await dispatch({ type: 'activate', id: moved.id })
-  expect((await state()).layout.views.map((view) => view.id)).toEqual([moved.id])
+/** The page whose address has `fragment` in the main window `wins[index]`, or the Little Window `openLittles()[index]`. */
+async function pageOfWindow(fragment: string, kind: 'main' | 'little', index: number): Promise<Page> {
+  let found: Page | undefined
+  // A page still listed while its window closes has no window to find.
+  const isTheWindow = (page: Page) =>
+    app
+      .browserWindow(page)
+      .then((window) =>
+        window.evaluate((win, [wanted, at]) => {
+          const browser = (globalThis as any).arcBrowser
+          return win === (wanted === 'main' ? browser.wins[at]?.main.win : browser.openLittles()[at]?.win)
+        }, [kind, index] as const)
+      )
+      .catch(() => false)
+  await expect
+    .poll(async () => {
+      for (const page of app.windows().filter((candidate) => candidate.url().includes(fragment) && !candidate.isClosed())) if (await isTheWindow(page)) found = page
+      return !!found
+    })
+    .toBe(true)
+  return found!
+}
+
+const littleToolbar = () => pageOfWindow('little.html', 'little', 0)
+
+const openInLittleWindow = async (path: string) => {
+  await dispatch({ type: 'littleArc', url: `${base}${path}` })
+  await pageWithUrl(path)
+}
+
+test('Little Window opens a page in a small window of its own, which moves into the main window as a new tab that can be left and selected again', async () => {
+  await dispatch({ type: 'littleArc', url: `${base}/little` })
+
+  await littleToolbar()
+  await pageWithUrl(`${base}/little`)
+  expect((await littles()).map((little) => little.url)).toEqual([`${base}/little`])
+
+  await (await littleToolbar()).getByTitle('Move this page into the main window').click()
+
+  await expect.poll(async () => (await space()).today[0]?.url).toBe(`${base}/little`)
+  const moved = (await space()).today[0].id
+  expect((await space()).activeItemId).toBe(moved)
+  await expect.poll(async () => (await littles()).length).toBe(0)
+
+  await openTab('/after-little')
+
+  await dispatch({ type: 'activate', id: moved })
+
+  expect((await state()).layout.views.map((view) => view.id)).toEqual([moved])
 })
 
-test('Little Window reopens a page with the profile picked on its chip, remembered per site, and keeps its size', async () => {
-  const url = `${base}/little-profile`
-  const littles = () =>
-    app.evaluate(() => (globalThis as any).arcBrowser.openLittles().map((little: any) => ({ profile: little.profile.id as string, url: little.url as string, size: little.win.getSize() as number[] })) as { profile: string; url: string; size: number[] }[])
-  await app.evaluate(() => (globalThis as any).arcBrowser.state.profiles.push({ id: 'p-little', name: 'Chip', favorites: [] }))
-  await dispatch({ type: 'littleArc', url })
-  await expect.poll(async () => (await littles()).find((little) => little.url === url)?.profile).toBeTruthy()
-  expect((await littles()).find((little) => little.url === url)?.profile).not.toBe('p-little')
+const addProfile = (id: string, name: string) => app.evaluate((_electron, profile) => (globalThis as any).arcBrowser.state.profiles.push({ ...profile, favorites: [] }), { id, name })
 
-  await app.evaluate((_electron, url) => {
-    const browser = (globalThis as any).arcBrowser
-    browser.openLittles().find((little: any) => little.url === url).switchProfile('p-little')
-  }, url)
-  await expect.poll(async () => (await littles()).filter((little) => little.url === url).map((little) => little.profile)).toEqual(['p-little'])
-  const chips = () => Promise.all(app.windows().filter((page) => page.url().includes('little.html') && !page.isClosed()).map((page) => page.locator('.little-profile').textContent()))
-  await expect.poll(chips).toContain('Chip')
+test("picking another profile on the chip of a Little Window reopens its page with that profile, and the site's next Little Window opens with it, at the size the last one was left at", async () => {
+  await addProfile('p-little', 'Chip')
+  await openInLittleWindow('/little-profile')
+  expect((await littles())[0].profile).not.toBe('p-little')
+  await captureNextMenu('profileMenu')
 
-  // The user resizes it, closes it, and opens the site again: same profile, same size.
-  await app.evaluate((_electron, url) => {
-    const little = (globalThis as any).arcBrowser.openLittles().find((candidate: any) => candidate.url === url)
-    little.win.setSize(720, 520)
-    little.win.emit('resized')
-    little.win.close()
-  }, url)
-  await expect.poll(async () => (await littles()).length).toBe(0)
-  await dispatch({ type: 'littleArc', url })
-  await expect.poll(async () => (await littles()).find((little) => little.url === url)).toMatchObject({ profile: 'p-little', size: [720, 520] })
+  await (await littleToolbar()).getByTitle('Open this page with another profile').click()
+  await chooseFromCapturedMenu('profileMenu', 'Chip')
 
+  await expect.poll(async () => (await littles()).map((little) => little.profile)).toEqual(['p-little'])
+  await expect((await littleToolbar()).locator('.little-profile')).toHaveText('Chip')
+  // Electron sends 'resized' only for a resize by hand.
   await app.evaluate(() => {
-    const browser = (globalThis as any).arcBrowser
-    for (const little of browser.openLittles()) little.win.close()
-    browser.state.littleArc = { profileByHost: {} }
-    browser.state.profiles = browser.state.profiles.filter((profile: any) => profile.id !== 'p-little')
+    const { win } = (globalThis as any).arcBrowser.openLittles()[0]
+    win.setSize(720, 520)
+    win.emit('resized')
+    win.close()
   })
   await expect.poll(async () => (await littles()).length).toBe(0)
+
+  await dispatch({ type: 'littleArc', url: `${base}/another-page-of-the-site` })
+
+  await expect.poll(async () => (await littles()).map((little) => little.profile)).toEqual(['p-little'])
+  await expect.poll(async () => (await littles()).map((little) => little.size)).toEqual([[720, 520]])
 })
 
 // What Windows/macOS do when YARC is the default browser: start a second instance with the URL.
@@ -74,126 +114,135 @@ function launchSecondInstance(arg: string, cwd = process.cwd()): void {
   child.unref()
 }
 
-test('links and .html files from other apps open in a Little Window', async () => {
-  const littles = () => app.evaluate(() => (globalThis as any).arcBrowser.openLittles().length as number)
-  const before = await littles()
+test('links and .html files from other apps open in Little Windows, also a file named relative to the other app’s folder, accents and all', async () => {
   launchSecondInstance(`${base}/from-slack`)
-  await expect.poll(littles, { timeout: 15_000 }).toBe(before + 1)
-  await pageWithUrl('/from-slack')
-  const file = join(userData, 'local page.html')
+
+  await expect.poll(async () => (await littles()).map((little) => little.url)).toEqual([`${base}/from-slack`])
+
+  const file = join(scratchFolder(), 'local page.html')
   writeFileSync(file, '<title>Local file</title><h1>local</h1>')
+
   launchSecondInstance(file)
-  await expect.poll(littles, { timeout: 15_000 }).toBe(before + 2)
+
+  await expect.poll(async () => (await littles()).length).toBe(2)
   await pageWithUrl('local%20page.html')
-  const site = join(userData, 'site')
+
+  const site = join(scratchFolder(), 'site')
   mkdirSync(site)
   writeFileSync(join(site, 'Résumé.html'), '<title>Résumé</title>')
+
   launchSecondInstance('Résumé.html', site)
-  await expect.poll(littles, { timeout: 15_000 }).toBe(before + 3)
+
+  await expect.poll(async () => (await littles()).length).toBe(3)
   await pageWithUrl('site/R%C3%A9sum%C3%A9.html')
-  await app.evaluate(() => {
-    for (const little of (globalThis as any).arcBrowser.openLittles()) little.win.close()
-  })
-  await expect.poll(littles).toBe(0)
 })
 
 test('Traffic Control opens matching links from other apps in their space instead of a Little Window', async () => {
   const home = (await state()).activeSpaceId
   await dispatch({ type: 'createSpace', name: 'Routed', emoji: '🚦', color: '#3fa7d6' })
-  const other = await space()
+  const routed = (await state()).activeSpaceId
   await dispatch({ type: 'switchSpace', id: home })
-  await dispatch({ type: 'settings', patch: { linkRoutes: [{ match: `${base}/routed/`, spaceId: other.id }] } })
-  expect((await state()).settings.linkRoutes).toEqual([{ match: `${new URL(base).host}/routed`, spaceId: other.id }])
+  await dispatch({ type: 'settings', patch: { linkRoutes: [{ match: `${base}/routed/`, spaceId: routed }] } })
+  expect((await state()).settings.linkRoutes, 'a route keeps only the host and path').toEqual([{ match: `${new URL(base).host}/routed`, spaceId: routed }])
+
   launchSecondInstance(`${base}/routed/page`)
-  await expect.poll(async () => (await state()).activeSpaceId, { timeout: 15_000 }).toBe(other.id)
+
+  await expect.poll(async () => (await state()).activeSpaceId).toBe(routed)
   await expect.poll(async () => (await space()).today[0]?.url).toBe(`${base}/routed/page`)
-  expect(await app.evaluate(() => (globalThis as any).arcBrowser.openLittles().length)).toBe(0)
-  await dispatch({ type: 'settings', patch: { linkRoutes: [] } })
-  await dispatch({ type: 'deleteSpace', id: other.id })
-  await dispatch({ type: 'switchSpace', id: home })
+  expect(await littles()).toEqual([])
 })
 
-test('a tab selected in two windows is live in one and mirrored, greyed, in the other; the other takes it back when it is let go', async () => {
-  await dispatch({ type: 'open', url: `${base}/shared`, where: 'tab' })
-  const shared = (await space()).activeItemId!
-  await dispatch({ type: 'open', url: `${base}/other`, where: 'tab' })
-  const other = (await space()).activeItemId!
-  await dispatch({ type: 'activate', id: shared })
-
-  // A second window selects the same tab: it takes the page; the first shows a still of it.
-  await app.evaluate((_electron, id) => {
+/** For each main window: whether it shows the tab `id` live, as a still, or not at all. */
+const whereShown = (id: string) =>
+  app.evaluate((_electron, tabId) => {
     const browser = (globalThis as any).arcBrowser
-    browser.openNewWindow()
-    browser.inWin(browser.wins[1], () => browser.activate(id))
-  }, shared)
-  const where = () =>
-    app.evaluate((_electron, id) => {
-      const browser = (globalThis as any).arcBrowser
-      const view = browser.live.get(id).view
-      return browser.wins.map((appWindow: any) => (appWindow.main.isShown(view) ? 'live' : appWindow.layout.views.some((entry: any) => entry.id === id && entry.elsewhere) ? 'still' : 'none'))
-    }, shared)
-  await expect.poll(where).toEqual(['still', 'live'])
+    const view = browser.live.get(tabId).view
+    return browser.wins.map((appWindow: any) => (appWindow.main.isShown(view) ? 'live' : appWindow.layout.views.some((entry: any) => entry.id === tabId && entry.elsewhere) ? 'still' : 'none'))
+  }, id)
 
-  // What happens in the live window shows in the other one: its still keeps coming.
-  await app.evaluate(() => {
-    const ui = (globalThis as any).arcBrowser.wins[0].main.ui
-    const send = ui.send.bind(ui)
-    ;(globalThis as any).stills = 0
-    ui.send = (channel: string, ...args: unknown[]) => {
-      if (channel === 'arc:still') (globalThis as any).stills++
-      return send(channel, ...args)
-    }
+/** Opens a second main window and, once it is in front, selects the tab `id` in it: a window that comes to the front takes back the pages it shares. */
+async function selectInNewWindow(id: string): Promise<void> {
+  await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() === (globalThis as any).arcBrowser.wins[1].main.win)).toBe(true)
+  await app.evaluate((_electron, tabId) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[1], () => browser.activate(tabId))
+  }, id)
+}
+
+/** The colour in the middle of the still the first window shows, once it has one, each channel rounded to eighths for the JPEG's noise. */
+const stillColourInFirstWindow = async (): Promise<number[] | undefined> =>
+  (await pageOfWindow('index.html', 'main', 0)).evaluate(() => {
+    const still = document.querySelector<HTMLImageElement>('.content-elsewhere img')
+    if (!still?.complete || !still.naturalWidth) return undefined
+    const paint = new OffscreenCanvas(1, 1).getContext('2d')!
+    paint.drawImage(still, still.naturalWidth / 2, still.naturalHeight / 2, 1, 1, 0, 0, 1, 1)
+    return [...paint.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((channel) => Math.round(channel / 32))
   })
-  await expect.poll(async () => (await state()).live[shared]?.loading).toBe(false)
-  await app.evaluate((_electron, { id, url }) => (globalThis as any).arcBrowser.live.get(id).wc.loadURL(url), { id: shared, url: `${base}/moved` })
-  await expect.poll(() => app.evaluate(() => (globalThis as any).stills), { timeout: 10_000 }).toBeGreaterThan(0)
 
-  // The second window moves on to another tab: the first gets the page back, live.
-  await app.evaluate((_electron, id) => {
+test('a tab selected in a new window moves there, the first window shows a still that follows its page, and gets the page back live once the new window selects another tab', async () => {
+  const other = await openTab('/other')
+  const id = await openTab('/shared')
+
+  await selectInNewWindow(id)
+
+  await expect.poll(() => whereShown(id)).toEqual(['still', 'live'])
+  await expect((await pageOfWindow('index.html', 'main', 0)).getByTitle('Open in another window. Click to show it here.').locator('img')).toBeVisible()
+  await expect.poll(stillColourInFirstWindow, 'a still of the white page').toEqual([8, 8, 8])
+
+  await app.evaluate((_electron, [tabId, url]) => (globalThis as any).arcBrowser.live.get(tabId).wc.loadURL(url), [id, 'data:text/html,<body style="background:rgb(0,0,255)">'] as const)
+
+  await expect.poll(stillColourInFirstWindow, 'a still of the blue page').toEqual([0, 0, 8])
+
+  await app.evaluate((_electron, tabId) => {
     const browser = (globalThis as any).arcBrowser
-    browser.inWin(browser.wins[1], () => browser.activate(id))
+    browser.inWin(browser.wins[1], () => browser.activate(tabId))
   }, other)
-  await expect.poll(where).toEqual(['live', 'none'])
-  expect(await app.evaluate(() => (globalThis as any).arcBrowser.mirror.subs.size)).toBe(0)
 
-  await app.evaluate(() => (globalThis as any).arcBrowser.wins[1].main.win.close())
-  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
+  await expect.poll(() => whereShown(id)).toEqual(['live', 'none'])
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.mirror.subs.size), 'no window is sent stills of it any more').toBe(0)
 })
 
-test('state survives a restart', async () => {
-  await dispatch({ type: 'open', url: `${base}/kept-pinned`, where: 'tab' })
-  await dispatch({ type: 'togglePin', id: (await space()).today[0].id })
-  await dispatch({ type: 'open', url: `${base}/kept-favorite`, where: 'tab' })
-  await dispatch({ type: 'addFavorite', id: (await space()).today[0].id })
+test('spaces, pinned tabs and favorites survive a restart', async () => {
+  await dispatch({ type: 'togglePin', id: await openTab('/kept-pinned') })
+  await dispatch({ type: 'addFavorite', id: await openTab('/kept-favorite') })
   await dispatch({ type: 'createSpace', name: 'Kept', emoji: '📌', color: '#3fa7d6' })
   const before = await state()
   expect([before.spaces.length, before.spaces[0].pinned.length, before.profiles[0].favorites.length]).toEqual([2, 1, 1])
+
   await restart()
+
   const after = await state()
-  expect(after.spaces.map((spaceState) => spaceState.name)).toEqual(before.spaces.map((spaceState) => spaceState.name))
-  expect(after.spaces[0].pinned.length).toBe(before.spaces[0].pinned.length)
-  expect(after.profiles[0].favorites.length).toBe(before.profiles[0].favorites.length)
+  expect(after.spaces.map((kept) => kept.name)).toEqual(before.spaces.map((kept) => kept.name))
+  expect(after.spaces[0].pinned.map((pinned) => pinned.id)).toEqual(before.spaces[0].pinned.map((pinned) => pinned.id))
+  expect(after.profiles[0].favorites.map((favorite) => favorite.url)).toEqual([`${base}/kept-favorite`])
 })
 
-test('menu bar commands reopen the closed main window (macOS)', async () => {
+const windowCount = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+
+test('on macOS, New Tab in the menu bar opens a window again after the last one closed', async () => {
   test.skip(process.platform !== 'darwin', 'macOS keeps the app running without windows')
   await app.evaluate(() => (globalThis as any).arcBrowser.window.win.close())
-  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(0)
+  await expect.poll(windowCount).toBe(0)
+
   await app.evaluate(({ Menu }) => {
     const items = (menu: Electron.Menu): Electron.MenuItem[] => menu.items.flatMap((item) => [item, ...(item.submenu ? items(item.submenu) : [])])
     items(Menu.getApplicationMenu()!).find((item) => item.label === 'New Tab')!.click()
   })
-  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+
+  await expect.poll(windowCount).toBe(1)
   await expect.poll(overlayKind).toBe('command')
 })
 
-test('Little Window can move its page into a closed main window (macOS)', async () => {
+test('on macOS, a Little Window can move its page into a new main window after the last one closed', async () => {
   test.skip(process.platform !== 'darwin', 'macOS keeps the app running without windows')
   await app.evaluate(() => (globalThis as any).arcBrowser.window.win.close())
-  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(0)
+  await expect.poll(windowCount).toBe(0)
   await app.evaluate((_electron, url) => (globalThis as any).arcBrowser.openLittle(url), `${base}/little-closed`)
   await pageWithUrl('/little-closed')
+
   await app.evaluate(() => (globalThis as any).arcBrowser.openLittles()[0].op('openInMain'))
+
   await expect.poll(async () => (await space()).today.some((tab) => tab.url.endsWith('/little-closed'))).toBe(true)
-  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+  await expect.poll(windowCount).toBe(1)
 })

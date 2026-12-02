@@ -13,3 +13,5 @@ export interface PracticeView {
 }
 
 export const PRACTICE_EVENT = 'yarc-practice'
+/** The last view YARC sent stays on the page's window under this name, for a page that listened too late. */
+export const PRACTICE_VIEW = 'yarcPracticeView'

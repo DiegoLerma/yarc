@@ -1,6 +1,6 @@
 // Everything YARC runs inside a web page. In isolated worlds: the page's scripts can't see or replace them, though they share the DOM.
 import type { WebContents } from 'electron'
-import { PRACTICE_EVENT, type PracticeView } from '../../shared/practice'
+import { PRACTICE_EVENT, PRACTICE_VIEW, type PracticeView } from '../../shared/practice'
 import { isPracticeUrl } from './ui-origin'
 
 const MEDIA_WORLD = 1099
@@ -217,6 +217,8 @@ export function zapTargetAt(wc: WebContents, x: number, y: number, depth: number
 /** The practice page has no preload: this is the only thing YARC says to it, and only while it is the practice page. */
 export function tellPracticePage(wc: WebContents, view: PracticeView): void {
   if (wc.isDestroyed() || !isPracticeUrl(wc.getURL())) return
-  void wc.executeJavaScript(`window.dispatchEvent(new CustomEvent('${PRACTICE_EVENT}', { detail: ${JSON.stringify(view)} }))`).catch(() => {})
+  void wc
+    .executeJavaScript(`window.${PRACTICE_VIEW} = ${JSON.stringify(view)}; window.dispatchEvent(new CustomEvent('${PRACTICE_EVENT}', { detail: window.${PRACTICE_VIEW} }))`)
+    .catch(() => {})
 }
 

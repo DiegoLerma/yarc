@@ -56,15 +56,16 @@ export function useOverlayMode(): { mode: OverlayMode; opened: number } {
 export function useToast(): string | undefined {
   const [text, setText] = useState<string>()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(
-    () =>
-      arc.onToast((text) => {
-        setText(text)
-        clearTimeout(timer.current)
-        timer.current = setTimeout(() => setText(undefined), TOAST_MS)
-      }),
-    []
-  )
+  useEffect(() => {
+    const show = (text: string) => {
+      setText(text)
+      clearTimeout(timer.current)
+      timer.current = setTimeout(() => setText(undefined), TOAST_MS)
+    }
+    const off = arc.onToast(show)
+    void arc.getToast().then((sent) => sent && show(sent))
+    return off
+  }, [])
   return text
 }
 

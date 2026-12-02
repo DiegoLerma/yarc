@@ -10,7 +10,7 @@ const write = (path: string, json: unknown) => {
   writeFileSync(path, JSON.stringify(json))
 }
 
-test('installedExtensions reads each extension’s name from disk, its translated one too', async () => {
+test('installed extensions are listed by name, by their translated one too', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'extensions-'))
   write(join(folder, 'plainid', '1.0.0_0', 'manifest.json'), { name: 'Plain' })
   write(join(folder, 'translatedid', '2.1_0', 'manifest.json'), { name: '__MSG_appName__', default_locale: 'en_US' })
