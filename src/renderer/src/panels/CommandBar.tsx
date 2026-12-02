@@ -153,6 +153,10 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
               setSel(0)
             } else if (event.key === 'Tab' && site) {
               event.preventDefault()
+            } else if (event.key === 'Tab') {
+              // Tab / Shift+Tab cycle through the results, wrapping at either end.
+              event.preventDefault()
+              if (results.length) setSel((selected) => (selected + (event.shiftKey ? -1 : 1) + results.length) % results.length)
             } else if (event.key === 'Backspace' && site && !query) {
               event.preventDefault()
               typing.current = false

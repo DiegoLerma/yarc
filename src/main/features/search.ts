@@ -13,31 +13,27 @@ export function search(browser: Browser, raw: string): SearchResult[] {
   const active = browser.store.activeSpace
   const live = browser.live
 
+  // Only the active space: other spaces usually run other profiles (other sign-ins), so a
+  // search result should never pull you into one.
   const tabs: Candidate[] = []
-  const seen = new Set<string>()
-  const spaces = [active, ...state.spaces.filter((s) => s !== active)]
-  for (const space of spaces) {
-    for (const item of spaceItems(state, space)) {
-      if (seen.has(item.id)) continue
-      seen.add(item.id)
-      const title = tabTitle(item, live.get(item.id)?.wc.getTitle())
-      const url = item.url
-      const isFav = state.profiles.some((p) => p.favorites.includes(item))
-      const result: SearchResult = {
-        kind: isFav ? 'favorite' : item.savedUrl ? 'pinned' : 'tab',
-        id: `tab:${item.id}`,
-        title,
-        subtitle: space === active ? url : `${space.emoji ?? ''} ${space.name} · ${url}`.trim(),
-        url,
-        favicon: item.favicon,
-        target: item.id,
-        spaceId: space.id
-      }
-      tabs.push({ source: 'tab', result, inActiveSpace: space === active, loaded: live.has(item.id) })
+  for (const item of spaceItems(state, active)) {
+    const title = tabTitle(item, live.get(item.id)?.wc.getTitle())
+    const url = item.url
+    const isFav = state.profiles.some((p) => p.favorites.includes(item))
+    const result: SearchResult = {
+      kind: isFav ? 'favorite' : item.savedUrl ? 'pinned' : 'tab',
+      id: `tab:${item.id}`,
+      title,
+      subtitle: url,
+      url,
+      favicon: item.favicon,
+      target: item.id,
+      spaceId: active.id
     }
+    tabs.push({ source: 'tab', result, inActiveSpace: true, loaded: live.has(item.id) })
   }
   if (!query) {
-    const weight = (t: Candidate) => (t.source === 'tab' ? (t.inActiveSpace ? 2 : 0) + (t.loaded ? 1 : 0) : 0)
+    const weight = (t: Candidate) => (t.source === 'tab' && t.loaded ? 1 : 0)
     return [...getStarted(browser), ...[...tabs].sort((a, b) => weight(b) - weight(a)).slice(0, 8).map((t) => t.result)]
   }
 
@@ -63,19 +59,20 @@ export function search(browser: Browser, raw: string): SearchResult[] {
     commands.push({ source: 'command', result: { kind: 'command', id: `space:${space.id}`, title, target: `space:${space.id}` } })
   }
 
-  const canvases: Candidate[] = spaces.flatMap((space) =>
-    spaceCanvases(space).map((canvas): Candidate => {
-      const subtitle = space === active ? 'Canvas' : `${space.emoji ?? ''} ${space.name} · Canvas`.trim()
-      return { source: 'canvas', inActiveSpace: space === active, result: { kind: 'canvas', id: `canvas:${canvas.id}`, title: canvas.name, subtitle, target: canvas.id, spaceId: space.id } }
-    })
-  )
+  const canvases: Candidate[] = spaceCanvases(active).map((canvas) => ({
+    source: 'canvas',
+    inActiveSpace: true,
+    result: { kind: 'canvas', id: `canvas:${canvas.id}`, title: canvas.name, subtitle: 'Canvas', target: canvas.id, spaceId: active.id }
+  }))
 
   const history = historyCandidates(browser.profiles.get(active.profileId).history.search(query), query)
 
-  const archive: Candidate[] = state.archive.map((a) => ({
-    source: 'archive',
-    result: { kind: 'archive', id: `arch:${a.id}`, title: a.title, subtitle: `Archived · ${a.url}`, url: a.url, favicon: a.favicon, target: a.id }
-  }))
+  const archive: Candidate[] = state.archive
+    .filter((a) => a.spaceId === active.id)
+    .map((a): Candidate => ({
+      source: 'archive',
+      result: { kind: 'archive', id: `arch:${a.id}`, title: a.title, subtitle: `Archived · ${a.url}`, url: a.url, favicon: a.favicon, target: a.id }
+    }))
 
   const openUrls = new Set([typed.url, ...tabs.map((t) => t.result.url)])
   const elsewhere = [...history, ...archive].filter((c) => !c.result.url || !openUrls.has(c.result.url))
