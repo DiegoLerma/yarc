@@ -1,4 +1,4 @@
-<p align="center"><img src="build/icon.svg" width="112" alt="YARC's icon: a purple A in a pirate hat, bandana and eyepatch"></p>
+<p align="center"><a href="https://yenebeb.nl/yarc"><img src="docs/screenshots/banner.svg" width="100%" alt="The open-source Arc alternative. Your browser, your data, free to change ships: a fleet of browser boats where the Arc boat sinks and YARC's pirate boat sails in"></a></p>
 
 <h1 align="center">YARC: an open-source Arc browser alternative</h1>
 
@@ -11,13 +11,13 @@ runs your Chrome extensions, and brings your Arc tabs along in one step.</p>
 <a href="https://yenebeb.nl/yarc">Website</a> · <a href="#moving-from-arc">Moving from Arc</a> · <a href="#features">Features</a> · <a href="#how-yarc-is-built">How it's built</a> · <a href="#contributing">Contributing</a>
 </p>
 
-![YARC browser: the sidebar with favorites, a pinned tab, a canvas and Today tabs, next to a Wikipedia page](docs/screenshots/sidebar.png)
+![YARC's start page on the Sea: slow waves behind the sidebar with favorites, a pinned tab, a canvas and Today tabs](docs/screenshots/start-page.webp)
 
 <table>
 <tr>
-<td width="33%" align="center"><b>No telemetry</b><br>Nothing is counted, logged or reported. Not even crashes.</td>
-<td width="33%" align="center"><b>No account</b><br>Nothing to sign up for, and no YARC server to sign in to.</td>
-<td width="33%" align="center"><b>Open source</b><br>GPL-3.0. Read it, build it, change it.</td>
+<td width="33%" align="center"><b>Nothing collected</b><br>No telemetry, no account, no YARC servers. Nothing is counted or reported, not even crashes.</td>
+<td width="33%" align="center"><b>Sync on your terms</b><br>End-to-end encrypted, through Google Drive, OneDrive, Dropbox, iCloud Drive, your own server or your own network.</td>
+<td width="33%" align="center"><b>Free to go</b><br>Open source under GPL-3.0. <i>Export Everything</i> hands it all back in one folder.</td>
 </tr>
 </table>
 

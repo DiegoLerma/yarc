@@ -11,6 +11,10 @@ import { _electron } from '@playwright/test'
 const ROOT = join(import.meta.dirname, '../..')
 const FRAMES = join(tmpdir(), 'yarc-readme-media')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// Each wave's period is near its real one (38, 26, 18, 12 s) but crosses a whole number of crests in the loop, so the picture loops without a seam.
+const HERO_LOOP_SECONDS = 24
+const HERO_WAVE_SECONDS = [48, 24, 16, 12]
+const HERO_FPS = 12.5
 const CARD = '(() => { const r = document.getElementById("card").getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } })()'
 
 const server = createServer((req, res) => {
@@ -51,10 +55,10 @@ async function launch(name) {
     dispatch: (a) => ev((_e, action) => globalThis.arcBrowser.dispatch(action), a),
     page: (fragment) => app.windows().find((w) => w.url().includes(fragment)),
     /** `cursor` is in window points; make.py draws it. */
-    frame: async (label, hold, cursor = null, fade = true) => {
+    frame: async (label, hold, cursor = null, fade = true, shadow = false) => {
       await sleep(150)
       const file = `${String(frames.length).padStart(3, '0')}-${label}.png`
-      capture(windowId, file)
+      capture(windowId, file, shadow)
       frames.push({ file: join(FRAMES, name, file), hold, cursor, fade })
     },
     close: async () => {
@@ -90,7 +94,7 @@ async function setUp(s) {
   await open('tally.test', 'chart')
   await open('skyline.test', 'weather')
   s.personal = (await state()).activeSpaceId
-  await s.dispatch({ type: 'createSpace', name: 'Work', emoji: '💼', color: '#3fa7d6', profileId: 'new' })
+  await s.dispatch({ type: 'createSpace', name: 'Work', emoji: '💼', color: '#3fa7d6', background: 'sea', profileId: 'new' })
   await sleep(500)
   s.work = (await state()).activeSpaceId
   await open('paper.test', 'notes')
@@ -157,9 +161,19 @@ async function board(s, canvasId, fragments) {
 const flows = {
   async hero(s) {
     await s.ev(() => globalThis.arcBrowser.canvases.create(globalThis.arcBrowser.space, 'Lisbon trip'))
-    await s.dispatch({ type: 'open', url: 'https://en.wikipedia.org/wiki/Rick_Astley', where: 'tab' })
-    await sleep(6000)
-    await s.frame('hero', 1000)
+    await s.dispatch({ type: 'showStart' })
+    await sleep(1500)
+    const ui = s.page('index.html')
+    await ui.addStyleTag({ content: '.sea-wave { animation-play-state: paused !important; }' })
+    for (let frame = 0; frame < HERO_LOOP_SECONDS * HERO_FPS; frame++) {
+      await ui.evaluate(([seconds, durations]) => {
+        document.querySelectorAll('.sea-wave').forEach((wave, index) => {
+          wave.style.setProperty('animation-duration', `${durations[index]}s`, 'important')
+          wave.style.setProperty('animation-delay', `${-(seconds % durations[index])}s`, 'important')
+        })
+      }, [frame / HERO_FPS, HERO_WAVE_SECONDS])
+      await s.frame('hero', 1000 / HERO_FPS, null, false, true)
+    }
   },
 
   async spaces(s) {
@@ -311,7 +325,7 @@ const flows = {
     await sleep(7000)
     const player = await s.ev(() => {
       const b = globalThis.arcBrowser
-      const w = b.floating.win
+      const w = b.media.floating.window
       w.setBounds({ x: 100 + 1360 - 360 - 28, y: 60 + 860 - 203 - 28, width: 360, height: 203 })
       return { id: w.getMediaSourceId().split(':')[1], bounds: w.getBounds(), main: b.window.win.getBounds() }
     })
