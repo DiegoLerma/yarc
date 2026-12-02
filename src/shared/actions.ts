@@ -24,6 +24,7 @@ export type Action =
   | { type: 'move'; id: ID; to: DropTarget }
   | { type: 'moveToSpace'; id: ID; spaceId: ID }
   | { type: 'clearToday' }
+  | { type: 'showStart' }
   | { type: 'unload'; id: ID }
   | { type: 'mute'; id: ID }
   | { type: 'media'; id: ID; op: 'back' | 'toggle' | 'float' | 'dismiss' }

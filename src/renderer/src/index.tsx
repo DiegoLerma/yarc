@@ -27,7 +27,7 @@ function App() {
 
   return (
     <div className={cx(isMac ? 'mac' : 'win', hidden && 'sidebar-hidden', s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%' }}>
-      {space.background === 'sea' ? <Sea time="sunrise" moving={state.seaMoving} /> : null}
+      {space.background === 'sea' ? <Sea time="sunrise" moving={state.seaMoving} water={space.color} sky={space.color2} /> : null}
       {!hidden && !fullscreenPage ? <Sidebar state={state} /> : null}
       {!isMac && !state.fullscreen && !fullscreenPage ? <CaptionStrip state={state} /> : null}
       {hidden ? (

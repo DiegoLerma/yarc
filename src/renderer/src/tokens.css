@@ -15,6 +15,7 @@
   --hover: rgb(255 255 255 / 0.38);
   --active: rgb(255 255 255 / 0.88);
   --active-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 0 0 0.5px rgb(0 0 0 / 0.05);
+  --favicon-edge: drop-shadow(0 0 0.5px rgb(0 0 0 / 0.45)) drop-shadow(0 0 0.5px rgb(0 0 0 / 0.25));
   --line: rgb(29 27 34 / 0.1);
   --panel: #fcfbff;
   --panel-line: rgb(0 0 0 / 0.08);
@@ -85,7 +86,8 @@
   --sea-dawn-wave-2: #463f8a;
   --sea-dawn-wave-3: #322d6e;
   --sea-dawn-wave-4: #211f52;
-  --sea-sunrise-sky: linear-gradient(180deg, #cdc4fb 0%, #e6dcfb 38%, #fde3d6 58%);
+  --sea-horizon: #fde3d6;
+  --sea-sunrise-sky: linear-gradient(180deg, #cdc4fb 0%, #e6dcfb 38%, var(--sea-horizon) 58%);
   --sea-sunrise-disc: #ffd9b0;
   --sea-sunrise-glow: 0 0 120px 40px rgb(255 217 176 / 0.55);
   --sea-sunrise-wave-1: #9d92f5;
@@ -104,6 +106,7 @@
   --active: rgb(255 255 255 / 0.15);
   --active-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
   --line: rgb(255 255 255 / 0.1);
+  --favicon-edge: none;
   --panel: #26242c;
   --panel-line: rgb(255 255 255 / 0.09);
   --field: rgb(255 255 255 / 0.07);

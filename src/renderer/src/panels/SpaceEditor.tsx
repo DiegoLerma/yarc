@@ -170,25 +170,49 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
             </div>
           </div>
 
-          <div className="field">
-            <span>{background === 'sea' ? 'Accent' : 'Color'}</span>
-            <ColorRow label="Color" value={color} onChange={setColor} />
-            {background !== 'sea' && (color2 ? (
-              <>
-                <div className="second-color">
-                  <span>Second color</span>
-                  <button type="button" className="btn small" onClick={() => setColor2('')}>
-                    Remove
+          {background === 'sea' ? (
+            <>
+              <div className="field">
+                <span>Sea</span>
+                <ColorRow label="Sea" value={color} onChange={setColor} />
+              </div>
+              <div className="field">
+                <span>Sky</span>
+                {color2 ? (
+                  <>
+                    <ColorRow label="Sky" value={color2} onChange={setColor2} />
+                    <button type="button" className="btn small add-color" onClick={() => setColor2('')}>
+                      Sunrise sky
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="btn small add-color" onClick={() => setColor2(color)}>
+                    <Icon name="plus" size={13} /> Sky color
                   </button>
-                </div>
-                <ColorRow label="Second color" value={color2} onChange={setColor2} />
-              </>
-            ) : (
-              <button type="button" className="btn small add-color" onClick={() => setColor2(SPACE_COLORS.find((c) => c !== color.toLowerCase())!)}>
-                <Icon name="plus" size={13} /> Second color
-              </button>
-            ))}
-          </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="field">
+              <span>Color</span>
+              <ColorRow label="Color" value={color} onChange={setColor} />
+              {color2 ? (
+                <>
+                  <div className="second-color">
+                    <span>Second color</span>
+                    <button type="button" className="btn small" onClick={() => setColor2('')}>
+                      Remove
+                    </button>
+                  </div>
+                  <ColorRow label="Second color" value={color2} onChange={setColor2} />
+                </>
+              ) : (
+                <button type="button" className="btn small add-color" onClick={() => setColor2(SPACE_COLORS.find((c) => c !== color.toLowerCase())!)}>
+                  <Icon name="plus" size={13} /> Second color
+                </button>
+              )}
+            </div>
+          )}
 
           {background !== 'sea' && (
             <div className="field">

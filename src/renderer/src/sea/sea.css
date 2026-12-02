@@ -39,6 +39,22 @@
   --star-opacity: 0;
 }
 
+.sea[data-water] {
+  --sea-wave-1: color-mix(in oklab, var(--water-tint) 70%, var(--white));
+  --sea-wave-2: var(--water-tint);
+  --sea-wave-3: color-mix(in oklab, var(--water-tint) 75%, var(--black));
+  --sea-wave-4: color-mix(in oklab, var(--water-tint) 50%, var(--black));
+}
+
+.sea[data-sky] {
+  --sea-sky: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--sky-tint) 40%, var(--white)) 0%,
+    color-mix(in oklab, var(--sky-tint) 18%, var(--white)) 38%,
+    var(--sea-horizon) 58%
+  );
+}
+
 .sea-star {
   position: absolute;
   width: 2px;

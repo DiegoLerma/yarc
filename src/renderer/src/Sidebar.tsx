@@ -317,6 +317,9 @@ function TopBar({ state }: { state: AppState }) {
       >
         <Icon name={live?.loading ? 'x' : 'reload'} />
       </button>
+      <button className="icon-btn" disabled={!space.activeItemId} onClick={() => dispatch({ type: 'showStart' })} title={`Start Page (${isMac ? '⌘⇧H' : 'Alt+Home'})`}>
+        <Icon name="home" />
+      </button>
     </>
   )
   return (

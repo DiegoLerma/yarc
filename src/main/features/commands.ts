@@ -47,6 +47,7 @@ const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
   littleArc: { type: 'littleArc' },
   reopenClosed: { type: 'reopenClosed' },
   clearToday: { type: 'clearToday' },
+  showStart: { type: 'showStart' },
   nextSpace: { type: 'switchSpaceRelative', delta: 1 },
   prevSpace: { type: 'switchSpaceRelative', delta: -1 },
   splitClose: { type: 'unsplit' },
@@ -278,6 +279,8 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
       return browser.tabs.moveToSpace(action.id, action.spaceId)
     case 'clearToday':
       return browser.tabs.clearToday()
+    case 'showStart':
+      return browser.tabs.showStart()
     case 'unload':
       return browser.tabs.unload(action.id)
     case 'mute': {

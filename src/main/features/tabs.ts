@@ -166,6 +166,13 @@ export class Tabs {
     this.browser.relayout()
   }
 
+  showStart(): void {
+    const space = this.browser.space
+    if (!space.activeItemId) return
+    space.activeItemId = undefined
+    this.browser.relayout()
+  }
+
   reopenClosed(): void {
     const last = this.closedTabs.pop()
     if (!last) return

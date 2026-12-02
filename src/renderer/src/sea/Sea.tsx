@@ -1,14 +1,16 @@
-import { useMemo } from 'react'
+import { useMemo, type CSSProperties } from 'react'
 import { DISCS, SEA_DRAWN_HEIGHT, STAR_STAGGER_SECONDS, STARS, WAVES, wavePath, wavePhase, type SeaTime } from '../../../shared/sea'
 import './sea.css'
 
 const percent = (value: number) => `${value}%`
 
-export function Sea({ time, moving }: { time: SeaTime; moving: boolean }) {
+/** `water` and `sky` tint a space's own sea; without them it keeps the time of day's colours. */
+export function Sea({ time, moving, water, sky }: { time: SeaTime; moving: boolean; water?: string; sky?: string }) {
   const phases = useMemo(() => WAVES.map((wave) => wavePhase(wave.periodSeconds)), [])
   const disc = DISCS[time]
+  const tints = { '--water-tint': water, '--sky-tint': sky } as CSSProperties
   return (
-    <div className="sea" data-time={time} data-moving={moving || undefined} aria-hidden="true">
+    <div className="sea" data-time={time} data-moving={moving || undefined} data-water={water ? '' : undefined} data-sky={sky ? '' : undefined} style={tints} aria-hidden="true">
       {STARS.map(([left, top], index) => (
         <span key={index} className="sea-star" style={{ left: percent(left), top: percent(top), animationDelay: `${(index % 5) * STAR_STAGGER_SECONDS}s` }} />
       ))}

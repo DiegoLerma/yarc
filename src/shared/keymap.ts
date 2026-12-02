@@ -13,6 +13,7 @@ export type CommandId =
   | 'reopenClosed'
   | 'togglePin'
   | 'clearToday'
+  | 'showStart'
   | 'nextTab'
   | 'prevTab'
   | 'switcherNext'
@@ -101,6 +102,7 @@ export const BINDINGS: Binding[] = [
   { id: 'reopenClosed', title: 'Reopen Closed Tab', ...both('Mod+Shift+T'), palette: true },
   { id: 'togglePin', title: 'Pin / Unpin Tab', ...both('Mod+D'), palette: true },
   { id: 'clearToday', title: 'Clear Unpinned Tabs', ...both('Mod+Shift+K'), palette: true },
+  { id: 'showStart', title: 'Go to Start Page', mac: ['Cmd+Shift+H'], other: ['Alt+Home'], palette: true },
   { id: 'nextTab', title: 'Next Tab', ...both('Mod+Alt+Down', 'Ctrl+PageDown') },
   { id: 'prevTab', title: 'Previous Tab', ...both('Mod+Alt+Up', 'Ctrl+PageUp') },
   { id: 'switcherNext', title: 'Recent Tab Switcher', mac: ['Ctrl+Tab'], other: ['Ctrl+Tab'] },
