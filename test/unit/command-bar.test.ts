@@ -13,7 +13,6 @@ const command = (title: string): Candidate => ({ source: 'command', result: { ki
 const openTab = (title: string, url: string): Candidate => ({
   source: 'tab',
   result: { kind: 'tab', id: `tab:${url}`, title, url },
-  inActiveSpace: true,
   loaded: true
 })
 
@@ -21,10 +20,9 @@ function visited(url: string, title: string, { visits = 1, daysAgo = 1 } = {}): 
   return { source: 'history', result: { kind: 'history', id: `hist:${url}`, title, url }, visitCount: visits, lastVisit: NOW - daysAgo * DAY }
 }
 
-const canvasNamed = (title: string, { inActiveSpace = true } = {}): Candidate => ({
+const canvasNamed = (title: string): Candidate => ({
   source: 'canvas',
-  result: { kind: 'canvas', id: `canvas:${title}`, title, target: title },
-  inActiveSpace
+  result: { kind: 'canvas', id: `canvas:${title}`, title, target: title }
 })
 
 const archived = (title: string, url: string): Candidate => ({ source: 'archive', result: { kind: 'archive', id: `arch:${url}`, title, url } })
@@ -91,10 +89,6 @@ describe('canvases in the bar', () => {
 
   test('a canvas is found by a word in its name too, but not as a top hit', () => {
     assert.deepEqual(typeInBar('ideas', [canvasNamed('Kitchen ideas')]), ['Search "ideas"', 'Kitchen ideas'])
-  })
-
-  test('a canvas of the space you are in comes before one of another space', () => {
-    assert.deepEqual(typeInBar('trip', [canvasNamed('Trip (work)', { inActiveSpace: false }), canvasNamed('Trip (home)')]), ['Trip (home)', 'Search "trip"', 'Trip (work)'])
   })
 
   test('a canvas whose name has nothing of what was typed is left out', () => {

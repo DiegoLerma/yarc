@@ -100,10 +100,10 @@ export function frecency(visitCount: number, lastVisit: number, now: number): nu
 
 export type Candidate =
   | { source: 'command'; result: SearchResult; alias?: string }
-  | { source: 'tab'; result: SearchResult; inActiveSpace: boolean; loaded: boolean }
+  | { source: 'tab'; result: SearchResult; loaded: boolean }
   | { source: 'history'; result: SearchResult; visitCount: number; lastVisit: number }
   | { source: 'archive'; result: SearchResult }
-  | { source: 'canvas'; result: SearchResult; inActiveSpace: boolean }
+  | { source: 'canvas'; result: SearchResult }
 
 interface Ranked {
   candidate: Candidate
@@ -134,10 +134,10 @@ function rankOne(candidate: Candidate, query: string, now: number): Ranked {
       within = OWN_BASE + coverage * 200 + 30
       break
     case 'canvas':
-      within = OWN_BASE + coverage * 200 + (candidate.inActiveSpace ? 20 : 0)
+      within = OWN_BASE + coverage * 200 + 20
       break
     case 'tab':
-      within = OWN_BASE + coverage * 200 + (candidate.inActiveSpace ? 20 : 0) + (candidate.loaded ? 10 : 0)
+      within = OWN_BASE + coverage * 200 + 20 + (candidate.loaded ? 10 : 0)
       break
     case 'history':
       within = HISTORY_BASE + Math.min(250, frecency(candidate.visitCount, candidate.lastVisit, now) * 20)

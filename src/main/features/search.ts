@@ -1,7 +1,7 @@
 import { GET_STARTED_SECTION, stillToStart } from '../../shared/get-started'
 import { BINDINGS, commandTitle } from '../../shared/keymap'
 import { spaceCanvases, spaceItems, tabTitle } from '../../shared/tree'
-import type { SearchResult } from '../../shared/types'
+import type { ArchivedTab, SearchResult } from '../../shared/types'
 import { SEARCH_ENGINES, toUrl } from '../../shared/url'
 import type { Browser } from '../browser'
 import { searchSuggestions } from '../net/outbound'
@@ -13,8 +13,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
   const active = browser.store.activeSpace
   const live = browser.live
 
-  // Only the active space: other spaces usually run other profiles (other sign-ins), so a
-  // search result should never pull you into one.
+  // Only the active space: other spaces usually run other profiles, so a result never pulls you into one.
   const tabs: Candidate[] = []
   for (const item of spaceItems(state, active)) {
     const title = tabTitle(item, live.get(item.id)?.wc.getTitle())
@@ -30,7 +29,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
       target: item.id,
       spaceId: active.id
     }
-    tabs.push({ source: 'tab', result, inActiveSpace: true, loaded: live.has(item.id) })
+    tabs.push({ source: 'tab', result, loaded: live.has(item.id) })
   }
   if (!query) {
     const weight = (t: Candidate) => (t.source === 'tab' && t.loaded ? 1 : 0)
@@ -61,14 +60,14 @@ export function search(browser: Browser, raw: string): SearchResult[] {
 
   const canvases: Candidate[] = spaceCanvases(active).map((canvas) => ({
     source: 'canvas',
-    inActiveSpace: true,
     result: { kind: 'canvas', id: `canvas:${canvas.id}`, title: canvas.name, subtitle: 'Canvas', target: canvas.id, spaceId: active.id }
   }))
 
   const history = historyCandidates(browser.profiles.get(active.profileId).history.search(query), query)
 
+  const fromHereOrNowhere = (archived: ArchivedTab) => archived.spaceId === active.id || !browser.store.space(archived.spaceId)
   const archive: Candidate[] = state.archive
-    .filter((a) => a.spaceId === active.id)
+    .filter(fromHereOrNowhere)
     .map((a): Candidate => ({
       source: 'archive',
       result: { kind: 'archive', id: `arch:${a.id}`, title: a.title, subtitle: `Archived · ${a.url}`, url: a.url, favicon: a.favicon, target: a.id }
