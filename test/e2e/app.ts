@@ -98,7 +98,7 @@ function newUserData(): string {
 // has crashed the app while saving (SpellcheckHunspellDictionary, Linux CI). Only the test's own server answers.
 const OFFLINE = '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'
 
-async function launch(env: Record<string, string> = {}, profileFolder = userData): Promise<ElectronApplication> {
+async function launch(env: Record<string, string> = {}, profileFolder = userData, showWithin = 10_000): Promise<ElectronApplication> {
   // YARC_EXE runs the suite against a packaged app (e.g. release/win-unpacked/YARC.exe).
   const exe = process.env.YARC_EXE
   const screen = await screenOfThisWorker()
@@ -113,9 +113,9 @@ async function launch(env: Record<string, string> = {}, profileFolder = userData
   launchedApps.push(launched)
   keepOutputOf(launched)
   await launched.firstWindow()
-  await expect.poll(() => launched.evaluate(() => !!(globalThis as { arcBrowser?: unknown }).arcBrowser)).toBe(true)
+  await expect.poll(() => launched.evaluate(() => !!(globalThis as { arcBrowser?: unknown }).arcBrowser), { timeout: showWithin }).toBe(true)
   // The window shows on ready-to-show, and Chromium then sends a mouse move at the real cursor, which can end a test's drag or hover.
-  await expect.poll(() => launched.evaluate(() => (globalThis as any).arcBrowser.window.win.isVisible()), { message: 'the window has shown' }).toBe(true)
+  await expect.poll(() => launched.evaluate(() => (globalThis as any).arcBrowser.window.win.isVisible()), { message: 'the window has shown', timeout: showWithin }).toBe(true)
   return launched
 }
 
@@ -168,6 +168,12 @@ async function whereTheAppIs(): Promise<string> {
     )
   })
   return Promise.race([asked, new Promise<string>((_resolve, reject) => setTimeout(() => reject(new Error('no answer in 5 s')), 5000))])
+}
+
+/** Playwright's global setup. The first launches on a fresh CI machine read Electron and its libraries from disk: four at once took over 10 s to show a window (Ubuntu CI), so one launch goes first. */
+export async function warmUp(): Promise<void> {
+  await launch({}, newUserData(), 60_000)
+  await closeEverything()
 }
 
 async function closeEverything(): Promise<void> {

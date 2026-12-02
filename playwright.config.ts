@@ -4,6 +4,7 @@ import { defineConfig } from '@playwright/test'
 // The rules for these tests are in docs/testing.md.
 export default defineConfig({
   testDir: 'test/e2e',
+  globalSetup: './test/e2e/warm-up.ts',
   timeout: 60_000,
   // CI's macOS and Windows runners are several times slower than a laptop.
   expect: { timeout: 10_000 },

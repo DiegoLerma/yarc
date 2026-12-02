@@ -63,6 +63,7 @@ How YARC is tested, and the rules every test follows. A pull request that adds o
 - The sidebar is `await sidebar()`, the overlay (command bar, panels, sheets) is `await overlay()`, a page is `await pageWithUrl('/one')`.
 - `useApp({ NAME: 'value' })` starts every app of the file with those environment variables. `restart()` quits and starts the app again on the same profile; `launchAnotherComputer()` starts a second app with a profile of its own, for sync tests. Everything is closed after the test.
 - On Linux, tests run in up to 4 workers at once, each drawing on a virtual screen of its own (`test/e2e/screen.ts`, which needs Xvfb), so no app can take another's focus or pointer. On macOS and Windows every app shares the one desktop, so tests run one at a time, and CI splits them over several machines instead: Windows over 3, macOS over 2, so two runs fit in the 5 macOS jobs GitHub's free plan runs at once (`.github/workflows/e2e.yml`). Each OS still reports one check, `e2e (<os>)`, which passes only when all its parts did.
+- Before any test, Playwright's global setup (`test/e2e/warm-up.ts`) launches the app once and closes it: on a fresh CI machine the first launches read Electron from disk, and four at once could take longer than a test waits for its window.
 - When a test fails, its report has the app's own output attached.
 
 ## Running
