@@ -26,9 +26,18 @@ export class LogFile {
 
 let log: LogFile | undefined
 let describeContext: (() => string) | undefined
+let consoleAndCrashesLogged = false
 
+/** Called again, it only moves the log to `file`. */
 export function startLog(file: string): LogFile {
   log = new LogFile(file)
+  if (!consoleAndCrashesLogged) logConsoleAndCrashes()
+  log.write('info', `started, pid ${process.pid}`)
+  return log
+}
+
+function logConsoleAndCrashes(): void {
+  consoleAndCrashesLogged = true
   const printError = console.error.bind(console)
   for (const level of ['error', 'warn'] as const) {
     const print = console[level].bind(console)
@@ -46,8 +55,6 @@ export function startLog(file: string): LogFile {
     logError('unhandled promise rejection', reason)
     printError('Unhandled promise rejection:', reason)
   })
-  log.write('info', `started, pid ${process.pid}`)
-  return log
 }
 
 export function setLogContext(describe: () => string): void {

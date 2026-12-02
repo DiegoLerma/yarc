@@ -119,23 +119,24 @@ describe('reading a GitHub pull request search', () => {
 })
 
 describe('refreshing a live folder', () => {
-  let n = 0
-  const newId = () => `new-${++n}`
+  const newIds = () => {
+    let count = 0
+    return () => `new-${++count}`
+  }
   const notInUse = () => false
   const tab = (id: string, url: string, title = id): PinnedTab => ({ kind: 'tab', id, url, savedUrl: url, title, savedTitle: title, lastActive: 0 })
   const entry = (url: string, title = url): LiveEntry => ({ url, title })
   const ids = (nodes: PinnedNode[] | undefined) => nodes?.map((x) => x.id)
 
   test('new entries become pinned tabs that open their link', () => {
-    n = 0
-    const next = mergeLive([], [entry('https://a.example/', 'A')], notInUse, newId, (url) => `${new URL(url).origin}/favicon.ico`)
+    const next = mergeLive([], [entry('https://a.example/', 'A')], notInUse, newIds(), (url) => `${new URL(url).origin}/favicon.ico`)
     assert.deepEqual(next, [{ kind: 'tab', id: 'new-1', url: 'https://a.example/', savedUrl: 'https://a.example/', title: 'A', savedTitle: 'A', favicon: 'https://a.example/favicon.ico', lastActive: 0 }])
   })
 
   test('tabs already there keep their id, in the order the source lists them', () => {
     const a = tab('a', 'https://a.example/')
     const b = tab('b', 'https://b.example/')
-    const next = mergeLive([a, b], [entry(b.url, 'b'), entry(a.url, 'a')], notInUse, newId)
+    const next = mergeLive([a, b], [entry(b.url, 'b'), entry(a.url, 'a')], notInUse, newIds())
     assert.deepEqual(ids(next), ['b', 'a'])
     assert.equal(next![0], b)
   })
@@ -143,29 +144,29 @@ describe('refreshing a live folder', () => {
   test('tabs the source no longer lists leave', () => {
     const a = tab('a', 'https://a.example/')
     const gone = tab('gone', 'https://gone.example/')
-    assert.deepEqual(ids(mergeLive([a, gone], [entry(a.url, 'a')], notInUse, newId)), ['a'])
+    assert.deepEqual(ids(mergeLive([a, gone], [entry(a.url, 'a')], notInUse, newIds())), ['a'])
   })
 
   test('…unless their tab is in use, which stays at the end until it’s closed', () => {
     const a = tab('a', 'https://a.example/')
     const open = tab('open', 'https://open.example/')
-    assert.deepEqual(ids(mergeLive([open, a], [entry(a.url, 'a')], (id) => id === 'open', newId)), ['a', 'open'])
+    assert.deepEqual(ids(mergeLive([open, a], [entry(a.url, 'a')], (id) => id === 'open', newIds())), ['a', 'open'])
   })
 
   test('a changed title is taken from the source', () => {
     const a = tab('a', 'https://a.example/', 'Old')
-    const next = mergeLive([a], [entry(a.url, 'New')], notInUse, newId)
+    const next = mergeLive([a], [entry(a.url, 'New')], notInUse, newIds())
     assert.equal((next![0] as PinnedTab).savedTitle, 'New')
   })
 
   test('nothing changes when the source says the same thing', () => {
     const a = tab('a', 'https://a.example/')
-    assert.equal(mergeLive([a], [entry(a.url, 'a')], notInUse, newId), undefined)
+    assert.equal(mergeLive([a], [entry(a.url, 'a')], notInUse, newIds()), undefined)
   })
 
   test(`only the first ${LIVE_LIMIT} entries are shown`, () => {
     const many = Array.from({ length: LIVE_LIMIT + 5 }, (_, i) => entry(`https://x.example/${i}`))
-    assert.equal(mergeLive([], many, notInUse, newId)!.length, LIVE_LIMIT)
+    assert.equal(mergeLive([], many, notInUse, newIds())!.length, LIVE_LIMIT)
   })
 })
 

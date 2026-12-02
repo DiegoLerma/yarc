@@ -57,8 +57,12 @@ body.page-agent-bar #root {
   font-weight: 500;
 }
 
-.agent-bar button:hover {
+.agent-bar button:hover:not(:disabled) {
   background: var(--float-hover);
+}
+
+.agent-bar button:disabled {
+  opacity: var(--disabled-opacity);
 }
 
 .agent-bar .agent-bar-stop:hover {

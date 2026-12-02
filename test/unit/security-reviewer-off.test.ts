@@ -24,19 +24,21 @@ async function event(pull: PullState, action: string, sender: string, label?: st
   return Object.fromEntries(readFileSync(outputFile, 'utf8').trim().split('\n').map((line) => line.split('=')))
 }
 
-describe('With the AI reviewer switched off', notOnWindows, () => {
+function aContributorsPullRequest() {
   const github = fakeGitHub()
   process.env.GITHUB_OUTPUT = outputFile
-  const comment = (): string => github.comments.at(-1)?.body ?? ''
   const pull = github.openPull(7, 'mallory', { 'src/main/update/updater.ts': 'export const feed = "elsewhere"\n' })
-  const target = { kind: 'pr' as const, pr: 7, head: pull.head, base: github.mainSha }
+  return { github, pull, comment: (): string => github.comments.at(-1)?.body ?? '' }
+}
 
+describe('With the AI reviewer switched off', notOnWindows, () => {
   test('that is how the policy ships, with the reviewer kept ready', () => {
     assert.equal(shipped.reviewer.enabled, false)
     assert.ok(shipped.reviewer.model && shipped.budget.monthlyEur > 0)
   })
 
   test("a contributor's change still waits, for a maintainer's check by hand", async () => {
+    const { github, pull, comment } = aContributorsPullRequest()
     await event(pull, 'opened', 'mallory')
     assert.equal(github.lastStatus(pull.head), 'pending')
     assert.match(comment(), /Security gate: high risk · waiting/)
@@ -45,6 +47,9 @@ describe('With the AI reviewer switched off', notOnWindows, () => {
   })
 
   test('the review label starts nothing and spends nothing', async () => {
+    const { github, pull, comment } = aContributorsPullRequest()
+    const target = { kind: 'pr' as const, pr: 7, head: pull.head, base: github.mainSha }
+    await event(pull, 'opened', 'mallory')
     const outputs = await event(pull, 'labeled', maintainer, policy.labels.review)
     assert.equal(outputs.review, 'false')
     assert.deepEqual(pull.labels, [])
@@ -56,12 +61,16 @@ describe('With the AI reviewer switched off', notOnWindows, () => {
   })
 
   test("the contributor's own sign-off is still refused", async () => {
+    const { github, pull } = aContributorsPullRequest()
+    await event(pull, 'opened', 'mallory')
     await event(pull, 'labeled', 'mallory', policy.labels.approve)
     assert.deepEqual(pull.labels, [])
     assert.equal(github.lastStatus(pull.head), 'pending')
   })
 
   test("a maintainer's sign-off opens the gate, for that commit only", async () => {
+    const { github, pull } = aContributorsPullRequest()
+    await event(pull, 'opened', 'mallory')
     await event(pull, 'labeled', maintainer, policy.labels.approve)
     assert.equal(github.lastStatus(pull.head), 'success')
     assert.deepEqual(readLedger(github.origin, (dir) => readJson(dir, prFile(7), EMPTY_PR_LEDGER)).signoffs.map((signoff) => signoff.by), [maintainer])

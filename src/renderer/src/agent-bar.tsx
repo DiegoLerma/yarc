@@ -7,6 +7,8 @@ import './styles.css'
 import './agent-bar.css'
 
 const SHADOW_ROOM = 12
+/** A page can't get the second click of a double-click it asked for to land on Allow. */
+const ALLOW_DELAY_MS = 500
 
 function who(clients: string[]): { name: string; verb: string } {
   return { name: clients.join(', ') || 'AI apps', verb: clients.length === 1 ? 'is' : 'are' }
@@ -14,6 +16,7 @@ function who(clients: string[]): { name: string; verb: string } {
 
 function App() {
   const [state, setState] = useState<AgentBarState | null>(null)
+  const [allowableId, setAllowableId] = useState<string>()
   const box = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -34,11 +37,19 @@ function App() {
     return () => removeEventListener('keydown', onKey)
   }, [state?.approval?.id])
 
+  useEffect(() => {
+    const id = state?.approval?.id
+    if (!id) return
+    const timer = setTimeout(() => setAllowableId(id), ALLOW_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [state?.approval?.id])
+
   if (!state) return null
   const { name, verb } = who(state.clients)
   const label = state.paused ? `${name} ${verb} paused` : state.notes ? `Your note waits for ${name}` : `${name} ${verb} using YARC`
   const approval = state.approval
   const answer = (value: AgentAnswer) => approval && void arc.agentBar({ kind: 'answer', id: approval.id, answer: value })
+  const allowHeld = allowableId !== approval?.id
 
   return (
     <div className={approval ? 'agent-bar asking' : 'agent-bar'} ref={box}>
@@ -70,9 +81,17 @@ function App() {
             <button autoFocus onClick={() => answer('deny')}>
               Deny
             </button>
-            <button onClick={() => answer('once')}>Allow Once</button>
-            {approval.site && <button onClick={() => answer('site')}>Allow on {approval.site}</button>}
-            <button onClick={() => answer('everything')}>Allow All for 30 min</button>
+            <button disabled={allowHeld} onClick={() => answer('once')}>
+              Allow Once
+            </button>
+            {approval.site && (
+              <button disabled={allowHeld} onClick={() => answer('site')}>
+                Allow on {approval.site}
+              </button>
+            )}
+            <button disabled={allowHeld} onClick={() => answer('everything')}>
+              Allow All for 30 min
+            </button>
             <button className="agent-bar-stop" title="Disconnect every AI app and turn AI apps off" onClick={() => void arc.agentBar({ kind: 'stop' })}>
               Stop
             </button>

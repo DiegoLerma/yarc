@@ -1,10 +1,12 @@
 name: ci
 
 on:
+  # Only main and pull requests: every branch push also queued macOS jobs, and the free plan runs 5 at once.
   push:
-    branches: ['**']
-    tags-ignore: ['v*'] # tags are handled by release.yml
+    branches: [main]
   pull_request:
+  # A branch without a pull request yet, by hand.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -87,7 +89,7 @@ jobs:
     uses: ./.github/workflows/e2e.yml
     with:
       os: macos-latest
-      shards: '["1/4", "2/4", "3/4", "4/4"]'
+      shards: '["1/2", "2/2"]'
   # One check per OS under the name the branch ruleset requires: it passes only when every part of that OS passed.
   e2e-ubuntu-result:
     name: e2e (ubuntu-latest)

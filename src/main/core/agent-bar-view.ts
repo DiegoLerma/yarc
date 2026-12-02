@@ -7,8 +7,6 @@ import { uiView } from './ui-view'
 
 /** Wide enough to lay the bar out; once measured, the view shrinks to it, so the page around it keeps its clicks. */
 const VIEW_WIDTH = 540
-/** A page can't get the second click of a double-click it asked for to land on Allow. */
-const ALLOW_DELAY_MS = 500
 
 const views = new Map<number, AgentBarView>()
 
@@ -19,7 +17,6 @@ export class AgentBarView {
   private size = { width: VIEW_WIDTH, height: 0 }
   private attached = false
   private ready = false
-  private approvalShownAt = 0
   private readonly win: BrowserWindow
   private readonly onOp: (op: AgentBarOp) => void
   private readonly focusPage: () => void
@@ -50,7 +47,6 @@ export class AgentBarView {
     if (this.state?.approval && !state?.approval && this.view?.webContents.isFocused()) this.focusPage()
     if (!state) return this.hide()
     this.view ??= this.createView()
-    if (state.approval && state.approval.id !== this.state?.approval?.id) this.approvalShownAt = Date.now()
     const asking = !!state.approval && !this.state?.approval
     this.state = state
     this.page = page
@@ -99,7 +95,6 @@ export class AgentBarView {
       this.size = { width: Math.min(VIEW_WIDTH, Math.max(1, op.width)), height: op.height }
       return this.place()
     }
-    if (op.kind === 'answer' && op.answer !== 'deny' && Date.now() - this.approvalShownAt < ALLOW_DELAY_MS) return
     this.onOp(op)
   }
 

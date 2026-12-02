@@ -43,11 +43,8 @@ describe('the log file', () => {
 })
 
 describe('what an error entry says', () => {
-  // One started log for this file: startLog changes console and process listeners for good.
-  const file = freshFile()
-  startLog(file)
-
   test('an error carries its stack and which windows were open', () => {
+    const { file } = startLog(freshFile())
     setLogContext(() => 'main: current 6c1a9717, open [6c1a9717, f2ac39f5]')
     logError('arc:action activate', new TypeError('view is undefined'))
     const text = readFileSync(file, 'utf8')
@@ -56,11 +53,14 @@ describe('what an error entry says', () => {
   })
 
   test('a problem that did not throw says where it was noticed', () => {
+    const { file } = startLog(freshFile())
+    setLogContext(() => 'main: current 6c1a9717')
     logProblem('window 6c1a9717 made current after it closed')
     assert.match(readFileSync(file, 'utf8'), /WARN window 6c1a9717 made current after it closed\n {2}context: .*\n {4}at /)
   })
 
   test('the error is still logged when describing the windows fails', () => {
+    const { file } = startLog(freshFile())
     setLogContext(() => {
       throw new Error('window destroyed')
     })
@@ -71,6 +71,7 @@ describe('what an error entry says', () => {
   })
 
   test('console.error and console.warn in main also go to the log', (t) => {
+    const { file } = startLog(freshFile())
     t.mock.method(process.stderr, 'write', () => true)
     console.error('[store] could not read state')
     console.warn('[share] no screens or windows to offer')
@@ -80,12 +81,14 @@ describe('what an error entry says', () => {
   })
 
   test("Electron's own copy of a failed UI call is left out: the UI call's entry already has it", (t) => {
+    const { file } = startLog(freshFile())
     t.mock.method(process.stderr, 'write', () => true)
     console.error("Error occurred in handler for 'arc:action':", new Error('boom'))
     assert.doesNotMatch(readFileSync(file, 'utf8'), /Error occurred in handler/)
   })
 
   test('the log starts with a line saying the app started', () => {
+    const { file } = startLog(freshFile())
     assert.ok(existsSync(file))
     assert.match(readFileSync(file, 'utf8').split('\n')[0], /INFO started, pid \d+$/)
   })

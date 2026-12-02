@@ -110,16 +110,13 @@ const agentBar = () => pageWithUrl('agent-bar.html')
 const question = async () => (await agentBar()).getByRole('alertdialog')
 const askedNow = () => app.evaluate(() => (globalThis as any).arcBrowser.agent.approvals.current?.id as string | undefined)
 
-/** Clicks `label` on the app's question, and waits until YARC has taken the answer. */
+/** Clicks `label` on the app's question once it can be clicked, and waits until YARC has taken the answer. */
 async function answer(label: string): Promise<void> {
-  const ask = await question()
-  await expect(ask).toBeVisible()
+  const button = (await question()).getByRole('button', { name: label, exact: true })
+  await expect(button).toBeEnabled()
   const asked = await askedNow()
-  // YARC ignores Allow for a moment after a question shows, so the second click of a page's double-click can't land on it.
-  await expect(async () => {
-    if ((await askedNow()) === asked) await ask.getByRole('button', { name: label, exact: true }).click()
-    await expect.poll(askedNow, { timeout: 1000, intervals: [100] }).not.toBe(asked)
-  }).toPass()
+  await button.click()
+  await expect.poll(askedNow).not.toBe(asked)
 }
 
 const setPaused = (paused: boolean) => app.evaluate((_electron, value) => (globalThis as any).arcBrowser.agent.setPaused(value), paused)
