@@ -9,14 +9,14 @@
   position: absolute;
   inset: 0;
   overflow-y: auto;
-  padding: clamp(32px, 23vh, 184px) max(24px, calc((100% - 640px) / 2)) 24px;
+  padding-bottom: 24px;
   display: flex;
   flex-direction: column;
   gap: 28px;
 }
 
 .start-search {
-  height: 56px;
+  height: 64px;
   padding: 0 18px;
   display: flex;
   align-items: center;
@@ -31,6 +31,10 @@
 
 .start-search span {
   flex: 1;
+}
+
+.start-search.under-command-bar {
+  visibility: hidden;
 }
 
 .start-good-parts {

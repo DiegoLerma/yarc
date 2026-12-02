@@ -1,7 +1,8 @@
 import type { Action } from '../../shared/actions'
 import type { CommandId } from '../../shared/keymap'
+import { commandBarPlace } from '../../shared/command-bar-place'
 import type { AppState, Rect } from '../../shared/types'
-import { activeSpace, dispatch, shortcutLabel } from './api'
+import { activeSpace, cx, dispatch, shortcutLabel } from './api'
 import { Icon } from './icons'
 import { Sea } from './sea/Sea'
 import './start-surface.css'
@@ -19,11 +20,16 @@ const GOOD_PARTS: { name: string; line: string; shortcut: CommandId; seeIt: Acti
 
 export function StartSurface({ state, rect }: { state: AppState; rect: Rect }) {
   const spaceDrawsTheSea = activeSpace(state).background === 'sea'
+  const bar = commandBarPlace({ size: { width: window.innerWidth, height: window.innerHeight }, content: rect })
   return (
     <div className="start-surface" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
       {spaceDrawsTheSea ? null : <Sea time="sunrise" moving={state.seaMoving} />}
-      <div className="start-column">
-        <button type="button" className="start-search" onClick={() => dispatch({ type: 'command', id: 'newTab' })}>
+      <div className="start-column" style={{ paddingTop: bar.y, paddingLeft: bar.x, paddingRight: rect.width - bar.x - bar.width }}>
+        <button
+          type="button"
+          className={cx('start-search', state.newTabOpen && 'under-command-bar')}
+          onClick={() => dispatch({ type: 'command', id: 'newTab' })}
+        >
           <Icon name="search" size={20} />
           <span>Search or Enter URL…</span>
           <kbd className="kbd">{shortcutLabel('newTab')}</kbd>

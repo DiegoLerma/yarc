@@ -1,6 +1,6 @@
 import type { Point, Rectangle } from 'electron'
 import { FLOATING_SIDEBAR_INSET, SIDEBAR_GAP, SIDEBAR_PAD, TOP_BAR_HEIGHT, URL_FIELD_HEIGHT } from '../../shared/sidebar-geometry'
-import type { CommandBarPlace, OverlayMode, Rect, Settings } from '../../shared/types'
+import type { OverlayMode, Rect, Settings } from '../../shared/types'
 import { PROMPT_WIDTH, type PromptAnchor } from '../core/prompt-view'
 import { PAD, TRAFFIC_LIGHTS, TRAFFIC_LIGHTS_WIDTH } from '../core/window'
 
@@ -60,22 +60,6 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
 }
 
 export const BEND_EDITOR = { width: 320, wide: 560, margin: 12 }
-
-const COMMAND_BAR = { maxWidth: 766, windowMargin: 32, pageMargin: 16, topShare: 0.35 }
-
-/** Centred on the window with its top at 35% of its height, moved only as far as it takes to stay over the page. */
-export function commandBarPlace(frame: WindowFrame): CommandBarPlace {
-  const { size, content } = frame
-  const width = Math.max(0, Math.min(COMMAND_BAR.maxWidth, size.width - 2 * COMMAND_BAR.windowMargin, content.width - 2 * COMMAND_BAR.pageMargin))
-  const leftmost = content.x + COMMAND_BAR.pageMargin
-  const rightmost = content.x + content.width - COMMAND_BAR.pageMargin - width
-  const centred = (size.width - width) / 2
-  return {
-    x: Math.round(Math.min(Math.max(centred, leftmost), rightmost) - content.x),
-    y: Math.round(size.height * COMMAND_BAR.topShare - content.y),
-    width: Math.round(width)
-  }
-}
 
 /** In the sidebar's top bar at the window's outer corner, and as much lower as the revealed sidebar is inset. */
 export function trafficLightsAt(frame: WindowFrame): Point {
