@@ -258,6 +258,30 @@ test('a peeking sidebar stays out while the pointer is near it, slides back once
   expect((await state()).sidebarReveal).toBe(false)
 })
 
+test('with the sidebar on the right, the peeking sidebar stays on the right while a tab is dragged from it', async () => {
+  await openTab('/right-drag')
+  await dispatch({ type: 'settings', patch: { sidebarRight: true } })
+  await moveWindowOffThePointer()
+  await revealHiddenSidebar()
+  const floating = await overlay()
+  await expect(floating.locator('.sidebar.floating .row .title', { hasText: 'Page right-drag' })).toBeVisible()
+  const gapAtRight = () =>
+    floating.evaluate(() => {
+      const box = document.querySelector('.sidebar.floating')!.getBoundingClientRect()
+      return Math.round(innerWidth - box.right)
+    })
+  await expect.poll(gapAtRight).toBe(4)
+
+  await floating.evaluate(() => {
+    const row = [...document.querySelectorAll('.row')].find((candidate) => candidate.querySelector('.title')?.textContent === 'Page right-drag')!
+    row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }))
+  })
+  await expect(floating.locator('.split-drop')).toBeVisible()
+  const windowWidth = await app.evaluate(() => (globalThis as any).arcBrowser.window.size().width)
+  await expect.poll(() => floating.evaluate(() => innerWidth), { message: 'the overlay covers the window' }).toBe(windowWidth)
+  await expect.poll(gapAtRight).toBe(4)
+})
+
 test('a tab dragged inside the peeking sidebar drops in the sidebar, not on the split zones', async () => {
   const favoriteTab = await openTab('/peek-fav')
   const tube = await openTab('/peek-tube')

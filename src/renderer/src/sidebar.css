@@ -49,6 +49,19 @@
   }
 }
 
+.sidebar-right .sidebar.floating {
+  left: auto !important;
+  right: var(--floating-sidebar-inset);
+  animation-name: slide-in-from-right;
+}
+
+@keyframes slide-in-from-right {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
 .topbar {
   display: flex;
   align-items: center;
