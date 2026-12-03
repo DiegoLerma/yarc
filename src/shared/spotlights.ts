@@ -17,6 +17,17 @@ export interface Spotlight {
 /** Newest first. */
 export const SPOTLIGHTS: Spotlight[] = [
   {
+    id: 'assistant',
+    title: 'An assistant beside the page',
+    text:
+      'Ask about your tabs, or have it work in them, from a panel next to the page, with your own model: a Claude API key, or any OpenAI-compatible server, Ollama on this computer included. ' +
+      'It reaches only the spaces you share with AI apps, and asks you the same questions they do before it goes to a new site or sends a form.',
+    actions: [
+      { label: 'Show Assistant', command: 'assistant' },
+      { label: 'Set It Up', command: 'agentSettings' }
+    ]
+  },
+  {
     id: 'sea',
     title: 'The Sea, and a start page',
     text:

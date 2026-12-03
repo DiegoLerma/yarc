@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react'
+import { hiddenPinsFirst } from '../../../shared/extension-pins'
 import type { AppState, ID, Rect } from '../../../shared/types'
 import { activeSpace, cx, dispatch } from '../api'
 import { actionAlignment, browserAction, ExtensionButton, partitionOf, useBrowserActions } from '../ExtensionBar'
@@ -7,8 +8,8 @@ import { Popover } from './Popover'
 
 const WIDTH = 260
 
-export function ExtensionsPopover({ state, profileId, anchor, close }: { state: AppState; profileId: ID; anchor: Rect; close: () => void }) {
-  const installed = state.extensions[profileId] ?? []
+export function ExtensionsPopover({ state, profileId, hiddenPins, anchor, close }: { state: AppState; profileId: ID; hiddenPins: string[]; anchor: Rect; close: () => void }) {
+  const installed = hiddenPinsFirst(state.extensions[profileId] ?? [], hiddenPins)
   const ready = useBrowserActions(partitionOf(profileId), installed.length > 0)
   const pins = state.profiles.find((profile) => profile.id === profileId)?.pinnedExtensions ?? []
   const space = activeSpace(state)

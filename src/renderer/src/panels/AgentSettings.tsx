@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { AGENT_LEVELS } from '../../../shared/agent'
+import { ASSISTANT_DEFAULT_MODEL, ASSISTANT_PROVIDERS } from '../../../shared/assistant'
 import type { AppState, Space } from '../../../shared/types'
 import { dispatch } from '../api'
 import { Icon } from '../icons'
@@ -57,6 +59,7 @@ export function AgentSettings({ state }: { state: AppState }) {
           </>
         )}
       </Group>
+      <AssistantGroup state={state} />
       <Group title="What AI apps can do">
         {state.spaces.map((space) => (
           <SpaceAccessRow key={space.id} space={space} />
@@ -68,6 +71,57 @@ export function AgentSettings({ state }: { state: AppState }) {
         profile is signed in to. Favorites are never shared; history only for a profile whose every space is shared.
       </p>
     </>
+  )
+}
+
+function AssistantGroup({ state }: { state: AppState }) {
+  const { assistantProvider: provider, assistantModel: model, assistantBaseUrl: baseUrl } = state.settings
+  const [key, setKey] = useState('')
+  const saveKey = (value: string) => {
+    dispatch({ type: 'assistantKey', key: value })
+    setKey('')
+  }
+  return (
+    <Group title="Assistant">
+      <p className="set-note">
+        The assistant in the side panel (Show / Hide Assistant) uses these tools with your own model. It sees what an AI app would: the spaces below, and
+        it asks the same questions. Your messages and what it reads go to the model’s server.
+      </p>
+      <Row title="Model from">
+        <div className="set-seg" role="radiogroup" aria-label="Model from">
+          {ASSISTANT_PROVIDERS.map(({ value, label }) => (
+            <button
+              key={value}
+              role="radio"
+              aria-checked={provider === value}
+              className={provider === value ? 'on' : ''}
+              onClick={() => patch({ assistantProvider: value, ...(model === ASSISTANT_DEFAULT_MODEL[provider] ? { assistantModel: ASSISTANT_DEFAULT_MODEL[value] } : {}) })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </Row>
+      <Row title="Model" hint={provider === 'anthropic' ? 'A Claude model id.' : 'As the server names it, e.g. llama3.1 or gpt-5.'}>
+        <input key={`${provider}-model`} className="text-input" aria-label="Model" defaultValue={model} onBlur={(event) => patch({ assistantModel: event.target.value.trim() })} />
+      </Row>
+      {provider === 'openai' && (
+        <Row title="Server" hint="Its address up to /v1: https, or http on this computer (Ollama: http://127.0.0.1:11434/v1).">
+          <input className="text-input" aria-label="Server" defaultValue={baseUrl} onBlur={(event) => patch({ assistantBaseUrl: event.target.value.trim() })} />
+        </Row>
+      )}
+      <Row title="API key" hint={state.assistantKeySet ? 'Saved in a file only you can read. It goes only to this provider’s server.' : provider === 'openai' ? 'Not needed for a server on this computer.' : 'From the Claude Console.'}>
+        <input className="text-input" type="password" aria-label="API key" placeholder={state.assistantKeySet ? '••••••••' : ''} value={key} onChange={(event) => setKey(event.target.value)} />
+        <button className="btn" disabled={!key.trim()} onClick={() => saveKey(key)}>
+          Save
+        </button>
+        {state.assistantKeySet && (
+          <button className="btn" onClick={() => saveKey('')}>
+            Remove
+          </button>
+        )}
+      </Row>
+    </Group>
   )
 }
 

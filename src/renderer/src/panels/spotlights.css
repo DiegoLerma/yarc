@@ -2611,4 +2611,58 @@
   100% {
     opacity: 1;
   }
+
+.as-scene {
+  display: flex;
+  gap: 4px;
+  height: 100%;
+  background: color-mix(in oklab, var(--space) 22%, var(--panel));
+}
+
+.as-page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 10px;
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.as-page i {
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--text) 10%, transparent);
+}
+
+.as-page i:first-child {
+  width: 60%;
+  height: 9px;
+}
+
+.as-panel {
+  width: 104px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 6px;
+  border-radius: 6px;
+  background: var(--panel);
+  font: 8px/11px var(--font);
+}
+
+.as-you {
+  align-self: flex-end;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.as-step {
+  color: var(--text-3);
+}
+
+.as-answer {
+  color: var(--text);
 }

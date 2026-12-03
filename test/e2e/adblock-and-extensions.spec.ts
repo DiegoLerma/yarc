@@ -254,6 +254,26 @@ test('an extension pinned from the puzzle button’s list shows in the address f
   await expect(puzzleButton(ui)).toBeVisible()
 })
 
+test('pinned extensions that don’t fit in a narrow sidebar leave the address showing, are counted on the puzzle button and come first in its list', async () => {
+  const ids = []
+  for (const name of ['one', 'two', 'three', 'four', 'five', 'six']) ids.push(await installExtension(popupExtension(name)))
+  for (const id of ids) await pin(id)
+  await dispatch({ type: 'settings', patch: { sidebarWidth: 340 } })
+  const ui = await sidebar()
+  await openTab('/narrow-sidebar')
+
+  await expect(actionButton(ui, ids[0])).toBeInViewport({ ratio: 1 })
+  await expect(actionButton(ui, ids[5])).not.toBeInViewport()
+  expect((await ui.locator('.urlbar .host').boundingBox())?.width).toBeGreaterThanOrEqual(64)
+  const hiddenCount = 6 - (await ui.locator('.extension-pins button').evaluateAll((pins) => pins.filter((pin) => pin.getBoundingClientRect().top < pin.parentElement!.getBoundingClientRect().bottom - 1).length))
+  await expect(puzzleButton(ui)).toBeInViewport()
+  await expect(puzzleButton(ui)).toHaveText(`+${hiddenCount}`)
+  await puzzleButton(ui).click()
+  const rows = (await overlay()).locator('.popover-row[data-id]')
+  await expect(rows.first()).toHaveAttribute('data-id', ids[6 - hiddenCount])
+  await expect(rows.nth(hiddenCount - 1)).toHaveAttribute('data-id', ids[5])
+})
+
 const badgeInMain = (extensionId: string): Promise<string | undefined> =>
   app.evaluate((_electron, id) => {
     const browser = (globalThis as any).arcBrowser

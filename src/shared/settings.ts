@@ -1,3 +1,4 @@
+import { ASSISTANT_PROVIDERS } from './assistant.ts'
 import { validShortcuts } from './keymap.ts'
 import { validRoutes } from './link-routes.ts'
 import type { Settings } from './types.ts'
@@ -11,7 +12,8 @@ export const THEMES = [
 
 const ENUMS: Partial<Record<keyof Settings, readonly string[]>> = {
   theme: THEMES.map((theme) => theme.value),
-  searchEngine: Object.keys(SEARCH_ENGINES)
+  searchEngine: Object.keys(SEARCH_ENGINES),
+  assistantProvider: ASSISTANT_PROVIDERS.map((provider) => provider.value)
 }
 
 export function validSettingsPatch(current: Settings, patch: unknown, mac: boolean): Partial<Settings> {

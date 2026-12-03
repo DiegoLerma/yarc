@@ -31,7 +31,10 @@ const SETTINGS = {
   syncReminderHidden: false,
   agentControl: false,
   agentPort: 47821,
-  startSurfaceHidden: false
+  startSurfaceHidden: false,
+  assistantProvider: 'anthropic' as const,
+  assistantModel: 'claude-opus-5-5',
+  assistantBaseUrl: ''
 } satisfies Settings
 
 function tab(id: string, url: string): PinnedTab {

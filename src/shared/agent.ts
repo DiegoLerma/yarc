@@ -235,6 +235,8 @@ export interface AgentBarState {
   paused: boolean
   notes: number
   approval?: AgentApproval
+  /** The question is the assistant's and its panel is open in this window: it is answered there, the page stays covered. */
+  inPanel?: boolean
 }
 
 export type AgentAnswer = 'deny' | 'once' | 'site' | 'everything'

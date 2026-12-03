@@ -1,5 +1,6 @@
 import type { Action } from './actions'
 import type { AgentBarOp, AgentBarState, AgentPick } from './agent'
+import type { AssistantOp, AssistantState } from './assistant'
 import type { ZapPick } from './bend-views'
 import type { CanvasFindOp } from './canvas-find'
 import type { CanvasImage, CanvasLoad, CanvasScene, InboxItem, LiveCard } from './canvas'
@@ -52,7 +53,9 @@ export const IPC = {
   bendPick: 'arc:bend-pick',
   agentPick: 'arc:agent-pick',
   agentBar: 'arc:agent-bar',
-  agentBarOp: 'arc:agent-bar-op'
+  agentBarOp: 'arc:agent-bar-op',
+  assistant: 'arc:assistant',
+  assistantOp: 'arc:assistant-op'
 } as const
 
 /** What web pages and extensions can send on (src/main/core/page-ipc.ts); Ghostery's preload fixes the names of its two. */
@@ -179,6 +182,8 @@ export interface ArcApi {
   agentPick(x: number, y: number): Promise<AgentPick | undefined>
   onAgentBar(cb: (state: AgentBarState | null) => void): () => void
   agentBar(op: AgentBarOp): Promise<void>
+  onAssistant(cb: (state: AssistantState) => void): () => void
+  assistant(op: AssistantOp): Promise<void>
   /** From a row's cancelled dragstart: only main can start a drag of a file on disk. */
   dragDownload(id: string): void
 }

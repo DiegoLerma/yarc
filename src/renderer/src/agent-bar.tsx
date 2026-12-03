@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { AgentAnswer, AgentBarState } from '../../shared/agent'
+import { ASSISTANT_CLIENT } from '../../shared/assistant'
 import { arc } from './api'
 import { Icon } from './icons'
 import './styles.css'
@@ -51,6 +52,16 @@ function App() {
   const answer = (value: AgentAnswer) => approval && void arc.agentBar({ kind: 'answer', id: approval.id, answer: value })
   const allowHeld = allowableId !== approval?.id
 
+  if (approval && state.inPanel)
+    return (
+      <div className="agent-bar asking in-panel" ref={box}>
+        <span className="agent-bar-pointer" role="status">
+          Answer the assistant first
+          <Icon name="chevron" size={14} stroke={2.2} />
+        </span>
+      </div>
+    )
+
   return (
     <div className={approval ? 'agent-bar asking' : 'agent-bar'} ref={box}>
       <div className="agent-bar-pill" role="status" inert={!!approval}>
@@ -76,7 +87,9 @@ function App() {
           <p>
             <strong>{approval.client}</strong> wants to {approval.action}.
           </p>
-          <small>It waits until you answer. Escape denies.</small>
+          <small>
+            It waits until you answer. Escape denies. Allow on a site and Allow All also count for {approval.client === ASSISTANT_CLIENT ? 'apps connected over MCP' : 'the assistant'}.
+          </small>
           <div className="agent-bar-answers">
             <button autoFocus onClick={() => answer('deny')}>
               Deny

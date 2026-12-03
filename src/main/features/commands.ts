@@ -39,6 +39,7 @@ const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
   trafficControl: { type: 'overlay', mode: { kind: 'settings', section: 'traffic' } },
   historySync: { type: 'overlay', mode: { kind: 'settings', section: 'sync' } },
   agentSettings: { type: 'overlay', mode: { kind: 'settings', section: 'agents' } },
+  assistant: { type: 'toggleAssistant' },
   newSpace: { type: 'overlay', mode: { kind: 'space-editor' } },
   tour: { type: 'startTour' },
   toggleSidebar: { type: 'toggleSidebar' },
@@ -499,7 +500,7 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
       return browser.toast('Ad blocking is off. Turn it back on in Settings.')
     case 'extensionsPopover': {
       const origin = browser.sidebarOrigin(browser.window.win) ?? { x: 0, y: 0 }
-      return browser.setOverlay({ kind: 'extensions', profileId: action.profileId, anchor: { ...action.anchor, x: action.anchor.x + origin.x, y: action.anchor.y + origin.y } })
+      return browser.setOverlay({ kind: 'extensions', profileId: action.profileId, hiddenPins: action.hiddenPins, anchor: { ...action.anchor, x: action.anchor.x + origin.x, y: action.anchor.y + origin.y } })
     }
     case 'itemMenu':
       return buildItemMenu(browser, action.id)?.popup({ window: browser.window.win })
@@ -516,6 +517,10 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
       return browser.agent?.newToken()
     case 'agentCopyCommand':
       return browser.agent?.copyCommand()
+    case 'assistantKey':
+      return browser.agent?.assistant.setKey(String(action.key ?? ''))
+    case 'toggleAssistant':
+      return browser.toggleAssistant()
     case 'agentNote':
       browser.setOverlay({ kind: 'none' }, false)
       return browser.agent?.addNote(String(action.itemId), String(action.text), action.pick)

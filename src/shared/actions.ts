@@ -136,12 +136,14 @@ export type Action =
   | { type: 'sitePermission'; profileId: ID; origin: string; key: string; setting: 'allow' | 'block' | 'reset' }
   | { type: 'extensionPin'; profileId: ID; extensionId: string; pinned: boolean }
   /** `anchor`: the puzzle button, in the coordinates of the view that sent it. */
-  | { type: 'extensionsPopover'; profileId: ID; anchor: Rect }
+  | { type: 'extensionsPopover'; profileId: ID; anchor: Rect; hiddenPins: string[] }
   | { type: 'renameCanvas'; id: ID; name: string }
   | { type: 'canvasMenu'; id: ID }
   | { type: 'hideWhatsNew' }
   | { type: 'agentNewToken' }
   | { type: 'agentCopyCommand' }
+  | { type: 'assistantKey'; key: string }
+  | { type: 'toggleAssistant' }
   | { type: 'agentNote'; itemId: ID; text: string; pick?: AgentNote['pick'] }
   /** The canvas made for a big feature (docs/whats-new-canvas.md). */
   | { type: 'openBoard'; spotlight: string }

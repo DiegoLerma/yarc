@@ -183,3 +183,24 @@ export function AiAppsInCharge() {
     </section>
   )
 }
+
+export function Assistant() {
+  return (
+    <MiniWindow tabs={3} active={1}>
+      <div className="as-scene">
+        <div className="as-page">
+          <i />
+          <i />
+          <i />
+          <i />
+        </div>
+        <div className="as-panel">
+          <span className="as-you">Which tabs are about travel?</span>
+          <span className="as-step">list tabs</span>
+          <span className="as-step">read page</span>
+          <span className="as-answer">Two: the Lisbon flights and the hotel in Porto.</span>
+        </div>
+      </div>
+    </MiniWindow>
+  )
+}

@@ -39,7 +39,8 @@ export default defineConfig({
           float: resolve('src/renderer/float.html'),
           canvas: resolve('src/renderer/canvas.html'),
           'agent-bar': resolve('src/renderer/agent-bar.html'),
-          practice: resolve('src/renderer/practice.html')
+          practice: resolve('src/renderer/practice.html'),
+          assistant: resolve('src/renderer/assistant.html')
         }
       }
     }

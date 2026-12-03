@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { pinnedOf } from '../../shared/extension-pins'
 import type { AppState, ID } from '../../shared/types'
 import { dispatch } from './api'
@@ -50,29 +50,54 @@ export function ExtensionButton({ id, profileId, tab, alignment }: { id: string;
   return <button is="browser-action" className="extension-action" id={id} partition={partitionOf(profileId)} tab={tab === undefined ? undefined : String(tab)} alignment={alignment} />
 }
 
+/** Pins that don't fit wrap onto the clipped second line of `row`. */
+function useHiddenPins(row: RefObject<HTMLElement | null>): string[] {
+  const [hidden, setHidden] = useState<string[]>([])
+  useLayoutEffect(() => {
+    const pins = row.current
+    if (!pins) return
+    const measure = () => {
+      const bottom = pins.getBoundingClientRect().bottom
+      const wrapped = [...pins.children].filter((pin) => pin.getBoundingClientRect().top >= bottom - 1).map((pin) => pin.id)
+      setHidden((before) => (before.join() === wrapped.join() ? before : wrapped))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(pins)
+    return () => observer.disconnect()
+  })
+  return hidden
+}
+
 export const actionAlignment = (state: AppState) => (state.settings.sidebarRight ? 'bottom left' : 'bottom right')
 
 export function ExtensionBar({ state, profileId, tab }: { state: AppState; profileId: ID; tab?: number }) {
   const installed = state.extensions[profileId] ?? []
   const ready = useBrowserActions(partitionOf(profileId), installed.length > 0)
   const profile = state.profiles.find((candidate) => candidate.id === profileId)
+  const pinRow = useRef<HTMLSpanElement>(null)
+  const hiddenPins = useHiddenPins(pinRow)
   if (!profile || state.incognito) return null
   return (
     <>
-      {pinnedOf(profile, installed)
-        .filter((extension) => ready.has(extension.id))
-        .map((extension) => (
-          <ExtensionButton key={extension.id} id={extension.id} profileId={profileId} tab={tab} alignment={actionAlignment(state)} />
-        ))}
+      <span className="extension-pins" ref={pinRow}>
+        {pinnedOf(profile, installed)
+          .filter((extension) => ready.has(extension.id))
+          .map((extension) => (
+            <ExtensionButton key={extension.id} id={extension.id} profileId={profileId} tab={tab} alignment={actionAlignment(state)} />
+          ))}
+      </span>
       <button
         className="icon-btn extensions-button"
-        title="Extensions"
+        aria-label="Extensions"
+        title={hiddenPins.length ? `Extensions: ${hiddenPins.length} pinned ${hiddenPins.length === 1 ? "doesn't" : "don't"} fit` : 'Extensions'}
         onClick={(event) => {
           const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
-          dispatch({ type: 'extensionsPopover', profileId, anchor: { x, y, width, height } })
+          dispatch({ type: 'extensionsPopover', profileId, anchor: { x, y, width, height }, hiddenPins })
         }}
       >
         <Icon name="puzzle" size={14} />
+        {hiddenPins.length ? <span className="hidden-pins">+{hiddenPins.length}</span> : null}
       </button>
     </>
   )

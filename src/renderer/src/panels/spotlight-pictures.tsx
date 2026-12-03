@@ -4,7 +4,7 @@ import logo from '../../../../build/icon.svg'
 import { arc } from '../api'
 import { Icon, type IconName } from '../icons'
 import { SeaPicture, SeaStartPage, SeaStill, SeaTurnItOn } from './spotlight-sea'
-import { AiApps, AiAppsConnect, AiAppsInCharge, AiAppsReads } from './spotlight-agent'
+import { AiApps, AiAppsConnect, AiAppsInCharge, AiAppsReads, Assistant } from './spotlight-agent'
 import './spotlights.css'
 
 export function MiniWindow({ tabs = 4, active = 0, children }: { tabs?: number; active?: number; children?: ReactNode }) {
@@ -498,6 +498,7 @@ function BendsFromArc() {
 }
 
 const PICTURES: Record<string, () => ReactNode> = {
+  assistant: Assistant,
   sea: SeaPicture,
   'sea-turn-it-on': SeaTurnItOn,
   'sea-start-page': SeaStartPage,

@@ -54,7 +54,42 @@
 }
 
 .extension-bar {
+  display: contents;
+}
+
+.extension-pins {
   display: flex;
-  align-items: center;
+  flex: 0 1000 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 2px;
+  min-width: 0;
+  height: 28px;
+  overflow: hidden;
+}
+
+.extension-pins > *,
+.extensions-button {
+  flex: none;
+}
+
+/* A wrapping line always keeps its first item, even one that doesn't fit: this empty one lets a cut-off pin wrap away. */
+.extension-pins::before {
+  content: '';
+  height: 100%;
+  margin-right: -2px;
+}
+
+.extensions-button:has(.hidden-pins) {
+  width: auto;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.extensions-button .hidden-pins {
+  font-size: var(--type-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }

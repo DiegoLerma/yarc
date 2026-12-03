@@ -1,7 +1,8 @@
 import { app, clipboard, Notification, type PostBody, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { AGENT_ACTIVE_MS, AGENT_INSTRUCTIONS, noteBlocks, readableItem, type AgentBarOp, type AgentBarState, type AgentNote, type AgentPick } from '../../shared/agent'
+import { ASSISTANT_CLIENT } from '../../shared/assistant'
+import { AGENT_ACTIVE_MS, AGENT_INSTRUCTIONS, noteBlocks, readableItem, type AgentApproval, type AgentBarOp, type AgentBarState, type AgentNote, type AgentPick } from '../../shared/agent'
 import { findItem } from '../../shared/tree'
 import type { AgentConnect, ID } from '../../shared/types'
 import { elementAt } from '../core/page-devtools'
@@ -9,6 +10,10 @@ import { AgentServer, readOrCreateToken, type AgentContent, type AgentTool } fro
 import type { Browser } from '../browser'
 import { AgentApprovals } from './agent-approvals'
 import { AGENT_TOOLS, AgentTools } from './agent-tools'
+import { Assistant } from './assistant'
+
+/** The built-in assistant's name decides where its questions are asked, so no AI app can take it. */
+const appName = (client: string) => (client === ASSISTANT_CLIENT ? 'An AI app' : client)
 
 export class Agent {
   private server: AgentServer | undefined
@@ -19,6 +24,7 @@ export class Agent {
   private token: string | undefined
   private readonly approvals = new AgentApprovals(() => {
     this.browser.emitAll()
+    this.browser.assistantChanged()
     this.callIfAway()
   })
   private alerted: { approvalId: string; bounce?: number } | undefined
@@ -29,11 +35,14 @@ export class Agent {
   private serving = 0
   private readonly notes: AgentNote[] = []
   private readonly browser: Browser
+  readonly assistant: Assistant
+  private assistantCalled = 0
 
   /** Never on at launch: the user turns AI apps on for each run of YARC, so a forgotten switch doesn't leave the door open. */
   constructor(browser: Browser) {
     this.browser = browser
     this.toolbox = new AgentTools(browser, this.approvals)
+    this.assistant = new Assistant(browser, this, () => browser.assistantChanged())
     browser.state.settings.agentControl = false
   }
 
@@ -91,6 +100,8 @@ export class Agent {
   }
 
   stop(): void {
+    this.assistant.stop()
+    this.assistantCalled = 0
     this.notes.length = 0
     this.setPaused(false)
     this.browser.state.settings.agentControl = false
@@ -105,7 +116,8 @@ export class Agent {
 
   clients(): string[] {
     const now = Date.now()
-    return [...new Set([...(this.server?.sessions.values() ?? [])].filter((session) => now - session.lastCall < AGENT_ACTIVE_MS).map((session) => session.client))]
+    const inside = this.assistantAtWork() ? [ASSISTANT_CLIENT] : []
+    return [...new Set([...[...(this.server?.sessions.values() ?? [])].filter((session) => now - session.lastCall < AGENT_ACTIVE_MS).map((session) => appName(session.client)), ...inside])]
   }
 
   connect(): AgentConnect {
@@ -158,7 +170,7 @@ export class Agent {
   }
 
   barState(): AgentBarState | undefined {
-    if (!this.browser.state.settings.agentControl) return undefined
+    if (!this.browser.state.settings.agentControl && !this.assistantAtWork()) return undefined
     const state = { clients: this.clients(), paused: this.paused, notes: this.notes.length, approval: this.approvals.current }
     return state.clients.length || state.paused || state.notes || state.approval ? state : undefined
   }
@@ -170,10 +182,19 @@ export class Agent {
     if (op.kind === 'tell') return from === this.browser ? this.openNote() : from.toast('AI apps can’t see incognito windows')
   }
 
-  async call(name: string, args: Record<string, unknown>, client: string, clientWaiting: () => boolean): Promise<AgentContent[]> {
+  call(name: string, args: Record<string, unknown>, client: string, clientWaiting: () => boolean): Promise<AgentContent[]> {
+    return this.run(name, args, appName(client), clientWaiting)
+  }
+
+  /** `stopped`: the caller gave up, so a call held by Pause ends without waiting for Resume. */
+  private async run(name: string, args: Record<string, unknown>, client: string, clientWaiting: () => boolean, stopped?: AbortSignal): Promise<AgentContent[]> {
     const waited = this.paused
     const servedBy = this.serving
-    while (this.paused) await new Promise<void>((resolve) => this.waiting.push(resolve))
+    while (this.paused && !stopped?.aborted)
+      await new Promise<void>((resolve) => {
+        this.waiting.push(resolve)
+        stopped?.addEventListener('abort', () => resolve(), { once: true })
+      })
     if (servedBy !== this.serving || !clientWaiting()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
     const content = await this.toolbox.run(name, args, client, () => servedBy === this.serving && clientWaiting())
     if (!this.notes.length || !clientWaiting()) return content
@@ -181,6 +202,39 @@ export class Agent {
     const notes = this.notes.splice(0).map((note) => (note.itemId && !readableItem(this.browser.state, note.itemId) ? { text: note.text, itemId: '', url: '' } : note))
     this.browser.emitSoon()
     return [...noteBlocks(notes, waited, randomUUID()).map((text): AgentContent => ({ type: 'text', text })), ...content]
+  }
+
+  assistantStopped(): void {
+    this.approvals.withdraw(ASSISTANT_CLIENT)
+  }
+
+  assistantApproval(): AgentApproval | undefined {
+    const approval = this.approvals.current
+    return approval?.client === ASSISTANT_CLIENT ? approval : undefined
+  }
+
+  /** In a window whose assistant panel is open, the assistant's questions and status are in the panel. */
+  barBeside(state: AgentBarState | undefined): AgentBarState | undefined {
+    if (!state) return undefined
+    if (state.approval?.client === ASSISTANT_CLIENT) return { ...state, inPanel: true }
+    const onlyAssistant = state.clients.every((client) => client === ASSISTANT_CLIENT)
+    return !state.approval && onlyAssistant && !state.paused && !state.notes ? undefined : state
+  }
+
+  /** A link in an answer can carry what the assistant read, so it is asked about like the assistant's own open_tab. */
+  async openAssistantLink(url: string): Promise<void> {
+    if (await this.approvals.allow({ url, method: 'GET', navigation: true }, ASSISTANT_CLIENT)) this.browser.tabs.newTab(url)
+  }
+
+  private assistantAtWork(): boolean {
+    return this.assistant.busy || !!this.assistantApproval() || Date.now() - this.assistantCalled < AGENT_ACTIVE_MS
+  }
+
+  /** The built-in assistant's calls: the same checks, without the MCP server. */
+  callInside(name: string, args: Record<string, unknown>, stopped: AbortSignal): Promise<AgentContent[]> {
+    this.assistantCalled = Date.now()
+    this.sessionsChanged()
+    return this.run(name, args, ASSISTANT_CLIENT, () => !stopped.aborted, stopped)
   }
 
   setPaused(paused: boolean): void {

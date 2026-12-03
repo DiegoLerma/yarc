@@ -137,7 +137,7 @@
 }
 
 .urlbar .host {
-  flex: 1;
+  flex: 1 1 72px;
   margin: 0 6px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -153,6 +153,10 @@
 
 .urlbar .lock {
   opacity: 0.6;
+}
+
+.urlbar > .icon-btn {
+  flex: none;
 }
 
 .urlbar .shield {

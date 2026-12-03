@@ -6,6 +6,7 @@ import type { ImportSummary, OnboardingScreen } from './onboarding'
 import type { TourProgress } from './tour'
 import type { HistorySyncStatus, SyncLocation } from './sync'
 import type { BendEditorTab, BendsPanel } from './bend-views'
+import type { AssistantProvider } from './assistant'
 
 export type ID = string
 
@@ -157,6 +158,11 @@ export interface Settings {
   agentPort: number
   /** A window without a tab shows only the search field, not the good parts and links. */
   startSurfaceHidden: boolean
+  /** The built-in assistant's model (src/main/features/assistant.ts); its key is a file, never in the state. */
+  assistantProvider: AssistantProvider
+  assistantModel: string
+  /** For an OpenAI-compatible server, e.g. http://127.0.0.1:11434/v1. */
+  assistantBaseUrl: string
 }
 
 export interface PersistedState {
@@ -318,6 +324,8 @@ export interface AppState extends PersistedState {
   agentPaused: boolean
   /** Only while Settings is open. */
   agentConnect?: AgentConnect
+  /** Settings only: whether the assistant has a key for its provider. */
+  assistantKeySet?: boolean
 }
 
 /** The token stays in main: Copy Command puts it on the clipboard from there. */
@@ -385,7 +393,7 @@ export type OverlayMode =
   | { kind: 'live-folder'; folderId?: ID }
   | { kind: 'sidebar' }
   /** `anchor`: the puzzle button, in window coordinates. */
-  | { kind: 'extensions'; profileId: ID; anchor: Rect }
+  | { kind: 'extensions'; profileId: ID; anchor: Rect; hiddenPins: string[] }
   | { kind: 'adblock'; itemId: ID; anchor: Rect }
   | { kind: 'switcher'; order: ID[]; index: number }
   /** The overlay draws the dimmed backdrop and Peek's buttons beside `card`. */

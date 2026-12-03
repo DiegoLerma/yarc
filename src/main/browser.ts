@@ -56,6 +56,7 @@ import { logInfo, logProblem, setLogContext } from './core/log'
 import { Media } from './features/media'
 import { Mirror, stillOf } from './features/mirror'
 import { DockedDevtools } from './features/docked-devtools'
+import { assistantLayout } from '../shared/assistant'
 import { dockedDevtoolsLayout } from '../shared/devtools-layout'
 import { commandBarPlace } from '../shared/command-bar-place'
 import { Peek, sameSite } from './features/peek'
@@ -64,6 +65,7 @@ import { Profiles, type ProfileRuntime } from './core/profiles'
 import { overlayRect, peekRects, promptAnchor, trafficLightsAt, type WindowFrame } from './features/overlay-layout'
 import { PageSwipe, type SwipeTarget } from './features/page-swipe'
 import { AgentBarView } from './core/agent-bar-view'
+import { AssistantView } from './core/assistant-view'
 import { PromptView } from './core/prompt-view'
 import { SharePicker } from './core/share-picker'
 import { setSwipeStage } from './core/swipe-nav'
@@ -95,6 +97,9 @@ class WindowSession {
   tabDrag: ID | undefined
   sidebarRevealHide: ReturnType<typeof setTimeout> | undefined
   fullscreenTab: LiveTab | undefined
+  assistantOpen = false
+  /** Open, and wide enough to be seen: a narrow page area leaves it no width. */
+  assistantShown = false
   switcher: { order: ID[]; index: number } | undefined
   layout: AppState['layout'] = { content: { x: 0, y: 0, width: 0, height: 0 }, views: [] }
 
@@ -337,6 +342,16 @@ export class Browser implements TabHost {
       },
       () => this.inWin(window, () => this.focusWhatIsShown())
     )
+    window.main.assistant = new AssistantView(
+      win,
+      (op) => {
+        this.use(window)
+        if (op.kind === 'close') return this.toggleAssistant(false)
+        if (op.kind === 'settings') return this.setOverlay({ kind: 'settings', section: 'agents' })
+        this.agent?.assistant.op(op)
+      },
+      (wc) => wc.on('before-input-event', onInput)
+    )
     window.main.prompt = new PromptView(
       win,
       (id, answer) => {
@@ -568,7 +583,7 @@ export class Browser implements TabHost {
     const bends = this.bendsPanel(window, mode)
     if (bends) snap = { ...snap, bends }
     if (mode.kind === 'library') return { ...snap, archive: this.state.archive }
-    if (mode.kind === 'settings') return { ...snap, agentConnect: this.agent?.connect(), sitePermissions: Object.fromEntries(this.state.profiles.map((profile) => [profile.id, this.profiles.decisions(profile.id).list()])) }
+    if (mode.kind === 'settings') return { ...snap, agentConnect: this.agent?.connect(), assistantKeySet: this.agent?.assistant.hasKey(), sitePermissions: Object.fromEntries(this.state.profiles.map((profile) => [profile.id, this.profiles.decisions(profile.id).list()])) }
     if (mode.kind === 'adblock') {
       const tab = this.live.get(mode.itemId)
       return { ...snap, blockedHosts: tab && !tab.destroyed ? this.adblock.blockedHosts(tab.wc) : [] }
@@ -659,7 +674,10 @@ export class Browser implements TabHost {
       const snap = this.snapshotWith(window, live)
       window.main.ui.send(IPC.state, snap)
       const { content } = window.layout
-      window.main.agentBar?.show((this.main ?? this).agent?.barState(), content)
+      const agent = (this.main ?? this).agent
+      const bar = agent?.barState()
+      // A fullscreen page or a narrow window hides the panel: its questions go back to the bar.
+      window.main.agentBar?.show(window.assistantShown ? agent?.barBeside(bar) : bar, content)
       const mode = window.main.overlayMode
       if (mode.kind !== 'none') window.main.sendToOverlay(IPC.state, this.withPanelData(window, snap, mode))
     }
@@ -844,7 +862,14 @@ export class Browser implements TabHost {
     if (!mainWindow || mainWindow.win.isDestroyed()) return
     const settings = this.state.settings
     const fullscreen = this.cur.fullscreenTab
-    const content = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen)
+    const whole = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen)
+    const beside = this.cur.assistantOpen && !fullscreen && mainWindow.assistant ? assistantLayout(whole) : undefined
+    const content = beside?.page ?? whole
+    const panel = beside && mainWindow.assistant ? [{ view: mainWindow.assistant.view, rect: beside.panel }] : []
+    const assistantShown = !!beside && beside.panel.width > 0
+    const assistantState = assistantShown && !this.cur.assistantShown ? this.agent?.assistant.state : undefined
+    this.cur.assistantShown = assistantShown
+    if (assistantState) mainWindow.assistant?.show(assistantState)
     this.syncTrafficLights()
     mainWindow.setAppearance(appearanceOf(this.space))
     const views: AppState['layout']['views'] = []
@@ -853,17 +878,17 @@ export class Browser implements TabHost {
     let pageArea: Rectangle | undefined
     if (fullscreen && !fullscreen.destroyed) {
       fullscreen.view.setBorderRadius(0)
-      this.show([{ view: fullscreen.view, rect: content }])
+      this.show([{ view: fullscreen.view, rect: content }, ...panel])
       views.push({ id: fullscreen.itemId, rect: content })
     } else {
       const space = this.space
       const active = space.activeItemId && findItem(this.state, space.activeItemId) ? space.activeItemId : undefined
       const canvas = !active && space.activeItemId ? findCanvas(this.state, space.activeItemId) : undefined
       if (canvas) {
-        this.show([{ view: this.canvases.page(canvas.canvas.id).stage, rect: content }])
+        this.show([{ view: this.canvases.page(canvas.canvas.id).stage, rect: content }, ...panel])
         views.push({ id: canvas.canvas.id, rect: content })
       } else if (!active) {
-        this.show([])
+        this.show(panel)
       } else {
         const split = splitOf(space.splits, active)
         splitId = split?.id
@@ -894,7 +919,7 @@ export class Browser implements TabHost {
             devtools.push({ id: pane.id, bar: docked.bar, rect: docked.devtools })
           }
         }
-        this.show(slots)
+        this.show([...slots, ...panel])
       }
     }
     this.cur.layout = { content: pageArea ?? content, views, splitId, devtools }
@@ -906,6 +931,25 @@ export class Browser implements TabHost {
     this.media.sync(this.tabsInSight())
     this.emitSoon()
     for (const other of this.wins) if (other !== this.cur && this.waitsForPage(other)) this.inWin(other, () => this.layout())
+  }
+
+  toggleAssistant(open = !this.cur.assistantOpen): void {
+    const assistant = this.main ? undefined : this.agent?.assistant
+    if (open && !assistant) return this.toast('The assistant isn’t in incognito windows')
+    this.cur.assistantOpen = open
+    this.relayout()
+    if (!open || !assistant) return this.focusWhatIsShown()
+    this.window.assistant?.focus()
+  }
+
+  assistantChanged(): void {
+    const shown = this.wins.filter((window) => window.open && window.assistantShown)
+    const state = shown.length ? this.agent?.assistant.state : undefined
+    if (!state) return
+    for (const window of shown) {
+      const asking = window.main.assistant?.show(state)
+      if (asking && window.main.overlayMode.kind === 'none') window.main.assistant?.focus()
+    }
   }
 
   private waitsForPage(window: WindowSession): boolean {
