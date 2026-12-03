@@ -5,10 +5,63 @@ import { attributeOf, centerOf, holdDebugger, withDebugger } from './page-devtoo
 
 const send = (wc: WebContents, method: string, params?: object) => wc.debugger.sendCommand(method, params)
 
-export function clickAt(wc: WebContents, target: number | { x: number; y: number }): Promise<void> {
+/** An element by its ref, or a point in CSS pixels. */
+type Target = number | { x: number; y: number }
+
+/** Whether a click at `at` lands on the element (or inside it, or on its label) rather than on something drawn over or instead of it. */
+async function clickReaches(wc: WebContents, ref: number, at: { x: number; y: number }): Promise<boolean> {
+  try {
+    const hit = (await send(wc, 'DOM.getNodeForLocation', { x: Math.round(at.x), y: Math.round(at.y) })) as { backendNodeId: number }
+    const [element, hitElement] = await Promise.all([ref, hit.backendNodeId].map((backendNodeId) => send(wc, 'DOM.resolveNode', { backendNodeId })))
+    const { result } = await send(wc, 'Runtime.callFunctionOn', {
+      objectId: element.object.objectId,
+      functionDeclaration: "function (hit) { return this === hit || this.contains(hit) || hit.closest?.('label')?.control === this }",
+      arguments: [{ objectId: hitElement.object.objectId }],
+      returnByValue: true
+    })
+    return result.value === true
+  } catch {
+    return false
+  }
+}
+
+async function clickHiddenChoice(wc: WebContents, ref: number): Promise<boolean> {
+  try {
+    const { object } = await send(wc, 'DOM.resolveNode', { backendNodeId: ref })
+    const { result } = await send(wc, 'Runtime.callFunctionOn', {
+      objectId: object.objectId,
+      functionDeclaration: "function () { return this.matches?.('input[type=radio], input[type=checkbox]') ? (this.click(), true) : false }",
+      userGesture: true,
+      returnByValue: true
+    })
+    return result.value === true
+  } catch {
+    return false
+  }
+}
+
+export function clickAt(wc: WebContents, target: Target): Promise<void> {
   return withDebugger(wc, async () => {
     const at = typeof target === 'number' ? await centerOf(wc, target) : target
+    // A page that draws its own radio buttons and checkboxes hides the real input, so a click at its spot lands elsewhere. Anything else gets the real click, covered or not.
+    if (typeof target === 'number' && !(await clickReaches(wc, target, at)) && (await clickHiddenChoice(wc, target))) return
     for (const type of ['mousePressed', 'mouseReleased']) await send(wc, 'Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 })
+  })
+}
+
+const DRAG_STEPS = 12
+
+/** Pages that follow the pointer (sliders, sortable lists, a line drawn between two dots) need the moves in between, not just the two ends. */
+export function dragBetween(wc: WebContents, from: Target, to: Target): Promise<void> {
+  return withDebugger(wc, async () => {
+    const start = typeof from === 'number' ? await centerOf(wc, from) : from
+    const end = typeof to === 'number' ? await centerOf(wc, to) : to
+    const mouse = (type: string, at: { x: number; y: number }, held: boolean) =>
+      send(wc, 'Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: held || type === 'mouseReleased' ? 'left' : 'none', buttons: held ? 1 : 0, clickCount: 1 })
+    await mouse('mouseMoved', start, false)
+    await mouse('mousePressed', start, true)
+    for (let step = 1; step <= DRAG_STEPS; step++) await mouse('mouseMoved', { x: start.x + ((end.x - start.x) * step) / DRAG_STEPS, y: start.y + ((end.y - start.y) * step) / DRAG_STEPS }, true)
+    await mouse('mouseReleased', end, false)
   })
 }
 

@@ -44,10 +44,16 @@ Set a space to **Act**, connect Claude Code, and ask it in plain words. Some pro
 | `list_bends`, `read_bend` | Read | The Bends that apply in a space set to Read or Act |
 | `open_tab` | Act | Opens an http(s) URL as a Today tab of an Act space and selects it |
 | `navigate` | Act | A URL, back, forward or reload |
-| `click`, `type`, `press_key`, `scroll` | Act | Input by `ref` (or a point), through the DevTools protocol. A tab the app acts in is selected first if no window shows it, so the user sees what happens (and a hidden page may not take input); keyboard focus stays with the user. `press_key` takes Enter, Tab, Escape, the arrows and a few more, never a shortcut |
+| `click`, `drag`, `type`, `press_key`, `scroll` | Act | Input by `ref` (or a point), through the DevTools protocol; `drag` holds the mouse down from one to the other with the moves in between, for sliders, lists, lines between dots and drag and drop. A tab the app acts in is selected first if no window shows it, so the user sees what happens (and a hidden page may not take input); keyboard focus stays with the user. `press_key` takes Enter, Tab, Escape, the arrows and a few more, never a shortcut |
 | `write_bend` | Act | Makes a Bend for the Act spaces, or changes one whose spaces are all Act |
+| `search_archive` | Read | Tabs closed or archived from a space set to Read or Act (the archive knows each tab's space) |
+| `select_tab` | Act | Shows a tab in the user's window, switching to its space |
+| `close_tab` | Act | Closes a Today tab into the archive. Pinned tabs are the user's: refused |
+| `pin_tab` | Act | Pins a Today tab, or unpins one an app pinned in this run of YARC. A tab the user pinned stays pinned |
+| `move_tab` | Act | Moves a tab to another Act space of the same profile (another profile is signed in to other accounts) |
+| `split` | Act | Two tabs of one space side by side, or a tab out of its split |
 
-It can't close tabs, run JavaScript, change settings, or see favorites (they show in every space of a profile, so no one space speaks for them), incognito windows, cookies, saved passwords or files. A password a page shows as text is part of the page, like anything else it shows. The tabs it opens are Today tabs and archive like any other.
+It can't close pinned tabs, run JavaScript, change settings, or see favorites (they show in every space of a profile, so no one space speaks for them), incognito windows, cookies, saved passwords or files. A password a page shows as text is part of the page, like anything else it shows. The tabs it opens are Today tabs and archive like any other.
 
 ## When it asks first
 
@@ -109,4 +115,4 @@ Found in review and left as they are for now:
 
 ## Code
 
-`net/agent-server.ts` (HTTP, token, JSON-RPC: a tools-only server written by hand, no SDK), `features/agent.ts` (sessions, pause, notes, the bar), `features/agent-tools.ts` and `agent-bends.ts` (the tools), `features/agent-approvals.ts` (what was allowed, the questions), `src/shared/agent.ts` (who may do what, when to ask, compacting a page), `core/page-devtools.ts` (reading a page) and `core/page-control.ts` (input and the request guard) through the DevTools protocol, `core/agent-bar-view.ts` (the bar). The level is `Space.agentAccess`, not synced: it is each computer's choice.
+`net/agent-server.ts` (HTTP, token, JSON-RPC: a tools-only server written by hand, no SDK), `features/agent.ts` (sessions, pause, notes, the bar), `features/agent-tools.ts` and `agent-bends.ts` (the tools), `features/agent-approvals.ts` (what was allowed, the questions), `src/shared/agent.ts` (who may do what, when to ask, compacting a page), `core/page-devtools.ts` (reading a page) and `core/page-control.ts` (input and the request guard) through the DevTools protocol, `core/agent-bar-view.ts` (the bar), `features/agent-organise.ts` (tabs: select, close, pin, move, split, the archive). The level is `Space.agentAccess`, not synced: it is each computer's choice.

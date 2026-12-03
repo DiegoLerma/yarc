@@ -162,7 +162,10 @@ export function elementAt(wc: WebContents, x: number, y: number): Promise<AgentP
 export function viewportShot(wc: WebContents): Promise<Buffer> {
   return withDebugger(wc, async () => {
     const { cssVisualViewport: view } = await wc.debugger.sendCommand('Page.getLayoutMetrics')
-    const clip = { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight, scale: 1 }
+    const { result } = await wc.debugger.sendCommand('Runtime.evaluate', { expression: 'devicePixelRatio', returnByValue: true })
+    // The clip's scale multiplies the screen's scale factor but not the page's zoom, which devicePixelRatio includes. A page can set devicePixelRatio itself: a value no screen has is ignored.
+    const screenScale = Number(result.value) / wc.getZoomFactor()
+    const clip = { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight, scale: screenScale >= 0.5 && screenScale <= 5 ? 1 / screenScale : 1 }
     const { data } = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png', clip })
     return Buffer.from(data, 'base64')
   })

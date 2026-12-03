@@ -98,7 +98,8 @@ function newUserData(): string {
 // has crashed the app while saving (SpellcheckHunspellDictionary, Linux CI). Only the test's own server answers.
 const OFFLINE = '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'
 
-async function launch(env: Record<string, string> = {}, profileFolder = userData, showWithin = 10_000): Promise<ElectronApplication> {
+/** `startWithin`: how long starting may take, for the warm-up; tests keep Playwright's defaults and 10 s for the window. */
+async function launch(env: Record<string, string> = {}, profileFolder = userData, startWithin?: number): Promise<ElectronApplication> {
   // YARC_EXE runs the suite against a packaged app (e.g. release/win-unpacked/YARC.exe).
   const exe = process.env.YARC_EXE
   const screen = await screenOfThisWorker()
@@ -107,15 +108,16 @@ async function launch(env: Record<string, string> = {}, profileFolder = userData
     ...(exe ? { executablePath: exe, args: [OFFLINE] } : { args: ['out/main/index.js', OFFLINE] }),
     // Playwright otherwise adds --no-sandbox on Linux, and service-worker preloads (extension APIs) don't run without the sandbox.
     chromiumSandbox: true,
+    timeout: startWithin,
     env: { ...(screen ? { ...parentEnv, DISPLAY: screen } : process.env), YARC_USER_DATA: profileFolder, YARC_TEST: '1', ...env }
   })
   runEvaluateOnTheEventLoop(launched)
   launchedApps.push(launched)
   keepOutputOf(launched)
-  await launched.firstWindow()
-  await expect.poll(() => launched.evaluate(() => !!(globalThis as { arcBrowser?: unknown }).arcBrowser), { timeout: showWithin }).toBe(true)
+  await launched.firstWindow({ timeout: startWithin })
+  await expect.poll(() => launched.evaluate(() => !!(globalThis as { arcBrowser?: unknown }).arcBrowser), { timeout: startWithin ?? 10_000 }).toBe(true)
   // The window shows on ready-to-show, and Chromium then sends a mouse move at the real cursor, which can end a test's drag or hover.
-  await expect.poll(() => launched.evaluate(() => (globalThis as any).arcBrowser.window.win.isVisible()), { message: 'the window has shown', timeout: showWithin }).toBe(true)
+  await expect.poll(() => launched.evaluate(() => (globalThis as any).arcBrowser.window.win.isVisible()), { message: 'the window has shown', timeout: startWithin ?? 10_000 }).toBe(true)
   return launched
 }
 

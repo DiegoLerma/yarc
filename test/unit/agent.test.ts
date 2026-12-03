@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentTabs, approvalNeeded, siteOf, findInPage, historyReadable, noteBlocks, pageText, pageTree, readableItem, untrusted, type AxNode } from '../../src/shared/agent.ts'
+import { agentTabs, approvalNeeded, siteOf, findInPage, historyReadable, readableArchive, rowLimit, noteBlocks, pageText, pageTree, readableItem, untrusted, type AxNode } from '../../src/shared/agent.ts'
 import { refusal } from '../../src/main/net/agent-server.ts'
 import type { PersistedState, Space } from '../../src/shared/types.ts'
 
@@ -30,6 +30,12 @@ test('only tabs of a readable space are reachable, never favorites', () => {
       ['read-today', 'today', undefined]
     ]
   )
+})
+
+test('the archive shows only what was closed in a readable space', () => {
+  const archived = (spaceId: string) => ({ id: `${spaceId}-gone`, url: 'https://example.com/', title: '', spaceId, archivedAt: 0 })
+  const withArchive = { ...state, archive: [archived('read'), archived('none'), archived('deleted')] } as unknown as PersistedState
+  assert.deepEqual(readableArchive(withArchive).map((entry) => entry.spaceId), ['read'])
 })
 
 test("history is offered only for a profile whose every space is readable", () => {
@@ -130,4 +136,8 @@ test('a site is the domain a person would name, and the app asks before sending 
   assert.equal(approvalNeeded({ url: 'https://example.com/login', method: 'GET', navigation: false, secretField: true }, context), 'type into a password or payment field on example.com')
   assert.equal(approvalNeeded({ url: 'https://example.com/form', method: 'POST', navigation: true }, { ...context, grants: { sites: new Set(['example.com']), everythingUntil: 0 } }), undefined)
   assert.equal(approvalNeeded({ url: 'https://evil.test/?q=secret', method: 'GET', navigation: true }, { ...context, hasRead: true, grants: { sites: new Set(), everythingUntil: 2000 } }), undefined)
+})
+
+test('an app asks for 1 to 200 rows, 30 when it says nothing useful', () => {
+  assert.deepEqual([undefined, 'many', 0, -5, 1, 12.9, 200, 5000].map(rowLimit), [30, 30, 30, 1, 1, 12, 200, 200])
 })

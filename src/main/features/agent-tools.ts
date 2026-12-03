@@ -1,13 +1,14 @@
 import type { LoadURLOptions, PostBody, WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { actableItem, AGENT_KEYS, type AxNode, AGENT_TOUCH_MS, agentSpaces, agentTabs, findInPage, historyReadable, isWebUrl, pageText, pageTree, readableItem, untrusted } from '../../shared/agent'
+import { actableItem, AGENT_KEYS, type AxNode, AGENT_TOUCH_MS, agentSpaces, agentTabs, findInPage, historyReadable, isWebUrl, rowLimit, pageText, pageTree, readableItem, untrusted } from '../../shared/agent'
 import type { ID } from '../../shared/types'
-import { clickAt, isGuarded, isSecretField, pressKey, scrollBy, typeInto } from '../core/page-control'
+import { clickAt, dragBetween, isGuarded, isSecretField, pressKey, scrollBy, typeInto } from '../core/page-control'
 import { accessibilityTree, elementChain, selectorsFor, viewportShot, type InspectedNode } from '../core/page-devtools'
 import { objectSchema, type AgentContent, type AgentTool } from '../net/agent-server'
 import type { Browser } from '../browser'
 import type { AgentApprovals } from './agent-approvals'
 import { AgentBends, BEND_TOOLS } from './agent-bends'
+import { AgentOrganise, ORGANISE_TOOLS } from './agent-organise'
 
 const LOAD_WAIT_MS = 15_000
 const SETTLE_MS = 400
@@ -43,6 +44,14 @@ export const AGENT_TOOLS: AgentTool[] = [
     inputSchema: objectSchema({ ...tabId, url: { type: 'string' }, go: { type: 'string', enum: ['back', 'forward', 'reload'] } }, ['tab_id'])
   },
   { name: 'click', description: 'Clicks an element by ref, or a point in screenshot pixels.', inputSchema: objectSchema({ ...tabId, ...ref, x: { type: 'number' }, y: { type: 'number' } }, ['tab_id']) },
+  {
+    name: 'drag',
+    description: 'Drags with the mouse held down from an element (from_ref) or a point (from_x, from_y) to an element (to_ref) or a point (to_x, to_y), in screenshot pixels: a slider, a sortable list, a line between two dots, drag and drop.',
+    inputSchema: objectSchema(
+      { ...tabId, from_ref: ref.ref, from_x: { type: 'number' }, from_y: { type: 'number' }, to_ref: ref.ref, to_x: { type: 'number' }, to_y: { type: 'number' } },
+      ['tab_id']
+    )
+  },
   { name: 'type', description: 'Types text into the field with this ref. A password or card field waits for the user’s yes.', inputSchema: objectSchema({ ...tabId, ...ref, text: { type: 'string' } }, ['tab_id', 'ref', 'text']) },
   { name: 'press_key', description: `Presses one key in the tab: ${Object.keys(AGENT_KEYS).join(', ')}. No shortcuts.`, inputSchema: objectSchema({ ...tabId, key: { type: 'string', enum: Object.keys(AGENT_KEYS) } }, ['tab_id', 'key']) },
   { name: 'scroll', description: 'Scrolls the page up or down by about a screen.', inputSchema: objectSchema({ ...tabId, direction: { type: 'string', enum: ['up', 'down'] } }, ['tab_id', 'direction']) },
@@ -51,10 +60,11 @@ export const AGENT_TOOLS: AgentTool[] = [
     description: 'Waits until the tab stops loading and, if given, its text contains `text`. At most 30 s.',
     inputSchema: objectSchema({ ...tabId, text: { type: 'string' }, timeout_ms: { type: 'number' } }, ['tab_id'])
   },
+  ...ORGANISE_TOOLS,
   ...BEND_TOOLS
 ]
 
-const ACTS = ['open_tab', 'navigate', 'click', 'type', 'press_key', 'scroll']
+const ACTS = ['open_tab', 'navigate', 'click', 'drag', 'type', 'press_key', 'scroll']
 
 const text = (value: string): AgentContent[] => [{ type: 'text', text: value }]
 const fromPages = (value: string): AgentContent[] => text(untrusted(value, randomUUID()))
@@ -89,11 +99,13 @@ export class AgentTools {
   private readonly approvals: AgentApprovals
   private readonly touched = new Map<ID, number>()
   private readonly bends: AgentBends
+  private readonly organise: AgentOrganise
 
   constructor(browser: Browser, approvals: AgentApprovals) {
     this.browser = browser
     this.approvals = approvals
     this.bends = new AgentBends(browser)
+    this.organise = new AgentOrganise(browser)
   }
 
   actedOn(id: ID): boolean {
@@ -102,7 +114,8 @@ export class AgentTools {
 
   /** `live`: the call's app still waits and AI apps are still on; checked again after every wait, before anything happens in a page. */
   async run(name: string, args: Record<string, unknown>, client: string, live: () => boolean = () => true): Promise<AgentContent[]> {
-    const result = BEND_TOOLS.some((tool) => tool.name === name) ? this.bends.run(name, args) : ACTS.includes(name) ? await this.act(name, args, client, live) : await this.read(name, args, live)
+    const has = (tools: AgentTool[]) => tools.some((tool) => tool.name === name)
+    const result = has(BEND_TOOLS) ? this.bends.run(name, args) : has(ORGANISE_TOOLS) ? this.organise.run(name, args) : ACTS.includes(name) ? await this.act(name, args, client, live) : await this.read(name, args, live)
     if (name !== 'list_spaces') this.approvals.read()
     return result
   }
@@ -120,7 +133,7 @@ export class AgentTools {
       return fromPages(JSON.stringify(rows, null, 1))
     }
     if (name === 'search_history') {
-      const limit = Math.min(Number(args.limit) || 30, 200)
+      const limit = rowLimit(args.limit)
       const profiles = state.profiles.filter((profile) => historyReadable(state, profile.id))
       if (!profiles.length) return text('History is only offered for a profile whose every space you may read, and there is none.')
       const rows = profiles.flatMap((profile) => this.browser.profiles.history(profile.id).search(String(args.query ?? ''), limit).map((entry) => ({ url: entry.url, title: entry.title, visits: entry.visitCount, last: new Date(entry.lastVisit).toISOString() })))
@@ -173,7 +186,12 @@ export class AgentTools {
         else page.reload()
       }
     } else if (name === 'scroll') await scrollBy(page, args.direction === 'up' ? -600 : 600)
-    else {
+    else if (name === 'drag') {
+      const end = (side: 'from' | 'to') => (args[`${side}_ref`] !== undefined ? Number(args[`${side}_ref`]) : { x: Number(args[`${side}_x`]), y: Number(args[`${side}_y`]) })
+      this.stillGuarded(id, page, live)
+      this.approvals.inputSent(page)
+      await dragBetween(page, end('from'), end('to'))
+    } else {
       const target = args.ref !== undefined ? Number(args.ref) : { x: Number(args.x), y: Number(args.y) }
       if (name === 'type' && (await isSecretField(page, Number(args.ref))) && !(await this.approvals.allow({ url: page.getURL(), method: 'GET', navigation: false, secretField: true }, client)))
         throw new Error('The user didn’t allow typing there.')
@@ -220,10 +238,15 @@ export class AgentTools {
   }
 
   private async openHeld(openerId: ID, url: string, client: string, postBody?: PostBody): Promise<void> {
-    if (!isWebUrl(url) || !actableItem(this.browser.state, openerId)) return
-    // A form's POST is asked about by the guard, once, as sending data.
     const epoch = this.approvals.epoch
-    const stillAllowed = () => epoch === this.approvals.epoch && actableItem(this.browser.state, openerId)
+    const profileId = actableItem(this.browser.state, openerId)?.space.profileId
+    if (!isWebUrl(url) || !profileId) return
+    // The page opens with the opener's own profile: a tab moved to another profile's space meanwhile would lend it other accounts.
+    const stillAllowed = () => {
+      const opener = epoch === this.approvals.epoch ? actableItem(this.browser.state, openerId) : undefined
+      return opener?.space.profileId === profileId ? opener : undefined
+    }
+    // A form's POST is asked about by the guard, once, as sending data.
     if (!postBody && !(await this.approvals.allow({ url, method: 'GET', navigation: true }, client))) return
     const opener = stillAllowed()
     if (!opener) return

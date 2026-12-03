@@ -1,0 +1,96 @@
+import { randomUUID } from 'node:crypto'
+import { actableItem, agentSpaces, readableArchive, rowLimit, untrusted } from '../../shared/agent'
+import { MAX_PANES, paneIds, splitOf } from '../../shared/split'
+import { findItem } from '../../shared/tree'
+import type { ID } from '../../shared/types'
+import { objectSchema, type AgentContent, type AgentTool } from '../net/agent-server'
+import type { Browser } from '../browser'
+
+const tabId = { tab_id: { type: 'string', description: 'A tab id from list_tabs.' } }
+
+export const ORGANISE_TOOLS: AgentTool[] = [
+  { name: 'select_tab', description: 'Shows a tab in the user’s window, switching to its space.', inputSchema: objectSchema(tabId, ['tab_id']) },
+  { name: 'close_tab', description: 'Closes a Today tab; it goes to the archive like any closed tab. Pinned tabs are the user’s and can’t be closed.', inputSchema: objectSchema(tabId, ['tab_id']) },
+  { name: 'pin_tab', description: 'Pins a Today tab, or unpins one you pinned back to Today. Tabs the user pinned stay pinned.', inputSchema: objectSchema({ ...tabId, pinned: { type: 'boolean' } }, ['tab_id', 'pinned']) },
+  { name: 'move_tab', description: 'Moves a tab to another space of the same profile that you may act in.', inputSchema: objectSchema({ ...tabId, space_id: { type: 'string' } }, ['tab_id', 'space_id']) },
+  {
+    name: 'split',
+    description: 'Shows two tabs of one space side by side, or, without with_tab_id, takes a tab out of its split.',
+    inputSchema: objectSchema({ ...tabId, with_tab_id: { type: 'string' } }, ['tab_id'])
+  },
+  { name: 'search_archive', description: 'Tabs closed or archived from the spaces you may read. Matches title or URL.', inputSchema: objectSchema({ query: { type: 'string' }, limit: { type: 'number', description: 'Default 30.' } }, ['query']) }
+]
+
+const done = (value: string): AgentContent[] => [{ type: 'text', text: value }]
+
+export class AgentOrganise {
+  private readonly browser: Browser
+  private readonly pinnedByApps = new Set<ID>()
+
+  constructor(browser: Browser) {
+    this.browser = browser
+  }
+
+  run(name: string, args: Record<string, unknown>): AgentContent[] {
+    if (name === 'search_archive') return this.searchArchive(String(args.query ?? ''), rowLimit(args.limit))
+    const id = String(args.tab_id ?? '')
+    const allowed = this.actable(id)
+    const state = this.browser.state
+    if (name === 'select_tab') {
+      this.browser.activate(id, false)
+      return done(`Showing tab ${id}.`)
+    }
+    if (name === 'close_tab') {
+      if (findItem(state, id)?.loc.kind !== 'today') throw new Error('Only Today tabs can be closed; pinned tabs are the user’s.')
+      this.browser.tabs.close(id)
+      return done(`Closed tab ${id}; it is in the archive.`)
+    }
+    if (name === 'pin_tab') {
+      const pinned = findItem(state, id)?.loc.kind === 'pinned'
+      if (pinned && !args.pinned && !this.pinnedByApps.has(id)) throw new Error('Only a tab you pinned can be unpinned; the others are the user’s.')
+      if (pinned !== !!args.pinned) this.browser.tabs.togglePin(id)
+      if (args.pinned && !pinned) this.pinnedByApps.add(id)
+      else if (!args.pinned) this.pinnedByApps.delete(id)
+      return done(args.pinned ? `Tab ${id} is pinned.` : `Tab ${id} is in Today.`)
+    }
+    if (name === 'move_tab') {
+      const target = agentSpaces(state).find((space) => space.id === args.space_id && space.agentAccess === 'act')
+      if (!target) throw new Error('No space with that id you may act in. Use list_spaces.')
+      if (target.profileId !== allowed.space.profileId) throw new Error('Tabs move only between spaces of one profile: another profile is signed in to other accounts.')
+      this.browser.tabs.moveToSpace(id, target.id)
+      return done(`Moved tab ${id} to ${target.name}.`)
+    }
+    if (!args.with_tab_id) {
+      if (splitOf(allowed.space.splits, id)) this.inSpaceOf(id, () => this.browser.splits.separateFromSplit(id))
+      return done(`Tab ${id} is on its own.`)
+    }
+    const partner = String(args.with_tab_id)
+    if (partner === id || this.actable(partner).space.id !== allowed.space.id) throw new Error('Split takes two different tabs of one space.')
+    const target = splitOf(allowed.space.splits, partner)
+    const panes = target ? paneIds(target.root) : [partner]
+    if (panes.length >= MAX_PANES && !panes.includes(id)) throw new Error(`Tab ${partner} is in a split of ${MAX_PANES} tabs already.`)
+    this.inSpaceOf(partner, () => this.browser.splits.splitWith(id))
+    return done(`Tabs ${partner} and ${id} are side by side.`)
+  }
+
+  private actable(id: ID) {
+    const allowed = actableItem(this.browser.state, id)
+    if (!allowed) throw new Error(`No tab ${id} in a space you may act in. Use list_tabs.`)
+    return allowed
+  }
+
+  /** Splits act on the selected tab of the window's space. */
+  private inSpaceOf(id: ID, change: () => void): void {
+    this.browser.activate(id, false)
+    change()
+  }
+
+  private searchArchive(query: string, limit: number): AgentContent[] {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    const rows = readableArchive(this.browser.state)
+      .filter((entry) => words.every((word) => `${entry.title} ${entry.url}`.toLowerCase().includes(word)))
+      .slice(0, limit)
+      .map((entry) => ({ url: entry.url, title: entry.title, space_id: entry.spaceId, archived: new Date(entry.archivedAt).toISOString() }))
+    return [{ type: 'text', text: untrusted(JSON.stringify(rows, null, 1), randomUUID()) }]
+  }
+}

@@ -1,5 +1,5 @@
 import { findItem, spaceItems, walkPinned } from './tree.ts'
-import type { AgentAccess, ID, PersistedState, Space, TabItem } from './types.ts'
+import type { AgentAccess, ArchivedTab, ID, PersistedState, Space, TabItem } from './types.ts'
 
 export const AGENT_DEFAULT_PORT = 47821
 export const AGENT_ACTIVE_MS = 60_000
@@ -53,6 +53,12 @@ export function readableItem(state: PersistedState, id: ID): { item: TabItem; sp
   const spaceId = found.loc.spaceId
   const space = agentSpaces(state).find((candidate) => candidate.id === spaceId)
   return space && { item: found.item, space }
+}
+
+/** Unlike history, the archive knows each tab's space. */
+export const readableArchive = (state: PersistedState): ArchivedTab[] => {
+  const readable = new Set(agentSpaces(state).map((space) => space.id))
+  return state.archive.filter((entry) => readable.has(entry.spaceId))
 }
 
 /** History doesn't record which space a visit came from, so every space of the profile must be readable. */
@@ -192,6 +198,9 @@ export function approvalNeeded(request: { url: string; method: string; navigatio
   if (request.navigation && context.hasRead && !context.visited.has(site)) return `go to ${site}`
   return undefined
 }
+
+/** How many rows an app asked for: 1 to 200, 30 when it didn't say. */
+export const rowLimit = (asked: unknown): number => Math.max(1, Math.min(Math.floor(Number(asked)) || 30, 200))
 
 export const isWebUrl = (url: string): boolean => /^https?:\/\//i.test(url)
 
