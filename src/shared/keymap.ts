@@ -43,7 +43,6 @@ export type CommandId =
   | 'trafficControl'
   | 'historySync'
   | 'agentSettings'
-  | 'assistant'
   | 'newSpace'
   | 'editSpace'
   | 'newFolder'
@@ -133,7 +132,6 @@ export const BINDINGS: Binding[] = [
   { id: 'trafficControl', title: 'Traffic Control Settings', mac: [], other: [], palette: true },
   { id: 'historySync', title: 'History Sync Settings', mac: [], other: [], palette: true },
   { id: 'agentSettings', title: 'AI Apps Settings', mac: [], other: [], palette: true },
-  { id: 'assistant', title: 'Show / Hide Assistant', ...both('Mod+Shift+E'), palette: true },
   { id: 'newSpace', title: 'New Space', mac: [], other: [], palette: true },
   { id: 'editSpace', title: 'Edit Space', mac: [], other: [], palette: true },
   { id: 'newFolder', title: 'New Folder', ...both('Mod+Alt+Shift+N'), palette: true },

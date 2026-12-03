@@ -72,10 +72,6 @@ export class AgentApprovals {
     this.changed()
   }
 
-  withdraw(client: string): void {
-    for (const { approval } of this.asking.filter((entry) => entry.approval.client === client)) this.answer(approval.id, 'deny')
-  }
-
   answer(id: string, answer: AgentAnswer): void {
     const index = this.asking.findIndex((entry) => entry.approval.id === id)
     if (index < 0) return

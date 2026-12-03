@@ -144,21 +144,3 @@ body.page-agent-bar #root {
     opacity: 0;
   }
 }
-
-.agent-bar.asking.in-panel {
-  align-items: flex-end;
-  justify-content: center;
-  padding: 0 20px;
-}
-
-.agent-bar-pointer {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  border-radius: var(--radius-pill);
-  background: var(--float);
-  color: var(--float-text);
-  font-weight: 600;
-  box-shadow: var(--shadow-lg);
-}

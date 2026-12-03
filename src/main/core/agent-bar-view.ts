@@ -52,7 +52,7 @@ export class AgentBarView {
     this.page = page
     this.send()
     this.place()
-    if (asking && !state.inPanel) this.view.webContents.focus()
+    if (asking) this.view.webContents.focus()
   }
 
   raise(): void {

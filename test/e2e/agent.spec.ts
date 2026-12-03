@@ -1,10 +1,10 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { createServer, request, type IncomingHttpHeaders, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import type { Space } from '../../src/shared/types'
-import { activeTabId, app, base, dispatch, hits, inActiveTab, modelRequests, openTab, otherSite, overlay, overlayKind, pageWithUrl, restart, SLOW_REDIRECT_MS, sidebar, space, state, useApp, userData } from './app'
+import { activeTabId, app, base, dispatch, hits, inActiveTab, openTab, overlay, overlayKind, pageWithUrl, restart, SLOW_REDIRECT_MS, sidebar, space, state, useApp, userData } from './app'
 
 useApp()
 
@@ -621,121 +621,4 @@ test('an AI app finds a tab it closed in the archive, only while the space is sh
   expect(await agent.text('search_archive', { query: 'agent-organise-archived' })).toContain('/agent-organise-archived')
   await shareSpace('')
   expect(await agent.text('search_archive', { query: 'agent-organise-archived' })).not.toContain('/agent-organise-archived')
-})
-
-const pageWidth = () => app.evaluate(() => (globalThis as any).arcBrowser.cur.layout.content.width as number)
-
-/** Opens the assistant beside the page and sets it up with the test server as its OpenAI-compatible model. */
-async function openAssistant(): Promise<Page> {
-  await dispatch({ type: 'toggleAssistant' })
-  const panel = await pageWithUrl('assistant.html')
-  await expect(panel.getByRole('heading', { name: 'Pick a model to talk to' })).toBeVisible()
-  await panel.getByRole('radio', { name: /Another OpenAI-compatible server/ }).click()
-  await panel.getByLabel('Server address').fill(`${base}/v1`)
-  await panel.getByLabel('Model name').fill('test-model')
-  await panel.getByLabel('API key').fill('test-key')
-  await panel.getByRole('button', { name: 'Save' }).click()
-  await expect(panel.getByRole('heading', { name: 'Ask about your tabs' })).toBeVisible()
-  return panel
-}
-
-async function askAssistant(panel: Page, text: string): Promise<void> {
-  await panel.getByLabel('Message to the assistant').fill(text)
-  await panel.getByLabel('Message to the assistant').press('Enter')
-}
-
-test('the assistant beside the page answers with the user’s own model and key, and a tab it names comes to the front on a click', async () => {
-  await shareSpace('act')
-  const pageTab = await openTab('/agent-assistant-page')
-  const fullWidth = await pageWidth()
-  const panel = await openAssistant()
-  expect(await pageWidth()).toBeLessThan(fullWidth)
-  await expect(panel.getByText('Permissions')).toBeVisible()
-
-  await askAssistant(panel, 'What tabs do I have?')
-  await expect(panel.locator('.assistant-answer')).toHaveText('Seen: the page in Assistant page.')
-  await expect(panel.locator('.assistant-steps')).toContainText('Used 1 tool')
-  expect(modelRequests.map((sent) => sent.auth)).toEqual(['Bearer test-key', 'Bearer test-key'])
-  expect(modelRequests[0].body.model).toBe('test-model')
-  const barBesidePanel = await app.evaluate(() => {
-    const agent = (globalThis as any).arcBrowser.agent
-    return agent.barBeside(agent.barState()) ?? null
-  })
-  expect(barBesidePanel, 'the bar doesn’t repeat what the panel shows').toBeNull()
-
-  await openTab('/agent-assistant-other')
-  await panel.getByRole('button', { name: 'Assistant page' }).click()
-  await expect.poll(activeTabId).toBe(pageTab)
-
-  await dispatch({ type: 'toggleAssistant' })
-  expect(await pageWidth()).toBe(fullWidth)
-  await expect((await agentBar()).locator('.agent-bar-pill')).toContainText('YARC Assistant')
-})
-
-test('the assistant asks in its panel before it goes to a new site, and goes nowhere when the user denies', async () => {
-  await shareSpace('act')
-  await openTab('/agent-assistant-page')
-  const panel = await openAssistant()
-
-  await askAssistant(panel, 'Now open the other site')
-  await expect(panel.getByRole('alertdialog')).toContainText('Go to localhost?')
-  await expect((await agentBar()).locator('.agent-bar-pointer')).toContainText('Answer the assistant first')
-  await expect((await agentBar()).getByRole('alertdialog')).toHaveCount(0)
-  await panel.getByRole('button', { name: 'Deny' }).click()
-  await expect(panel.getByRole('alertdialog')).toHaveCount(0)
-  await expect(panel.locator('.assistant-answer')).toHaveCount(1)
-  expect(hits).not.toContain('/agent-assistant-elsewhere')
-})
-
-test('Stop while the assistant waits for the user’s answer takes the question back and goes nowhere', async () => {
-  await shareSpace('act')
-  await openTab('/agent-assistant-page')
-  const panel = await openAssistant()
-
-  await askAssistant(panel, 'Now open the other site')
-  await expect(panel.getByRole('alertdialog')).toBeVisible()
-  await panel.getByRole('button', { name: 'Stop' }).click()
-  await expect(panel.getByRole('alertdialog')).toHaveCount(0)
-  await expect(panel.locator('.assistant-error').last()).toHaveText('Stopped.')
-  await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible()
-  expect(await askedNow()).toBeUndefined()
-  expect(hits).not.toContain('/agent-assistant-elsewhere')
-})
-
-test('Stop ends an assistant step held by Pause', async () => {
-  await shareSpace('act')
-  const panel = await openAssistant()
-
-  await setPaused(true)
-  await askAssistant(panel, 'Which tabs?')
-  await expect.poll(heldSteps).toBe(1)
-  await panel.getByRole('button', { name: 'Stop' }).click()
-  await expect(panel.locator('.assistant-error').last()).toHaveText('Stopped.')
-  await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible()
-})
-
-test('the assistant’s key goes only to the server it was given for', async () => {
-  await shareSpace('act')
-  const panel = await openAssistant()
-
-  await dispatch({ type: 'settings', patch: { assistantBaseUrl: `${otherSite()}/v1` } })
-  await askAssistant(panel, 'Hello again')
-  await expect(panel.locator('.assistant-answer')).toBeVisible()
-  expect(modelRequests.map((sent) => sent.auth)).toEqual(['', ''])
-})
-
-test('a message typed while the assistant’s setup changes goes to the new server, without the old key', async () => {
-  await shareSpace('act')
-  const panel = await openAssistant()
-
-  await setPaused(true)
-  await askAssistant(panel, 'Which tabs?')
-  await expect.poll(heldSteps).toBe(1)
-  await dispatch({ type: 'settings', patch: { assistantBaseUrl: `${otherSite()}/v1` } })
-  await askAssistant(panel, 'And now?')
-  await setPaused(false)
-  await expect(panel.getByText('The assistant’s setup changed, so it stopped. Ask again.')).toBeVisible()
-  await expect(panel.locator('.assistant-answer')).toBeVisible()
-  expect(modelRequests.map((sent) => sent.auth)).toEqual(['Bearer test-key', '', ''])
-  expect(modelRequests[1].body.messages.at(-1)).toEqual({ role: 'user', content: 'And now?' })
 })

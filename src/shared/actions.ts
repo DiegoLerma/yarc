@@ -142,8 +142,6 @@ export type Action =
   | { type: 'hideWhatsNew' }
   | { type: 'agentNewToken' }
   | { type: 'agentCopyCommand' }
-  | { type: 'assistantKey'; key: string }
-  | { type: 'toggleAssistant' }
   | { type: 'agentNote'; itemId: ID; text: string; pick?: AgentNote['pick'] }
   /** The canvas made for a big feature (docs/whats-new-canvas.md). */
   | { type: 'openBoard'; spotlight: string }

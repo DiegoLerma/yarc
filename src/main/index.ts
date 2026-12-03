@@ -1,5 +1,5 @@
 import { app, BrowserWindow, crashReporter } from 'electron'
-import { writeSync } from 'node:fs'
+import { rmSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Browser } from './browser'
@@ -21,6 +21,8 @@ if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe'].some((s
 
 if (process.env.YARC_USER_DATA) app.setPath('userData', process.env.YARC_USER_DATA)
 else app.setPath('userData', profileDir(app.getPath('appData'), app.isPackaged ? 'YARC' : 'YARC (dev)'))
+// v0.4.4 had an assistant that kept the user's API keys in these files; it is gone, and so are they.
+for (const provider of ['anthropic', 'openai']) rmSync(join(app.getPath('userData'), `assistant-key-${provider}`), { force: true })
 startLog(join(app.isPackaged && !process.env.YARC_USER_DATA ? app.getPath('logs') : join(app.getPath('userData'), 'logs'), 'main.log'))
 // Electron's crash dialog waits for a click that never comes in a test run.
 if (process.env.YARC_TEST)

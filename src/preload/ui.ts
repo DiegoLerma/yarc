@@ -51,8 +51,6 @@ const api: ArcApi = {
   agentPick: (x, y) => ipcRenderer.invoke(IPC.agentPick, x, y),
   onAgentBar: (cb) => listen(IPC.agentBar, cb),
   agentBar: (op) => ipcRenderer.invoke(IPC.agentBarOp, op),
-  onAssistant: (cb) => listen(IPC.assistant, cb),
-  assistant: (op) => ipcRenderer.invoke(IPC.assistantOp, op),
   dragDownload: (id) => ipcRenderer.send(IPC.downloadDrag, id)
 }
 

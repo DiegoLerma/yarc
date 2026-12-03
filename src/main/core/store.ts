@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { AGENT_DEFAULT_PORT } from '../../shared/agent'
-import { ASSISTANT_DEFAULT_MODEL } from '../../shared/assistant'
 import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors'
 import { writeFileAtomic } from './atomic-file'
 import { upgradeSplit } from '../../shared/split'
@@ -36,10 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   syncReminderHidden: false,
   agentControl: false,
   agentPort: AGENT_DEFAULT_PORT,
-  startSurfaceHidden: false,
-  assistantProvider: 'anthropic',
-  assistantModel: ASSISTANT_DEFAULT_MODEL.anthropic,
-  assistantBaseUrl: ''
+  startSurfaceHidden: false
 }
 
 export function defaultState(): PersistedState {

@@ -3,7 +3,7 @@
 import { ElectronBlocker } from '@ghostery/adblocker-electron'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,8 +16,6 @@ export let base = ''
 export let userData = ''
 /** Every path the server was asked for during this test, in order. */
 export const hits: string[] = []
-/** What the assistant sent to the fake model server at /v1/chat/completions during this test. */
-export const modelRequests: { auth: string; body: { model: string; messages: { role: string; content: string }[] } }[] = []
 let server: Server
 let feedPosts: string[] = []
 const downloads = new Map<string, string>()
@@ -51,34 +49,10 @@ const video = document.getElementById('v'); video.srcObject = new MediaStream(tr
 /** How long /slow-redirect-elsewhere waits before it redirects: longer than the agent's own wait for a page. */
 export const SLOW_REDIRECT_MS = 11_000
 
-/** Streams like an OpenAI-compatible server: list_tabs first, then open_tab to another site when asked to open something, then an answer naming the tab. */
-function fakeModel(req: IncomingMessage, res: ServerResponse): void {
-  let text = ''
-  req.on('data', (chunk) => (text += chunk))
-  req.on('end', () => {
-    const body = JSON.parse(text)
-    modelRequests.push({ auth: String(req.headers.authorization ?? ''), body })
-    const lastAsked = body.messages.findLastIndex((message: { role: string }) => message.role === 'user')
-    const asked = String(body.messages[lastAsked]?.content ?? '')
-    const results = body.messages.slice(lastAsked).filter((message: { role: string }) => message.role === 'tool')
-    const call = (name: string, args: object) => [{ tool_calls: [{ index: 0, id: `call-${results.length}`, type: 'function', function: { name, arguments: '' } }] }, { tool_calls: [{ index: 0, function: { arguments: JSON.stringify(args) } }] }]
-    const tabId = /"id": "([^"]+)",\s*"url": "[^"]*agent-assistant-page/.exec(String(results[0]?.content ?? ''))?.[1]
-    const deltas = !results.length
-      ? call('list_tabs', {})
-      : asked.includes('open') && results.length === 1
-        ? call('open_tab', { url: `${otherSite()}/agent-assistant-elsewhere` })
-        : [{ content: 'Seen: **the page** ' }, { content: `in [Assistant page](yarc-tab:${tabId}).` }]
-    res.writeHead(200, { 'content-type': 'text/event-stream' })
-    for (const delta of deltas) res.write(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`)
-    res.end(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
-  })
-}
-
 async function startServer(): Promise<void> {
   server = createServer((req, res) => {
     hits.push(req.url ?? '')
     if (req.url === '/never-loads') return
-    if (req.url === '/v1/chat/completions') return fakeModel(req, res)
     const redirectElsewhere = () => res.writeHead(302, { Location: `${otherSite()}/agent-redirected` }).end()
     if (req.url === '/agent-slow-page') return void setTimeout(() => res.end('<!doctype html><title>slow</title><p>agent-slow-page'), 3000)
     if (req.url === '/redirect-elsewhere') return redirectElsewhere()
@@ -218,7 +192,6 @@ export function useApp(env: Record<string, string> = {}): void {
   test.beforeAll(startServer)
   test.beforeEach(async () => {
     hits.length = 0
-    modelRequests.length = 0
     feedPosts = []
     downloads.clear()
     appOutput = []
