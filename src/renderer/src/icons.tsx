@@ -9,6 +9,18 @@ const paths: Record<string, ReactNode> = {
       <path d="M9 4v16" />
     </>
   ),
+  dockRight: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <path d="M15 4v16" />
+    </>
+  ),
+  dockBottom: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <path d="M3 14h18" />
+    </>
+  ),
   back: <path d="M19 12H5M11 18l-6-6 6-6" />,
   forward: <path d="M5 12h14M13 6l6 6-6 6" />,
   reload: (

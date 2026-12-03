@@ -126,6 +126,8 @@ export interface Settings {
   sidebarVisible: boolean
   sidebarWidth: number
   devtoolsWidth: number
+  devtoolsHeight: number
+  devtoolsBottom: boolean
   sidebarRight: boolean
   /** 0 = never. */
   archiveAfterHours: number

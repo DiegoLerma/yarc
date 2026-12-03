@@ -824,7 +824,8 @@ export class Browser implements TabHost {
   private peekArea(): Rect {
     const { content, devtools = [] } = this.cur.layout
     const right = Math.max(content.x + content.width, ...devtools.map(({ bar }) => bar.x + bar.width))
-    return { ...content, width: right - content.x }
+    const bottom = Math.max(content.y + content.height, ...devtools.map(({ rect }) => rect.y + rect.height))
+    return { ...content, width: right - content.x, height: bottom - content.y }
   }
 
   private frame(): WindowFrame {
@@ -875,7 +876,12 @@ export class Browser implements TabHost {
           const tab = this.liveFor(item)
           tab.view.setBorderRadius(8)
           const devtoolsView = this.devtools.viewOf(tab)
-          const docked = devtoolsView && dockedDevtoolsLayout(pane.rect, settings.devtoolsWidth)
+          const docked = devtoolsView && dockedDevtoolsLayout(pane.rect, {
+            bottom: settings.devtoolsBottom,
+            width: settings.devtoolsWidth,
+            height: settings.devtoolsHeight,
+            splitPaneBar: split ? PANE_BAR : 0
+          })
           const area = docked?.page ?? pane.rect
           if (split) {
             const { x, y, width, height } = area

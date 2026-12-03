@@ -12,6 +12,8 @@ const SETTINGS = {
   sidebarVisible: true,
   sidebarWidth: 260,
   devtoolsWidth: 480,
+  devtoolsHeight: 320,
+  devtoolsBottom: false,
   sidebarRight: false,
   archiveAfterHours: 12,
   searchEngine: 'google',

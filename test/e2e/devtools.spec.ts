@@ -107,6 +107,29 @@ test('dragging the edge of docked Developer Tools resizes them', async () => {
   await expect.poll(async () => (await ui.locator('.devtools-bar').boundingBox())?.width).toBe(290)
 })
 
+test('the bar docks Developer Tools under the page and back beside it, and dragging their top edge makes them taller', async () => {
+  await dockDevtools(await openTab('/devtools-bottom'))
+  const ui = await sidebar()
+  const bar = ui.locator('.devtools-bar')
+
+  await bar.getByRole('button', { name: 'Dock to the bottom' }).click()
+  await expect(bar.getByRole('button', { name: 'Dock to the right' })).toBeVisible()
+  const { content, devtools } = (await state()).layout
+  expect(devtools![0].bar).toMatchObject({ x: content.x, width: content.width })
+  expect(content.y + content.height).toBeLessThan(devtools![0].bar.y)
+
+  const edge = (await ui.locator('.devtools-resize').boundingBox())!
+  await ui.mouse.move(edge.x + 200, edge.y + edge.height / 2)
+  await ui.mouse.down()
+  await ui.mouse.move(edge.x + 200, edge.y + edge.height / 2 - 40, { steps: 5 })
+  await ui.mouse.up()
+  await expect.poll(async () => (await dockedLayout())?.bar.y).toBe(devtools![0].bar.y - 40)
+
+  await bar.getByRole('button', { name: 'Dock to the right' }).click()
+  await expect(bar.getByRole('button', { name: 'Dock to the bottom' })).toBeVisible()
+  await expect.poll(async () => (await dockedLayout())?.bar.y).toBe((await state()).layout.content.y)
+})
+
 const selectedInElementsPanel = () =>
   app.evaluate(async () => {
     const browser = (globalThis as any).arcBrowser
@@ -222,4 +245,23 @@ test('a second window that selects the tab takes its Developer Tools, and the fi
 
   const barsPerWindow = () => app.evaluate(() => (globalThis as any).arcBrowser.wins.map((appWindow: any) => (appWindow.layout.devtools ?? []).length))
   await expect.poll(barsPerWindow).toEqual([0, 1])
+})
+
+test('Developer Tools docked under a short top pane stay inside it, so the pane below keeps working buttons', async () => {
+  const top = await openTab('/devtools-short-top')
+  const below = await openTab('/devtools-short-below')
+  await dispatch({ type: 'activate', id: top })
+  await dispatch({ type: 'placeInSplit', id: below, target: top, side: 'bottom' })
+  const splitId = (await space()).splits[0].id
+  await dispatch({ type: 'resizeSplit', splitId, path: [], sizes: [0.2, 0.8] })
+  await dispatch({ type: 'settings', patch: { devtoolsBottom: true } })
+  await dockDevtools(top)
+
+  const { views, devtools } = (await state()).layout
+  const belowBar = views.find((view) => view.id === below)!.bar!
+  const docked = devtools!.find((pane) => pane.id === top)!
+  expect(docked.rect.y + docked.rect.height).toBeLessThan(belowBar.y)
+
+  await (await sidebar()).locator('.pane-bar:not(.devtools-bar)').nth(1).getByTitle('Close tab').click()
+  await expect.poll(async () => (await space()).today.some((tab) => tab.id === below)).toBe(false)
 })

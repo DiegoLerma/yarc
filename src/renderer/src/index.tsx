@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { appearanceOf } from '../../shared/sea'
 import { createRoot } from 'react-dom/client'
-import { devtoolsWidthWithin } from '../../shared/devtools-layout'
+import { devtoolsHeightWithin, devtoolsWidthWithin } from '../../shared/devtools-layout'
 import { dividers, dragBorder, SPLIT_GAP, type Divider } from '../../shared/split'
 import { findItem } from '../../shared/tree'
 import type { SwipeHint } from '../../shared/ipc'
@@ -272,28 +272,37 @@ function PageBlanks({ state }: { state: AppState }) {
 }
 
 function DevtoolsBars({ state }: { state: AppState }) {
+  const bottom = state.settings.devtoolsBottom
   return (state.layout.devtools ?? []).map((docked) => {
-    const pageX = state.layout.views.find((view) => view.id === docked.id)?.rect.x ?? state.layout.content.x
-    return <DevtoolsBar key={docked.id} id={docked.id} bar={docked.bar} rect={docked.rect} paneWidth={docked.bar.x + docked.bar.width - pageX} />
+    const page = state.layout.views.find((view) => view.id === docked.id)
+    const paneStart = bottom ? (page?.bar ?? page?.rect)?.y ?? state.layout.content.y : (page?.rect.x ?? state.layout.content.x)
+    const paneSpan = bottom ? docked.rect.y + docked.rect.height - paneStart : docked.bar.x + docked.bar.width - paneStart
+    const splitPaneBar = page?.bar?.height ?? 0
+    return <DevtoolsBar key={docked.id} id={docked.id} bottom={bottom} bar={docked.bar} rect={docked.rect} paneSpan={paneSpan} splitPaneBar={splitPaneBar} />
   })
 }
 
-function DevtoolsBar({ id, bar, rect, paneWidth }: { id: string; bar: Rect; rect: Rect; paneWidth: number }) {
-  const drag = useRef<{ startX: number; width: number } | undefined>(undefined)
+function DevtoolsBar({ id, bottom, bar, rect, paneSpan, splitPaneBar }: { id: string; bottom: boolean; bar: Rect; rect: Rect; paneSpan: number; splitPaneBar: number }) {
+  const drag = useRef<{ start: number; size: number } | undefined>(undefined)
+  const size = bottom ? bar.height + rect.height : bar.width
+  const edge = bottom
+    ? { left: bar.x, top: bar.y - SPLIT_GAP, width: bar.width, height: SPLIT_GAP }
+    : { left: bar.x - SPLIT_GAP, top: bar.y, width: SPLIT_GAP, height: bar.height + rect.height }
   return (
     <>
       <div
-        className="devtools-resize"
-        style={{ left: bar.x - SPLIT_GAP, top: bar.y, width: SPLIT_GAP, height: bar.height + rect.height }}
+        className={cx('devtools-resize', bottom && 'bottom')}
+        style={edge}
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId)
-          drag.current = { startX: event.clientX, width: bar.width }
+          drag.current = { start: bottom ? event.clientY : event.clientX, size }
         }}
         onPointerMove={(event) => {
-          const start = drag.current
-          if (!start) return
-          const width = devtoolsWidthWithin(paneWidth, start.width + start.startX - event.clientX)
-          if (width !== bar.width) dispatch({ type: 'settings', patch: { devtoolsWidth: width } })
+          const from = drag.current
+          if (!from) return
+          const wanted = from.size + from.start - (bottom ? event.clientY : event.clientX)
+          const resized = bottom ? devtoolsHeightWithin(paneSpan, wanted, splitPaneBar) : devtoolsWidthWithin(paneSpan, wanted)
+          if (resized !== size) dispatch({ type: 'settings', patch: bottom ? { devtoolsHeight: resized } : { devtoolsWidth: resized } })
         }}
         onPointerUp={() => (drag.current = undefined)}
         onPointerCancel={() => (drag.current = undefined)}
@@ -301,6 +310,13 @@ function DevtoolsBar({ id, bar, rect, paneWidth }: { id: string; bar: Rect; rect
       />
       <div className="pane-bar devtools-bar" style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height }}>
         <span className="devtools-title">Developer Tools</span>
+        <button
+          className="icon-btn devtools-side"
+          title={bottom ? 'Dock to the right' : 'Dock to the bottom'}
+          onClick={() => dispatch({ type: 'settings', patch: { devtoolsBottom: !bottom } })}
+        >
+          <Icon name={bottom ? 'dockRight' : 'dockBottom'} size={14} />
+        </button>
         <button className="icon-btn" title="Open in a separate window" onClick={() => dispatch({ type: 'devtoolsPopOut', id })}>
           <Icon name="external" size={14} />
         </button>
