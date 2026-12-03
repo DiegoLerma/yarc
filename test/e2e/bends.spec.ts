@@ -20,7 +20,7 @@ import {
   serveDownload,
   sidebar,
   space,
-  useApp,
+  toasts, useApp,
   userData
 } from './app'
 
@@ -473,7 +473,7 @@ test('a .bend file a page downloads by itself only says where to add it, and one
   await downloadTally()
 
   await expect.poll(completedDownloads).toBe(1)
-  await expect((await sidebar()).locator('.toast', { hasText: 'Downloaded tally-wide-tables.bend. To add it, choose Import… in Library › Bends.' })).toBeVisible()
+  await expect((await toasts()).locator('.toast', { hasText: 'Downloaded tally-wide-tables.bend. To add it, choose Import… in Library › Bends.' })).toBeVisible()
   expect(await overlayKind(), 'a download no click asked for').toBe('none')
 
   await app.evaluate(() => {
@@ -539,11 +539,10 @@ test('an Arc Boost zip from before 2023 comes in through the review sheet, which
 test('a shared file can’t be for a whole top-level domain', async () => {
   const file = join(scratchFolder(), 'wide.bend')
   writeFileSync(file, JSON.stringify({ bend: 1, id: 'wide', name: 'Wide', sites: ['com'], css: 'p { margin: 0 }' }))
-  const ui = await sidebar()
 
   await reviewFile(file)
 
-  await expect(ui.locator('.toast', { hasText: 'wide.bend holds no Bend YARC can add' })).toBeVisible()
+  await expect((await toasts()).locator('.toast', { hasText: 'wide.bend holds no Bend YARC can add' })).toBeVisible()
   expect(await overlayKind()).toBe('none')
   expect(await bends()).toEqual([])
 })

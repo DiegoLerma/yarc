@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Action } from '../../shared/actions'
-import { TOAST_MS, type ArcApi } from '../../shared/ipc'
+import type { ArcApi } from '../../shared/ipc'
 import { SIDEBAR_CSS_LENGTHS } from '../../shared/sidebar-geometry'
 import { bindingLabel, type CommandId, type Shortcuts } from '../../shared/keymap'
 import type { AppState, OverlayMode, Space } from '../../shared/types'
@@ -51,22 +51,6 @@ export function useOverlayMode(): { mode: OverlayMode; opened: number } {
     return arc.onOverlay(take)
   }, [])
   return current
-}
-
-export function useToast(): string | undefined {
-  const [text, setText] = useState<string>()
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => {
-    const show = (text: string) => {
-      setText(text)
-      clearTimeout(timer.current)
-      timer.current = setTimeout(() => setText(undefined), TOAST_MS)
-    }
-    const off = arc.onToast(show)
-    void arc.getToast().then((sent) => sent && show(sent))
-    return off
-  }, [])
-  return text
 }
 
 export function activeSpace(state: AppState): Space {

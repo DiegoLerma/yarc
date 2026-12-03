@@ -6,7 +6,7 @@ import { dividers, dragBorder, SPLIT_GAP, type Divider } from '../../shared/spli
 import { findItem } from '../../shared/tree'
 import type { SwipeHint } from '../../shared/ipc'
 import type { AppState, Rect } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, useAppState, useSpaceTheme, useToast } from './api'
+import { activeSpace, arc, cx, dispatch, displayHost, isMac, useAppState, useSpaceTheme } from './api'
 import { Icon } from './icons'
 import { Sea } from './sea/Sea'
 import { Sidebar } from './Sidebar'
@@ -19,7 +19,6 @@ function App() {
   const state = useAppState()
   const space = state ? activeSpace(state) : undefined
   useSpaceTheme(space, space && appearanceOf(space))
-  const toast = useToast()
   if (!state || !space) return null
   const s = state.settings
   const hidden = !s.sidebarVisible
@@ -44,9 +43,6 @@ function App() {
       <DevtoolsBars state={state} />
       <AgentEdges state={state} />
       <SwipeArrow />
-      <div className="notices">
-        {toast ? <div className="toast">{toast}</div> : null}
-      </div>
     </div>
   )
 }

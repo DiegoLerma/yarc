@@ -1,0 +1,41 @@
+body.page-toast,
+body.page-toast #root {
+  background: transparent;
+}
+
+.toasts {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  margin-inline: auto;
+  width: max-content;
+  max-width: min(472px, var(--page-width, 472px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px;
+}
+
+.toasts:empty {
+  padding: 0;
+}
+
+.toast {
+  max-width: 100%;
+  padding: 8px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-toast);
+  font-size: var(--type-md);
+  overflow-wrap: anywhere;
+  animation: toast-in var(--duration-toast) var(--ease);
+}
+
+@keyframes toast-in {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}

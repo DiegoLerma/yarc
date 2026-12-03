@@ -24,7 +24,7 @@ import type { Action } from '../shared/actions'
 import { fileKind } from '../shared/bend-formats'
 import type { BendsPanel } from '../shared/bend-views'
 import { withPin } from '../shared/extension-pins'
-import { IPC, TOAST_MS } from '../shared/ipc'
+import { IPC } from '../shared/ipc'
 import type { CommandId } from '../shared/keymap'
 import { findCanvas, findItem, profileOfItem } from '../shared/tree'
 import type {
@@ -65,6 +65,7 @@ import { overlayRect, peekRects, promptAnchor, trafficLightsAt, type WindowFrame
 import { PageSwipe, type SwipeTarget } from './features/page-swipe'
 import { AgentBarView } from './core/agent-bar-view'
 import { PromptView } from './core/prompt-view'
+import { ToastView } from './core/toast-view'
 import { SharePicker } from './core/share-picker'
 import { setSwipeStage } from './core/swipe-nav'
 import { incognitoState, newId, Store } from './core/store'
@@ -79,7 +80,6 @@ import { Splits } from './features/splits'
 import { Tabs } from './features/tabs'
 import { WhatsNew } from './features/whats-new'
 import { Practice } from './features/practice'
-import { Toasts } from './features/toasts'
 import { Updater } from './update/updater'
 import { MainWindow, PAD, type ViewSlot } from './core/window'
 import { applyView, captureView, cascade, newView, stateForView, viewFromState } from './features/window-state'
@@ -125,7 +125,6 @@ export class Browser implements TabHost {
   cur!: WindowSession
   private reportedLost: WindowSession | undefined
   readonly live = new Map<ID, LiveTab>()
-  readonly toasts = new Toasts()
   readonly canvases = new Canvases(this)
   readonly devtools = new DockedDevtools(
     (tab) => this.inWin(this.winOf(tab), () => this.relayout()),
@@ -316,6 +315,13 @@ export class Browser implements TabHost {
     return view
   }
 
+  private windowInput(window: WindowSession): (event: Event, input: Input) => void {
+    return (event, input) => {
+      this.use(window)
+      this.handleInput(event, input)
+    }
+  }
+
   openWindow(view = this.unopenedOrNewView(), background = false): WindowSession {
     const window = new WindowSession(new MainWindow(view.bounds, background), view)
     this.wins.push(window)
@@ -324,10 +330,7 @@ export class Browser implements TabHost {
     const win = window.main.win
     if (view.maximized) win.maximize()
     this.syncTrafficLights()
-    const onInput = (event: Event, input: Input): void => {
-      this.use(window)
-      this.handleInput(event, input)
-    }
+    const onInput = this.windowInput(window)
     for (const wc of [win.webContents, window.main.overlay.webContents]) wc.on('before-input-event', onInput)
     window.main.agentBar = new AgentBarView(
       win,
@@ -343,7 +346,8 @@ export class Browser implements TabHost {
         this.use(window)
         this.answerPrompt(id, answer)
       },
-      onInput
+      onInput,
+      () => window.main.toasts?.raise()
     )
     win.on('focus', () => {
       this.use(window)
@@ -689,14 +693,8 @@ export class Browser implements TabHost {
   toast(text: string): void {
     const win = this.window?.win
     if (!win || win.isDestroyed()) return
-    // The sidebar draws toasts under the page, which covers them while the sidebar is hidden.
-    if (!this.state.settings.sidebarVisible) {
-      const mode = this.window.overlayMode
-      if (mode.kind === 'none' || mode.kind === 'notice') return this.showNotice(text, TOAST_MS)
-      const overlay = overlayRect(mode, this.frame(), !!this.cur.tabDrag)
-      if (overlay && overlay.height >= this.frame().content.height) return this.toasts.send(this.window.overlay.webContents, text)
-    }
-    this.toasts.send(win.webContents, text)
+    this.window.toasts ??= new ToastView(win, this.windowInput(this.cur))
+    this.window.toasts.show(text, this.cur.layout.content)
   }
 
   private showNotice(text: string, closeAfterMs: number): void {
@@ -904,6 +902,7 @@ export class Browser implements TabHost {
       }
     }
     this.cur.layout = { content: pageArea ?? content, views, splitId, devtools }
+    mainWindow.toasts?.place(pageArea ?? content)
     if (this.cur.peek) mainWindow.setTop(this.cur.peek.tab.view, peekRects(content).card)
     const mode = mainWindow.overlayMode.kind === 'peek' ? this.peekMode() : this.placed(mainWindow.overlayMode)
     if (mode.kind !== 'none') mainWindow.setOverlay(mode, overlayRect(mode, this.frame(), !!this.cur.tabDrag))

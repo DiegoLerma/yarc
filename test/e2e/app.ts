@@ -265,6 +265,7 @@ export const closeOverlay = () => dispatch({ type: 'overlay', mode: { kind: 'non
 
 export const sidebar = () => pageWithUrl('index.html')
 export const overlay = () => pageWithUrl('overlay.html')
+export const toasts = () => pageWithUrl('toast.html')
 
 export async function openCommandBar(): Promise<Page> {
   await closeOverlay()

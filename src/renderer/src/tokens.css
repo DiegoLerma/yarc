@@ -24,6 +24,7 @@
   --on-accent: --text-on(var(--accent));
   --shadow-lg: 0 24px 64px rgb(20 10 40 / 0.28), 0 2px 8px rgb(20 10 40 / 0.12);
   --agent-edge: 0 0 0 3px var(--accent), 0 0 16px 3px color-mix(in oklab, var(--accent) 45%, transparent);
+  --shadow-toast: 0 4px 12px rgb(20 10 40 / 0.18), 0 1px 3px rgb(20 10 40 / 0.12);
   --urlfield: rgb(0 0 0 / 0.07);
   --danger: #d33;
   --warning: #d97706;
@@ -112,6 +113,7 @@
   --field: rgb(255 255 255 / 0.07);
   --accent: color-mix(in oklab, var(--space) 70%, #fff);
   --shadow-lg: 0 24px 64px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.3);
+  --shadow-toast: 0 4px 12px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.3);
   --urlfield: rgb(0 0 0 / 0.18);
   --scrim: rgb(0 0 0 / 0.35);
   --tile: rgb(255 255 255 / 0.07);

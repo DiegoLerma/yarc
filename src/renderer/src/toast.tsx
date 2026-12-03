@@ -1,0 +1,105 @@
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { createRoot } from 'react-dom/client'
+import { TOAST_MS } from '../../shared/ipc'
+import { arc } from './api'
+import './base.css'
+import './toast.css'
+
+const MAX_SHOWN = 3
+
+interface Toast {
+  id: number
+  text: string
+  lastShownAt: number
+}
+
+let nextId = 1
+
+function Card({ toast, paused, onDone }: { toast: Toast; paused: boolean; onDone: () => void }) {
+  const left = useRef(TOAST_MS)
+  useEffect(() => {
+    left.current = TOAST_MS
+  }, [toast.lastShownAt])
+  useEffect(() => {
+    if (paused) return
+    const started = Date.now()
+    const timer = setTimeout(onDone, left.current)
+    return () => {
+      clearTimeout(timer)
+      left.current -= Date.now() - started
+    }
+  }, [paused, toast.lastShownAt])
+  return (
+    <div className="toast" role="status" onMouseDown={onDone}>
+      {toast.text}
+    </div>
+  )
+}
+
+function App() {
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const [paused, setPaused] = useState(false)
+  const [pageWidth, setPageWidth] = useState<number>()
+  const stack = useRef<HTMLDivElement>(null)
+  const reported = useRef({ width: 0, height: 0 })
+  const shown = toasts.slice(0, MAX_SHOWN)
+
+  useEffect(() => {
+    const off = arc.onToast((text) =>
+      setToasts((current) => {
+        const showing = current.findIndex((toast) => toast.text === text)
+        if (showing >= MAX_SHOWN) return current
+        if (showing >= 0) return current.map((toast, index) => (index === showing ? { ...toast, lastShownAt: Date.now() } : toast))
+        return [...current, { id: nextId++, text, lastShownAt: Date.now() }]
+      })
+    )
+    const offWidth = arc.onToastRoom(setPageWidth)
+    void arc.toast({ kind: 'sync' })
+    return () => {
+      off()
+      offWidth()
+    }
+  }, [])
+
+  // A ResizeObserver waits for a frame, and a view with no size gets none: the first size goes at once.
+  useLayoutEffect(() => {
+    const element = stack.current!
+    const report = () => {
+      const empty = !element.childElementCount
+      const measured = { width: empty ? 0 : element.offsetWidth, height: empty ? 0 : element.offsetHeight }
+      // Shrinking moves the view under a still pointer, and Chromium, keeping the pointer's old place in the view, would see it leave.
+      const keptUnderPointer = paused && !empty
+      const size = keptUnderPointer
+        ? { width: Math.max(measured.width, reported.current.width), height: Math.max(measured.height, reported.current.height) }
+        : measured
+      reported.current = size
+      void arc.toast({ kind: 'size', ...size })
+    }
+    report()
+    const observer = new ResizeObserver(report)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [shown.map((toast) => toast.id).join(), paused, pageWidth])
+
+  useEffect(() => {
+    if (!toasts.length) setPaused(false)
+  }, [toasts.length])
+
+  const close = (id: number) => setToasts((current) => current.filter((toast) => toast.id !== id))
+
+  return (
+    <div
+      ref={stack}
+      className="toasts"
+      style={pageWidth ? ({ '--page-width': `${pageWidth}px` } as CSSProperties) : undefined}
+      onMouseMove={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+    >
+      {shown.map((toast) => (
+        <Card key={toast.id} toast={toast} paused={paused} onDone={() => close(toast.id)} />
+      ))}
+    </div>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<App />)

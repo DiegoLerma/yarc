@@ -4,7 +4,7 @@ import { createServer, request, type IncomingHttpHeaders, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import type { Space } from '../../src/shared/types'
-import { activeTabId, app, base, dispatch, hits, inActiveTab, openTab, overlay, overlayKind, pageWithUrl, restart, SLOW_REDIRECT_MS, sidebar, space, state, useApp, userData } from './app'
+import { activeTabId, app, base, dispatch, hits, inActiveTab, openTab, overlay, overlayKind, pageWithUrl, restart, SLOW_REDIRECT_MS, sidebar, space, state, toasts, useApp, userData } from './app'
 
 useApp()
 
@@ -516,7 +516,7 @@ test('a page an AI app typed into opens only one pop-up without a click, and a n
   const popups = () => hits.filter((hit) => hit.startsWith('/agent-new-tab-popup-'))
 
   await (await pageWithUrl('/agent-new-tab')).evaluate(() => [1, 2].forEach((each) => window.open(`/agent-new-tab-popup-${each}`)))
-  await expect((await sidebar()).locator('.toast', { hasText: 'Blocked a pop-up' })).toBeVisible()
+  await expect((await toasts()).locator('.toast', { hasText: 'Blocked a pop-up' })).toBeVisible()
   await expect.poll(popups).toEqual(['/agent-new-tab-popup-1'])
 
   const tabsBeforeSending = (await space()).today.map((tab) => tab.id)

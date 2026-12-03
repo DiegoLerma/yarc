@@ -4,6 +4,7 @@ import { IPC } from '../../shared/ipc'
 import type { OverlayMode } from '../../shared/types'
 import type { AgentBarView } from './agent-bar-view'
 import type { PromptView } from './prompt-view'
+import type { ToastView } from './toast-view'
 import { uiView, uiWindow } from './ui-view'
 
 export const PAD = 8
@@ -38,6 +39,7 @@ export class MainWindow {
   private top: WebContentsView | undefined
   prompt: PromptView | undefined
   agentBar: AgentBarView | undefined
+  toasts: ToastView | undefined
   /** Unset follows the system. */
   private appearance: 'light' | 'dark' | undefined
   private captionDark: boolean | undefined
@@ -141,8 +143,7 @@ export class MainWindow {
     }
     this.shown = next
     if (this.overlayAttached) this.raiseOverlay()
-    else this.prompt?.raise()
-    this.agentBar?.raise()
+    else this.raiseFloating()
     this.listenForPointer()
   }
 
@@ -152,9 +153,15 @@ export class MainWindow {
     if (!view) return
     if (rect) view.setBounds(rect)
     this.win.contentView.addChildView(view)
+    this.raiseFloating()
+    this.listenForPointer()
+  }
+
+  /** The prompt, the agent bar and the toasts stay above everything else. */
+  raiseFloating(): void {
     this.prompt?.raise()
     this.agentBar?.raise()
-    this.listenForPointer()
+    this.toasts?.raise()
   }
 
   /** In window coordinates, from mouse events in its own views: on Wayland, `screen` knows neither the cursor nor the window. */
@@ -232,8 +239,7 @@ export class MainWindow {
     // Re-adding an existing child moves it to the top.
     this.win.contentView.addChildView(this.overlay)
     if (this.top) this.win.contentView.addChildView(this.top)
-    this.prompt?.raise()
-    this.agentBar?.raise()
+    this.raiseFloating()
     this.listenForPointer()
   }
 }

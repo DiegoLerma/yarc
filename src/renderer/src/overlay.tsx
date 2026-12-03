@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { MAX_PANES, paneIds, placePane, previewRect, sideAt, type Side } from '../../shared/split'
 import { findItem, tabTitle } from '../../shared/tree'
 import type { AppState, ID, Rect } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, useAppState, useOverlayMode, useSpaceTheme, useToast } from './api'
+import { activeSpace, arc, cx, dispatch, displayHost, isMac, useAppState, useOverlayMode, useSpaceTheme } from './api'
 import { Favicon, Icon } from './icons'
 import { AdblockPopover } from './panels/AdblockPopover'
 import { ExtensionsPopover } from './panels/ExtensionsPopover'
@@ -328,20 +328,4 @@ function Switcher({ state, order, index }: { state: AppState; order: string[]; i
   )
 }
 
-/** Only while the sidebar, which shows toasts otherwise, is hidden under an open panel. */
-function Toast() {
-  const toast = useToast()
-  if (!toast) return null
-  return (
-    <div className="notices overlay-notices">
-      <div className="toast">{toast}</div>
-    </div>
-  )
-}
-
-createRoot(document.getElementById('root')!).render(
-  <>
-    <App />
-    <Toast />
-  </>
-)
+createRoot(document.getElementById('root')!).render(<App />)

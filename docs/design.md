@@ -103,7 +103,7 @@ On a canvas: title 36/700, heading 24/600, body 16/400, line height 1.25.
 
 Without a token: 3 favicon, 16 Settings and Library sheet and the tour card.
 
-Shadows: `--active-shadow` for a selected row or tab, `--shadow-lg` for every floating panel, `--agent-edge` for the ring around a page an AI app works in, `0 1px 3px rgb(0 0 0 / 0.12)` for pills and media cards.
+Shadows: `--active-shadow` for a selected row or tab, `--shadow-lg` for every floating panel, `--agent-edge` for the ring around a page an AI app works in, `--shadow-toast` for a toast, `0 1px 3px rgb(0 0 0 / 0.12)` for pills and media cards.
 
 ## The Sea
 
@@ -137,7 +137,7 @@ Show Me Around, Take the YARC Tour and See it → on the start surface open a pr
 
 ## Motion
 
-Short and eased out (`--ease`): `--duration-fade` 0.12s fades, `--duration-pop` 0.14s panel pop, `--duration-slide` 0.16s floating sidebar, `--duration-toast` 0.18s toast. `--duration-sink` 0.6s for the waves sinking when the welcome ends, `--duration-twinkle` 4s for stars. Without a token: 0.2s tour card, 0.35s space colour cross-fade. A toast stays 2.2s (`TOAST_MS`).
+Short and eased out (`--ease`): `--duration-fade` 0.12s fades, `--duration-pop` 0.14s panel pop, `--duration-slide` 0.16s floating sidebar, `--duration-toast` 0.18s toast. `--duration-sink` 0.6s for the waves sinking when the welcome ends, `--duration-twinkle` 4s for stars. Without a token: 0.2s tour card, 0.35s space colour cross-fade. A toast stays 2.2s (`TOAST_MS`), longer while the pointer is over it. Toasts are cards (`--panel`) stacked at the bottom centre of the page, at most 3, newest at the bottom; more wait their turn, and the same text again restarts its card's time.
 
 With Reduce Motion on, every page stops animating except the loading spinner, the progress bar and the welcome's fade.
 
@@ -177,7 +177,7 @@ The Library (Archive, History, Downloads, Spaces) is built on the Settings shell
 
 ## Layers in a window
 
-Native views, bottom to top: the window's UI (sidebar, pane bars, toasts), tab pages, the overlay (only while a panel is open), the Peek page, the permission prompt. CSS `z-index` is hardly used.
+Native views, bottom to top: the window's UI (sidebar, pane bars), tab pages, the overlay (only while a panel is open), the Peek page, the permission prompt, the toasts (a view only as big as the stack). CSS `z-index` is hardly used.
 
 ## Rules these values follow
 

@@ -13,10 +13,11 @@ const api: ArcApi = {
   platform: process.platform,
   getState: () => ipcRenderer.invoke(IPC.getState),
   getOverlay: () => ipcRenderer.invoke(IPC.getOverlay),
-  getToast: () => ipcRenderer.invoke(IPC.getToast),
   onState: (cb) => listen(IPC.state, cb),
   onOverlay: (cb) => listen(IPC.overlay, cb),
   onToast: (cb) => listen(IPC.toast, cb),
+  toast: (op) => ipcRenderer.invoke(IPC.toastOp, op),
+  onToastRoom: (cb) => listen(IPC.toastRoom, cb),
   onFind: (cb) => listen(IPC.find, cb),
   onLittle: (cb) => listen(IPC.little, cb),
   onEdit: (cb) => listen(IPC.edit, cb),
@@ -58,6 +59,6 @@ const api: ArcApi = {
 const uiOrigin = process.argv.find((a) => a.startsWith('--yarc-ui-origin='))?.slice('--yarc-ui-origin='.length)
 if (uiOrigin && location.origin === uiOrigin) {
   contextBridge.exposeInMainWorld('arc', api)
-  const showsExtensionButtons = !['little.html', 'prompt.html', 'float.html', 'canvas.html'].some((page) => location.pathname.endsWith(page))
+  const showsExtensionButtons = !['little.html', 'prompt.html', 'toast.html', 'float.html', 'canvas.html'].some((page) => location.pathname.endsWith(page))
   if (showsExtensionButtons) injectBrowserAction()
 }

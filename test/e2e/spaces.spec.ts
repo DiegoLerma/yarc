@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlay, pageWithUrl, scratchFolder, sidebar, space, state, useApp } from './app'
+import { answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlay, pageWithUrl, scratchFolder, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -48,7 +48,7 @@ test("a bookmarks file with only a restyled first space gives the new install's 
   await importBookmarksFile(`<DL><p><DT><H3 YARC_SPACE="" YARC_EMOJI="📚" YARC_COLOR="#e8590c">📚 Personal</H3><DL><p></DL><p></DL><p>`)
 
   expect((await state()).spaces.find((one) => one.name === 'Personal')).toMatchObject({ emoji: '📚', color: '#e8590c' })
-  await expect((await sidebar()).locator('.notices .toast'), 'the change is saved and reported, not “Nothing new”').toHaveText('Restored the look of 1 space')
+  await expect((await toasts()).locator('.toast'), 'the change is saved and reported, not “Nothing new”').toHaveText('Restored the look of 1 space')
 })
 
 test("the space editor saves a custom color from its own picker, and a second color that ends the sidebar's gradient until it's removed", async () => {

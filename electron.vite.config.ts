@@ -36,6 +36,7 @@ export default defineConfig({
           overlay: resolve('src/renderer/overlay.html'),
           little: resolve('src/renderer/little.html'),
           prompt: resolve('src/renderer/prompt.html'),
+          toast: resolve('src/renderer/toast.html'),
           float: resolve('src/renderer/float.html'),
           canvas: resolve('src/renderer/canvas.html'),
           'agent-bar': resolve('src/renderer/agent-bar.html'),

@@ -15,6 +15,8 @@ export const IPC = {
   state: 'arc:state',
   overlay: 'arc:overlay',
   toast: 'arc:toast',
+  toastOp: 'arc:toast-op',
+  toastRoom: 'arc:toast-room',
   find: 'arc:find',
   little: 'arc:little-state',
   edit: 'arc:edit',
@@ -22,7 +24,6 @@ export const IPC = {
   action: 'arc:action',
   getState: 'arc:get-state',
   getOverlay: 'arc:get-overlay',
-  getToast: 'arc:get-toast',
   search: 'arc:search',
   suggest: 'arc:suggest',
   history: 'arc:history',
@@ -113,6 +114,9 @@ export type FloatOp =
   | { kind: 'skip'; seconds: number }
   | { kind: 'drag'; phase: 'start' | 'move' | 'end'; x: number; y: number }
 
+/** 'sync' asks for the toasts sent before the stack listened; 'size' is the stack's size with room for its shadow, 0 by 0 once it's empty. */
+export type ToastOp = { kind: 'sync' } | { kind: 'size'; width: number; height: number }
+
 /** A page being swiped `offset` points away from its `rect` (window points); at `progress` 1 letting go goes. */
 export interface SwipeHint {
   rect: Rect
@@ -132,10 +136,11 @@ export interface ArcApi {
   getState(): Promise<AppState>
   getOverlay(): Promise<OverlayMode>
   /** A toast sent before this screen listened, while it would still show. */
-  getToast(): Promise<string | undefined>
   onState(cb: (s: AppState) => void): () => void
   onOverlay(cb: (m: OverlayMode) => void): () => void
   onToast(cb: (text: string) => void): () => void
+  toast(op: ToastOp): Promise<void>
+  onToastRoom(cb: (pageWidth: number) => void): () => void
   onFind(cb: (f: FindEvent) => void): () => void
   onLittle(cb: (s: LittleState) => void): () => void
   onEdit(cb: (e: EditRequest) => void): () => void
