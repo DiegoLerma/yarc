@@ -1,0 +1,29 @@
+import type { ID } from '../../shared/types'
+import type { Browser } from '../browser'
+
+export interface Question {
+  message: string
+  detail: string
+  /** What saying yes does: the button's name. Cancel is the other one, and the default. */
+  button: string
+}
+
+export const CLEARING_THE_ARCHIVE: Question = { message: 'Clear the archive?', detail: 'Archived tabs from every space will be removed. This can’t be undone.', button: 'Clear' }
+
+export function deletingSpace(browser: Browser, id: ID): Question | undefined {
+  const { spaces } = browser.state
+  const space = browser.store.space(id)
+  if (!space) return undefined
+  const profile = browser.store.profile(space.profileId)?.name ?? 'this profile'
+  const sharing = spaces.filter((other) => other.id !== id && other.profileId === space.profileId).map((other) => other.name)
+  const whatOfTheProfile = sharing.length
+    ? `The profile “${profile}” is kept, because ${sharing.join(', ')} still use${sharing.length === 1 ? 's' : ''} it.`
+    : `No other space uses the profile “${profile}”, so its logins, cookies, history, favorites and extensions will be deleted too.`
+  return { message: `Delete the space “${space.name}”?`, detail: `Its pinned and open tabs will be removed. ${whatOfTheProfile}`, button: 'Delete' }
+}
+
+export function removingExtension(browser: Browser, profileId: ID, id: string): Question {
+  const name = browser.extensionList[profileId]?.find((extension) => extension.id === id)?.name ?? 'this extension'
+  const profile = browser.store.profile(profileId)?.name ?? 'this profile'
+  return { message: `Remove “${name}”?`, detail: `It is removed from the profile “${profile}”, along with its data.`, button: 'Remove' }
+}

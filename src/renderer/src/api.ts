@@ -23,6 +23,11 @@ export const openMenu = (action: Action) => (event: { preventDefault(): void }) 
 
 let shortcuts: Shortcuts = {}
 export const shortcutLabel = (id: CommandId): string => bindingLabel(id, isMac, shortcuts)
+/** "Toggle sidebar (⌘S)" with the keys the command has now, and without the brackets once it has none. */
+export function withShortcut(text: string, id: CommandId): string {
+  const keys = shortcutLabel(id)
+  return keys ? `${text} (${keys})` : text
+}
 
 export function useAppState(): AppState | undefined {
   const [state, setState] = useState<AppState>()

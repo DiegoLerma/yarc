@@ -3,7 +3,7 @@ import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
 import { locationName, type HistorySyncStatus } from '../../shared/sync'
 import { SIDEBAR_WIDTH, type AppState, type ID, type FeatureBoard, type UpdateStatus } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, openMenu } from './api'
+import { activeSpace, arc, cx, dispatch, displayHost, isMac, openMenu, withShortcut } from './api'
 import { ExtensionBar } from './ExtensionBar'
 import { Icon } from './icons'
 import { MediaCards } from './media-cards'
@@ -165,7 +165,7 @@ export function Sidebar({ state, floating }: { state: AppState; floating?: boole
         <div className="divider">
           <hr />
           {space.today.length > 0 ? (
-            <button onClick={() => dispatch({ type: 'clearToday' })} title={`Clear unpinned tabs (${isMac ? '⌘⇧K' : 'Ctrl+Shift+K'})`}>
+            <button onClick={() => dispatch({ type: 'clearToday' })} title={withShortcut('Clear unpinned tabs', 'clearToday')}>
               ↓ Clear
             </button>
           ) : null}
@@ -286,7 +286,7 @@ function TopBar({ state }: { state: AppState }) {
   const space = activeSpace(state)
   const live = state.peek ?? (space.activeItemId ? state.live[space.activeItemId] : undefined)
   const toggle = (
-    <button className="icon-btn sidebar-toggle" title={`Toggle sidebar (${isMac ? '⌘S' : 'Ctrl+S'})`} onClick={() => dispatch({ type: 'toggleSidebar' })}>
+    <button className="icon-btn sidebar-toggle" title={withShortcut('Toggle sidebar', 'toggleSidebar')} onClick={() => dispatch({ type: 'toggleSidebar' })}>
       <Icon name="sidebar" />
     </button>
   )
@@ -318,7 +318,7 @@ function TopBar({ state }: { state: AppState }) {
       >
         <Icon name={live?.loading ? 'x' : 'reload'} />
       </button>
-      <button className="icon-btn" disabled={!space.activeItemId} onClick={() => dispatch({ type: 'showStart' })} title={`Start Page (${isMac ? '⌘⇧H' : 'Alt+Home'})`}>
+      <button className="icon-btn" disabled={!space.activeItemId} onClick={() => dispatch({ type: 'showStart' })} title={withShortcut('Start Page', 'showStart')}>
         <Icon name="home" />
       </button>
     </>

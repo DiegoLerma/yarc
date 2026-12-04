@@ -294,6 +294,8 @@ export interface AppState extends PersistedState {
   /** The window is in front and its start surface shows, so the sea's waves move. */
   seaMoving: boolean
   peek?: LiveInfo
+  /** The running YARC's version, for About; empty in a development build. */
+  appVersion: string
   /** `elsewhere`: live in another window, shown here as a still. `bar`: a split pane's bar above the page. */
   layout: { content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[] }
   update: UpdateStatus

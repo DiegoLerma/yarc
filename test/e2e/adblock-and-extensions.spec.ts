@@ -2,10 +2,11 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  answerQuestion,
   app,
   base,
-  captureNextMenu,
   capturedMenuLabels,
+  captureNextMenu,
   chooseFromCapturedMenu,
   dispatch,
   extensionDir,
@@ -14,10 +15,11 @@ import {
   openTab,
   overlay,
   overlayKind,
+  question,
+  restart,
   sidebar,
   space,
   state,
-  restart,
   useApp,
   userData
 } from './app'
@@ -545,9 +547,9 @@ test('Remove in Settings uninstalls an extension once the question is confirmed,
   await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'extensions' } })
   const settings = await overlay()
   const row = settings.locator('.set-ext', { hasText: 'removable' })
-  settings.once('dialog', (question) => void question.accept())
-
   await row.getByRole('button', { name: 'Remove' }).click()
+  await expect(await question()).toContainText('Remove “removable”?')
+  await answerQuestion('Remove')
 
   await expect(row).toHaveCount(0)
   expect(Object.values((await state()).extensions).flat().map((extension) => extension.id)).not.toContain(id)

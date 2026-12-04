@@ -87,19 +87,7 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
     close()
   }
 
-  const remove = () => {
-    if (!space) return
-    const others = usersOf(space.profileId)
-    const profile = state.profiles.find((p) => p.id === space.profileId)
-    const msg =
-      `Delete the space “${space.name}”? Its pinned and open tabs will be removed.` +
-      (others.length === 0
-        ? `\n\nNo other space uses the profile “${profile?.name ?? 'this profile'}”, so its logins, cookies, history, favorites and extensions will be deleted too.`
-        : `\n\nThe profile “${profile?.name ?? ''}” is kept because ${others.map((s) => s.name).join(', ')} still use${others.length === 1 ? 's' : ''} it.`)
-    if (!window.confirm(msg)) return
-    dispatch({ type: 'deleteSpace', id: space.id })
-    close()
-  }
+  const remove = () => space && dispatch({ type: 'deleteSpace', id: space.id, ask: true })
 
   const pickEmoji = (e: string) => {
     setEmoji(e)

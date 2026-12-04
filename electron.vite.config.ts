@@ -37,6 +37,7 @@ export default defineConfig({
           little: resolve('src/renderer/little.html'),
           prompt: resolve('src/renderer/prompt.html'),
           toast: resolve('src/renderer/toast.html'),
+          question: resolve('src/renderer/question.html'),
           float: resolve('src/renderer/float.html'),
           canvas: resolve('src/renderer/canvas.html'),
           'agent-bar': resolve('src/renderer/agent-bar.html'),

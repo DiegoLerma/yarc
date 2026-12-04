@@ -82,9 +82,7 @@ function Archive({ state, close }: { state: AppState; close: () => void }) {
       .sort((one, other) => other.archivedAt - one.archivedAt)
     return groupByDay(matching, (tab) => tab.archivedAt)
   }, [state.archive, query])
-  const clear = () => {
-    if (window.confirm('Clear the archive? Archived tabs from every space will be removed. This can’t be undone.')) dispatch({ type: 'archiveClear' })
-  }
+  const clear = () => dispatch({ type: 'archiveClear', ask: true })
   return (
     <Pane
       title="Archive"

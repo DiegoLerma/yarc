@@ -13,6 +13,7 @@ import { findCanvas, findFolder, findItem, spaceItems } from '../../shared/tree'
 import type { ID } from '../../shared/types'
 import type { Browser } from '../browser'
 import { openInChrome } from '../core/chrome'
+import { showLogFile } from '../core/log-folder'
 import { newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
 import { importChoices, runImport } from '../importers'
@@ -22,6 +23,7 @@ import { exportEverything } from './export-everything'
 import { FLOATING_DEMO_URL } from './floating-demo'
 import { buildAppMenu, buildCanvasMenu, buildFolderMenu, buildItemMenu, buildSidebarMenu, buildSpaceMenu, buildSplitMenu } from './menus'
 import { runPageAction } from './page-actions'
+import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
 
 const isMac = process.platform === 'darwin'
 
@@ -129,7 +131,12 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
     event.preventDefault()
     const mode = browser.window.overlayMode
     if (mode.kind === 'bend-editor' && mode.picking) return browser.setOverlay({ ...mode, picking: false, repick: undefined })
-    if (mode.kind === 'onboarding') return finishOnboarding(browser, false)
+    if (mode.kind === 'onboarding') {
+      const skippedTheImport = mode.screen !== 'aboard' && !browser.lastImport
+      finishOnboarding(browser, false)
+      if (skippedTheImport) browser.toast('Welcome skipped. Bring your tabs over from Arc, Chrome or Zen any time in Settings › Import.')
+      return
+    }
     browser.setOverlay({ kind: 'none' })
     return
   }
@@ -247,6 +254,17 @@ function tabFor(browser: Browser, action: Action): LiveTab | undefined {
   return id ? browser.live.get(id) : browser.activeTab()
 }
 
+/** Without a question it runs at once; with one, only on yes, and in the window that was asked. Done once what it ran is done. */
+async function afterYes(browser: Browser, question: Question | undefined, run: () => void | Promise<void>): Promise<void> {
+  const window = browser.cur
+  if (question && !(await browser.ask(question))) return
+  let running: void | Promise<void> = undefined
+  browser.resumeIn(window, () => {
+    running = run()
+  })
+  await running
+}
+
 const UNDOABLE = new Set<Action['type']>(['close', 'clearToday', 'move', 'moveToSpace', 'togglePin', 'addFavorite', 'newFolder', 'renameFolder', 'deleteFolder'])
 /** These take much away at once, with no question first: they say so, with a way back. */
 const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = { clearToday: 'Today cleared', deleteFolder: 'Folder deleted' }
@@ -273,6 +291,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.tabs.open(action.url, action.where, action.splitAt)
     case 'reopenClosed':
       return browser.tabs.reopenClosed()
+    case 'showLog':
+      return showLogFile()
     case 'undo':
       return browser.sidebarUndo.undoLast()
     case 'togglePin':
@@ -364,7 +384,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'updateSpace':
       return browser.spaces.updateSpace(action)
     case 'deleteSpace':
-      return browser.spaces.deleteSpace(action.id)
+      return afterYes(browser, action.ask ? deletingSpace(browser, action.id) : undefined, () => {
+        browser.spaces.deleteSpace(action.id)
+        if (browser.window.overlayMode.kind === 'space-editor') browser.setOverlay({ kind: 'none' })
+      })
     case 'renameProfile': {
       const profile = browser.store.profile(action.id)
       if (profile) profile.name = action.name
@@ -472,8 +495,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'syncOff':
       return (browser.main ?? browser).historySync?.turnOff()
     case 'archiveClear':
-      browser.state.archive = []
-      return browser.changed()
+      return afterYes(browser, action.ask ? CLEARING_THE_ARCHIVE : undefined, () => {
+        browser.state.archive = []
+        browser.changed()
+      })
     case 'import': {
       if (!action.keepOverlay) browser.setOverlay({ kind: 'none' }, false)
       const window = browser.cur
@@ -563,7 +588,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       browser.tabs.newTab('https://chromewebstore.google.com/category/extensions')
       return
     case 'removeExtension':
-      return browser.extensions.remove(action.profileId, action.id)
+      return afterYes(browser, action.ask ? removingExtension(browser, action.profileId, action.id) : undefined, () => browser.extensions.remove(action.profileId, action.id))
     case 'bend':
       return browser.bends.run(browser, action)
   }

@@ -57,6 +57,8 @@ function logConsoleAndCrashes(): void {
   })
 }
 
+export const logFile = (): string | undefined => log?.file
+
 export function setLogContext(describe: () => string): void {
   describeContext = describe
 }

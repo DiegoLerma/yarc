@@ -1,4 +1,4 @@
-import { dialog, Menu } from 'electron'
+import { Menu } from 'electron'
 import { FILE_KINDS } from '../../shared/bend-formats'
 import { withoutNetwork } from '../../shared/bend-network'
 import type { BendEditing, BendExport, BendRow, BendsPanel, ZapPick } from '../../shared/bend-views'
@@ -115,8 +115,8 @@ export class BendScreens {
     const { bends } = this
     const remove = async () => {
       const window = browser.cur
-      const { response } = await dialog.showMessageBox(browser.window.win, { type: 'question', message: `Delete “${bend.name}”?`, detail: 'Its styles, zaps, script and earlier versions go with it.', buttons: ['Delete', 'Cancel'], defaultId: 1, cancelId: 1 })
-      if (response === 0) browser.resumeIn(window, () => bends.run(browser, { op: 'delete', id: bend.id }))
+      const yes = await browser.ask({ message: `Delete “${bend.name}”?`, detail: 'Its styles, zaps, script and earlier versions go with it.', button: 'Delete' })
+      if (yes) browser.resumeIn(window, () => bends.run(browser, { op: 'delete', id: bend.id }))
     }
     const exportable: BendExport[] = ['bend', 'user.css', ...(bend.script ? (['user.js'] as const) : []), ...(bend.zaps.length ? (['rules'] as const) : [])]
     const versions = bends.store.versions(bend.id)

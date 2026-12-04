@@ -89,7 +89,7 @@ export function Settings({ state, section: initial = 'general', close }: { state
           {section === 'extensions' && <Extensions state={state} />}
           {section === 'shortcuts' && <ShortcutSettings shortcuts={state.settings.shortcuts} />}
           {section === 'agents' && <AgentSettings state={state} />}
-          {section === 'about' && <About />}
+          {section === 'about' && <About version={state.appVersion} />}
         </div>
       </section>
     </div>
@@ -418,10 +418,7 @@ function Extensions({ state }: { state: AppState }) {
   const space = activeSpace(state)
   const profile = state.profiles.find((profile) => profile.id === space.profileId)
   const list = state.extensions[space.profileId] ?? []
-  const remove = (extension: ExtensionInfo) => {
-    const asked = `Remove “${extension.name}”? It is removed from the profile “${profile?.name ?? 'this profile'}”, along with its data.`
-    if (window.confirm(asked)) dispatch({ type: 'removeExtension', profileId: space.profileId, id: extension.id })
-  }
+  const remove = (extension: ExtensionInfo) => dispatch({ type: 'removeExtension', profileId: space.profileId, id: extension.id, ask: true })
   return (
     <>
       <Group>
@@ -453,12 +450,19 @@ function Extensions({ state }: { state: AppState }) {
   )
 }
 
-function About() {
+function About({ version }: { version: string }) {
   return (
     <div className="set-about">
       <img className="logo" src={logo} alt="" />
       <h2>YARC</h2>
+      <p className="set-about-version">{version ? `Version ${version}` : 'Development build'}</p>
       <p>Yarrr! An open-source browser for people who liked Arc. Not affiliated with The Browser Company.</p>
+      <p className="set-about-log">
+        YARC collects nothing. To help find problems it keeps a log on this computer, which is never sent anywhere.{' '}
+        <button type="button" className="set-link" onClick={() => dispatch({ type: 'showLog' })}>
+          Show the log file
+        </button>
+      </p>
     </div>
   )
 }

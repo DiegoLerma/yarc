@@ -10,7 +10,8 @@
   --set-fill: var(--accent);
   --on-set-fill: --text-on(var(--set-fill));
   flex-direction: row;
-  top: 8vh;
+  /* A fixed size, so in the middle, a little above it, like a question. */
+  top: max(4vh, calc((100vh - min(620px, 84vh)) / 2 - 4vh));
   width: min(840px, calc(100vw - 48px));
   height: min(620px, 84vh);
   max-height: none;
@@ -650,6 +651,23 @@
   font-size: var(--type-4xl);
   font-weight: 700;
   letter-spacing: -0.02em;
+}
+
+.settings .set-about .set-about-version {
+  margin-bottom: 10px;
+  font-size: var(--type-sm);
+  color: var(--text-3);
+}
+
+.settings .set-about .set-about-log {
+  margin-top: 18px;
+  font-size: var(--type-sm);
+}
+
+.settings .set-about .set-link {
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
 }
 
 .settings .set-about p {

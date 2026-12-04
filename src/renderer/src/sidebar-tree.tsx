@@ -422,7 +422,7 @@ function TabRow({ item, ctx, section, folderId, index, onDrop }: { item: TabItem
       ) : null}
       <button
         className="icon-btn close"
-        title={section === 'today' ? 'Close tab' : 'Close (stays pinned)'}
+        title={section === 'today' ? 'Close tab' : 'Close (keep in sidebar)'}
         onClick={(event) => {
           event.stopPropagation()
           dispatch({ type: 'close', id: item.id })

@@ -87,7 +87,7 @@ On a canvas: title 36/700, heading 24/600, body 16/400, line height 1.25.
 | Icon button | 28, radius 7 |
 | Command bar | 766 wide; field 64, result 50 |
 | Sheet | 760 wide, 8vh from the top, at most 84vh |
-| Settings and Library | 840 × 620, at most 84vh; rail 212 |
+| Settings and Library | 840 × 620, at most 84vh; rail 212. A fixed size, so in the middle, lifted by 4vh like the question card, not hung from the top |
 | Split panes | 6 apart, at most 4 |
 | Little Window bar | 47 |
 
@@ -175,9 +175,13 @@ The Library (Archive, History, Downloads, Spaces) is built on the Settings shell
 - **Empty.** A 48px tile (radius `--radius-2xl`, the space's colour at 16%, a 22px `--accent` line icon) 96 from the top, a `--type-xl` / 600 line in `--text` saying what is missing, and under it, when the list is simply new, one `--text-3` sentence saying what will appear here. A search without results has no sentence.
 - **More rows** load when the end of the list scrolls into view. There is no button.
 
+## The question
+
+Before something that can't be taken back (deleting a space, a canvas or a Bend, clearing the archive, removing an extension), YARC asks in a card of its own, not in the system's alert (`src/renderer/src/question.css`). The window sinks into its space's colour (`--space-strong` mixed into `--scrim`), and the card is the one thing left in the light: `--panel`, `--radius-2xl`, `--shadow-lg`, 420px wide, a little above the middle. The question is in `--font-display` at `--type-3xl`; what it means is one paragraph in `--text-2`. Two buttons at the right: Cancel, which has the focus and Esc, and the action by its own name in bold white on `--danger` with 6% black mixed in (5.3:1) (not the near-black `--text-on()` would pick: this card is the one place a button is filled with red, and it should read as that at a glance). A click beside the card is Cancel too. Either way the keys go back to where they went before: the panel that asked, or the page.
+
 ## Layers in a window
 
-Native views, bottom to top: the window's UI (sidebar, pane bars), tab pages, the overlay (only while a panel is open), the Peek page, the permission prompt, the toasts (a view only as big as the stack). CSS `z-index` is hardly used.
+Native views, bottom to top: the window's UI (sidebar, pane bars), tab pages, the overlay (only while a panel is open), the Peek page, the permission prompt, the toasts (a view only as big as the stack), and a question (a view over the whole window, only while one is asked). CSS `z-index` is hardly used.
 
 ## Rules these values follow
 

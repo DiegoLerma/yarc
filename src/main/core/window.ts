@@ -5,6 +5,7 @@ import type { OverlayMode } from '../../shared/types'
 import type { AgentBarView } from './agent-bar-view'
 import { perf } from './perf'
 import type { PromptView } from './prompt-view'
+import type { QuestionView } from './question-view'
 import type { ToastView } from './toast-view'
 import { uiView, uiWindow } from './ui-view'
 
@@ -41,6 +42,7 @@ export class MainWindow {
   prompt: PromptView | undefined
   agentBar: AgentBarView | undefined
   toasts: ToastView | undefined
+  questions: QuestionView | undefined
   /** Unset follows the system. */
   private appearance: 'light' | 'dark' | undefined
   private captionDark: boolean | undefined
@@ -162,11 +164,12 @@ export class MainWindow {
     this.listenForPointer()
   }
 
-  /** The prompt, the agent bar and the toasts stay above everything else. */
+  /** The prompt, the agent bar and the toasts stay above everything else, and a question above those. */
   raiseFloating(): void {
     this.prompt?.raise()
     this.agentBar?.raise()
     this.toasts?.raise()
+    this.questions?.raise()
   }
 
   /** In window coordinates, from mouse events in its own views: on Wayland, `screen` knows neither the cursor nor the window. */
@@ -237,7 +240,8 @@ export class MainWindow {
     this.overlayAttached = true
     this.raiseOverlay()
     const keepFocus = mode.kind === 'sidebar' || mode.kind === 'notice' || mode.kind === 'peek' || mode.kind === 'split-drop' || mode.kind === 'tour'
-    if (!keepFocus) this.overlay.webContents.focus()
+    // A question over the panel keeps the keys until it is answered: Esc is its Cancel, not the panel's close.
+    if (!keepFocus && !this.questions?.waiting) this.overlay.webContents.focus()
   }
 
   private raiseOverlay(): void {

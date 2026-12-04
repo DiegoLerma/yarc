@@ -16,6 +16,8 @@ export type Action =
   | { type: 'close'; id: ID }
   | { type: 'open'; url: string; where?: 'tab' | 'current' | 'split' | 'background' | 'little'; splitAt?: SplitAt }
   | { type: 'reopenClosed' }
+  /** Shows YARC's own log file in the file manager: it stays on this computer, and this is how to look at it. */
+  | { type: 'showLog' }
   /** Takes back the last change to the sidebar: a tab closed, moved or pinned, a folder deleted, Today cleared. */
   | { type: 'undo' }
   | { type: 'togglePin'; id: ID }
@@ -54,7 +56,8 @@ export type Action =
   | { type: 'updateSpace'; id: ID; name?: string; emoji?: string; color?: string; color2?: string; appearance?: Space['appearance'] | ''; background?: Space['background'] | ''; profileId?: ID; agentAccess?: Space['agentAccess'] | '' }
   /** Shown until the space editor closes; saved only by `updateSpace`/`createSpace`. No `spaceId` = the space being created. */
   | { type: 'previewSpaceColors'; spaceId?: ID; color: string; color2?: string }
-  | { type: 'deleteSpace'; id: ID }
+  /** `ask`: first asks on the window, and does nothing on Cancel; the same for the two below. */
+  | { type: 'deleteSpace'; id: ID; ask?: boolean }
   | { type: 'renameProfile'; id: ID; name: string }
   /** `at`: next to a given pane instead of at the right of the split. */
   | { type: 'splitWith'; id: ID; at?: SplitAt }
@@ -92,7 +95,7 @@ export type Action =
   | { type: 'downloadOpen'; id: ID; reveal?: boolean }
   | { type: 'downloadsClear' }
   | { type: 'archiveRestore'; id: ID }
-  | { type: 'archiveClear' }
+  | { type: 'archiveClear'; ask?: boolean }
   /** `keepOverlay`: from the welcome screen, which stays open for its other steps. */
   | { type: 'import'; source: 'arc' | 'zen' | 'chrome' | 'bookmarks'; path?: string; keepOverlay?: boolean }
   | { type: 'exportBookmarks' }
@@ -127,7 +130,7 @@ export type Action =
   /** In window coordinates. */
   | { type: 'appMenu'; x: number; y: number }
   | { type: 'extensionsStore' }
-  | { type: 'removeExtension'; profileId: ID; id: string }
+  | { type: 'removeExtension'; profileId: ID; id: string; ask?: boolean }
   | { type: 'adblockToggleSite'; id?: ID }
   /** `anchor`: the shield, in the coordinates of the view that sent it. */
   | { type: 'adblockPopover'; anchor: Rect }

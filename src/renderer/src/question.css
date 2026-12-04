@@ -1,0 +1,109 @@
+body.page-question,
+body.page-question #root {
+  background: transparent;
+}
+
+/* The window sinks into its own space's colour, so the card is the one thing left in the light. */
+.question-scrim {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  /* A little above the middle, where a card reads as centred. */
+  padding-bottom: 8vh;
+  background: color-mix(in oklab, var(--space-strong) 46%, var(--scrim));
+  animation: question-dim var(--duration-fade) var(--ease);
+}
+
+.question {
+  width: min(420px, calc(100vw - 48px));
+  padding: 24px 24px 18px;
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius-2xl);
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  animation: question-rise var(--duration-pop) var(--ease);
+}
+
+.question h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--type-3xl);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.question p {
+  margin: 10px 0 0;
+  font-size: var(--type-lg);
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.question-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.question-buttons button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  font-size: var(--type-md);
+  font-weight: 600;
+}
+
+.question-buttons button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.question-cancel {
+  border: 1px solid var(--panel-line);
+  background: var(--urlfield);
+}
+
+.question-cancel:hover {
+  background: var(--line);
+}
+
+.question-cancel kbd {
+  font: inherit;
+  font-size: var(--type-xs);
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+/* White, where --text-on() would pick near-black: this card is the one place a button is filled with red, and it should read as that at a glance.
+   A little black in the red brings white on it from 4.6:1 to 5.3:1; the token stays as it is for red text. */
+.question-yes {
+  background: color-mix(in oklab, var(--danger) 94%, var(--black));
+  color: var(--white);
+  font-weight: 700;
+}
+
+.question-yes:hover {
+  background: color-mix(in oklab, var(--danger) 86%, var(--black));
+}
+
+@keyframes question-dim {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes question-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}

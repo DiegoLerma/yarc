@@ -142,7 +142,7 @@ export const BINDINGS: Binding[] = [
   { id: 'openInChrome', title: 'Open in Chrome', ...both('Mod+Alt+O'), palette: true },
   { id: 'importArc', title: 'Import from Arc', mac: [], other: [], palette: true },
   { id: 'importZen', title: 'Import from Zen', mac: [], other: [], palette: true },
-  { id: 'importChrome', title: 'Import History & Bookmarks from Chrome', mac: [], other: [], palette: true },
+  { id: 'importChrome', title: 'Import from Chrome', mac: [], other: [], palette: true, alias: 'import history & bookmarks from chrome, edge, brave' },
   { id: 'exportBookmarks', title: 'Export Spaces as Bookmarks', mac: [], other: [], palette: true },
   { id: 'exportEverything', title: 'Export Everything', mac: [], other: [], palette: true },
   { id: 'extensions', title: 'Get Extensions (Chrome Web Store)', mac: [], other: [], palette: true },

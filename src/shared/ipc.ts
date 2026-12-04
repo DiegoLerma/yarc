@@ -17,6 +17,8 @@ export const IPC = {
   toast: 'arc:toast',
   toastOp: 'arc:toast-op',
   toastRoom: 'arc:toast-room',
+  question: 'arc:question',
+  questionOp: 'arc:question-op',
   find: 'arc:find',
   little: 'arc:little-state',
   edit: 'arc:edit',
@@ -117,6 +119,18 @@ export type FloatOp =
 /** 'sync' asks for the toasts sent before the stack listened; 'size' is the stack's size with room for its shadow, 0 by 0 once it's empty. */
 export type ToastOp = { kind: 'sync' } | { kind: 'size'; width: number; height: number } | { kind: 'press'; press: ToastPress }
 
+/** What YARC asks before something that can't be taken back, in a card over the window. `button` names what yes does; `theme` is the space the window shows. */
+export interface AskedQuestion {
+  id: number
+  message: string
+  detail: string
+  button: string
+  theme: { color: string; color2?: string; appearance?: 'light' | 'dark' }
+}
+
+/** 'ready' asks for a question put before the card listened. */
+export type QuestionOp = { kind: 'ready' } | { kind: 'answer'; id: number; yes: boolean }
+
 /** What pressing a toast does: Undo is a button on it for the sidebar change it tells of; a download's toast is pressed as a whole. */
 export type ToastPress = { kind: 'undo'; step: number } | { kind: 'download'; id: string }
 
@@ -151,6 +165,9 @@ export interface ArcApi {
   onToast(cb: (toast: ToastMessage) => void): () => void
   toast(op: ToastOp): Promise<void>
   onToastRoom(cb: (pageWidth: number) => void): () => void
+  /** The question to show, or null once it is answered. */
+  onQuestion(cb: (asked: AskedQuestion | null) => void): () => void
+  question(op: QuestionOp): Promise<void>
   onFind(cb: (f: FindEvent) => void): () => void
   onLittle(cb: (s: LittleState) => void): () => void
   onEdit(cb: (e: EditRequest) => void): () => void

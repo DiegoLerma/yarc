@@ -304,6 +304,16 @@ export const answerSaveDialogWith = (path: string) =>
     dialog.showSaveDialog = (async () => ({ canceled: false, filePath: chosen })) as typeof dialog.showSaveDialog
   }, path)
 
+/** The card YARC asks a question with, over the window. */
+export const question = async () => (await pageWithUrl('question.html')).getByRole('alertdialog')
+
+/** Presses the button of this name on the question YARC is asking, and waits until the card is gone. */
+export async function answerQuestion(button: string): Promise<void> {
+  const card = await question()
+  await card.getByRole('button', { name: button }).click()
+  await expect(card).toHaveCount(0)
+}
+
 /** Downloads go to a new folder, which is given back. */
 export async function downloadsGoToNewFolder(): Promise<string> {
   const folder = scratchFolder()
