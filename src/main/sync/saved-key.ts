@@ -18,7 +18,9 @@ export function deviceId(dir: string): string {
   try {
     saved = JSON.parse(readFileSync(file, 'utf8'))
     if (/^[0-9a-f]{32}$/.test(saved!.id!)) return saved!.id!
-  } catch {}
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[sync] could not read this device’s id, making a new one:', (err as Error).message)
+  }
   const id = newSyncId()
   mkdirSync(dir, { recursive: true })
   writeFileSync(file, JSON.stringify({ ...saved, id }))

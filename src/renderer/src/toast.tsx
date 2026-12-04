@@ -1,15 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
-import { TOAST_MS } from '../../shared/ipc'
+import { TOAST_MS, type ToastMessage } from '../../shared/ipc'
 import { arc } from './api'
 import './base.css'
 import './toast.css'
 
 const MAX_SHOWN = 3
 
-interface Toast {
+interface Toast extends ToastMessage {
   id: number
-  text: string
   lastShownAt: number
 }
 
@@ -29,9 +28,28 @@ function Card({ toast, paused, onDone }: { toast: Toast; paused: boolean; onDone
       left.current -= Date.now() - started
     }
   }, [paused, toast.lastShownAt])
+  const press = toast.press
+  const pressed = () => {
+    if (press) void arc.toast({ kind: 'press', press })
+    onDone()
+  }
+  if (press?.kind === 'download')
+    return (
+      <div className="toast" role="status">
+        <button type="button" className="toast-press" onClick={pressed}>
+          {toast.text}
+        </button>
+      </div>
+    )
   return (
     <div className="toast" role="status" onMouseDown={onDone}>
       {toast.text}
+      {/* Its mouse-down stays with it: the card closes on one, and would be gone before the click. */}
+      {press?.kind === 'undo' ? (
+        <button type="button" className="toast-undo" onMouseDown={(event) => event.stopPropagation()} onClick={pressed}>
+          Undo
+        </button>
+      ) : null}
     </div>
   )
 }
@@ -45,12 +63,13 @@ function App() {
   const shown = toasts.slice(0, MAX_SHOWN)
 
   useEffect(() => {
-    const off = arc.onToast((text) =>
+    const off = arc.onToast((message) =>
       setToasts((current) => {
-        const showing = current.findIndex((toast) => toast.text === text)
-        if (showing >= MAX_SHOWN) return current
-        if (showing >= 0) return current.map((toast, index) => (index === showing ? { ...toast, lastShownAt: Date.now() } : toast))
-        return [...current, { id: nextId++, text, lastShownAt: Date.now() }]
+        const showing = current.findIndex((toast) => (message.key ? toast.key === message.key : toast.text === message.text))
+        if (showing < 0) return [...current, { ...message, id: nextId++, lastShownAt: Date.now() }]
+        // The same key or the same words again tell of something newer: its text and what pressing it does are the ones that count.
+        const lastShownAt = (toast: Toast) => (showing < MAX_SHOWN ? Date.now() : toast.lastShownAt)
+        return current.map((toast, index) => (index === showing ? { ...toast, ...message, lastShownAt: lastShownAt(toast) } : toast))
       })
     )
     const offWidth = arc.onToastRoom(setPageWidth)

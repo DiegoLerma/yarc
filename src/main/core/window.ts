@@ -3,6 +3,7 @@ import { release } from 'node:os'
 import { IPC } from '../../shared/ipc'
 import type { OverlayMode } from '../../shared/types'
 import type { AgentBarView } from './agent-bar-view'
+import { perf } from './perf'
 import type { PromptView } from './prompt-view'
 import type { ToastView } from './toast-view'
 import { uiView, uiWindow } from './ui-view'
@@ -77,7 +78,11 @@ export class MainWindow {
       this.win.once('closed', () => nativeTheme.off('updated', sync))
     }
     this.win.setMenuBarVisibility(false)
-    this.win.once('ready-to-show', () => (background ? this.win.showInactive() : this.win.show()))
+    this.win.once('ready-to-show', () => {
+      perf?.mark('window shown')
+      if (background) this.win.showInactive()
+      else this.win.show()
+    })
 
     this.overlay = uiView('overlay')
     this.overlay.setBackgroundColor('#00000000')

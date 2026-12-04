@@ -343,6 +343,7 @@ export function buildCanvasMenu(browser: Browser, id: string): Menu | undefined 
     {
       label: 'Delete Canvas…',
       click: async () => {
+        const window = browser.cur
         const { response } = await dialog.showMessageBox(browser.window.win, {
           type: 'warning',
           buttons: ['Delete', 'Cancel'],
@@ -353,7 +354,7 @@ export function buildCanvasMenu(browser: Browser, id: string): Menu | undefined 
         })
         if (response !== 0) return
         browser.canvases.delete(id)
-        browser.layout()
+        browser.resumeIn(window, () => browser.layout())
         browser.changed()
       }
     }
@@ -414,6 +415,7 @@ export function buildSpaceMenu(browser: Browser, id: string): Menu | undefined {
       label: 'Delete Space…',
       enabled: state.spaces.length > 1,
       click: async () => {
+        const window = browser.cur
         const shared = state.spaces.some((s) => s.id !== id && s.profileId === space.profileId)
         const { response } = await dialog.showMessageBox(browser.window.win, {
           type: 'warning',
@@ -425,7 +427,7 @@ export function buildSpaceMenu(browser: Browser, id: string): Menu | undefined {
             ? 'Its pinned and Today tabs will be removed. The profile is shared with another space and is kept.'
             : 'Its tabs, and the profile’s cookies, history and extensions, will be permanently removed.'
         })
-        if (response === 0) void browser.dispatch({ type: 'deleteSpace', id })
+        if (response === 0) browser.resumeIn(window, () => void browser.dispatch({ type: 'deleteSpace', id }))
       }
     }
   ])

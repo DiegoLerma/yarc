@@ -11,14 +11,18 @@ import {
   type WebContents
 } from 'electron'
 import type { ID, LiveInfo } from '../../shared/types'
-import { originOf } from '../../shared/url'
+import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problems'
+import { hostOf, originOf } from '../../shared/url'
 import { openExternalLink } from './external-links'
+import { perf } from './perf'
 import { userAgentFor } from './useragent'
 
 export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window' | 'other'
 
 export interface TabHost {
   onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean }): void
+  /** The tab got a problem, or its problem went away: its page gives way to the window's card, or comes back. */
+  onTabProblem?(tab: LiveTab): void
   onTabInput(tab: LiveTab, event: Event, input: Input): void
   onTabDestroyed(tab: LiveTab): void
   onTabFocus(tab: LiveTab): void
@@ -43,6 +47,9 @@ const UNREQUESTED_POPUP_MS = 30_000
 const LOAD_RETRIES = 3
 const LOAD_RETRY_MS = 1500
 const PAINT_DELAY_MS = 200
+const SLOW_LOAD_MS = 30_000
+/** Chromium's net error for an address that can't be one: trying again won't change it. */
+const INVALID_URL = -300
 
 const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
 
@@ -71,6 +78,7 @@ export class LiveTab {
   readonly wc: WebContents
   fullscreen = false
   crashed = false
+  problem?: PageProblem
   playing = false
   private lastClick = 0
   private lastActivation = 0
@@ -108,12 +116,39 @@ export class LiveTab {
       await this.wc.loadURL(url)
       this.loadAttempts = 0
     } catch (err) {
-      const code = (err as { errno?: number }).errno
-      // The origin only: a URL can hold tokens, and an incognito tab's shouldn't reach any log.
-      console.warn('[tab] load failed', originOf(url), code, (err as Error).message)
+      const { errno: code, code: name } = err as { errno?: number; code?: string }
+      // Never the error's message: Electron puts the whole address in it. The site is named only while measuring (YARC_PERF), an incognito tab's never.
+      console.warn('[tab] load failed', code, name ?? '', perf && this.session.isPersistent() ? originOf(url) : '')
       // Right after waking or unlocking, the Mac's network is often still coming back and the first load fails.
-      if (this.neverLoaded && this.loadAttempts++ < LOAD_RETRIES) setTimeout(() => this.loadIfEmpty(), LOAD_RETRY_MS * this.loadAttempts)
+      if (code !== INVALID_URL && this.neverLoaded && this.loadAttempts++ < LOAD_RETRIES) {
+        this.setProblem(undefined)
+        setTimeout(() => this.loadIfEmpty(), LOAD_RETRY_MS * this.loadAttempts)
+      }
     }
+  }
+
+  /** The page a navigation is on its way to, until it arrives. */
+  private goingTo?: string
+  private slowLoad: NodeJS.Timeout | undefined
+
+  /** A load that neither ends nor fails shows only a spinner and would leave no trace of which site hung. */
+  private noteIfLoadIsSlow(): void {
+    clearTimeout(this.slowLoad)
+    // Only while measuring (YARC_PERF), and never for incognito: the log would keep the name of a site that was visited.
+    if (!perf || !this.session.isPersistent()) return
+    this.slowLoad = setTimeout(() => {
+      const wc = this.wc
+      if (wc.isDestroyed() || !wc.isLoading()) return
+      const waitingFor = this.goingTo ? 'the page itself has not arrived' : 'the page is there, something on it is not'
+      console.warn(`[tab] still loading after ${SLOW_LOAD_MS / 1000} s:`, originOf(this.goingTo ?? wc.getURL()), `(${waitingFor})`)
+    }, SLOW_LOAD_MS)
+  }
+
+  private setProblem(problem: PageProblem | undefined): void {
+    if (!problem && !this.problem) return
+    this.problem = problem
+    // Not at once: Electron refuses an address that can't be one inside loadURL, so inside the constructor, before the host has this tab to lay out.
+    queueMicrotask(() => this.host.onTabProblem?.(this))
   }
 
   get neverLoaded(): boolean {
@@ -142,7 +177,8 @@ export class LiveTab {
       shielded: false,
       barColor: this.barColor,
       bends: 0,
-      bendsAttention: false
+      bendsAttention: false,
+      problem: this.problem
     }
   }
 
@@ -198,12 +234,26 @@ export class LiveTab {
         this.host.onTabChanged(this, { favicon })
       })
     })
-    wc.on('did-start-loading', () => this.host.onTabChanged(this, {}))
+    wc.on('did-start-loading', () => {
+      this.noteIfLoadIsSlow()
+      this.host.onTabChanged(this, {})
+    })
     wc.on('did-stop-loading', () => {
+      perf?.mark('first page loaded')
+      clearTimeout(this.slowLoad)
       this.host.onTabChanged(this, {})
       if (this.sampledFor !== undefined) this.sampleBarColor(true)
     })
-    wc.on('did-navigate', (_e, url) => this.host.onTabChanged(this, { url, navigated: true }))
+    wc.on('did-navigate', (_e, url) => {
+      this.goingTo = undefined
+      this.crashed = false
+      this.setProblem(undefined)
+      this.host.onTabChanged(this, { url, navigated: true })
+    })
+    wc.on('did-fail-load', (_e, errorCode, errorDescription, url, isMainFrame) => {
+      const problem = isMainFrame ? problemOfFailedLoad(errorCode, errorDescription, url) : undefined
+      if (problem) this.setProblem(problem)
+    })
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
       if (isMainFrame) this.host.onTabChanged(this, { url })
     })
@@ -211,7 +261,9 @@ export class LiveTab {
     wc.on('media-started-playing', () => this.setPlaying(true))
     wc.on('media-paused', () => this.setPlaying(false))
     wc.on('did-start-navigation', (details) => {
-      if (details.isMainFrame && !details.isSameDocument) this.setPlaying(false)
+      if (!details.isMainFrame || details.isSameDocument) return
+      this.goingTo = details.url
+      this.setPlaying(false)
     })
     wc.on('before-input-event', (e, input) => this.host.onTabInput(this, e, input))
     wc.on('focus', () => this.host.onTabFocus(this))
@@ -230,7 +282,7 @@ export class LiveTab {
       if (details.reason === 'clean-exit') return
       console.warn('[tab] renderer gone', details.reason)
       this.crashed = true
-      this.host.onTabChanged(this, {})
+      this.setProblem({ kind: 'crashed', host: hostOf(wc.getURL()) })
     })
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseUp') this.lastClick = Date.now()

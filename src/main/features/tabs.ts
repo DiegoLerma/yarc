@@ -6,9 +6,8 @@ import { resolveInput } from '../../shared/url'
 import type { Browser } from '../browser'
 import { MAX_ARCHIVE, newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
+import { HiddenTabs } from './hidden-tabs'
 import { inAnyView } from './window-state'
-
-const UNLOAD_HIDDEN_AFTER = 3600_000
 
 interface ClosedTab {
   url: string
@@ -21,7 +20,7 @@ export class Tabs {
   /** Most recently used first. */
   mru: ID[] = []
   private closedTabs: ClosedTab[] = []
-  private hiddenSince = new Map<ID, number>()
+  readonly hidden = new HiddenTabs()
   private readonly browser: Browser
 
   constructor(browser: Browser) {
@@ -114,6 +113,15 @@ export class Tabs {
     this.closedTabs.push({ url: item.url, title: item.title, spaceId })
   }
 
+  /** A closed tab that is back in the sidebar is no longer in the archive, or waiting to be reopened. */
+  cameBack(item: TabItem, spaceId: ID): void {
+    const closedHere = (closed: { url: string; spaceId: ID }) => closed.url === item.url && closed.spaceId === spaceId
+    const archived = this.browser.state.archive.findIndex(closedHere)
+    if (archived >= 0) this.browser.state.archive.splice(archived, 1)
+    const closed = this.closedTabs.findLastIndex(closedHere)
+    if (closed >= 0) this.closedTabs.splice(closed, 1)
+  }
+
   shownOrPlaying(id: ID): boolean {
     return inAnyView(this.browser.state.windows, id) || (this.browser.live.get(id)?.info().audible ?? false)
   }
@@ -139,17 +147,11 @@ export class Tabs {
   }
 
   unloadHiddenTabs(): void {
-    const now = Date.now()
     this.browser.captureCurrent()
-    for (const [id, tab] of [...this.browser.live]) {
-      if (tab.destroyed) continue
-      const inUse = inAnyView(this.browser.state.windows, id) || tab.wc.isCurrentlyAudible() || this.browser.media.keepsLoaded(id)
-      const since = this.hiddenSince.get(id)
-      if (inUse) this.hiddenSince.delete(id)
-      else if (since === undefined) this.hiddenSince.set(id, now)
-      else if (now - since >= UNLOAD_HIDDEN_AFTER) this.browser.dropLive(id)
-    }
-    for (const id of this.hiddenSince.keys()) if (!this.browser.live.has(id)) this.hiddenSince.delete(id)
+    const loaded = [...this.browser.live]
+      .filter(([, tab]) => !tab.destroyed)
+      .map(([id, tab]) => ({ id, inUse: inAnyView(this.browser.state.windows, id) || tab.wc.isCurrentlyAudible() || this.browser.media.keepsLoaded(id) }))
+    for (const id of this.hidden.dueAt(Date.now(), loaded)) this.browser.dropLive(id)
     this.browser.emitSoon()
   }
 

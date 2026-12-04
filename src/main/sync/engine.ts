@@ -257,7 +257,9 @@ export class SyncEngine {
       try {
         const info = deviceInfo(JSON.parse(unsealWith(this.keyring, await readFile(join(dir, device)), `devices/${device}`).toString('utf8')))
         if (info) devices.set(device, info)
-      } catch {}
+      } catch (err) {
+        if (!(err instanceof SyncCryptoError)) console.warn('[sync] could not read what a device says about itself:', (err as Error).message)
+      }
     }
     return devices
   }
@@ -281,7 +283,9 @@ export class SyncEngine {
       try {
         const parsed = JSON.parse(gunzipSync(unsealWith(this.keyring, await readFile(join(dir, device)), `sidebar/${device}`)).toString('utf8'))
         if (parsed.version === 1 && isEntries(parsed.entries)) maps.push(parsed.entries)
-      } catch {}
+      } catch (err) {
+        if (!(err instanceof SyncCryptoError)) console.warn('[sync] could not read a device’s sidebar:', (err as Error).message)
+      }
     }
     return { entries: mergeMaps(...maps), complete: evicted.length === 0 && maps.length === ready.length }
   }

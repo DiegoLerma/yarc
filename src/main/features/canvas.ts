@@ -71,6 +71,11 @@ export class CanvasPage {
   }
 }
 
+interface CaptureOrigin {
+  space: Space
+  source: CaptureSource
+}
+
 export class Canvases {
   private pages = new Map<ID, CanvasPage>()
 
@@ -191,9 +196,9 @@ export class Canvases {
     renameSync(from, to)
   }
 
-  private target(canvasId: ID | 'new'): PinnedCanvas | undefined {
+  private target(canvasId: ID | 'new', newIn: Space): PinnedCanvas | undefined {
     if (canvasId === 'new') {
-      const canvas = this.create(this.browser.space)
+      const canvas = this.create(this.browser.store.space(newIn.id) ?? this.browser.space)
       this.browser.changed()
       return canvas
     }
@@ -219,24 +224,28 @@ export class Canvases {
 
   /** The selected text of a page, as a quote with the page as its source. `shownInMenu` is used when the page can't be asked: Chromium cuts what its menu holds short. */
   async addSelection(tab: LiveTab, shownInMenu: string, canvasId: ID | 'new'): Promise<void> {
+    const { space, source } = this.originOf(tab)
     const selection = await selectedText(tab.wc).catch(() => shownInMenu)
     const quote = String(selection || shownInMenu).trim().slice(0, MAX_QUOTE_LENGTH)
     if (!quote) return
-    const canvas = this.target(canvasId)
-    if (canvas) this.queue(canvas, { quote, source: this.sourceOf(tab) })
+    const canvas = this.target(canvasId, space)
+    if (canvas) this.queue(canvas, { quote, source })
   }
 
-  private sourceOf(tab: LiveTab): CaptureSource {
-    return { url: tab.wc.getURL(), title: tab.wc.getTitle(), favicon: tab.favicon }
+  /** Read before the first await: once the capture is ready the tab may be closed, and another window the current one. */
+  private originOf(tab: LiveTab): CaptureOrigin {
+    return { space: this.browser.space, source: { url: tab.wc.getURL(), title: tab.wc.getTitle(), favicon: tab.favicon } }
   }
 
   /** `rect` is in device-independent pixels of the tab's view; `whole` captures the full length of the page instead. */
   async capture(tab: LiveTab, rect: Rect, to: CaptureTo, whole = false): Promise<void> {
     const wc = tab.wc
+    const origin = this.originOf(tab)
+    const zoom = wc.getZoomFactor()
     if (whole) {
       const shot = await wholePage(wc)
       if (!shot) return this.browser.toast('Couldn’t capture this page')
-      return this.place(tab, shot.png, to, { width: shot.width, height: shot.height })
+      return this.place(origin, shot.png, to, { width: shot.width, height: shot.height })
     }
     const bounds = tab.view.getBounds()
     const r = {
@@ -249,8 +258,7 @@ export class Canvases {
     const image = await wc.capturePage(r)
     if (image.isEmpty()) return this.browser.toast('Couldn’t capture this page')
     const size = { width: r.width, height: r.height }
-    if (to === 'copy' || to === 'save') return this.place(tab, image.toPNG(), to, size)
-    const zoom = wc.getZoomFactor()
+    if (to === 'copy' || to === 'save') return this.place(origin, image.toPNG(), to, size)
     let capture: CaptureGeometry | undefined
     try {
       const view = await viewportOf(wc)
@@ -260,17 +268,17 @@ export class Canvases {
         scroll: { x: view.x, y: view.y }
       }
     } catch {}
-    return this.place(tab, image.toPNG(), to, size, capture)
+    return this.place(origin, image.toPNG(), to, size, capture)
   }
 
-  private async place(tab: LiveTab, png: Buffer, to: CaptureTo, size: { width: number; height: number }, capture?: CaptureGeometry): Promise<void> {
+  private async place(origin: CaptureOrigin, png: Buffer, to: CaptureTo, size: { width: number; height: number }, capture?: CaptureGeometry): Promise<void> {
     if (to === 'copy') {
       await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
       return this.browser.toast('Copied')
     }
-    if (to === 'save') return this.savePng(png, tab.wc.getTitle() || 'Capture')
-    const canvas = this.target(to)
-    if (canvas) this.deliver(canvas, png, 'image/png', size, this.sourceOf(tab), capture)
+    if (to === 'save') return this.savePng(png, origin.source.title || 'Capture')
+    const canvas = this.target(to, origin.space)
+    if (canvas) this.deliver(canvas, png, 'image/png', size, origin.source, capture)
   }
 
   async pick(tab: LiveTab, x: number, y: number, depth: number): Promise<Rect | undefined> {
@@ -281,6 +289,7 @@ export class Canvases {
 
   /** Fetched with the page's session, so images behind a login work. */
   async addImage(tab: LiveTab, srcURL: string, canvasId: ID | 'new'): Promise<void> {
+    const { space, source } = this.originOf(tab)
     let bytes: Buffer
     let mimeType: string
     try {
@@ -303,11 +312,11 @@ export class Canvases {
     }
     if (!IMAGE_TYPES[mimeType]) return this.browser.toast('This kind of image can’t be added; try Capture instead')
     if (bytes.length > MAX_IMAGE_BYTES) return this.browser.toast('The image is too big')
-    const canvas = this.target(canvasId)
+    const canvas = this.target(canvasId, space)
     if (!canvas) return
     // The page measures images main can't decode (WebP, AVIF…): a size of 0 means "its own".
     const size = nativeImage.createFromBuffer(bytes).getSize()
-    this.deliver(canvas, bytes, mimeType, size, this.sourceOf(tab), undefined, srcURL)
+    this.deliver(canvas, bytes, mimeType, size, source, undefined, srcURL)
   }
 
   load(id: ID): CanvasLoad {

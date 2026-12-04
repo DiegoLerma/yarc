@@ -485,6 +485,7 @@ function chromiumCandidates(path?: string): ChromiumCandidate[] {
 async function importChromium(browser: Browser, path?: string): Promise<string | undefined> {
   const candidates = chromiumCandidates(path)
   if (!candidates.length) throw new Error(path ? `No browser profile found in ${path}` : 'No Chrome, Edge or Brave profile found')
+  const startedIn = browser.store.activeSpace
   let chosen = candidates[0]
   if (candidates.length > 1) {
     const choice = await ask(browser, {
@@ -499,7 +500,7 @@ async function importChromium(browser: Browser, path?: string): Promise<string |
     chosen = candidates[choice]
   }
 
-  const space = browser.store.activeSpace
+  const space = browser.store.space(startedIn.id) ?? browser.store.activeSpace
   const bookmarks = readBookmarks(chosen.dir)
   const bookmarkCount = countTabs(bookmarks)
   if (bookmarks.length) {
@@ -542,11 +543,12 @@ async function importChromiumSpace(browser: Browser, c: FoundChoice): Promise<st
 
 /** YARC's own export comes back as its spaces; a file from another browser as one folder in the current space. */
 async function importBookmarksFile(browser: Browser, path?: string): Promise<string | undefined> {
+  const startedIn = browser.store.activeSpace
   const file = path ?? (await pick(browser, { title: 'Choose a bookmarks file', filters: [{ name: 'Bookmarks', extensions: ['html', 'htm'] }], properties: ['openFile'] }))
   if (!file) return undefined
   const parsed = parseBookmarksHtml(await readFile(file, 'utf8'))
   const state = browser.state
-  const active = browser.store.activeSpace
+  const active = browser.store.space(startedIn.id) ?? browser.store.activeSpace
   const newTabs = (into: PinnedNode[], from: PinnedNode[]) => countTabs(from) - mergePinned(into, from).length
   const folderCount = () => state.spaces.reduce((count, space) => count + [...walkPinned(space.pinned)].filter((node) => node.kind === 'folder').length, 0)
   const foldersBefore = folderCount()

@@ -114,8 +114,9 @@ export class BendScreens {
   menu(browser: Browser, bend: Bend): void {
     const { bends } = this
     const remove = async () => {
+      const window = browser.cur
       const { response } = await dialog.showMessageBox(browser.window.win, { type: 'question', message: `Delete “${bend.name}”?`, detail: 'Its styles, zaps, script and earlier versions go with it.', buttons: ['Delete', 'Cancel'], defaultId: 1, cancelId: 1 })
-      if (response === 0) bends.run(browser, { op: 'delete', id: bend.id })
+      if (response === 0) browser.resumeIn(window, () => bends.run(browser, { op: 'delete', id: bend.id }))
     }
     const exportable: BendExport[] = ['bend', 'user.css', ...(bend.script ? (['user.js'] as const) : []), ...(bend.zaps.length ? (['rules'] as const) : [])]
     const versions = bends.store.versions(bend.id)

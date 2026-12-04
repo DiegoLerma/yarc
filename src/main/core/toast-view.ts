@@ -1,6 +1,6 @@
 // Its own view, above the tabs, Peek and the overlay, so a toast shows whatever is open and never closes it.
 import type { BrowserWindow, Event, Input, Rectangle, WebContentsView } from 'electron'
-import { IPC, type ToastOp } from '../../shared/ipc'
+import { IPC, type ToastMessage, type ToastOp, type ToastPress } from '../../shared/ipc'
 import { handleUi } from './ui-origin'
 import { uiView } from './ui-view'
 
@@ -9,7 +9,7 @@ const views = new Map<number, ToastView>()
 export class ToastView {
   private view: WebContentsView | undefined
   private ready = false
-  private waiting: string[] = []
+  private waiting: ToastMessage[] = []
   private size = { width: 0, height: 0 }
   private area: Rectangle | undefined
   private sentWidth = 0
@@ -17,7 +17,8 @@ export class ToastView {
 
   constructor(
     private win: BrowserWindow,
-    private onShortcut: (e: Event, input: Input) => void
+    private onShortcut: (e: Event, input: Input) => void,
+    private onPress: (press: ToastPress) => void
   ) {
     ToastView.registerIpc()
   }
@@ -36,12 +37,12 @@ export class ToastView {
     return view
   }
 
-  show(text: string, pageArea: Rectangle): void {
+  show(toast: ToastMessage, pageArea: Rectangle): void {
     if (this.win.isDestroyed()) return
     this.view ??= this.createView()
     this.setArea(pageArea)
-    if (!this.ready) return void this.waiting.push(text)
-    this.view.webContents.send(IPC.toast, text)
+    if (!this.ready) return void this.waiting.push(toast)
+    this.view.webContents.send(IPC.toast, toast)
   }
 
   place(pageArea: Rectangle): void {
@@ -86,8 +87,10 @@ export class ToastView {
       case 'sync':
         this.ready = true
         this.sendWidth()
-        for (const text of this.waiting.splice(0)) this.view?.webContents.send(IPC.toast, text)
+        for (const toast of this.waiting.splice(0)) this.view?.webContents.send(IPC.toast, toast)
         return
+      case 'press':
+        return this.onPress(op.press)
       case 'size':
         this.size = { width: op.width, height: op.height }
         return this.fit()

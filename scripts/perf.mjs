@@ -1,0 +1,198 @@
+// Measures the built app on a heavy profile, on this computer only (docs/development.md, "Measuring speed").
+// `pnpm build`, then `node scripts/perf.mjs [--tabs=100] [--archive=1000] [--history=20000] [--favicon=700] [--launches=3]`.
+// It fills a throwaway profile, starts the app with YARC_PERF (src/main/core/perf.ts) and prints what startup and a few everyday actions cost.
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ElectronBlocker } from '@ghostery/adblocker-electron'
+import { _electron } from '@playwright/test'
+
+const ROOT = join(import.meta.dirname, '..')
+const option = (name, fallback) => Number(process.argv.find((argument) => argument.startsWith(`--${name}=`))?.split('=')[1] ?? fallback)
+const sizes = { tabs: option('tabs', 100), archive: option('archive', 1000), history: option('history', 20_000) }
+const launches = option('launches', 3)
+const TABS_TO_LOAD = 20
+// Only this script's server answers, so nothing from the internet changes the numbers.
+const OFFLINE = '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'
+const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds))
+// Past the slow emit's one second, so what an action caused is counted with it.
+const settle = () => sleep(1500)
+
+// Every tab's icon travels with the state. A profile in daily use (measured 2026-12-04) keeps one for about half its tabs, 2.5 KB each as
+// saved; `--favicon` is the padding that brings this icon to that size.
+const icon = Buffer.concat([readFileSync(join(ROOT, 'build/icon-small.svg')), Buffer.from(`<!--${'x'.repeat(option('favicon', 700))}-->`)])
+const server = createServer((request, response) => {
+  if (request.url === '/icon.svg') return response.setHeader('content-type', 'image/svg+xml').end(icon)
+  const name = encodeURIComponent(request.url ?? '')
+  response.setHeader('content-type', 'text/html')
+  response.end(`<!doctype html><title>Page ${name}</title><link rel="icon" href="/icon.svg"><h1>${name}</h1>${'<p>Some text on the page.</p>'.repeat(200)}`)
+})
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+const base = `http://127.0.0.1:${server.address().port}`
+
+const userData = mkdtempSync(join(tmpdir(), 'yarc-perf-'))
+// Fresh, so the app doesn't download the real filter lists.
+mkdirSync(join(userData, 'adblock'))
+writeFileSync(join(userData, 'adblock', 'lists.bin'), ElectronBlocker.parse('||doubleclick.net^').serialize())
+
+async function launch() {
+  const app = await _electron.launch({
+    args: ['out/main/index.js', OFFLINE],
+    cwd: ROOT,
+    env: { ...process.env, YARC_USER_DATA: userData, YARC_TEST: '1', YARC_PERF: join(userData, 'perf.json') }
+  })
+  await app.firstWindow()
+  while (!(await app.evaluate(() => !!globalThis.arcBrowser))) await sleep(50)
+  return app
+}
+
+// Playwright's evaluate can interrupt main in the middle of synchronous code; from the event loop it runs between tasks, like an IPC message.
+const inMain = (app, work, given) =>
+  app.evaluate(
+    async (electron, [source, argument]) => {
+      await new Promise((resolve) => setImmediate(resolve))
+      return (0, eval)(`(${source})`)(argument, electron)
+    },
+    [work.toString(), given]
+  )
+
+async function fillProfile() {
+  const app = await launch()
+  const filled = inMain(
+    app,
+    ({ base, favicon, tabs, archive, history }) => {
+      const browser = globalThis.arcBrowser
+      const space = browser.space
+      const day = 864e5
+      const topics = ['sailing', 'browsers', 'gardening', 'typography', 'cycling', 'astronomy', 'baking', 'chess']
+      const iconOf = (number) => (number % 2 ? undefined : favicon)
+      const added = Array.from({ length: tabs }, (_unused, number) => Object.assign(browser.tabs.newTab(`${base}/tab-${number}`, { activate: false }), { title: `Tab ${number}`, favicon: iconOf(number) }))
+      for (let number = 0; number < archive; number++) browser.tabs.archive({ url: `${base}/archived-${number}`, title: `Archived page ${number}`, favicon: iconOf(number) }, space.id)
+      browser.profiles.get(space.profileId).history.import(
+        Array.from({ length: history }, (_unused, number) => ({
+          url: `https://site-${number % 500}.test/article/${number}`,
+          title: `Article ${number} about ${topics[number % topics.length]}`,
+          time: Date.now() - (number % 300) * day - number
+        }))
+      )
+      browser.activate(added[0].id)
+      browser.store.flush()
+    },
+    { base, favicon: `data:image/svg+xml;base64,${icon.toString('base64')}`, ...sizes }
+  )
+  await filled.finally(() => app.close())
+}
+
+const report = (app) => inMain(app, () => globalThis.arcPerf.report())
+
+async function started() {
+  const app = await launch()
+  let marks = {}
+  while (!marks['first page loaded'] || !marks['sidebar loaded']) {
+    await sleep(50)
+    marks = (await report(app)).marks
+  }
+  return { app, marks }
+}
+
+// The sidebar and the overlay are the same site, so Chromium may give them one process.
+const processCosts = (app) =>
+  inMain(app, (_given, { app: electronApp }) => {
+    const { ui, overlay } = globalThis.arcBrowser.window
+    const sidebar = ui.getOSProcessId()
+    const names = new Map([
+      [overlay.webContents.getOSProcessId(), 'overlay'],
+      [sidebar, sidebar === overlay.webContents.getOSProcessId() ? 'sidebar and overlay' : 'sidebar']
+    ])
+    const costs = {}
+    for (const metric of electronApp.getAppMetrics()) {
+      const name = names.get(metric.pid) ?? { Browser: 'main', Tab: 'other renderers', GPU: 'gpu' }[metric.type] ?? 'helpers'
+      const cost = (costs[name] ??= { cpuSeconds: 0, megabytes: 0 })
+      cost.cpuSeconds += metric.cpu.cumulativeCPUUsage ?? 0
+      cost.megabytes += metric.memory.workingSetSize / 1024
+    }
+    return costs
+  })
+
+async function measured(app, work) {
+  await inMain(app, () => globalThis.arcPerf.resetTallies())
+  const before = await processCosts(app)
+  await work()
+  await settle()
+  const after = await processCosts(app)
+  const cpu = Object.entries(after).map(([name, cost]) => `${name} ${Math.round((cost.cpuSeconds - (before[name]?.cpuSeconds ?? 0)) * 1000)}`)
+  return { tallies: (await report(app)).tallies, cpu: cpu.join(', ') }
+}
+
+async function loadTabs(app) {
+  const ids = await inMain(app, (count) => globalThis.arcBrowser.space.today.slice(0, count).map((tab) => tab.id), TABS_TO_LOAD)
+  for (const id of ids) {
+    await inMain(app, (tabId) => globalThis.arcBrowser.activate(tabId), id)
+    while (await inMain(app, (tabId) => globalThis.arcBrowser.live.get(tabId)?.wc.isLoading() ?? true, id)) await sleep(20)
+  }
+  return ids
+}
+
+async function switchTabs(app, ids) {
+  for (let turn = 0; turn < 50; turn++) {
+    await inMain(app, (tabId) => globalThis.arcBrowser.activate(tabId), ids[turn % ids.length])
+    await sleep(40)
+  }
+}
+
+async function typeSearch(app) {
+  await inMain(app, () => globalThis.arcBrowser.dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } }))
+  let bar
+  while (!(bar = app.windows().find((page) => page.url().includes('overlay.html')))) await sleep(50)
+  const typed = 'article about'
+  for (let length = 1; length <= typed.length; length++) await bar.evaluate((query) => window.arc.search(query), typed.slice(0, length))
+  await inMain(app, () => globalThis.arcBrowser.dispatch({ type: 'overlay', mode: { kind: 'none' } }))
+}
+
+async function resizeWindow(app) {
+  for (let turn = 0; turn < 20; turn++) {
+    await inMain(app, (wide) => globalThis.arcBrowser.window.win.setSize(wide ? 1300 : 1100, 800), turn % 2 === 0)
+    await sleep(40)
+  }
+}
+
+const rounded = (value) => Math.round(value * 10) / 10
+const median = (values) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]
+const tallyTable = (tallies) => Object.fromEntries(Object.entries(tallies).map(([name, { count, total, max }]) => [name, { count, total: rounded(total), average: rounded(total / count), max: rounded(max) }]))
+
+let app
+try {
+  await fillProfile()
+  const startups = []
+  for (let launched = 0; launched < launches; launched++) {
+    await app?.close()
+    const start = await started()
+    app = start.app
+    startups.push(start.marks)
+  }
+  console.log(`\nProfile: ${sizes.tabs} tabs, ${sizes.archive} archived tabs, ${sizes.history} history entries. Startup is the median of ${launches} launches.`)
+  console.log('\nStartup (ms since the process started)')
+  const medians = Object.keys(startups[0]).map((mark) => [mark, median(startups.map((marks) => marks[mark]))])
+  console.table(Object.fromEntries(medians.toSorted(([, earlier], [, later]) => earlier - later)))
+
+  let loaded = []
+  const scenarios = {
+    [`Loading ${TABS_TO_LOAD} tabs`]: async () => (loaded = await loadTabs(app)),
+    'Switching tabs 50 times': () => switchTabs(app, loaded),
+    'Searching for each of 13 letters typed (main only, without drawing the results)': () => typeSearch(app),
+    'Resizing the window 20 times': () => resizeWindow(app),
+    'Saving the state once': () => inMain(app, () => globalThis.arcBrowser.store.flush())
+  }
+  for (const [name, work] of Object.entries(scenarios)) {
+    const { tallies, cpu } = await measured(app, work)
+    console.log(`\n${name}\nCPU ms: ${cpu}`)
+    console.table(tallyTable(tallies))
+  }
+  const memory = Object.entries(await processCosts(app)).map(([name, cost]) => `${name} ${Math.round(cost.megabytes)}`)
+  console.log(`\nMemory with ${TABS_TO_LOAD} tabs loaded (MB): ${memory.join(', ')}`)
+} finally {
+  await app?.close()
+  server.close()
+  rmSync(userData, { recursive: true, force: true })
+}

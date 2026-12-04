@@ -4,6 +4,7 @@ import type { Action } from '../shared/actions'
 import type { CanvasImage, CanvasScene, LiveCard } from '../shared/canvas'
 import { IPC, type FloatOp, type LittleAnchor, type LittleOp } from '../shared/ipc'
 import type { Browser } from './browser'
+import { timed } from './core/perf'
 import { handleUi, onUi } from './core/ui-origin'
 import type { CanvasPage, Canvases } from './features/canvas'
 import { isLiveCard } from './features/capture-live'
@@ -36,7 +37,7 @@ export function registerIpc(browsers: Iterable<Browser>): void {
   handleUi(IPC.action, (event, action: Action) => browserOf(event).dispatch(action))
   handleUi(IPC.getState, (event) => browserOf(event).snapshot())
   handleUi(IPC.getOverlay, (event) => browserOf(event).window.overlayMode)
-  handleUi(IPC.search, (event, query: string) => search(browserOf(event), String(query)))
+  handleUi(IPC.search, (event, query: string) => timed('search', () => search(browserOf(event), String(query))))
   handleUi(IPC.suggest, (event, query: string) => suggest(browserOf(event), String(query)))
   handleUi(IPC.history, (event, query: string, offset: number, device?: string) => {
     const browser = browserOf(event)

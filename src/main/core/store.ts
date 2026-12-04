@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path'
 import { AGENT_DEFAULT_PORT } from '../../shared/agent'
 import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors'
 import { writeFileAtomic } from './atomic-file'
+import { perf, timed } from './perf'
 import { upgradeSplit } from '../../shared/split'
 import type { PersistedState, Profile, Settings, Space } from '../../shared/types'
 
@@ -135,8 +136,13 @@ export class Store {
     this.timer = undefined
     if (!this.file) return
     this.beforeWrite?.()
-    mkdirSync(dirname(this.file), { recursive: true })
-    writeFileAtomic(this.file, JSON.stringify(this.state))
+    const file = this.file
+    mkdirSync(dirname(file), { recursive: true })
+    timed('save state', () => {
+      const json = JSON.stringify(this.state)
+      perf?.add('state.json bytes', Buffer.byteLength(json))
+      writeFileAtomic(file, json)
+    })
   }
 
   replace(next: PersistedState): void {

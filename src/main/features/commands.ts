@@ -46,6 +46,7 @@ const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
   copyUrlMarkdown: { type: 'copyUrl', markdown: true },
   littleArc: { type: 'littleArc' },
   reopenClosed: { type: 'reopenClosed' },
+  undoSidebar: { type: 'undo' },
   clearToday: { type: 'clearToday' },
   showStart: { type: 'showStart' },
   nextSpace: { type: 'switchSpaceRelative', delta: 1 },
@@ -91,16 +92,19 @@ async function exportBookmarks(browser: Browser): Promise<void> {
 
 async function floatingPlayerDemo(browser: Browser): Promise<void> {
   if (!browser.state.settings.floatVideos) return browser.toast('Turn on floating videos in Settings first')
+  const window = browser.cur
   const from = browser.space.activeItemId
   const demo = browser.tabs.newTab(FLOATING_DEMO_URL)
   demo.title = 'Floating Player Demo'
   const tab = browser.live.get(demo.id)
   for (let attempt = 0; attempt < 50 && tab && !tab.playing && !tab.destroyed; attempt++) await sleep(100)
-  if (!tab?.playing || browser.space.activeItemId !== demo.id) return
+  if (!tab?.playing) return
   await sleep(1200)
-  if (browser.space.activeItemId !== demo.id) return
-  if (from && findItem(browser.state, from)) browser.activate(from)
-  else browser.toast('Switch to another tab to see the video float')
+  browser.resumeIn(window, () => {
+    if (browser.space.activeItemId !== demo.id) return
+    if (from && findItem(browser.state, from)) browser.activate(from)
+    else browser.toast('Switch to another tab to see the video float')
+  })
 }
 
 /** Chromium drops a view's key-ups after a key-down the browser handled, until its next key-down: send one so releasing Ctrl gets through. */
@@ -178,10 +182,10 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       return void browser.openIncognito()
     case 'closeTab':
       if (browser.cur.peek) return browser.closePeek()
-      if (space.activeItemId) browser.tabs.close(space.activeItemId)
+      if (space.activeItemId) void browser.dispatch({ type: 'close', id: space.activeItemId })
       return
     case 'togglePin':
-      if (space.activeItemId) browser.tabs.togglePin(space.activeItemId)
+      if (space.activeItemId) void browser.dispatch({ type: 'togglePin', id: space.activeItemId })
       return
     case 'nextTab':
     case 'prevTab': {
@@ -243,7 +247,20 @@ function tabFor(browser: Browser, action: Action): LiveTab | undefined {
   return id ? browser.live.get(id) : browser.activeTab()
 }
 
+const UNDOABLE = new Set<Action['type']>(['close', 'clearToday', 'move', 'moveToSpace', 'togglePin', 'addFavorite', 'newFolder', 'renameFolder', 'deleteFolder'])
+/** These take much away at once, with no question first: they say so, with a way back. */
+const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = { clearToday: 'Today cleared', deleteFolder: 'Folder deleted' }
+
 export async function dispatch(browser: Browser, action: Action): Promise<void> {
+  if (!UNDOABLE.has(action.type)) return perform(browser, action)
+  const before = browser.sidebarUndo.beforeChange()
+  await perform(browser, action)
+  const step = browser.sidebarUndo.remember(before)
+  const said = SAYS_IT_CAN_BE_UNDONE[action.type]
+  if (step !== undefined && said) browser.toast(said, { press: { kind: 'undo', step } })
+}
+
+async function perform(browser: Browser, action: Action): Promise<void> {
   const tab = tabFor(browser, action)
   const space = browser.space
   switch (action.type) {
@@ -256,6 +273,8 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
       return browser.tabs.open(action.url, action.where, action.splitAt)
     case 'reopenClosed':
       return browser.tabs.reopenClosed()
+    case 'undo':
+      return browser.sidebarUndo.undoLast()
     case 'togglePin':
       return browser.tabs.togglePin(action.id)
     case 'addFavorite':
@@ -300,6 +319,7 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
     case 'find': {
       if (!tab) return
       if (action.type === 'devtools' && browser.docksDevtools(tab)) return browser.devtools.toggle(tab)
+      if (action.type === 'reload' && tab.crashed) return browser.reviveCrashed(tab)
       const toast = runPageAction(tab.wc, action)
       if (toast) browser.toast(toast)
       return action.type === 'zoom' ? browser.emitSoon() : undefined
@@ -456,9 +476,11 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
       return browser.changed()
     case 'import': {
       if (!action.keepOverlay) browser.setOverlay({ kind: 'none' }, false)
+      const window = browser.cur
       const summary = await runImport(browser, action.source, action.path)
       browser.historySync?.profilesChanged()
-      return summary ? browser.toast(summary) : undefined
+      if (summary) browser.resumeIn(window, () => browser.toast(summary))
+      return
     }
     case 'exportBookmarks':
       browser.setOverlay({ kind: 'none' }, false)
@@ -468,8 +490,9 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
       return exportEverything(browser)
     case 'importChoices': {
       if (browser.window.overlayMode.kind === 'onboarding') return importForWelcome(browser, action.ids)
+      const window = browser.cur
       const summary = await importChoices(browser, browser.imports.chosen(action.ids))
-      if (summary) browser.toast(summary)
+      if (summary) browser.resumeIn(window, () => browser.toast(summary))
       browser.historySync?.profilesChanged()
       return
     }

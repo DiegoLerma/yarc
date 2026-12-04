@@ -7,7 +7,8 @@ import { DownloadBurst, isDangerous, markFromInternet } from './downloads'
 import { newId } from './store'
 
 export interface DownloadHost {
-  toast(text: string): void
+  /** `downloadId`: the toast is this download's, the one its next toast replaces and a press opens. */
+  toast(text: string, downloadId?: ID): void
   startedByPage(page: WebContents): boolean
   changed(): void
   progressed(): void
@@ -43,7 +44,7 @@ export class DownloadList {
       item.setSavePath(uniquePath(app.getPath('downloads'), item.getFilename()))
       info.path = item.getSavePath()
       this.items.unshift(info)
-      this.host.toast(`Downloading ${info.filename}`)
+      this.host.toast(`Downloading ${info.filename}`, info.id)
       item.on('updated', (_ev, state) => {
         info.received = item.getReceivedBytes()
         info.total = item.getTotalBytes()
@@ -55,7 +56,7 @@ export class DownloadList {
         info.received = item.getReceivedBytes()
         if (state === 'completed') {
           markFromInternet(info.path, info.url)
-          this.host.toast(`Downloaded ${info.filename}`)
+          this.host.toast(`Downloaded ${info.filename}`, info.id)
           this.host.finished?.(info.path, unasked)
           void app.getFileIcon(info.path).then((icon) => this.icons.set(info.id, icon), () => undefined)
         }

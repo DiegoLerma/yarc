@@ -16,6 +16,8 @@ export type Action =
   | { type: 'close'; id: ID }
   | { type: 'open'; url: string; where?: 'tab' | 'current' | 'split' | 'background' | 'little'; splitAt?: SplitAt }
   | { type: 'reopenClosed' }
+  /** Takes back the last change to the sidebar: a tab closed, moved or pinned, a folder deleted, Today cleared. */
+  | { type: 'undo' }
   | { type: 'togglePin'; id: ID }
   | { type: 'addFavorite'; id: ID }
   | { type: 'resetToSaved'; id: ID }

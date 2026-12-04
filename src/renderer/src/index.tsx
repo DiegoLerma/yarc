@@ -10,13 +10,30 @@ import { activeSpace, arc, cx, dispatch, displayHost, isMac, useAppState, useSpa
 import { Icon } from './icons'
 import { Sea } from './sea/Sea'
 import { Sidebar } from './Sidebar'
+import { PageProblems } from './PageProblems'
 import { StartSurface } from './StartSurface'
 import './styles.css'
 
 if (isMac) document.body.classList.add('vibrant')
 
+/** In the sidebar, outside a text field: there the key undoes typing. */
+function useUndoKey(): void {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))
+      const undoKey = event.code === 'KeyZ' && (isMac ? event.metaKey : event.ctrlKey) && !event.shiftKey && !event.altKey
+      if (!undoKey || typing) return
+      event.preventDefault()
+      dispatch({ type: 'undo' })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+}
+
 function App() {
   const state = useAppState()
+  useUndoKey()
   const space = state ? activeSpace(state) : undefined
   useSpaceTheme(space, space && appearanceOf(space))
   if (!state || !space) return null
@@ -192,7 +209,12 @@ function ContentDecor({ state }: { state: AppState }) {
   const stills = useStills()
 
   if (views.length === 0) return <StartSurface state={state} rect={content} />
-  const blanks = <PageBlanks state={state} />
+  const blanks = (
+    <>
+      <PageBlanks state={state} />
+      <PageProblems state={state} />
+    </>
+  )
   const elsewhere = views
     .filter((v) => v.elsewhere)
     .map((v) => (

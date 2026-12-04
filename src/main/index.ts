@@ -7,6 +7,7 @@ import { askForClientCertificates } from './core/client-certificates'
 import { Extensions } from './net/extensions'
 import { urlArg } from './core/launch-args'
 import { startLog } from './core/log'
+import { perf, savePerfReport } from './core/perf'
 import { installAppMenu, installDockMenu } from './features/menus'
 import { profileDir } from './core/profile-dir'
 import { Profiles } from './core/profiles'
@@ -125,16 +126,21 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.whenReady().then(async () => {
+    perf?.mark('app ready')
+    perf?.watchStalls()
     Profiles.purgeDeleted()
     serveUi()
     Extensions.prepareUiSession()
     const b = new Browser()
+    perf?.mark('state read')
     await b.restoreSessions()
+    perf?.mark('cookies restored')
     browser = b
-    if (process.env.YARC_TEST) Object.assign(globalThis, { arcBrowser: browser })
+    if (process.env.YARC_TEST) Object.assign(globalThis, { arcBrowser: browser, arcPerf: perf })
     installAppMenu(browser)
     installDockMenu(browser)
     browser.start()
+    perf?.mark('windows opened')
     installJumpList()
     if (pendingUrls.length) for (const url of pendingUrls.splice(0)) browser.openExternalUrl(url)
     else if (pendingTask) runTask(browser, pendingTask)
@@ -146,7 +152,10 @@ if (!app.requestSingleInstanceLock()) {
     })
   })
 
-  app.on('before-quit', () => browser?.shutdown())
+  app.on('before-quit', () => {
+    browser?.shutdown()
+    savePerfReport()
+  })
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
   })

@@ -7,10 +7,13 @@ import type { ID } from '../../shared/types'
 import type { Browser } from '../browser'
 import { NetRules } from './declarative-net-request'
 import { ExtensionGrants, type Grant } from './extension-grants'
+import { logInfo } from '../core/log'
+import { perf } from '../core/perf'
 import { listenBeforeSendHeaders, type ProfileRuntime } from '../core/profiles'
 import type { LiveTab } from '../core/tab'
 
 const UPDATE_EVERY = 5 * 3600_000
+const BACKGROUNDS_SETTLED_AFTER = 10_000
 
 /** electron-chrome-extensions 4.10 keeps runtime grants in a private map; reaching it is the only way to restore them. */
 type LibraryInternals = { api?: { permissions?: { permissionMap?: Map<string, Grant> } } }
@@ -130,9 +133,23 @@ export class Extensions {
       console.error('[extensions] web store setup failed', err)
     }
     refresh()
+    if (perf) setTimeout(() => void this.reportBackgrounds(rt.session), BACKGROUNDS_SETTLED_AFTER)
     const update = () => updateExtensions(rt.session).catch((err: unknown) => console.warn('[extensions] update failed', err))
     setTimeout(update, 60_000)
     setInterval(update, UPDATE_EVERY)
+  }
+
+  /** The web store library asks for each background the moment it loaded the extension, before Chromium has registered it, and logs "Failed to start worker" for every one. Asked once things settled, the answer is real. Only while measuring (YARC_PERF): the log would name the extensions. */
+  private async reportBackgrounds(ses: Session): Promise<void> {
+    for (const extension of ses.extensions.getAllExtensions()) {
+      if (!extension.manifest.background?.service_worker) continue
+      try {
+        await ses.serviceWorkers.startWorkerForScope(`chrome-extension://${extension.id}/`)
+        logInfo(`[extensions] the background of ${extension.name} runs`)
+      } catch (err) {
+        console.error(`[extensions] the background of ${extension.name} (${extension.id}) does not run:`, (err as Error).message)
+      }
+    }
   }
 
   async remove(profileId: ID, extensionId: string): Promise<void> {

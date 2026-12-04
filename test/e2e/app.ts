@@ -53,6 +53,7 @@ async function startServer(): Promise<void> {
   server = createServer((req, res) => {
     hits.push(req.url ?? '')
     if (req.url === '/never-loads') return
+    if (req.url === '/down-once' && hits.filter((hit) => hit === '/down-once').length === 1) return void req.socket.destroy()
     const redirectElsewhere = () => res.writeHead(302, { Location: `${otherSite()}/agent-redirected` }).end()
     if (req.url === '/agent-slow-page') return void setTimeout(() => res.end('<!doctype html><title>slow</title><p>agent-slow-page'), 3000)
     if (req.url === '/redirect-elsewhere') return redirectElsewhere()

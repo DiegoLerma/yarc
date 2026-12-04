@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { TOAST_MS } from '../../src/shared/ipc'
-import { app, base, dispatch, openTab, overlayKind, state, toasts, useApp } from './app'
+import { app, base, dispatch, downloadsGoToNewFolder, openTab, overlayKind, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -161,4 +161,21 @@ test('a toast during full screen leaves the full-screen warning showing', async 
   const notice = await app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.getBounds())
   const view = (await toastView()).bounds
   expect(view.y).toBeGreaterThanOrEqual(notice.y + notice.height)
+})
+
+test('a download has one toast, which says Downloaded once the file is there, and pressing it opens the file', async () => {
+  await downloadsGoToNewFolder()
+  // A test can't open a file in another app, so note what YARC would open.
+  await app.evaluate(({ shell }) => {
+    ;(globalThis as any).openedOutside = []
+    shell.openPath = async (path: string) => ((globalThis as any).openedOutside.push(path), '')
+  })
+  await openTab('/download-from-here')
+
+  await app.evaluate((_electron, url) => (globalThis as any).arcBrowser.activeTab().wc.downloadURL(url), `${base}/report.txt`)
+
+  const page = await toasts()
+  await expect(cards(page)).toHaveText(['Downloaded report.txt'])
+  await page.getByRole('button', { name: 'Downloaded report.txt' }).click()
+  await expect.poll(() => app.evaluate(() => (globalThis as any).openedOutside.map((path: string) => path.split(/[\\/]/).pop()))).toEqual(['report.txt'])
 })

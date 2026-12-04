@@ -1,0 +1,68 @@
+import { expect, test } from '@playwright/test'
+import { app, base, dispatch, mod, openTab, pressInActiveTab, space, toasts, useApp } from './app'
+
+useApp()
+
+const todayUrls = async () => (await space()).today.map((tab) => tab.url.replace(base, ''))
+const archivedUrls = () => app.evaluate(() => (globalThis as any).arcBrowser.store.state.archive.map((tab: { url: string }) => tab.url))
+// Playwright's synthetic keys skip Electron's before-input-event, so send real input events.
+const pressUndoInSidebar = () =>
+  app.evaluate((_electron, held) => {
+    const sidebar = (globalThis as any).arcBrowser.window.ui
+    sidebar.focus()
+    sidebar.sendInputEvent({ type: 'keyDown', keyCode: 'Z', modifiers: [held] })
+    sidebar.sendInputEvent({ type: 'keyUp', keyCode: 'Z', modifiers: [held] })
+  }, mod)
+
+test('a closed tab can be brought back with Undo: it returns to its place, selected, and leaves the archive', async () => {
+  await openTab('/one')
+  const two = await openTab('/two')
+  await openTab('/three')
+  await dispatch({ type: 'activate', id: two })
+  await dispatch({ type: 'close', id: two })
+  expect(await todayUrls()).toEqual(['/three', '/one'])
+
+  await dispatch({ type: 'command', id: 'undoSidebar' })
+
+  expect(await todayUrls()).toEqual(['/three', '/two', '/one'])
+  expect((await space()).activeItemId).toBe(two)
+  expect(await archivedUrls()).toEqual([])
+})
+
+test('clearing Today says so, and its Undo brings every tab back', async () => {
+  await openTab('/one')
+  await openTab('/two')
+  await dispatch({ type: 'clearToday' })
+  expect(await todayUrls()).toEqual([])
+
+  const cleared = (await toasts()).locator('.toast', { hasText: 'Today cleared' })
+  await cleared.getByRole('button', { name: 'Undo' }).click()
+
+  await expect.poll(todayUrls).toEqual(['/two', '/one'])
+})
+
+test('Ctrl/Cmd+Z in the sidebar takes back the last change there, one change at a time', async () => {
+  const one = await openTab('/one')
+  await openTab('/two')
+  await openTab('/three')
+  await dispatch({ type: 'move', id: one, to: { section: 'today', index: 0 } })
+  await dispatch({ type: 'togglePin', id: one })
+  expect(await todayUrls()).toEqual(['/three', '/two'])
+
+  await pressUndoInSidebar()
+  await expect.poll(todayUrls, 'the tab is unpinned again').toEqual(['/one', '/three', '/two'])
+
+  await pressUndoInSidebar()
+  await expect.poll(todayUrls, 'and back at the bottom').toEqual(['/three', '/two', '/one'])
+})
+
+test('a tab closed with Ctrl/Cmd+W comes back with Undo', async () => {
+  await openTab('/one')
+  await openTab('/two')
+  await pressInActiveTab('W', [mod])
+  await expect.poll(todayUrls).toEqual(['/one'])
+
+  await dispatch({ type: 'command', id: 'undoSidebar' })
+
+  expect(await todayUrls()).toEqual(['/two', '/one'])
+})

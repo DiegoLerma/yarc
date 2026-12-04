@@ -73,6 +73,19 @@ Details and gaps are in [docs/electron-notes.md](electron-notes.md#6-security-up
 
 Where each of these lives, which folders are security-sensitive and what checks that: [architecture.md](architecture.md).
 
+## Measuring speed
+
+YARC measures nothing by itself. Started with `YARC_PERF=<file>`, it times its own startup and the work that runs often (sending the state to the sidebar, laying out the views, a command-bar search, saving `state.json`, and every time the main process was busy for over 50 ms), and writes the numbers to that file when it quits ([`src/main/core/perf.ts`](../src/main/core/perf.ts)). The file stays on this computer; without the variable none of it runs. With it, the log (`main.log`) also gets a line for every load still going after 30 seconds (the site's origin, and whether the page itself or something on it hasn't arrived; never for incognito) and, ten seconds after launch, one per extension saying whether its background runs.
+
+```sh
+pnpm build
+node scripts/perf.mjs          # --tabs=100 --archive=1000 --history=20000 --favicon=700 --launches=3
+```
+
+[`scripts/perf.mjs`](../scripts/perf.mjs) fills a throwaway profile, starts the built app on it and prints what startup, loading 20 tabs, switching tabs, searching as letters are typed (main's side of it), resizing and saving cost, with each process's CPU time and memory. The defaults are the size of a profile in daily use. It answers only from its own local server. Run it before and after a change that should make something faster, on the same machine with little else running: the numbers compare runs, they aren't absolute (Playwright starts the app with a debugger attached).
+
+A new thing to time is one line where the work happens: `timed('name', () => work())`, `stopwatch('name')` around a longer stretch, or `perf?.mark('name')` for a step of startup.
+
 ## Contributing
 
 Before opening a PR, run `pnpm typecheck && pnpm test && pnpm test:e2e`. `main` only accepts pull requests whose CI passes (`check`, and `e2e` on Ubuntu, Windows and macOS), and every PR needs a `## What's New` section. [arc-reference.md](arc-reference.md) collects what we know about Arc's behavior; corrections are welcome.

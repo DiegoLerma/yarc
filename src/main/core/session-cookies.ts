@@ -106,15 +106,19 @@ export class SessionCookies {
       return
     }
     const saved = decodeCookies(text, this.cipher)
+    let refused = 0
     await Promise.all(
       saved.map(async (c) => {
         try {
           await this.session.cookies.set(setDetailsFor(c))
           // Kept even if the change event comes after a quick quit.
           this.jar.apply({ ...c, session: true }, false)
-        } catch {}
+        } catch {
+          refused++
+        }
       })
     )
+    if (refused) console.warn(`[cookies] ${refused} of ${saved.length} session cookies could not be restored`)
   }
 
   /** Synchronous: it runs as the app quits. */

@@ -184,7 +184,9 @@ export class NearbySync {
           sender.setMulticastInterface(address)
           sender.setMulticastLoopback(true)
           sender.setMulticastTTL(1)
-        } catch {}
+        } catch (err) {
+          console.warn('[nearby] can’t announce on a network:', (err as Error).message)
+        }
       })
       this.senders.set(address, sender)
     }

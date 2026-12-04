@@ -233,7 +233,7 @@ export class AgentTools {
   openedByApp(openerId: ID, opener: WebContents, url: string, postBody?: PostBody): boolean {
     const client = this.approvals.actingIn(opener)
     if (!client) return false
-    void this.openHeld(openerId, url, client, postBody).catch(() => {})
+    void this.openHeld(openerId, url, client, postBody).catch((err) => console.warn('[agent] could not open the tab a page asked for:', (err as Error).message))
     return true
   }
 

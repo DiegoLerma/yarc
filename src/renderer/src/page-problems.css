@@ -1,0 +1,40 @@
+.page-problem {
+  position: absolute;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px;
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--text);
+  text-align: center;
+  -webkit-app-region: no-drag;
+}
+
+.page-problem h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--type-4xl);
+  font-weight: 600;
+}
+
+.page-problem p {
+  margin: 0 0 8px;
+  max-width: 420px;
+  font-size: var(--type-xl);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.page-problem small {
+  margin-top: 6px;
+  font-size: var(--type-xs);
+  color: var(--text-3);
+}
+
+.page-problem .btn:disabled {
+  opacity: var(--disabled-opacity);
+}

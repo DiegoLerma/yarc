@@ -73,7 +73,10 @@ export class Profiles {
       let stored: unknown
       try {
         stored = JSON.parse(readFileSync(file, 'utf8'))
-      } catch {}
+      } catch (err) {
+        // Not the error itself: one from reading JSON quotes a piece of the file, which names sites.
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.error('[profiles] could not read the saved site permissions, starting without them:', (err as NodeJS.ErrnoException).code ?? (err as Error).name)
+      }
       d = new SiteDecisions(stored, (data) => {
         try {
           mkdirSync(this.dir(id), { recursive: true, mode: 0o700 })
@@ -183,7 +186,9 @@ export class Profiles {
     try {
       const stored: unknown = JSON.parse(readFileSync(file, 'utf8'))
       if (Array.isArray(stored)) ids = stored.filter((x): x is string => typeof x === 'string')
-    } catch {}
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.error('[profiles] could not read which profiles still wait to be removed', err)
+    }
     try {
       mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
       writeFileSync(file, JSON.stringify([...new Set([...ids, id])]), { mode: 0o600 })

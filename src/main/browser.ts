@@ -24,7 +24,7 @@ import type { Action } from '../shared/actions'
 import { fileKind } from '../shared/bend-formats'
 import type { BendsPanel } from '../shared/bend-views'
 import { withPin } from '../shared/extension-pins'
-import { IPC } from '../shared/ipc'
+import { IPC, type ToastMessage, type ToastPress } from '../shared/ipc'
 import type { CommandId } from '../shared/keymap'
 import { findCanvas, findItem, profileOfItem } from '../shared/tree'
 import type {
@@ -51,8 +51,10 @@ import { DownloadList } from './core/download-list'
 import { Extensions } from './net/extensions'
 import { ImportScan } from './importers'
 import { LittleWindow } from './features/little'
+import { SidebarUndo } from './features/sidebar-undo'
 import { LiveFolders } from './features/live-folders'
 import { logInfo, logProblem, setLogContext } from './core/log'
+import { perf, stopwatch } from './core/perf'
 import { Media } from './features/media'
 import { Mirror, stillOf } from './features/mirror'
 import { DockedDevtools } from './features/docked-devtools'
@@ -139,6 +141,7 @@ export class Browser implements TabHost {
   readonly whatsNew = new WhatsNew(this)
   readonly practice = new Practice(this)
   readonly liveFolders = new LiveFolders(this)
+  readonly sidebarUndo = new SidebarUndo(this)
   readonly media = new Media(this)
   private readonly swipe = new PageSwipe((page) => this.swipeTarget(page))
   /** The space editor's unsaved colors; no `spaceId` is a new space, shown on its window's current one. */
@@ -146,7 +149,7 @@ export class Browser implements TabHost {
   private mirror = new Mirror((wc, still) => this.sendStill(wc, still))
   recordingShortcut = false
   readonly downloads = new DownloadList({
-    toast: (text) => this.toast(text),
+    toast: (text, downloadId) => (downloadId ? this.toastOfDownload(text, downloadId) : this.toast(text)),
     startedByPage: (page) => [...this.live.values()].some((tab) => tab.wc === page && !tab.userActivated),
     changed: () => this.emitSoon(),
     progressed: () => this.emitSlowly(),
@@ -394,7 +397,10 @@ export class Browser implements TabHost {
       window.main.setTop(undefined)
     })
     win.on('closed', () => this.onWindowClosed(window))
-    win.webContents.once('did-finish-load', () => this.emit())
+    win.webContents.once('did-finish-load', () => {
+      perf?.mark('sidebar loaded')
+      this.emit()
+    })
     // A page taking the keyboard doesn't blur the sidebar's focused element (a rename field), so tell it.
     for (const wc of [win.webContents, window.main.overlay.webContents]) wc.on('blur', () => !wc.isDestroyed() && wc.send(IPC.blur))
     window.main.overlay.webContents.on('blur', () => {
@@ -469,6 +475,11 @@ export class Browser implements TabHost {
     } finally {
       if (previous !== window && previous.open) this.use(previous)
     }
+  }
+
+  /** After an await another window may be the current one: carry on in the window the work began in, unless it closed meanwhile. */
+  resumeIn(window: WindowSession, run: () => void): void {
+    if (window.open) this.inWin(window, run)
   }
 
   useFocused(): void {
@@ -657,17 +668,23 @@ export class Browser implements TabHost {
     clearTimeout(this.emitTimer)
     clearTimeout(this.slowEmitTimer)
     this.emitTimer = this.slowEmitTimer = undefined
+    const emitted = stopwatch('emit')
     const live = this.liveInfo()
     for (const window of this.wins) {
       if (!window.open) continue
       const snap = this.snapshotWith(window, live)
       window.main.ui.send(IPC.state, snap)
+      perf?.addSize('sidebar snapshot', snap)
       const { content } = window.layout
       window.main.agentBar?.show((this.main ?? this).agent?.barState(), content)
       const mode = window.main.overlayMode
-      if (mode.kind !== 'none') window.main.sendToOverlay(IPC.state, this.withPanelData(window, snap, mode))
+      if (mode.kind === 'none') continue
+      const forOverlay = this.withPanelData(window, snap, mode)
+      window.main.sendToOverlay(IPC.state, forOverlay)
+      perf?.addSize('overlay snapshot', forOverlay)
     }
     this.practice.tell()
+    emitted()
   }
 
   emitSoon(): void {
@@ -690,11 +707,35 @@ export class Browser implements TabHost {
     for (const browser of Browser.all) browser.emitSoon()
   }
 
-  toast(text: string): void {
+  toast(text: string, extras: Omit<ToastMessage, 'text'> = {}): void {
+    const window = this.cur
     const win = this.window?.win
     if (!win || win.isDestroyed()) return
-    this.window.toasts ??= new ToastView(win, this.windowInput(this.cur))
-    this.window.toasts.show(text, this.cur.layout.content)
+    this.window.toasts ??= new ToastView(win, this.windowInput(window), (press) => this.resumeIn(window, () => this.toastPressed(press)))
+    this.window.toasts.show({ text, ...extras }, window.layout.content)
+  }
+
+  private toastedDownloads = new Map<ID, WindowSession>()
+
+  /** In the window its first toast showed in, so "Downloaded" takes the place of "Downloading" there even when another window is current by then. */
+  private toastOfDownload(text: string, id: ID): void {
+    const first = this.toastedDownloads.get(id)
+    const window = first?.open ? first : this.cur
+    const stillComing = this.downloads.items.find((item) => item.id === id)?.state === 'progressing'
+    if (stillComing) this.toastedDownloads.set(id, window)
+    else this.toastedDownloads.delete(id)
+    const extras: Omit<ToastMessage, 'text'> = { key: id, press: { kind: 'download', id } }
+    if (window?.open) this.inWin(window, () => this.toast(text, extras))
+    else this.toast(text, extras)
+  }
+
+  /** A finished download opens; one still coming shows where its progress is. */
+  private toastPressed(press: ToastPress): void {
+    if (press?.kind === 'undo') return this.sidebarUndo.undoStep(Number(press.step))
+    if (press?.kind !== 'download') return
+    const download = this.downloads.items.find((item) => item.id === press.id)
+    if (download?.state === 'completed') void this.downloads.open(download.id, false, this.window.win)
+    else this.setOverlay({ kind: 'library', tab: 'downloads' })
   }
 
   private showNotice(text: string, closeAfterMs: number): void {
@@ -733,7 +774,7 @@ export class Browser implements TabHost {
 
   liveFor(item: TabItem): LiveTab {
     const existing = this.live.get(item.id)
-    if (existing && !existing.destroyed && !existing.crashed) return existing
+    if (existing && !existing.destroyed) return existing
     existing?.destroy()
     const profileId = profileOfItem(this.state, item.id) ?? this.space.profileId
     const runtime = this.profiles.get(profileId)
@@ -843,6 +884,7 @@ export class Browser implements TabHost {
     if (!mainWindow || mainWindow.win.isDestroyed()) return
     const settings = this.state.settings
     const fullscreen = this.cur.fullscreenTab
+    const laidOut = stopwatch('layout')
     const content = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen)
     this.syncTrafficLights()
     mainWindow.setAppearance(appearanceOf(this.space))
@@ -885,11 +927,11 @@ export class Browser implements TabHost {
             const { x, y, width, height } = area
             const bar = { x, y, width, height: PANE_BAR }
             const rect = { x, y: y + PANE_BAR, width, height: Math.max(0, height - PANE_BAR) }
-            slots.push({ view: tab.view, rect })
+            if (!tab.problem) slots.push({ view: tab.view, rect })
             views.push({ id: pane.id, rect, bar })
             tab.sampleBarColor()
           } else {
-            slots.push({ view: tab.view, rect: area })
+            if (!tab.problem) slots.push({ view: tab.view, rect: area })
             views.push({ id: pane.id, rect: area })
             pageArea = area
           }
@@ -902,6 +944,7 @@ export class Browser implements TabHost {
       }
     }
     this.cur.layout = { content: pageArea ?? content, views, splitId, devtools }
+    this.tabs.hidden.shown(views.map((view) => view.id))
     mainWindow.toasts?.place(pageArea ?? content)
     if (this.cur.peek) mainWindow.setTop(this.cur.peek.tab.view, peekRects(content).card)
     const mode = mainWindow.overlayMode.kind === 'peek' ? this.peekMode() : this.placed(mainWindow.overlayMode)
@@ -910,6 +953,7 @@ export class Browser implements TabHost {
     this.syncMirrors()
     this.media.sync(this.tabsInSight())
     this.emitSoon()
+    laidOut()
     for (const other of this.wins) if (other !== this.cur && this.waitsForPage(other)) this.inWin(other, () => this.layout())
   }
 
@@ -1173,6 +1217,18 @@ export class Browser implements TabHost {
       else if (kind === 'sidebar') this.setOverlay({ kind: 'sidebar' }, false)
       else this.emitSoon()
     }
+  }
+
+  onTabProblem(tab: LiveTab): void {
+    // Its view is off screen while the problem lasts, so the window is found by the pane it keeps for the tab.
+    const holding = this.wins.filter((window) => window.open && window.layout.views.some((pane) => pane.id === tab.itemId && !pane.elsewhere))
+    for (const window of holding.length ? holding : [this.winOf(tab)]) this.inWin(window, () => this.relayout())
+  }
+
+  /** A page whose process died starts over in a new one. */
+  reviveCrashed(tab: LiveTab): void {
+    this.dropLive(tab.itemId)
+    this.relayout()
   }
 
   onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean }): void {

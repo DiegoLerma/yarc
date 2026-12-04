@@ -1,5 +1,6 @@
 import type { Shortcuts } from './keymap'
 import type { LinkRoute } from './link-routes'
+import type { PageProblem } from './page-problems'
 import type { SitePermissionRow } from './permissions'
 import type { Side } from './split'
 import type { ImportSummary, OnboardingScreen } from './onboarding'
@@ -255,6 +256,8 @@ export interface LiveInfo {
   bendsAttention: boolean
   /** An AI app read or acted on this tab in the last 30 seconds. */
   agent?: boolean
+  /** The page isn't showing: the window says why, where the page would be. */
+  problem?: PageProblem
 }
 
 export interface DownloadItemInfo {

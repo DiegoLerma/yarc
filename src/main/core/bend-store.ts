@@ -158,7 +158,9 @@ export class BendStore {
       })
       watcher.on('error', () => this.unwatch(id))
       this.watchers.set(id, watcher)
-    } catch {}
+    } catch (err) {
+      console.warn('[bends] can’t watch a Bend’s files for changes:', (err as Error).message)
+    }
   }
 
   unwatch(id: string): void {

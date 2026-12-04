@@ -1009,7 +1009,10 @@ notifications, webNavigation…); the APIs work regardless. `chrome.identity` do
 Gaps seen in the extensions' logs, none of which stopped them: `contextMenus.update` and
 `extension.isAllowedFileSchemeAccess` aren't implemented by the library, `downloads.search` fails, and
 `windows.getCurrent()` returns `null` from a service worker until the library knows a tab. At launch the
-web store library logs *"Failed to start worker for extension …"*: `loadExtension` already started it.
+web store library logs *"Failed to start worker for extension …"* for every extension with a service worker,
+working or not: it asks for the worker the moment it loaded the extension, before Chromium has registered it
+(seen with a one-line test extension, 2026-12-04). Started with `YARC_PERF`, YARC asks again ten seconds later and logs the real answer:
+*"[extensions] the background of … runs"*, or that it does not, with Electron's reason (`net/extensions.ts`).
 
 **Native messaging** (patched in `patches/electron-chrome-extensions.patch`):
 - 1Password's Windows manifest gives `"path": "1Password-BrowserSupport.exe"`, relative to the manifest,
