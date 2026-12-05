@@ -16,7 +16,7 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'archive', label: 'Archive', icon: 'archive' },
   { id: 'history', label: 'History', icon: 'clock' },
   { id: 'downloads', label: 'Downloads', icon: 'download' },
-  { id: 'spaces', label: 'Spaces', icon: 'sidebar' },
+  { id: 'spaces', label: 'Spaces', icon: 'spaces' },
   { id: 'bends', label: 'Bends', icon: 'bend' }
 ]
 

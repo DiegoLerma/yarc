@@ -137,7 +137,7 @@
 .command .result .ico {
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .command .result.sel {
@@ -163,7 +163,7 @@
 .command .result .go {
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   display: grid;
   place-items: center;
   color: var(--text-3);
@@ -179,7 +179,7 @@
   font-size: var(--type-xs);
   color: var(--text-3);
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--field);
 }
 

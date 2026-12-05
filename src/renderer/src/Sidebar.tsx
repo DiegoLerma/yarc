@@ -200,7 +200,7 @@ function SignInPill({ sync }: { sync: HistorySyncStatus }) {
   return (
     <div className="update-pill">
       <button className="update-pill-main" title="Show Sync settings" onClick={() => dispatch({ type: 'command', id: 'historySync' })}>
-        <Icon name="reload" size={13} />
+        <Icon name="cloud" size={13} />
         <span>Signing in to {locationName(sync.location)}…</span>
       </button>
       <button className="icon-btn update-pill-close sign-in-pill-cancel" title="Cancel signing in" onClick={() => dispatch({ type: 'syncCancel' })}>

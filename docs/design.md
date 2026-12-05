@@ -52,7 +52,7 @@ Three surfaces keep their own colours:
 
 `--font` is `-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, sans-serif`, at a 13px base.
 
-One font is shipped: Space Grotesk 700, Latin only (`src/renderer/src/fonts/`, SIL Open Font License, credited in `NOTICE`). `--font-display` uses it for the welcome's titles and the "Y·RC" wordmark, whose A is the Captain logo. It is bundled and served from `yarc://ui/`, never fetched.
+One font is shipped: Space Grotesk 700, Latin only (`src/renderer/src/fonts/`, SIL Open Font License, credited in `NOTICE`). `--font-display` uses it for the welcome's titles and the "Y·RC" wordmark, whose A is the Captain logo, and for the two moments that stop you: the question card and a page that didn't load. Everywhere else headings are the system font. It is bundled and served from `yarc://ui/`, never fetched.
 
 | Token | Size / weight | Used for |
 |---|---|---|
@@ -60,7 +60,7 @@ One font is shipped: Space Grotesk 700, Latin only (`src/renderer/src/fonts/`, S
 | `--type-6xl` | 84 / 700, `--font-display` | "All aboard." |
 | `--type-5xl` | 60 / 700, `--font-display` | "Changing ships?" |
 | `--type-wordmark` | 44 / 700, `--font-display` | The "Y·RC" wordmark |
-| `--type-4xl` | 26 / 700 | About title |
+| `--type-4xl` | 26 / 700 | About title, a page that didn't load (`--font-display`) |
 | `--type-3xl` | 20 | Command bar input, Settings section title |
 | `--type-2xl` | 16 / 600 | Sheet header |
 | `--type-xl` | 15 / 500 | Command bar result, permission prompt |
@@ -137,13 +137,15 @@ Show Me Around, Take the YARC Tour and See it → on the start surface open a pr
 
 ## Motion
 
-Short and eased out (`--ease`): `--duration-fade` 0.12s fades, `--duration-pop` 0.14s panel pop, `--duration-slide` 0.16s floating sidebar, `--duration-toast` 0.18s toast. `--duration-sink` 0.6s for the waves sinking when the welcome ends, `--duration-twinkle` 4s for stars. Without a token: 0.2s tour card, 0.35s space colour cross-fade. A toast stays 2.2s (`TOAST_MS`), longer while the pointer is over it. Toasts are cards (`--panel`) stacked at the bottom centre of the page, at most 3, newest at the bottom; more wait their turn, and the same text again restarts its card's time.
+Short and eased out (`--ease`): `--duration-fade` 0.12s fades, `--duration-pop` 0.14s panel pop, `--duration-slide` 0.16s floating sidebar, `--duration-toast` 0.18s toast. `--duration-sink` 0.6s for the waves sinking when the welcome ends, `--duration-twinkle` 4s for stars. Without a token: 0.2s tour card, 0.35s space colour cross-fade. A toast stays 2.2s (`TOAST_MS`), longer while the pointer is over it. Toasts are cards (`--panel`) stacked at the bottom centre of the page, at most 3, newest at the bottom; more wait their turn, and the same text again restarts its card's time. A change that can be taken back says so with Undo in `--accent` on its toast (a closed tab, a cleared Today, ad blocking turned off), not by pointing to Settings.
 
 With Reduce Motion on, every page stops animating except the loading spinner, the progress bar and the welcome's fade.
 
 ## Icons
 
-About 67 line icons as inline paths in `src/renderer/src/icons.tsx`: 24 unit grid, `currentColor`, round caps and joins, drawn at 16px with a 1.8 stroke by default. A site without a favicon gets its first letter on a 16px `--accent` tile.
+80 line icons as inline paths in `src/renderer/src/icons.tsx`: 24 unit grid, `currentColor`, round caps and joins, drawn at 16px with a 1.8 stroke by default. Only media is filled: `play`, `pause` and the small window in `pip`. A site without a favicon gets its first letter on a 16px `--accent` tile.
+
+One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands for spaces, `cloud` for sync, `reload` only reloads a page. The exception on purpose is `minus`, which also closes a pinned tab, because that only unloads it. Two icons that replace each other (`shield` and `shieldCheck`, `lock` and `unlock`) share their outline.
 
 ## States
 
@@ -152,11 +154,13 @@ About 67 line icons as inline paths in `src/renderer/src/icons.tsx`: 24 unit gri
 - Disabled: `--disabled-opacity` (40%).
 - Focused field: `--accent` border. Focused button or link: a 2px ring of `--accent` at 60%.
 - Drop target: 2px `--accent` line or outline.
-- Selected command bar result: `--space-strong` with white text.
+- Selected row in a list you type into (the command bar, Capture's Send to…): `--space-strong` with white text.
+- Picking one of a few (History's devices, the share picker's Entire Screen and Window): a row of pills; the chosen one is the space's colour at 22%, `--text` / 600.
+- Popover title: `--type-sm` / 600 in `--text-2`.
 
 ## The Library
 
-The Library (Archive, History, Downloads, Spaces) is built on the Settings shell: the panel carries both `settings` and `library`, so it has the `--set-*` tokens, the 840 × 620 size, the side rail and the cards. What is its own is in `panels/library.css` (classes prefixed `lib-`) and `panels/library-controls.tsx`.
+The Library (Archive, History, Downloads, Spaces, Bends) is built on the Settings shell: the panel carries both `settings` and `library`, so it has the `--set-*` tokens, the 840 × 620 size, the side rail and the cards. What is its own is in `panels/library.css` (classes prefixed `lib-`) and `panels/library-controls.tsx`.
 
 - **One size.** The window is the same size for every list, like Settings. Switching lists never resizes it; a short list leaves room, a long one scrolls.
 - **Rail.** `set-nav` with a 26px icon tile per list. A list that has a count (archived tabs, downloads, spaces) shows it at the right of its item in `--type-sm` `--text-3`, tabular figures. Up and Down move between lists.
@@ -174,6 +178,10 @@ The Library (Archive, History, Downloads, Spaces) is built on the Settings shell
 - **Row actions** that would be noise on every row (History's Remove) appear on hover or focus at the far right in a 26px icon button, in space the row always keeps, so nothing moves.
 - **Empty.** A 48px tile (radius `--radius-2xl`, the space's colour at 16%, a 22px `--accent` line icon) 96 from the top, a `--type-xl` / 600 line in `--text` saying what is missing, and under it, when the list is simply new, one `--text-3` sentence saying what will appear here. A search without results has no sentence.
 - **More rows** load when the end of the list scrolls into view. There is no button.
+
+## A page that didn't load
+
+When a page fails (offline, no such site, can't reach it, an unsafe certificate, a redirect loop, a crash) the window's UI draws a card exactly where the page is (`PageProblems.tsx`, `page-problems.css`): `--panel`, the page's 8px corners, everything centred. A title that names the site in `--font-display` at `--type-4xl` / 700, one sentence of advice in `--type-xl` `--text-2`, one primary button (Try Again, or Reload after a crash, off while it retries), and the error code under it in `--type-xs` `--text-3`. The words are `problemText` in `src/shared/page-problems.ts`.
 
 ## The question
 

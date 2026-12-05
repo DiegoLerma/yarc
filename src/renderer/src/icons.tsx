@@ -21,6 +21,12 @@ const paths: Record<string, ReactNode> = {
       <path d="M3 14h18" />
     </>
   ),
+  spaces: (
+    <>
+      <path d="M12 4 3 8.5l9 4.5 9-4.5z" />
+      <path d="m3 13 9 4.5 9-4.5" />
+    </>
+  ),
   back: <path d="M19 12H5M11 18l-6-6 6-6" />,
   forward: <path d="M5 12h14M13 6l6 6-6 6" />,
   reload: (
@@ -266,7 +272,7 @@ const paths: Record<string, ReactNode> = {
   ),
   shieldCheck: (
     <>
-      <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" />
+      <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z" />
       <path d="m9 12 2 2 4-4" />
     </>
   ),

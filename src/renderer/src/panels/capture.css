@@ -47,7 +47,7 @@
   color: var(--text);
   font-size: var(--type-sm);
   white-space: nowrap;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
+  box-shadow: var(--shadow-toast);
   pointer-events: none;
 }
 
@@ -55,8 +55,8 @@
   margin-left: 4px;
   padding: 3px 8px;
   border: 0;
-  border-radius: 6px;
-  background: rgb(127 127 127 / 0.14);
+  border-radius: var(--radius-sm);
+  background: var(--urlfield);
   color: inherit;
   font: inherit;
   cursor: pointer;
@@ -64,7 +64,7 @@
 }
 
 .capture-whole:hover {
-  background: rgb(127 127 127 / 0.24);
+  background: var(--line);
 }
 
 .capture-target {
@@ -73,7 +73,7 @@
   border-radius: var(--radius-xl);
   background: var(--panel);
   color: var(--text);
-  box-shadow: 0 8px 30px rgb(0 0 0 / 0.22);
+  box-shadow: var(--shadow-lg);
   cursor: default;
 }
 
@@ -85,7 +85,7 @@
   padding: 0 10px;
   border: 0;
   border-radius: var(--radius-md);
-  background: rgb(127 127 127 / 0.12);
+  background: var(--urlfield);
   color: inherit;
   font: inherit;
   outline: none;
@@ -94,7 +94,7 @@
 .capture-target-line {
   height: 1px;
   margin: 4px 8px;
-  background: rgb(127 127 127 / 0.2);
+  background: var(--panel-line);
 }
 
 .capture-target .detail {
@@ -112,7 +112,13 @@
 }
 
 .capture-target button.active {
-  background: rgb(127 127 127 / 0.14);
+  background: var(--space-strong);
+  color: var(--white);
+}
+
+.capture-target button.active .detail {
+  color: inherit;
+  opacity: 0.8;
 }
 
 .capture-target button {
@@ -137,9 +143,9 @@
   text-overflow: ellipsis;
 }
 
-.capture-target button:hover,
-.capture-target button:focus-visible {
-  background: rgb(127 127 127 / 0.14);
+.capture-target button:not(.active):hover,
+.capture-target button:not(.active):focus-visible {
+  background: var(--urlfield);
   outline: none;
 }
 

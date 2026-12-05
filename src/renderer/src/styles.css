@@ -280,7 +280,7 @@ body.sea-space .sidebar.floating {
 .switch-card .letter {
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .switch-card .t {
@@ -357,7 +357,7 @@ select:focus {
 
 :root:not([data-platform='darwin']) select option {
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 :root:not([data-platform='darwin']) select option:hover,

@@ -388,7 +388,7 @@
 .settings .set-value {
   min-width: 54px;
   padding: 3px 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   text-align: center;
   font-size: var(--type-sm);
   font-variant-numeric: tabular-nums;
@@ -624,7 +624,7 @@
   background: var(--set-input);
   border: 1px solid var(--set-input-line);
   border-bottom-width: 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
 }
 
 .settings .set-about {

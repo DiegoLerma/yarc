@@ -20,6 +20,7 @@ import {
   sidebar,
   space,
   state,
+  toasts,
   useApp,
   userData
 } from './app'
@@ -59,7 +60,7 @@ test('ad requests on a page are blocked, and blocking can be turned off for one 
   await expect.poll(async () => (await state()).live[id]?.shielded).toBe(true)
 })
 
-test('the shield’s popover lists what was blocked and turns blocking off everywhere', async () => {
+test('the shield’s popover lists what was blocked and turns blocking off everywhere, and the toast’s Undo turns it back on', async () => {
   await expect.poll(adblockReady).toBe(true)
   const id = await openTab('/ads-popover')
   await pageLoadsAds()
@@ -76,7 +77,11 @@ test('the shield’s popover lists what was blocked and turns blocking off every
   await expect.poll(async () => (await state()).settings.adblock).toBe(false)
   expect(await overlayKind()).toBe('none')
   await expect((await sidebar()).locator('.urlbar .shield')).toHaveCount(0)
-  await dispatch({ type: 'settings', patch: { adblock: true } })
+
+  await (await toasts()).locator('.toast', { hasText: 'Ad blocking is off everywhere' }).getByRole('button', { name: 'Undo' }).click()
+
+  await expect.poll(async () => (await state()).settings.adblock).toBe(true)
+  await expect((await sidebar()).locator('.urlbar .shield')).toHaveCount(1)
 })
 
 test('the shield in Peek allows ads on the Peek’s site with one click and leaves Peek open', async () => {
@@ -555,4 +560,15 @@ test('Remove in Settings uninstalls an extension once the question is confirmed,
   expect(Object.values((await state()).extensions).flat().map((extension) => extension.id)).not.toContain(id)
   await expect.poll(pinsInFront).not.toContain(id)
   await expect(actionButton(ui, id)).toHaveCount(0)
+})
+
+test('an Undo left from an earlier Turn Off Everywhere doesn’t undo a later one', async () => {
+  await dispatch({ type: 'adblockOff' })
+  await dispatch({ type: 'adblockOff' })
+
+  await dispatch({ type: 'adblockOn', turnedOff: 1 })
+  expect((await state()).settings.adblock).toBe(false)
+
+  await dispatch({ type: 'adblockOn', turnedOff: 2 })
+  await expect.poll(async () => (await state()).settings.adblock).toBe(true)
 })

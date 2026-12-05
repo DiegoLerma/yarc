@@ -135,6 +135,7 @@ export type Action =
   /** `anchor`: the shield, in the coordinates of the view that sent it. */
   | { type: 'adblockPopover'; anchor: Rect }
   | { type: 'adblockOff' }
+  | { type: 'adblockOn'; turnedOff: number }
   /** No `sourceId` = cancel. `systemAudio` is Windows only. */
   | { type: 'sharePick'; id: string; sourceId?: string; systemAudio?: boolean }
   /** `reset` forgets the answer so the site asks again. */

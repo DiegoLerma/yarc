@@ -749,6 +749,7 @@ export class Browser implements TabHost {
   /** A finished download opens; one still coming shows where its progress is. */
   private toastPressed(press: ToastPress): void {
     if (press?.kind === 'undo') return this.sidebarUndo.undoStep(Number(press.step))
+    if (press?.kind === 'adblockOn') return void dispatch(this, { type: 'adblockOn', turnedOff: Number(press.turnedOff) })
     if (press?.kind !== 'download') return
     const download = this.downloads.items.find((item) => item.id === press.id)
     if (download?.state === 'completed') void this.downloads.open(download.id, false, this.window.win)

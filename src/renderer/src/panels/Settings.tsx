@@ -18,7 +18,7 @@ const SECTIONS: { id: Section; label: string; icon?: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'traffic', label: 'Traffic Control', icon: 'link' },
   { id: 'profiles', label: 'Profiles', icon: 'profile' },
-  { id: 'sync', label: 'Sync', icon: 'reload' },
+  { id: 'sync', label: 'Sync', icon: 'cloud' },
   { id: 'sites', label: 'Site Permissions', icon: 'lock' },
   { id: 'import', label: 'Import & Export', icon: 'download' },
   { id: 'extensions', label: 'Extensions', icon: 'puzzle' },

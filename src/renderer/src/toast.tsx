@@ -45,7 +45,7 @@ function Card({ toast, paused, onDone }: { toast: Toast; paused: boolean; onDone
     <div className="toast" role="status" onMouseDown={onDone}>
       {toast.text}
       {/* Its mouse-down stays with it: the card closes on one, and would be gone before the click. */}
-      {press?.kind === 'undo' ? (
+      {press?.kind === 'undo' || press?.kind === 'adblockOn' ? (
         <button type="button" className="toast-undo" onMouseDown={(event) => event.stopPropagation()} onClick={pressed}>
           Undo
         </button>

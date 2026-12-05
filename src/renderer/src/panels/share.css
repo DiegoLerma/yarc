@@ -27,25 +27,29 @@
 
 .share-tabs {
   display: flex;
-  gap: 4px;
+  gap: 6px;
 }
 
 .share-tabs button {
-  border: 0;
-  border-radius: var(--radius-md);
-  padding: 6px 12px;
+  padding: 3px 11px;
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius-pill);
   background: transparent;
-  color: inherit;
+  color: var(--text-2);
   font: inherit;
+  font-size: var(--type-sm);
   cursor: default;
 }
 
 .share-tabs button:hover {
-  background: var(--hover);
+  background: var(--urlfield);
+  color: var(--text);
 }
 
 .share-tabs button.on {
-  background: var(--active);
+  background: color-mix(in oklab, var(--space) 22%, transparent);
+  border-color: transparent;
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -84,7 +88,7 @@
   width: 100%;
   aspect-ratio: 16 / 10;
   object-fit: contain;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--field);
 }
 
