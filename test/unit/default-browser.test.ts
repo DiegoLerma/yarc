@@ -1,96 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import {
-  LINUX_WEB_MIMES,
-  desktopEntryDirs,
-  hasDesktopEntry,
-  registerDefaultBrowserLinux,
-  resolveDesktopEntry
-} from '../../src/main/core/default-browser-linux.ts'
+import { LINUX_WEB_MIMES, registerDefaultBrowserLinux } from '../../src/main/core/default-browser-linux.ts'
 
-describe('Linux desktop entry lookup', () => {
-  test('uses XDG_DATA_HOME and XDG_DATA_DIRS with standard defaults and no duplicates', () => {
-    assert.deepEqual(desktopEntryDirs({}, '/home/alice'), [
-      '/home/alice/.local/share/applications',
-      '/usr/local/share/applications',
-      '/usr/share/applications'
-    ])
-    assert.deepEqual(desktopEntryDirs({ XDG_DATA_HOME: '/custom/share', XDG_DATA_DIRS: '/opt/share:/usr/share:/opt/share' }, '/home/alice'), [
-      '/custom/share/applications',
-      '/opt/share/applications',
-      '/usr/share/applications'
-    ])
-  })
-
-  test('finds installed desktop entries and rejects unsafe names', () => {
-    const files = new Set(['/home/alice/.local/share/applications/yarc.desktop'])
-    const exists = (path: string): boolean => files.has(path)
-
-    assert.equal(hasDesktopEntry('yarc.desktop', {}, '/home/alice', exists), true)
-    assert.equal(hasDesktopEntry('missing.desktop', {}, '/home/alice', exists), false)
-    for (const badName of ['', '../yarc.desktop', '-yarc.desktop', 'sub/yarc.desktop', 'yarc', 'yarc.desktop;rm']) {
-      assert.equal(hasDesktopEntry(badName, {}, '/home/alice', () => true), false, badName)
-    }
-  })
-
-  test('prefers PID-matched GIO_LAUNCHED_DESKTOP_FILE, falls back to CHROME_DESKTOP, and ignores inherited parent launchers', () => {
-    const files = new Set([
-      '/home/alice/.local/share/applications/yarc.desktop',
-      '/home/alice/.local/share/applications/appimagekit_1234-YARC.desktop',
-      '/home/alice/.local/share/applications/com.t3tools.T3Code.desktop'
-    ])
-    const exists = (path: string): boolean => files.has(path)
-
-    assert.equal(
-      resolveDesktopEntry(
-        {
-          CHROME_DESKTOP: 'yarc.desktop',
-          GIO_LAUNCHED_DESKTOP_FILE: '/home/alice/.local/share/applications/appimagekit_1234-YARC.desktop',
-          GIO_LAUNCHED_DESKTOP_FILE_PID: '42'
-        },
-        '/home/alice',
-        42,
-        exists
-      ),
-      'appimagekit_1234-YARC.desktop'
-    )
-
-    assert.equal(
-      resolveDesktopEntry(
-        {
-          CHROME_DESKTOP: 'yarc.desktop',
-          GIO_LAUNCHED_DESKTOP_FILE: '/home/alice/.local/share/applications/com.t3tools.T3Code.desktop',
-          GIO_LAUNCHED_DESKTOP_FILE_PID: '999'
-        },
-        '/home/alice',
-        42,
-        exists
-      ),
-      'yarc.desktop'
-    )
-
-    assert.equal(
-      resolveDesktopEntry(
-        {
-          CHROME_DESKTOP: 'missing.desktop',
-          GIO_LAUNCHED_DESKTOP_FILE: '/home/alice/.local/share/applications/com.t3tools.T3Code.desktop',
-          GIO_LAUNCHED_DESKTOP_FILE_PID: '999'
-        },
-        '/home/alice',
-        42,
-        exists
-      ),
-      undefined
-    )
-  })
-})
-
-describe('Linux default browser registration', () => {
+describe('Setting YARC as the default browser on Linux', () => {
   const env = { CHROME_DESKTOP: 'yarc.desktop' }
   const home = '/home/alice'
-  const exists = (path: string): boolean => path === '/home/alice/.local/share/applications/yarc.desktop'
+  const installed = (path: string): boolean => path === '/home/alice/.local/share/applications/yarc.desktop'
 
-  test('reports missing desktop entry without invoking system tools', async () => {
+  test('says a launcher is missing without changing anything when none is installed', async () => {
     const calls: string[] = []
     const result = await registerDefaultBrowserLinux({
       env,
@@ -101,7 +18,7 @@ describe('Linux default browser registration', () => {
         return true
       },
       setProtocolClient: (scheme) => {
-        calls.push(`electron:${scheme}`)
+        calls.push(scheme)
         return true
       }
     })
@@ -109,19 +26,39 @@ describe('Linux default browser registration', () => {
     assert.deepEqual(calls, [])
   })
 
-  test('runs xdg-settings best-effort and always registers every web MIME type with xdg-mime', async () => {
-    for (const xdgSettingsOk of [true, false]) {
+  test('refuses unsafe launcher names without invoking desktop tools', async () => {
+    for (const badName of ['', '../yarc.desktop', '-yarc.desktop', 'sub/yarc.desktop', 'yarc', 'yarc.desktop;rm']) {
+      const calls: string[] = []
+      const result = await registerDefaultBrowserLinux({
+        env: { CHROME_DESKTOP: badName },
+        home,
+        exists: () => true,
+        run: async (command) => {
+          calls.push(command)
+          return true
+        },
+        setProtocolClient: () => {
+          assert.fail('should not register an unsafe launcher name')
+        }
+      })
+      assert.equal(result, 'no-desktop-entry', badName)
+      assert.deepEqual(calls, [], badName)
+    }
+  })
+
+  test('registers YARC for web links and HTML files when its launcher is installed, even when desktop settings refuse', async () => {
+    for (const desktopSettingsOk of [true, false]) {
       const calls: { command: string; args: readonly string[] }[] = []
       const result = await registerDefaultBrowserLinux({
         env,
         home,
-        exists,
+        exists: installed,
         run: async (command, args) => {
           calls.push({ command, args })
-          return command === 'xdg-settings' ? xdgSettingsOk : true
+          return command === 'xdg-settings' ? desktopSettingsOk : true
         },
         setProtocolClient: () => {
-          assert.fail('should not fall back to Electron protocol client when xdg-mime succeeded')
+          assert.fail('should not fall back to web-link-only registration when full registration succeeded')
         }
       })
       assert.equal(result, 'set')
@@ -132,12 +69,75 @@ describe('Linux default browser registration', () => {
     }
   })
 
-  test('falls back to Electron protocol registration when xdg-mime is unavailable', async () => {
+  test('uses the launcher this copy was started from, not one a parent app passed on', async () => {
+    const files = new Set([
+      '/home/alice/.local/share/applications/yarc.desktop',
+      '/home/alice/.local/share/applications/appimagekit_1234-YARC.desktop',
+      '/home/alice/.local/share/applications/other-app.desktop'
+    ])
+    const exists = (path: string): boolean => files.has(path)
+
+    const ownLauncherArgs: (readonly string[])[] = []
+    const ownResult = await registerDefaultBrowserLinux({
+      env: {
+        CHROME_DESKTOP: 'yarc.desktop',
+        GIO_LAUNCHED_DESKTOP_FILE: '/home/alice/.local/share/applications/appimagekit_1234-YARC.desktop',
+        GIO_LAUNCHED_DESKTOP_FILE_PID: '42'
+      },
+      home,
+      pid: 42,
+      exists,
+      run: async (command, args) => {
+        if (command === 'xdg-mime') ownLauncherArgs.push(args)
+        return true
+      },
+      setProtocolClient: () => false
+    })
+    assert.equal(ownResult, 'set')
+    assert.equal(ownLauncherArgs[0][1], 'appimagekit_1234-YARC.desktop')
+
+    const parentLauncherArgs: (readonly string[])[] = []
+    const parentResult = await registerDefaultBrowserLinux({
+      env: {
+        CHROME_DESKTOP: 'yarc.desktop',
+        GIO_LAUNCHED_DESKTOP_FILE: '/home/alice/.local/share/applications/other-app.desktop',
+        GIO_LAUNCHED_DESKTOP_FILE_PID: '999'
+      },
+      home,
+      pid: 42,
+      exists,
+      run: async (command, args) => {
+        if (command === 'xdg-mime') parentLauncherArgs.push(args)
+        return true
+      },
+      setProtocolClient: () => false
+    })
+    assert.equal(parentResult, 'set')
+    assert.equal(parentLauncherArgs[0][1], 'yarc.desktop')
+  })
+
+  test('finds a launcher installed in a custom desktop data folder', async () => {
+    const lookedUp: string[] = []
+    const result = await registerDefaultBrowserLinux({
+      env: { CHROME_DESKTOP: 'yarc.desktop', XDG_DATA_HOME: '/custom/share', XDG_DATA_DIRS: '/opt/share:/usr/share' },
+      home,
+      exists: (path) => {
+        lookedUp.push(path)
+        return path === '/opt/share/applications/yarc.desktop'
+      },
+      run: async () => true,
+      setProtocolClient: () => false
+    })
+    assert.equal(result, 'set')
+    assert.deepEqual(lookedUp, ['/custom/share/applications/yarc.desktop', '/opt/share/applications/yarc.desktop'])
+  })
+
+  test('falls back to registering web links when the desktop tools are missing', async () => {
     const schemes: string[] = []
     const succeeded = await registerDefaultBrowserLinux({
       env,
       home,
-      exists,
+      exists: installed,
       run: async () => false,
       setProtocolClient: (scheme) => {
         schemes.push(scheme)
@@ -150,7 +150,7 @@ describe('Linux default browser registration', () => {
     const partialFailure = await registerDefaultBrowserLinux({
       env,
       home,
-      exists,
+      exists: installed,
       run: async () => false,
       setProtocolClient: (scheme) => scheme === 'http'
     })

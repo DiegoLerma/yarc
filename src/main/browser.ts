@@ -1477,9 +1477,8 @@ export class Browser implements TabHost {
         this.emitSoon()
         const message = defaultBrowserToast(result, app.isPackaged)
         if (!message) return
-        if (result === 'set' && window?.open && window.main.overlayMode.kind === 'onboarding') return
-        if (window) this.resumeIn(window, () => this.toast(message))
-        else this.toast(message)
+        if (result === 'set' && window.main.overlayMode.kind === 'onboarding') return
+        this.resumeIn(window, () => this.toast(message))
       })
       .finally(() => {
         this.settingDefaultBrowser = false

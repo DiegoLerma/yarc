@@ -4,26 +4,19 @@ import { registerDefaultBrowserLinux, type DefaultBrowserResult } from './defaul
 
 export type { DefaultBrowserResult }
 
-let pendingLinux: Promise<DefaultBrowserResult> | undefined
-
-/** Windows opens Default apps; macOS prompts through Launch Services; Linux registers the full web browser via xdg-settings. */
+/** Windows opens Default apps; macOS prompts through Launch Services; Linux registers the full web browser via desktop tools. */
 export function becomeDefaultBrowser(): Promise<DefaultBrowserResult> {
   if (process.platform === 'win32') {
     void shell.openExternal('ms-settings:defaultapps?registeredAppUser=YARC')
     return Promise.resolve('settings-opened')
   }
   if (process.platform === 'linux') {
-    pendingLinux ??= registerDefaultBrowserLinux({
+    return registerDefaultBrowserLinux({
       setProtocolClient: (scheme) => app.setAsDefaultProtocolClient(scheme)
-    })
-      .then(
-        (result) => (result === 'set' && !defaultBrowserState().isYarc ? 'failed' : result),
-        () => 'failed' as const
-      )
-      .finally(() => {
-        pendingLinux = undefined
-      })
-    return pendingLinux
+    }).then(
+      (result) => (result === 'set' && !defaultBrowserState().isYarc ? 'failed' : result),
+      () => 'failed' as const
+    )
   }
   const httpOk = app.setAsDefaultProtocolClient('http')
   const httpsOk = app.setAsDefaultProtocolClient('https')

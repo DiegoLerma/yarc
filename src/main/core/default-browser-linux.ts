@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, join } from 'node:path/posix'
 
 export type DefaultBrowserResult = 'set' | 'prompted' | 'settings-opened' | 'no-desktop-entry' | 'failed'
 
@@ -15,8 +15,8 @@ export const LINUX_WEB_MIMES = [
 ] as const
 
 const DESKTOP_ENTRY_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.desktop$/
-// xdg-settings sleeps 4s per missing MimeType when patching a local .desktop file.
-const XDG_TIMEOUT_MS = 20_000
+// xdg-settings sleeps 4s per missing MimeType (up to 5 types) when patching a local .desktop file.
+const XDG_TIMEOUT_MS = 25_000
 
 export interface LinuxDefaultDeps {
   env?: NodeJS.ProcessEnv
@@ -27,7 +27,7 @@ export interface LinuxDefaultDeps {
   setProtocolClient: (scheme: string) => boolean
 }
 
-export function desktopEntryDirs(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string[] {
+function desktopEntryDirs(env: NodeJS.ProcessEnv, home: string): string[] {
   const dataHome = env.XDG_DATA_HOME?.trim() || join(home, '.local', 'share')
   const dataDirs = (env.XDG_DATA_DIRS?.trim() || '/usr/local/share:/usr/share')
     .split(':')
@@ -44,22 +44,12 @@ export function desktopEntryDirs(env: NodeJS.ProcessEnv = process.env, home: str
   return dirs
 }
 
-export function hasDesktopEntry(
-  desktopName: string,
-  env: NodeJS.ProcessEnv = process.env,
-  home: string = homedir(),
-  exists: (path: string) => boolean = existsSync
-): boolean {
+function hasDesktopEntry(desktopName: string, env: NodeJS.ProcessEnv, home: string, exists: (path: string) => boolean): boolean {
   if (!DESKTOP_ENTRY_NAME.test(desktopName)) return false
   return desktopEntryDirs(env, home).some((dir) => exists(join(dir, desktopName)))
 }
 
-export function resolveDesktopEntry(
-  env: NodeJS.ProcessEnv = process.env,
-  home: string = homedir(),
-  pid: number = process.pid,
-  exists: (path: string) => boolean = existsSync
-): string | undefined {
+function resolveDesktopEntry(env: NodeJS.ProcessEnv, home: string, pid: number, exists: (path: string) => boolean): string | undefined {
   const candidates: string[] = []
   // Only trust GIO_LAUNCHED_DESKTOP_FILE when its PID matches this process, not a parent launcher or terminal.
   if (env.GIO_LAUNCHED_DESKTOP_FILE && env.GIO_LAUNCHED_DESKTOP_FILE_PID === String(pid)) {
