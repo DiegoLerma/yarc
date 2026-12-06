@@ -590,7 +590,14 @@ export class Browser implements TabHost {
       const tab = this.live.get(mode.itemId)
       return { ...snap, blockedHosts: tab && !tab.destroyed ? this.adblock.blockedHosts(tab.wc) : [] }
     }
-    if (mode.kind === 'onboarding') return { ...snap, importChoices: this.imports.rows(), lastImport: this.lastImport, defaultBrowser: this.defaultBrowser }
+    if (mode.kind === 'onboarding') {
+      return {
+        ...snap,
+        importChoices: this.imports.rows(),
+        lastImport: this.lastImport,
+        defaultBrowser: { ...this.defaultBrowser, busy: this.settingDefaultBrowser }
+      }
+    }
     return snap
   }
 
@@ -1469,19 +1476,22 @@ export class Browser implements TabHost {
   makeDefaultBrowser(): void {
     if (this.settingDefaultBrowser) return
     this.settingDefaultBrowser = true
+    this.emitSoon()
     const window = this.cur
     void becomeDefaultBrowser()
+      .catch(() => 'failed' as const)
       .then((result) => {
         if (this.quitting) return
-        this.defaultBrowser = defaultBrowserState()
-        this.emitSoon()
+        const next = defaultBrowserState()
+        this.defaultBrowser = result === 'set' ? { ...next, isYarc: true } : next
         const message = defaultBrowserToast(result, app.isPackaged)
         if (!message) return
-        if (result === 'set' && window.main.overlayMode.kind === 'onboarding') return
-        this.resumeIn(window, () => this.toast(message))
+        if (result === 'set' && window?.main.overlayMode.kind === 'onboarding') return
+        if (window) this.resumeIn(window, () => this.toast(message))
       })
       .finally(() => {
         this.settingDefaultBrowser = false
+        if (!this.quitting) this.emitSoon()
       })
   }
 
@@ -1514,12 +1524,10 @@ function short(id: ID): string {
 }
 
 function defaultBrowserToast(result: DefaultBrowserResult, isPackaged: boolean): string | undefined {
-  const settings = process.platform === 'darwin' ? 'System Settings' : 'Default apps'
   if (result === 'set') return 'YARC is now your default browser'
   if (result === 'prompted') return undefined
-  if (result === 'settings-opened') return isPackaged ? undefined : `Install YARC first, then pick it in ${settings}`
-  if (result === 'no-desktop-entry') {
-    return isPackaged ? `Add a desktop launcher for YARC first, then pick it in ${settings}` : `Install YARC first, then pick it in ${settings}`
-  }
-  return isPackaged ? `Couldn’t set YARC as default — pick it in ${settings}` : `Install YARC first, then pick it in ${settings}`
+  if (result === 'settings-opened') return isPackaged ? undefined : 'Install YARC first, then pick it in your system settings'
+  if (!isPackaged) return 'Install YARC first, then pick it in your system settings'
+  if (result === 'no-desktop-entry') return 'Add a desktop launcher for YARC first'
+  return 'Couldn’t set YARC as default. Pick it in your system settings'
 }

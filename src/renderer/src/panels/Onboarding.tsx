@@ -157,8 +157,13 @@ function DefaultBrowserRow({ state }: { state: AppState }) {
           <span className="default-row-text">
             <strong>{current?.name ? `${current.name} still opens your links.` : 'Another browser opens your links.'}</strong> Links from Mail, Slack and other apps go there.
           </span>
-          <button type="button" className="btn primary" onClick={() => dispatch({ type: 'command', id: 'setDefaultBrowser', keepOverlay: true })}>
-            Use YARC
+          <button
+            type="button"
+            className="btn primary"
+            disabled={current?.busy}
+            onClick={() => dispatch({ type: 'command', id: 'setDefaultBrowser', keepOverlay: true })}
+          >
+            {current?.busy ? 'Setting…' : 'Use YARC'}
           </button>
         </>
       )}

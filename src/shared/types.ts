@@ -428,4 +428,5 @@ export interface SearchResult {
 export interface DefaultBrowserState {
   name: string
   isYarc: boolean
+  busy?: boolean
 }

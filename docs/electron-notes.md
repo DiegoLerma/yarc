@@ -601,14 +601,17 @@ This is the same layout Firefox and Chrome per-user installs use: HKCU `StartMen
   11 21H2/22H2 with the 2023-04 CU and later. Use `registeredAppMachine=` for per-machine installs.
 - **macOS:** `app.setAsDefaultProtocolClient('http')` and then `('https')` trigger the system's
   "change default web browser?" confirmation. Check with `app.isDefaultProtocolClient('https')`.
-- **Linux:** `app.setAsDefaultProtocolClient` uses GLib with `CHROME_DESKTOP` and only sets
-  `x-scheme-handler/http|https`, leaving `text/html`, `about` and `unknown` untouched.
-  `xdg-settings set default-web-browser` covers desktop-specific config (`kdeglobals`, `helpers.rc`)
-  but skips `http`/`https` on KDE 5 and XFCE, fails on generic desktops when `$BROWSER` is set, and
-  sleeps 4 s per missing `MimeType` when patching a local `.desktop` file. `xdg-mime default` does
-  not verify that the `.desktop` file exists, so check XDG application dirs first, run
-  `xdg-settings` best-effort, then `xdg-mime default` for all web MIME types, with
-  `setAsDefaultProtocolClient` as fallback when `xdg-utils` is absent.
+- **Linux:** in Electron 45 (`shell/browser/browser_linux.cc`), `app.setAsDefaultProtocolClient`
+  and `app.isDefaultProtocolClient` use GLib (`g_desktop_app_info_new` /
+  `g_app_info_get_default_for_uri_scheme`) in-process with `CHROME_DESKTOP` (no `xdg-settings`
+  subprocess), and only set `x-scheme-handler/http|https`, leaving `text/html`, `about` and
+  `unknown` untouched. `xdg-settings set default-web-browser` covers desktop-specific config
+  (`kdeglobals`, `helpers.rc`) but skips `http`/`https` on KDE 5 and XFCE, fails on generic
+  desktops when `$BROWSER` is set, and sleeps 4 s per missing `MimeType` when patching a local
+  `.desktop` file. `xdg-mime default` does not verify that the `.desktop` file exists, so check
+  XDG application dirs first, run `xdg-settings` best-effort, then `xdg-mime default` for all web
+  MIME types and verify with `xdg-mime query default x-scheme-handler/https`, falling back to
+  `setAsDefaultProtocolClient` when `xdg-utils` is absent.
 
 Handle the incoming URLs and files:
 
