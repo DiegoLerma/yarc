@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, normalize } from 'node:path/posix'
 
@@ -32,6 +32,7 @@ export interface LinuxDesktopLookup {
   exists?: (path: string) => boolean
   readDir?: (path: string) => readonly string[]
   readFile?: (path: string) => string | undefined
+  realPath?: (path: string) => string
 }
 
 export interface LinuxDefaultDeps extends LinuxDesktopLookup {
@@ -74,15 +75,22 @@ function readText(path: string): string | undefined {
   }
 }
 
-function ownExecutable(env: NodeJS.ProcessEnv, execPath: string): string | undefined {
+function canonicalPath(path: string): string {
+  try {
+    return normalize(realpathSync(path))
+  } catch {
+    return normalize(path)
+  }
+}
+
+function ownAppImage(env: NodeJS.ProcessEnv, execPath: string): string | undefined {
   const appImage = env.APPIMAGE?.trim()
   const appDir = env.APPDIR?.trim()
-  if (appImage && appDir) {
-    // Only trust APPIMAGE when this binary runs inside APPDIR, not when inherited from a parent AppImage.
-    const normalizedDir = normalize(appDir)
-    if (normalizedDir !== '/' && normalize(execPath).startsWith(`${normalizedDir}/`)) return normalize(appImage)
-  }
-  return execPath ? normalize(execPath) : undefined
+  if (!appImage || !appDir) return undefined
+  // Only trust APPIMAGE when this binary runs inside APPDIR, not when inherited from a parent AppImage.
+  const normalizedDir = normalize(appDir)
+  if (normalizedDir === '/' || !normalize(execPath).startsWith(`${normalizedDir}/`)) return undefined
+  return appImage
 }
 
 function splitDesktopExec(raw: string): string[] {
@@ -153,6 +161,7 @@ export function resolveLinuxDesktopEntry(options: LinuxDesktopLookup = {}): stri
   const exists = options.exists ?? existsSync
   const readDir = options.readDir ?? listDir
   const readFile = options.readFile ?? readText
+  const realPath = options.realPath ?? canonicalPath
   const dirs = desktopEntryDirs(env, home)
 
   // Fast path on GTK/GNOME launchers: trust GIO_LAUNCHED_DESKTOP_FILE only when its PID matches this process.
@@ -165,9 +174,10 @@ export function resolveLinuxDesktopEntry(options: LinuxDesktopLookup = {}): stri
     }
   }
 
-  // KDE Plasma, terminal launches and restarts don't carry a matching GIO PID; find the installed launcher for this binary.
-  const target = ownExecutable(env, execPath)
-  if (target) {
+  // Only scan XDG launchers for AppImages (e.g. AppImageLauncher on KDE/terminal/restart); non-AppImage installs use CHROME_DESKTOP.
+  const appImage = ownAppImage(env, execPath)
+  if (appImage) {
+    const target = realPath(appImage)
     const seenNames = new Set<string>()
     for (const dir of dirs) {
       for (const entry of readDir(dir)) {
@@ -175,7 +185,7 @@ export function resolveLinuxDesktopEntry(options: LinuxDesktopLookup = {}): stri
         seenNames.add(entry)
         const content = readFile(join(dir, entry))
         const command = content ? desktopExecCommand(content) : undefined
-        if (command && normalize(command) === target) return entry
+        if (command && realPath(command) === target) return entry
       }
     }
   }
