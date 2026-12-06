@@ -167,7 +167,7 @@ overrides:
   minimatch@>=9 <11.0.8: 11.0.10
 
 patchedDependencies:
-  electron-chrome-extensions: 98a20b79c74b367314a0b8ff649f53e4382d01efff2fd76bb57e9fd862864f9e
+  electron-chrome-extensions: 25483a1ed5ed1dd32efa1d7718c14ef73096b3d7ed81cf4492b8590b247bfe3b
 
 importers:
 
@@ -178,7 +178,7 @@ importers:
         version: 2.20.3(electron@45.6.0(supports-color@7.2.0))
       electron-chrome-extensions:
         specifier: 4.10.0
-        version: 4.10.0(patch_hash=98a20b79c74b367314a0b8ff649f53e4382d01efff2fd76bb57e9fd862864f9e)(supports-color@7.2.0)
+        version: 4.10.0(patch_hash=25483a1ed5ed1dd32efa1d7718c14ef73096b3d7ed81cf4492b8590b247bfe3b)(supports-color@7.2.0)
       electron-chrome-web-store:
         specifier: 0.13.0
         version: 0.13.0(supports-color@7.2.0)
@@ -2988,7 +2988,7 @@ snapshots:
       - electron-builder-squirrel-windows
       - supports-color
 
-  electron-chrome-extensions@4.10.0(patch_hash=98a20b79c74b367314a0b8ff649f53e4382d01efff2fd76bb57e9fd862864f9e)(supports-color@7.2.0):
+  electron-chrome-extensions@4.10.0(patch_hash=25483a1ed5ed1dd32efa1d7718c14ef73096b3d7ed81cf4492b8590b247bfe3b)(supports-color@7.2.0):
     dependencies:
       debug: 4.4.3(supports-color@7.2.0)
     transitivePeerDependencies:
