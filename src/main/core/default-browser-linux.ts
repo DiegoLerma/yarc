@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path/posix'
 
 export type DefaultBrowserResult = 'set' | 'prompted' | 'settings-opened' | 'no-desktop-entry' | 'failed'
+export type CommandOutcome = 'ok' | 'missing' | 'failed'
 
 export const LINUX_WEB_MIMES = [
   'text/html',
@@ -23,7 +24,7 @@ export interface LinuxDefaultDeps {
   home?: string
   pid?: number
   exists?: (path: string) => boolean
-  run?: (command: string, args: readonly string[]) => Promise<boolean>
+  run?: (command: string, args: readonly string[]) => Promise<CommandOutcome>
   setProtocolClient: (scheme: string) => boolean
 }
 
@@ -61,9 +62,12 @@ function resolveDesktopEntry(env: NodeJS.ProcessEnv, home: string, pid: number, 
   return candidates.find((candidate) => hasDesktopEntry(candidate, env, home, exists))
 }
 
-function runCommand(command: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<boolean> {
+function runCommand(command: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<CommandOutcome> {
   return new Promise((resolve) => {
-    execFile(command, [...args], { env, timeout: XDG_TIMEOUT_MS }, (error) => resolve(!error))
+    execFile(command, [...args], { env, timeout: XDG_TIMEOUT_MS }, (error) => {
+      if (!error) return resolve('ok')
+      resolve((error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'failed')
+    })
   })
 }
 
@@ -79,7 +83,9 @@ export async function registerDefaultBrowserLinux(deps: LinuxDefaultDeps): Promi
 
   // xdg-settings updates KDE/XFCE-specific config too, but skips http/https there and fails when $BROWSER is set; always follow with xdg-mime.
   await run('xdg-settings', ['set', 'default-web-browser', desktopName])
-  if (await run('xdg-mime', ['default', desktopName, ...LINUX_WEB_MIMES])) return 'set'
+  const mimeOutcome = await run('xdg-mime', ['default', desktopName, ...LINUX_WEB_MIMES])
+  if (mimeOutcome === 'ok') return 'set'
+  if (mimeOutcome === 'failed') return 'failed'
 
   const httpOk = deps.setProtocolClient('http')
   const httpsOk = deps.setProtocolClient('https')

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { LINUX_WEB_MIMES, registerDefaultBrowserLinux } from '../../src/main/core/default-browser-linux.ts'
+import { LINUX_WEB_MIMES, registerDefaultBrowserLinux, type CommandOutcome } from '../../src/main/core/default-browser-linux.ts'
 
 describe('Setting YARC as the default browser on Linux', () => {
   const env = { CHROME_DESKTOP: 'yarc.desktop' }
@@ -15,7 +15,7 @@ describe('Setting YARC as the default browser on Linux', () => {
       exists: () => false,
       run: async (command) => {
         calls.push(command)
-        return true
+        return 'ok'
       },
       setProtocolClient: (scheme) => {
         calls.push(scheme)
@@ -35,7 +35,7 @@ describe('Setting YARC as the default browser on Linux', () => {
         exists: () => true,
         run: async (command) => {
           calls.push(command)
-          return true
+          return 'ok'
         },
         setProtocolClient: () => {
           assert.fail('should not register an unsafe launcher name')
@@ -47,7 +47,7 @@ describe('Setting YARC as the default browser on Linux', () => {
   })
 
   test('registers YARC for web links and HTML files when its launcher is installed, even when desktop settings refuse', async () => {
-    for (const desktopSettingsOk of [true, false]) {
+    for (const desktopSettingsOutcome of ['ok', 'failed', 'missing'] as CommandOutcome[]) {
       const calls: { command: string; args: readonly string[] }[] = []
       const result = await registerDefaultBrowserLinux({
         env,
@@ -55,7 +55,7 @@ describe('Setting YARC as the default browser on Linux', () => {
         exists: installed,
         run: async (command, args) => {
           calls.push({ command, args })
-          return command === 'xdg-settings' ? desktopSettingsOk : true
+          return command === 'xdg-settings' ? desktopSettingsOutcome : 'ok'
         },
         setProtocolClient: () => {
           assert.fail('should not fall back to web-link-only registration when full registration succeeded')
@@ -89,7 +89,7 @@ describe('Setting YARC as the default browser on Linux', () => {
       exists,
       run: async (command, args) => {
         if (command === 'xdg-mime') ownLauncherArgs.push(args)
-        return true
+        return 'ok'
       },
       setProtocolClient: () => false
     })
@@ -108,7 +108,7 @@ describe('Setting YARC as the default browser on Linux', () => {
       exists,
       run: async (command, args) => {
         if (command === 'xdg-mime') parentLauncherArgs.push(args)
-        return true
+        return 'ok'
       },
       setProtocolClient: () => false
     })
@@ -125,20 +125,20 @@ describe('Setting YARC as the default browser on Linux', () => {
         lookedUp.push(path)
         return path === '/opt/share/applications/yarc.desktop'
       },
-      run: async () => true,
+      run: async () => 'ok',
       setProtocolClient: () => false
     })
     assert.equal(result, 'set')
     assert.deepEqual(lookedUp, ['/custom/share/applications/yarc.desktop', '/opt/share/applications/yarc.desktop'])
   })
 
-  test('falls back to registering web links when the desktop tools are missing', async () => {
+  test('falls back to registering web links only when desktop tools are missing, not when they fail', async () => {
     const schemes: string[] = []
     const succeeded = await registerDefaultBrowserLinux({
       env,
       home,
       exists: installed,
-      run: async () => false,
+      run: async () => 'missing',
       setProtocolClient: (scheme) => {
         schemes.push(scheme)
         return true
@@ -151,9 +151,20 @@ describe('Setting YARC as the default browser on Linux', () => {
       env,
       home,
       exists: installed,
-      run: async () => false,
+      run: async () => 'missing',
       setProtocolClient: (scheme) => scheme === 'http'
     })
     assert.equal(partialFailure, 'failed')
+
+    const toolFailed = await registerDefaultBrowserLinux({
+      env,
+      home,
+      exists: installed,
+      run: async () => 'failed',
+      setProtocolClient: () => {
+        assert.fail('should not report success via web-link-only fallback when full registration failed')
+      }
+    })
+    assert.equal(toolFailed, 'failed')
   })
 })
