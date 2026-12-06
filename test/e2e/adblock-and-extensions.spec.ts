@@ -15,6 +15,7 @@ import {
   openTab,
   overlay,
   overlayKind,
+  pageWithUrl,
   question,
   restart,
   sidebar,
@@ -542,6 +543,151 @@ test('an extension popup that has loaded closes on the next click', async () => 
   await expect.poll(() => app.evaluate(() => !!(globalThis as any).browserActions.popup?.finishedLoading)).toBe(true)
 
   expect((await clickAndSeePopup(id)).open).toBe(false)
+})
+
+/** Shows the open popup and drops focus from every YARC window (as switching to another app, or X11 FocusOut before FocusIn, does), returning whether the popup stayed open. */
+const showAndBlurOutsideApp = (): Promise<boolean> =>
+  app.evaluate(({ BrowserWindow }) => {
+    const popup = (globalThis as any).browserActions.popup
+    popup.setSize({ width: 300, height: 200 })
+    popup.show()
+    const saved = BrowserWindow.getAllWindows().map((win) => [win, win.isFocused] as const)
+    for (const [win] of saved) win.isFocused = () => false
+    popup.browserWindow?.emit('blur')
+    for (const [win, original] of saved) win.isFocused = original
+    return !popup.isDestroyed()
+  })
+
+/** Closes the open popup through blur with its parent focused, matching macOS and Windows where blur arrives before mouseDown. */
+const blurPopupIntoParent = (): Promise<void> =>
+  app.evaluate(({ BrowserWindow }) => {
+    const popup = (globalThis as any).browserActions.popup
+    const parent = popup.parent
+    const saved = BrowserWindow.getAllWindows().map((win) => [win, win.isFocused] as const)
+    for (const [win] of saved) win.isFocused = () => win === parent
+    popup.browserWindow?.emit('blur')
+    for (const [win, original] of saved) win.isFocused = original
+  })
+
+/** Presses `button`, waits until the press has dismissed and latched the popup, then releases (or drags off to cancel). */
+async function pressAndReleaseButton(
+  ui: Page,
+  button: Locator,
+  options: { blurFirst?: boolean; cancelDrag?: boolean } = {}
+): Promise<{ open: boolean; created: number }> {
+  const { blurFirst = false, cancelDrag = false } = options
+  const handled = await app.evaluate(() => (globalThis as any).clicksHandled as number)
+  const box = (await button.boundingBox())!
+  await ui.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  if (blurFirst) await blurPopupIntoParent()
+  await ui.mouse.down()
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).browserActions.dismissed?.latched)).toBe(true)
+  if (cancelDrag) await ui.mouse.move(box.x + box.width + 80, box.y + box.height + 80)
+  await ui.mouse.up()
+  if (cancelDrag) {
+    await expect.poll(() => app.evaluate(() => !(globalThis as any).browserActions.dismissed)).toBe(true)
+  } else {
+    await expect.poll(() => app.evaluate(() => (globalThis as any).clicksHandled)).toBe(handled + 1)
+  }
+  return app.evaluate(() => {
+    const globals = globalThis as any
+    const popup = globals.browserActions.popup
+    return { open: !!popup && !popup.isDestroyed(), created: globals.popupsCreated as number }
+  })
+}
+
+const popupOpen = (): Promise<boolean> =>
+  app.evaluate(() => {
+    const popup = (globalThis as any).browserActions.popup
+    return !!popup && !popup.isDestroyed()
+  })
+
+test('an extension popup stays open when focus leaves the app, closes on a page or sidebar click, and opens again right away', async () => {
+  const id = await pinnedExtensionCountingClicks('popup')
+  const ui = await sidebar()
+  expect((await clickAndSeePopup(id)).open).toBe(true)
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).browserActions.popup?.finishedLoading)).toBe(true)
+
+  expect(await showAndBlurOutsideApp()).toBe(true)
+  const tab = await pageWithUrl('/popup-clicks')
+  await tab.mouse.click(40, 40)
+  await expect.poll(popupOpen).toBe(false)
+  expect(await clickAndSeePopup(id)).toMatchObject({ open: true, created: 2 })
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).browserActions.popup?.finishedLoading)).toBe(true)
+
+  expect(await showAndBlurOutsideApp()).toBe(true)
+  await ui.getByText('Page popup-clicks').click()
+  await expect.poll(popupOpen).toBe(false)
+  expect(await clickAndSeePopup(id)).toMatchObject({ open: true, created: 3 })
+})
+
+test('clicking an open extension’s button closes it without reopening, including when dragged off', async () => {
+  const id = await pinnedExtensionCountingClicks('popup')
+  const ui = await sidebar()
+  const button = actionButton(ui, id)
+  expect((await clickAndSeePopup(id)).open).toBe(true)
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).browserActions.popup?.finishedLoading)).toBe(true)
+
+  expect(await showAndBlurOutsideApp()).toBe(true)
+  expect(await pressAndReleaseButton(ui, button)).toEqual({ open: false, created: 1 })
+  expect(await clickAndSeePopup(id)).toMatchObject({ open: true, created: 2 })
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).browserActions.popup?.finishedLoading)).toBe(true)
+
+  expect(await showAndBlurOutsideApp()).toBe(true)
+  expect(await pressAndReleaseButton(ui, button, { blurFirst: true })).toEqual({ open: false, created: 2 })
+  expect(await clickAndSeePopup(id)).toMatchObject({ open: true, created: 3 })
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).browserActions.popup?.finishedLoading)).toBe(true)
+
+  expect(await showAndBlurOutsideApp()).toBe(true)
+  expect(await pressAndReleaseButton(ui, button, { cancelDrag: true })).toEqual({ open: false, created: 3 })
+  expect(await clickAndSeePopup(id)).toMatchObject({ open: true, created: 4 })
+})
+
+test('a shown extension popup that is still loading closes when its button is clicked and opens again on the next click', async () => {
+  const id = await pinnedExtensionCountingClicks(popupStillLoading())
+  const ui = await sidebar()
+  const button = actionButton(ui, id)
+  expect(await clickAndSeePopup(id)).toEqual({ open: true, finishedLoading: false, created: 1 })
+
+  expect(await showAndBlurOutsideApp()).toBe(true)
+  expect(await pressAndReleaseButton(ui, button)).toEqual({ open: false, created: 1 })
+  expect(await clickAndSeePopup(id)).toEqual({ open: true, finishedLoading: false, created: 2 })
+
+  expect(await showAndBlurOutsideApp()).toBe(true)
+  expect(await pressAndReleaseButton(ui, button, { blurFirst: true })).toEqual({ open: false, created: 2 })
+  expect(await clickAndSeePopup(id)).toEqual({ open: true, finishedLoading: false, created: 3 })
+})
+
+test('clicking another window closes an open extension popup, and clicking its button there opens it in that window', async () => {
+  const id = await pinnedExtensionCountingClicks('popup')
+  const firstUi = await sidebar()
+  const firstWindowId = await app.evaluate(() => (globalThis as any).arcBrowser.window.win.id as number)
+
+  await dispatch({ type: 'command', id: 'newWindow' })
+  const sidebars = () => app.windows().filter((page) => page.url().endsWith('index.html'))
+  await expect.poll(() => sidebars().length).toBe(2)
+  const secondUi = sidebars().find((page) => page !== firstUi)!
+  await openTab('/second-window')
+  const secondPage = await pageWithUrl('/second-window')
+  const firstButton = actionButton(firstUi, id)
+  const secondButton = actionButton(secondUi, id)
+  await expect(firstButton).toBeVisible()
+  await expect(secondButton).toBeVisible()
+
+  await firstButton.click()
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).browserActions.popup?.finishedLoading)).toBe(true)
+  expect(await showAndBlurOutsideApp()).toBe(true)
+  await secondPage.mouse.click(40, 40)
+  await expect.poll(popupOpen).toBe(false)
+
+  await firstButton.click()
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).browserActions.popup?.finishedLoading)).toBe(true)
+  expect(await showAndBlurOutsideApp()).toBe(true)
+  await secondButton.click()
+  await expect.poll(() => app.evaluate(() => (globalThis as any).popupsCreated as number)).toBe(3)
+  expect(await popupOpen()).toBe(true)
+  const popupParentId = await app.evaluate(() => (globalThis as any).browserActions.popup.parent.id as number)
+  expect(popupParentId).not.toBe(firstWindowId)
 })
 
 test('Remove in Settings uninstalls an extension once the question is confirmed, and drops its pin', async () => {
