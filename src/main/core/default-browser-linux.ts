@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, normalize } from 'node:path/posix'
 
@@ -24,16 +24,21 @@ const DESKTOP_ENTRY_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.desktop$/
 const XDG_SETTINGS_TIMEOUT_MS = 12_000
 const XDG_MIME_TIMEOUT_MS = 5_000
 
-export interface LinuxDefaultDeps {
+export interface LinuxDesktopLookup {
   env?: NodeJS.ProcessEnv
   home?: string
   pid?: number
   execPath?: string
   exists?: (path: string) => boolean
+  readDir?: (path: string) => readonly string[]
   readFile?: (path: string) => string | undefined
+}
+
+export interface LinuxDefaultDeps extends LinuxDesktopLookup {
+  desktopName?: string
   run?: (command: string, args: readonly string[], timeoutMs: number) => Promise<CommandResult>
   setProtocolClient: (scheme: string) => boolean
-  isProtocolDefault?: () => boolean
+  isProtocolDefault: () => boolean
 }
 
 function desktopEntryDirs(env: NodeJS.ProcessEnv, home: string): string[] {
@@ -51,6 +56,14 @@ function desktopEntryDirs(env: NodeJS.ProcessEnv, home: string): string[] {
     dirs.push(appDir)
   }
   return dirs
+}
+
+function listDir(path: string): string[] {
+  try {
+    return readdirSync(path).sort()
+  } catch {
+    return []
+  }
 }
 
 function readText(path: string): string | undefined {
@@ -77,23 +90,18 @@ function splitDesktopExec(raw: string): string[] {
   const decoded = raw.replace(/\\([st\\])/g, (_match, code) => (code === 's' ? ' ' : code === 't' ? '\t' : '\\'))
   const tokens: string[] = []
   let current = ''
-  let quote: '"' | "'" | '' = ''
+  let inQuotes = false
   let hasToken = false
   for (let index = 0; index < decoded.length; index += 1) {
     const char = decoded[index]
-    if (quote === "'") {
-      if (char === "'") quote = ''
-      else current += char
-      continue
-    }
-    if (quote === '"') {
-      if (char === '"') quote = ''
+    if (inQuotes) {
+      if (char === '"') inQuotes = false
       else if (char === '\\' && index + 1 < decoded.length && '"\\$`'.includes(decoded[index + 1])) current += decoded[++index]
       else current += char
       continue
     }
-    if (char === '"' || char === "'") {
-      quote = char
+    if (char === '"') {
+      inQuotes = true
       hasToken = true
     } else if (char === ' ' || char === '\t') {
       if (hasToken) {
@@ -122,52 +130,56 @@ function desktopExecCommand(content: string): string | undefined {
       continue
     }
     if (!inDesktopEntry) continue
+    if (/^Hidden\s*=\s*true$/i.test(line)) return undefined
     const match = /^Exec\s*=\s*(.+)$/.exec(line)
-    if (match) {
-      execLine = match[1]
-      break
-    }
+    if (match) execLine ??= match[1]
   }
   if (!execLine) return undefined
 
   const tokens = splitDesktopExec(execLine)
   let index = 0
   if (tokens[0] === 'env' || tokens[0] === '/usr/bin/env') {
-    for (index = 1; index < tokens.length; index += 1) {
-      const token = tokens[index]
-      if (token === '--') {
-        index += 1
-        break
-      }
-      if (token === '-u' || token === '--unset' || token === '-C' || token === '--chdir') index += 1
-      else if (!token.startsWith('-') && !token.includes('=')) break
-    }
+    index = 1
+    while (index < tokens.length && tokens[index].includes('=')) index += 1
   }
   return tokens[index]
 }
 
-function resolveDesktopEntry(
-  env: NodeJS.ProcessEnv,
-  home: string,
-  pid: number,
-  execPath: string,
-  exists: (path: string) => boolean,
-  readFile: (path: string) => string | undefined
-): string | undefined {
+export function resolveLinuxDesktopEntry(options: LinuxDesktopLookup = {}): string | undefined {
+  const env = options.env ?? process.env
+  const home = options.home ?? homedir()
+  const pid = options.pid ?? process.pid
+  const execPath = options.execPath ?? process.execPath
+  const exists = options.exists ?? existsSync
+  const readDir = options.readDir ?? listDir
+  const readFile = options.readFile ?? readText
   const dirs = desktopEntryDirs(env, home)
+
+  // Fast path on GTK/GNOME launchers: trust GIO_LAUNCHED_DESKTOP_FILE only when its PID matches this process.
   const gioPath = env.GIO_LAUNCHED_DESKTOP_FILE?.trim()
-  if (gioPath) {
+  if (gioPath && env.GIO_LAUNCHED_DESKTOP_FILE_PID === String(pid)) {
     const normalized = normalize(gioPath)
     const launched = basename(normalized)
     if (DESKTOP_ENTRY_NAME.test(launched) && dirs.some((dir) => join(dir, launched) === normalized) && exists(normalized)) {
-      // Trust GIO_LAUNCHED_DESKTOP_FILE when its PID matches, or after a restart if its Exec still launches this binary.
-      if (env.GIO_LAUNCHED_DESKTOP_FILE_PID === String(pid)) return launched
-      const target = ownExecutable(env, execPath)
-      const content = target ? readFile(normalized) : undefined
-      const command = content ? desktopExecCommand(content) : undefined
-      if (target && command && normalize(command) === target) return launched
+      return launched
     }
   }
+
+  // KDE Plasma, terminal launches and restarts don't carry a matching GIO PID; find the installed launcher for this binary.
+  const target = ownExecutable(env, execPath)
+  if (target) {
+    const seenNames = new Set<string>()
+    for (const dir of dirs) {
+      for (const entry of readDir(dir)) {
+        if (!DESKTOP_ENTRY_NAME.test(entry) || seenNames.has(entry)) continue
+        seenNames.add(entry)
+        const content = readFile(join(dir, entry))
+        const command = content ? desktopExecCommand(content) : undefined
+        if (command && normalize(command) === target) return entry
+      }
+    }
+  }
+
   const chromeDesktop = env.CHROME_DESKTOP?.trim()
   if (chromeDesktop && DESKTOP_ENTRY_NAME.test(chromeDesktop) && dirs.some((dir) => exists(join(dir, chromeDesktop)))) {
     return chromeDesktop
@@ -187,15 +199,10 @@ function runCommand(command: string, args: readonly string[], env: NodeJS.Proces
 
 export async function registerDefaultBrowserLinux(deps: LinuxDefaultDeps): Promise<Extract<DefaultBrowserResult, 'set' | 'no-desktop-entry' | 'failed'>> {
   const env = deps.env ?? process.env
-  const home = deps.home ?? homedir()
-  const pid = deps.pid ?? process.pid
-  const execPath = deps.execPath ?? process.execPath
-  const exists = deps.exists ?? existsSync
-  const readFile = deps.readFile ?? readText
   const run = deps.run ?? ((command: string, args: readonly string[], timeoutMs: number) => runCommand(command, args, env, timeoutMs))
 
-  const desktopName = resolveDesktopEntry(env, home, pid, execPath, exists, readFile)
-  if (!desktopName) return 'no-desktop-entry'
+  const desktopName = deps.desktopName ?? resolveLinuxDesktopEntry(deps)
+  if (!desktopName || !DESKTOP_ENTRY_NAME.test(desktopName)) return 'no-desktop-entry'
 
   // xdg-settings updates KDE/XFCE-specific config too, but skips http/https there and fails when $BROWSER is set; always follow with xdg-mime.
   await run('xdg-settings', ['set', 'default-web-browser', desktopName], XDG_SETTINGS_TIMEOUT_MS)
@@ -208,6 +215,5 @@ export async function registerDefaultBrowserLinux(deps: LinuxDefaultDeps): Promi
 
   const httpOk = deps.setProtocolClient('http')
   const httpsOk = deps.setProtocolClient('https')
-  if (!httpOk || !httpsOk) return 'failed'
-  return deps.isProtocolDefault ? (deps.isProtocolDefault() ? 'set' : 'failed') : 'set'
+  return httpOk && httpsOk && deps.isProtocolDefault() ? 'set' : 'failed'
 }

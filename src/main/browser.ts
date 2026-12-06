@@ -1482,8 +1482,7 @@ export class Browser implements TabHost {
       .catch(() => 'failed' as const)
       .then((result) => {
         if (this.quitting) return
-        const next = defaultBrowserState()
-        this.defaultBrowser = result === 'set' ? { ...next, isYarc: true } : next
+        this.defaultBrowser = defaultBrowserState()
         const message = defaultBrowserToast(result, app.isPackaged)
         if (!message) return
         if (result === 'set' && window?.main.overlayMode.kind === 'onboarding') return

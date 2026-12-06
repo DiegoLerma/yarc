@@ -6,6 +6,8 @@ describe('Setting YARC as the default browser on Linux', () => {
   const env = { CHROME_DESKTOP: 'yarc.desktop' }
   const home = '/home/alice'
   const installed = (path: string): boolean => path === '/home/alice/.local/share/applications/yarc.desktop'
+  const emptyDir = (): readonly string[] => []
+  const noFile = (): undefined => undefined
 
   const okRun = (desktopName: string) => async (command: string, args: readonly string[]): Promise<CommandResult> => {
     if (command === 'xdg-mime' && args[0] === 'query') return { outcome: 'ok', stdout: `${desktopName}\n` }
@@ -17,7 +19,10 @@ describe('Setting YARC as the default browser on Linux', () => {
     const result = await registerDefaultBrowserLinux({
       env,
       home,
+      execPath: '/opt/yarc/yarc',
       exists: () => false,
+      readDir: emptyDir,
+      readFile: noFile,
       run: async (command) => {
         calls.push(command)
         return { outcome: 'ok', stdout: '' }
@@ -25,7 +30,8 @@ describe('Setting YARC as the default browser on Linux', () => {
       setProtocolClient: (scheme) => {
         calls.push(scheme)
         return true
-      }
+      },
+      isProtocolDefault: () => true
     })
     assert.equal(result, 'no-desktop-entry')
     assert.deepEqual(calls, [])
@@ -37,14 +43,18 @@ describe('Setting YARC as the default browser on Linux', () => {
       const result = await registerDefaultBrowserLinux({
         env: { CHROME_DESKTOP: badName },
         home,
+        execPath: '/opt/yarc/yarc',
         exists: () => true,
+        readDir: emptyDir,
+        readFile: noFile,
         run: async (command) => {
           calls.push(command)
           return { outcome: 'ok', stdout: '' }
         },
         setProtocolClient: () => {
           assert.fail('should not register an unsafe launcher name')
-        }
+        },
+        isProtocolDefault: () => false
       })
       assert.equal(result, 'no-desktop-entry', badName)
       assert.deepEqual(calls, [], badName)
@@ -57,7 +67,10 @@ describe('Setting YARC as the default browser on Linux', () => {
       const result = await registerDefaultBrowserLinux({
         env,
         home,
+        execPath: '/opt/yarc/yarc',
         exists: installed,
+        readDir: emptyDir,
+        readFile: noFile,
         run: async (command, args, timeoutMs) => {
           calls.push({ command, args, timeoutMs })
           if (command === 'xdg-settings') return { outcome: desktopSettingsOutcome, stdout: '' }
@@ -66,7 +79,8 @@ describe('Setting YARC as the default browser on Linux', () => {
         },
         setProtocolClient: () => {
           assert.fail('should not fall back to web-link-only registration when full registration succeeded')
-        }
+        },
+        isProtocolDefault: () => false
       })
       assert.equal(result, 'set')
       assert.deepEqual(
@@ -85,24 +99,32 @@ describe('Setting YARC as the default browser on Linux', () => {
     const overridden = await registerDefaultBrowserLinux({
       env,
       home,
+      execPath: '/opt/yarc/yarc',
       exists: installed,
+      readDir: emptyDir,
+      readFile: noFile,
       run: async (_command, args) => ({
         outcome: 'ok',
         stdout: args[0] === 'query' ? 'other-browser.desktop\n' : ''
       }),
-      setProtocolClient: () => false
+      setProtocolClient: () => false,
+      isProtocolDefault: () => false
     })
     assert.equal(overridden, 'failed')
 
     const queryFailed = await registerDefaultBrowserLinux({
       env,
       home,
+      execPath: '/opt/yarc/yarc',
       exists: installed,
+      readDir: emptyDir,
+      readFile: noFile,
       run: async (_command, args) => ({
         outcome: args[0] === 'query' ? 'failed' : 'ok',
         stdout: ''
       }),
-      setProtocolClient: () => false
+      setProtocolClient: () => false,
+      isProtocolDefault: () => false
     })
     assert.equal(queryFailed, 'failed')
   })
@@ -124,13 +146,17 @@ describe('Setting YARC as the default browser on Linux', () => {
       },
       home,
       pid: 42,
+      execPath: '/opt/yarc/yarc',
       exists,
+      readDir: emptyDir,
+      readFile: noFile,
       run: async (command, args) => {
         if (command === 'xdg-mime' && args[0] === 'default') ownLauncherArgs.push(args)
         if (command === 'xdg-mime' && args[0] === 'query') return { outcome: 'ok', stdout: 'appimagekit_1234-YARC.desktop\n' }
         return { outcome: 'ok', stdout: '' }
       },
-      setProtocolClient: () => false
+      setProtocolClient: () => false,
+      isProtocolDefault: () => false
     })
     assert.equal(ownResult, 'set')
     assert.equal(ownLauncherArgs[0][1], 'appimagekit_1234-YARC.desktop')
@@ -146,13 +172,15 @@ describe('Setting YARC as the default browser on Linux', () => {
       pid: 42,
       execPath: '/opt/yarc/yarc',
       exists,
-      readFile: () => '[Desktop Entry]\nExec=/usr/bin/other-app %U\n',
+      readDir: emptyDir,
+      readFile: noFile,
       run: async (command, args) => {
         if (command === 'xdg-mime' && args[0] === 'default') parentLauncherArgs.push(args)
         if (command === 'xdg-mime' && args[0] === 'query') return { outcome: 'ok', stdout: 'yarc.desktop\n' }
         return { outcome: 'ok', stdout: '' }
       },
-      setProtocolClient: () => false
+      setProtocolClient: () => false,
+      isProtocolDefault: () => false
     })
     assert.equal(parentResult, 'set')
     assert.equal(parentLauncherArgs[0][1], 'yarc.desktop')
@@ -166,20 +194,27 @@ describe('Setting YARC as the default browser on Linux', () => {
       },
       home,
       pid: 42,
+      execPath: '/opt/yarc/yarc',
       exists: (path) => files.has(path) || path === '/home/alice/.config/autostart/appimagekit_1234-YARC.desktop',
+      readDir: emptyDir,
+      readFile: noFile,
       run: async (command, args) => {
         if (command === 'xdg-mime' && args[0] === 'default') outsideLauncherArgs.push(args)
         if (command === 'xdg-mime' && args[0] === 'query') return { outcome: 'ok', stdout: 'yarc.desktop\n' }
         return { outcome: 'ok', stdout: '' }
       },
-      setProtocolClient: () => false
+      setProtocolClient: () => false,
+      isProtocolDefault: () => false
     })
     assert.equal(outsideResult, 'set')
     assert.equal(outsideLauncherArgs[0][1], 'yarc.desktop')
   })
 
-  test('keeps using an integrated app launcher after a restart, without mistaking a parent app for YARC', async () => {
-    const launcherPath = '/home/alice/.local/share/applications/appimagekit_1234-YARC.desktop'
+  test('finds an integrated app launcher on any desktop or after a restart, without mistaking a parent app or hidden launcher for YARC', async () => {
+    const userApps = '/home/alice/.local/share/applications'
+    const systemApps = '/usr/share/applications'
+    const launcherName = 'appimagekit_1234-YARC.desktop'
+    const launcherPath = `${userApps}/${launcherName}`
     const appImagePath = '/home/alice/My Apps/YARC.AppImage'
 
     for (const desktopText of [
@@ -191,42 +226,64 @@ describe('Setting YARC as the default browser on Linux', () => {
         env: {
           CHROME_DESKTOP: 'yarc.desktop',
           APPDIR: '/tmp/.mount_YARC1234',
-          APPIMAGE: appImagePath,
-          GIO_LAUNCHED_DESKTOP_FILE: launcherPath,
-          GIO_LAUNCHED_DESKTOP_FILE_PID: '100'
+          APPIMAGE: appImagePath
         },
         home,
         pid: 200,
         execPath: '/tmp/.mount_YARC1234/yarc',
         exists: (path) => path === launcherPath,
-        readFile: (path) => (path === launcherPath ? desktopText : undefined),
+        readDir: (dir) => (dir === userApps ? ['other.desktop', launcherName] : []),
+        readFile: (path) => (path === launcherPath ? desktopText : '[Desktop Entry]\nExec=/usr/bin/other %U\n'),
         run: async (command, args) => {
           if (command === 'xdg-mime' && args[0] === 'default') registered.push(args[1])
-          if (command === 'xdg-mime' && args[0] === 'query') return { outcome: 'ok', stdout: 'appimagekit_1234-YARC.desktop\n' }
+          if (command === 'xdg-mime' && args[0] === 'query') return { outcome: 'ok', stdout: `${launcherName}\n` }
           return { outcome: 'ok', stdout: '' }
         },
-        setProtocolClient: () => false
+        setProtocolClient: () => false,
+        isProtocolDefault: () => false
       })
       assert.equal(result, 'set')
-      assert.deepEqual(registered, ['appimagekit_1234-YARC.desktop'])
+      assert.deepEqual(registered, [launcherName])
     }
 
-    const parentLauncherPath = '/home/alice/.local/share/applications/parent-app.desktop'
+    const hiddenShadow = await registerDefaultBrowserLinux({
+      env: {
+        CHROME_DESKTOP: 'yarc.desktop',
+        APPDIR: '/tmp/.mount_YARC1234',
+        APPIMAGE: appImagePath
+      },
+      home,
+      execPath: '/tmp/.mount_YARC1234/yarc',
+      exists: () => false,
+      readDir: (dir) => (dir === userApps || dir === systemApps ? [launcherName] : []),
+      readFile: (path) =>
+        path === launcherPath
+          ? `[Desktop Entry]\nExec="${appImagePath}" %U\nHidden=true\n`
+          : `[Desktop Entry]\nExec="${appImagePath}" %U\n`,
+      run: okRun(launcherName),
+      setProtocolClient: () => false,
+      isProtocolDefault: () => false
+    })
+    assert.equal(hiddenShadow, 'no-desktop-entry')
+
+    const parentLauncherName = 'parent-app.desktop'
     const inheritedParent = await registerDefaultBrowserLinux({
       env: {
         CHROME_DESKTOP: 'yarc.desktop',
         APPDIR: '/tmp/.mount_Parent99',
         APPIMAGE: '/home/alice/Applications/Parent.AppImage',
-        GIO_LAUNCHED_DESKTOP_FILE: parentLauncherPath,
+        GIO_LAUNCHED_DESKTOP_FILE: `${userApps}/${parentLauncherName}`,
         GIO_LAUNCHED_DESKTOP_FILE_PID: '100'
       },
       home,
       pid: 200,
       execPath: '/opt/yarc/yarc',
-      exists: (path) => path === parentLauncherPath,
+      exists: (path) => path === `${userApps}/${parentLauncherName}`,
+      readDir: (dir) => (dir === userApps ? [parentLauncherName] : []),
       readFile: () => '[Desktop Entry]\nExec=/home/alice/Applications/Parent.AppImage %U\n',
-      run: okRun('parent-app.desktop'),
-      setProtocolClient: () => false
+      run: okRun(parentLauncherName),
+      setProtocolClient: () => false,
+      isProtocolDefault: () => false
     })
     assert.equal(inheritedParent, 'no-desktop-entry')
 
@@ -234,17 +291,17 @@ describe('Setting YARC as the default browser on Linux', () => {
       env: {
         CHROME_DESKTOP: 'yarc.desktop',
         APPDIR: '/tmp/.mount_YARC1234',
-        APPIMAGE: appImagePath,
-        GIO_LAUNCHED_DESKTOP_FILE: parentLauncherPath,
-        GIO_LAUNCHED_DESKTOP_FILE_PID: '100'
+        APPIMAGE: appImagePath
       },
       home,
       pid: 200,
       execPath: '/tmp/.mount_YARC1234/yarc',
-      exists: (path) => path === parentLauncherPath,
+      exists: (path) => path === `${userApps}/${parentLauncherName}`,
+      readDir: (dir) => (dir === userApps ? [parentLauncherName] : []),
       readFile: () => `[Desktop Entry]\nExec=/usr/bin/terminal -- "${appImagePath}"\n`,
-      run: okRun('parent-app.desktop'),
-      setProtocolClient: () => false
+      run: okRun(parentLauncherName),
+      setProtocolClient: () => false,
+      isProtocolDefault: () => false
     })
     assert.equal(terminalWrapper, 'no-desktop-entry')
   })
@@ -254,12 +311,16 @@ describe('Setting YARC as the default browser on Linux', () => {
     const result = await registerDefaultBrowserLinux({
       env: { CHROME_DESKTOP: 'yarc.desktop', XDG_DATA_HOME: '/custom/share', XDG_DATA_DIRS: '/opt/share:/usr/share' },
       home,
+      execPath: '/opt/yarc/yarc',
       exists: (path) => {
         lookedUp.push(path)
         return path === '/opt/share/applications/yarc.desktop'
       },
+      readDir: emptyDir,
+      readFile: noFile,
       run: okRun('yarc.desktop'),
-      setProtocolClient: () => false
+      setProtocolClient: () => false,
+      isProtocolDefault: () => false
     })
     assert.equal(result, 'set')
     assert.deepEqual(lookedUp, ['/custom/share/applications/yarc.desktop', '/opt/share/applications/yarc.desktop'])
@@ -270,7 +331,10 @@ describe('Setting YARC as the default browser on Linux', () => {
     const succeeded = await registerDefaultBrowserLinux({
       env,
       home,
+      execPath: '/opt/yarc/yarc',
       exists: installed,
+      readDir: emptyDir,
+      readFile: noFile,
       run: async () => ({ outcome: 'missing', stdout: '' }),
       setProtocolClient: (scheme) => {
         schemes.push(scheme)
@@ -284,7 +348,10 @@ describe('Setting YARC as the default browser on Linux', () => {
     const notConfirmed = await registerDefaultBrowserLinux({
       env,
       home,
+      execPath: '/opt/yarc/yarc',
       exists: installed,
+      readDir: emptyDir,
+      readFile: noFile,
       run: async () => ({ outcome: 'missing', stdout: '' }),
       setProtocolClient: () => true,
       isProtocolDefault: () => false
@@ -294,7 +361,10 @@ describe('Setting YARC as the default browser on Linux', () => {
     const partialFailure = await registerDefaultBrowserLinux({
       env,
       home,
+      execPath: '/opt/yarc/yarc',
       exists: installed,
+      readDir: emptyDir,
+      readFile: noFile,
       run: async () => ({ outcome: 'missing', stdout: '' }),
       setProtocolClient: (scheme) => scheme === 'http',
       isProtocolDefault: () => true
@@ -304,11 +374,15 @@ describe('Setting YARC as the default browser on Linux', () => {
     const toolFailed = await registerDefaultBrowserLinux({
       env,
       home,
+      execPath: '/opt/yarc/yarc',
       exists: installed,
+      readDir: emptyDir,
+      readFile: noFile,
       run: async () => ({ outcome: 'failed', stdout: '' }),
       setProtocolClient: () => {
         assert.fail('should not report success via web-link-only fallback when full registration failed')
-      }
+      },
+      isProtocolDefault: () => false
     })
     assert.equal(toolFailed, 'failed')
   })
