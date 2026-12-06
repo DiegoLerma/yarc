@@ -51,11 +51,7 @@ export function hasDesktopEntry(
   exists: (path: string) => boolean = existsSync
 ): boolean {
   if (!DESKTOP_ENTRY_NAME.test(desktopName)) return false
-  const dash = desktopName.indexOf('-')
-  return desktopEntryDirs(env, home).some((dir) => {
-    if (exists(join(dir, desktopName))) return true
-    return dash > 0 && exists(join(dir, desktopName.slice(0, dash), desktopName.slice(dash + 1)))
-  })
+  return desktopEntryDirs(env, home).some((dir) => exists(join(dir, desktopName)))
 }
 
 export function resolveDesktopEntry(
@@ -91,26 +87,11 @@ export async function registerDefaultBrowserLinux(deps: LinuxDefaultDeps): Promi
   const desktopName = resolveDesktopEntry(env, home, pid, exists)
   if (!desktopName) return 'no-desktop-entry'
 
-  // Electron's setAsDefaultProtocolClient only writes http/https on Linux; xdg-settings also sets text/html, about and unknown.
-  if (await run('xdg-settings', ['set', 'default-web-browser', desktopName])) {
-    await run('xdg-mime', ['default', desktopName, 'application/xhtml+xml'])
-    return 'set'
-  }
-
-  // Fallback for generic/tiling desktops where xdg-settings refuses (e.g. $BROWSER is set) or is absent.
+  // xdg-settings updates KDE/XFCE-specific config too, but skips http/https there and fails when $BROWSER is set; always follow with xdg-mime.
+  await run('xdg-settings', ['set', 'default-web-browser', desktopName])
   if (await run('xdg-mime', ['default', desktopName, ...LINUX_WEB_MIMES])) return 'set'
 
   const httpOk = deps.setProtocolClient('http')
   const httpsOk = deps.setProtocolClient('https')
   return httpOk && httpsOk ? 'set' : 'failed'
-}
-
-export function defaultBrowserToast(result: DefaultBrowserResult, isPackaged: boolean): string | undefined {
-  if (result === 'set') return 'YARC is now your default browser'
-  if (result === 'prompted') return undefined
-  if (result === 'settings-opened') return isPackaged ? undefined : 'Install YARC first, then pick it in Default apps'
-  if (result === 'no-desktop-entry') {
-    return isPackaged ? 'Add a desktop launcher for YARC first, then pick it in Default apps' : 'Install YARC first, then pick it in Default apps'
-  }
-  return isPackaged ? 'Couldn’t set YARC as default — pick it in Default apps' : 'Install YARC first, then pick it in Default apps'
 }

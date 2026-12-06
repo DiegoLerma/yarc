@@ -75,7 +75,7 @@ import { setSwipeStage } from './core/swipe-nav'
 import { incognitoState, newId, Store } from './core/store'
 import { HistorySync } from './sync'
 import { adoptedTabView, LiveTab, type OpenDisposition, type TabHost } from './core/tab'
-import { becomeDefaultBrowser, defaultBrowserState, defaultBrowserToast } from './core/default-browser'
+import { becomeDefaultBrowser, defaultBrowserState, type DefaultBrowserResult } from './core/default-browser'
 import { registerIpc } from './ipc'
 import { dispatch, handleDevtoolsInput, handleInput, runCommand } from './features/commands'
 import { Agent } from './features/agent'
@@ -1464,18 +1464,26 @@ export class Browser implements TabHost {
     return !!window || this.ownsLittle(sender)
   }
 
+  private settingDefaultBrowser = false
+
   makeDefaultBrowser(): void {
+    if (this.settingDefaultBrowser) return
+    this.settingDefaultBrowser = true
     const window = this.cur
-    void becomeDefaultBrowser().then((result) => {
-      if (this.quitting) return
-      this.defaultBrowser = defaultBrowserState()
-      this.emitSoon()
-      const message = defaultBrowserToast(result, app.isPackaged)
-      if (!message) return
-      if (result === 'set' && window?.open && window.main.overlayMode.kind === 'onboarding') return
-      if (window) this.resumeIn(window, () => this.toast(message))
-      else this.toast(message)
-    })
+    void becomeDefaultBrowser()
+      .then((result) => {
+        if (this.quitting) return
+        this.defaultBrowser = defaultBrowserState()
+        this.emitSoon()
+        const message = defaultBrowserToast(result, app.isPackaged)
+        if (!message) return
+        if (result === 'set' && window?.open && window.main.overlayMode.kind === 'onboarding') return
+        if (window) this.resumeIn(window, () => this.toast(message))
+        else this.toast(message)
+      })
+      .finally(() => {
+        this.settingDefaultBrowser = false
+      })
   }
 
   private quitting = false
@@ -1504,4 +1512,15 @@ export class Browser implements TabHost {
 
 function short(id: ID): string {
   return id.slice(0, 8)
+}
+
+function defaultBrowserToast(result: DefaultBrowserResult, isPackaged: boolean): string | undefined {
+  const settings = process.platform === 'darwin' ? 'System Settings' : 'Default apps'
+  if (result === 'set') return 'YARC is now your default browser'
+  if (result === 'prompted') return undefined
+  if (result === 'settings-opened') return isPackaged ? undefined : `Install YARC first, then pick it in ${settings}`
+  if (result === 'no-desktop-entry') {
+    return isPackaged ? `Add a desktop launcher for YARC first, then pick it in ${settings}` : `Install YARC first, then pick it in ${settings}`
+  }
+  return isPackaged ? `Couldn’t set YARC as default — pick it in ${settings}` : `Install YARC first, then pick it in ${settings}`
 }

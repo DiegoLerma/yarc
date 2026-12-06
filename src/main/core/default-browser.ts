@@ -1,8 +1,8 @@
 import { app, shell } from 'electron'
 import type { DefaultBrowserState } from '../../shared/types'
-import { defaultBrowserToast, registerDefaultBrowserLinux, type DefaultBrowserResult } from './default-browser-linux'
+import { registerDefaultBrowserLinux, type DefaultBrowserResult } from './default-browser-linux'
 
-export { defaultBrowserToast, type DefaultBrowserResult }
+export type { DefaultBrowserResult }
 
 let pendingLinux: Promise<DefaultBrowserResult> | undefined
 

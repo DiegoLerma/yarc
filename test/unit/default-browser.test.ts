@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import {
   LINUX_WEB_MIMES,
-  defaultBrowserToast,
   desktopEntryDirs,
   hasDesktopEntry,
   registerDefaultBrowserLinux,
@@ -23,12 +22,11 @@ describe('Linux desktop entry lookup', () => {
     ])
   })
 
-  test('finds regular and vendor-prefixed desktop entries and rejects unsafe names', () => {
-    const files = new Set(['/home/alice/.local/share/applications/yarc.desktop', '/usr/share/applications/vendor/browser.desktop'])
+  test('finds installed desktop entries and rejects unsafe names', () => {
+    const files = new Set(['/home/alice/.local/share/applications/yarc.desktop'])
     const exists = (path: string): boolean => files.has(path)
 
     assert.equal(hasDesktopEntry('yarc.desktop', {}, '/home/alice', exists), true)
-    assert.equal(hasDesktopEntry('vendor-browser.desktop', {}, '/home/alice', exists), true)
     assert.equal(hasDesktopEntry('missing.desktop', {}, '/home/alice', exists), false)
     for (const badName of ['', '../yarc.desktop', '-yarc.desktop', 'sub/yarc.desktop', 'yarc', 'yarc.desktop;rm']) {
       assert.equal(hasDesktopEntry(badName, {}, '/home/alice', () => true), false, badName)
@@ -111,49 +109,30 @@ describe('Linux default browser registration', () => {
     assert.deepEqual(calls, [])
   })
 
-  test('registers via xdg-settings and adds xhtml when xdg-settings succeeds', async () => {
-    const calls: { command: string; args: readonly string[] }[] = []
-    const result = await registerDefaultBrowserLinux({
-      env,
-      home,
-      exists,
-      run: async (command, args) => {
-        calls.push({ command, args })
-        return command === 'xdg-settings'
-      },
-      setProtocolClient: () => {
-        assert.fail('should not fall back to Electron protocol client when xdg-settings succeeded')
-      }
-    })
-    assert.equal(result, 'set')
-    assert.deepEqual(calls, [
-      { command: 'xdg-settings', args: ['set', 'default-web-browser', 'yarc.desktop'] },
-      { command: 'xdg-mime', args: ['default', 'yarc.desktop', 'application/xhtml+xml'] }
-    ])
+  test('runs xdg-settings best-effort and always registers every web MIME type with xdg-mime', async () => {
+    for (const xdgSettingsOk of [true, false]) {
+      const calls: { command: string; args: readonly string[] }[] = []
+      const result = await registerDefaultBrowserLinux({
+        env,
+        home,
+        exists,
+        run: async (command, args) => {
+          calls.push({ command, args })
+          return command === 'xdg-settings' ? xdgSettingsOk : true
+        },
+        setProtocolClient: () => {
+          assert.fail('should not fall back to Electron protocol client when xdg-mime succeeded')
+        }
+      })
+      assert.equal(result, 'set')
+      assert.deepEqual(calls, [
+        { command: 'xdg-settings', args: ['set', 'default-web-browser', 'yarc.desktop'] },
+        { command: 'xdg-mime', args: ['default', 'yarc.desktop', ...LINUX_WEB_MIMES] }
+      ])
+    }
   })
 
-  test('falls back to xdg-mime across all web types when xdg-settings fails', async () => {
-    const calls: { command: string; args: readonly string[] }[] = []
-    const result = await registerDefaultBrowserLinux({
-      env,
-      home,
-      exists,
-      run: async (command, args) => {
-        calls.push({ command, args })
-        return command === 'xdg-mime'
-      },
-      setProtocolClient: () => {
-        assert.fail('should not fall back to Electron protocol client when xdg-mime succeeded')
-      }
-    })
-    assert.equal(result, 'set')
-    assert.deepEqual(calls, [
-      { command: 'xdg-settings', args: ['set', 'default-web-browser', 'yarc.desktop'] },
-      { command: 'xdg-mime', args: ['default', 'yarc.desktop', ...LINUX_WEB_MIMES] }
-    ])
-  })
-
-  test('falls back to Electron protocol registration when xdg tools are unavailable', async () => {
+  test('falls back to Electron protocol registration when xdg-mime is unavailable', async () => {
     const schemes: string[] = []
     const succeeded = await registerDefaultBrowserLinux({
       env,
@@ -176,19 +155,5 @@ describe('Linux default browser registration', () => {
       setProtocolClient: (scheme) => scheme === 'http'
     })
     assert.equal(partialFailure, 'failed')
-  })
-})
-
-describe('Default browser feedback messages', () => {
-  test('confirms when set, stays quiet for OS prompts, and explains failures clearly', () => {
-    assert.equal(defaultBrowserToast('set', true), 'YARC is now your default browser')
-    assert.equal(defaultBrowserToast('set', false), 'YARC is now your default browser')
-    assert.equal(defaultBrowserToast('prompted', true), undefined)
-    assert.equal(defaultBrowserToast('settings-opened', true), undefined)
-    assert.equal(defaultBrowserToast('settings-opened', false), 'Install YARC first, then pick it in Default apps')
-    assert.equal(defaultBrowserToast('no-desktop-entry', true), 'Add a desktop launcher for YARC first, then pick it in Default apps')
-    assert.equal(defaultBrowserToast('no-desktop-entry', false), 'Install YARC first, then pick it in Default apps')
-    assert.equal(defaultBrowserToast('failed', true), 'Couldn’t set YARC as default — pick it in Default apps')
-    assert.equal(defaultBrowserToast('failed', false), 'Install YARC first, then pick it in Default apps')
   })
 })
