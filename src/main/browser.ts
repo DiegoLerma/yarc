@@ -75,7 +75,7 @@ import { setSwipeStage } from './core/swipe-nav'
 import { incognitoState, newId, Store } from './core/store'
 import { HistorySync } from './sync'
 import { adoptedTabView, LiveTab, type OpenDisposition, type TabHost } from './core/tab'
-import { becomeDefaultBrowser, defaultBrowserState } from './core/default-browser'
+import { becomeDefaultBrowser, defaultBrowserState, defaultBrowserToast } from './core/default-browser'
 import { registerIpc } from './ipc'
 import { dispatch, handleDevtoolsInput, handleInput, runCommand } from './features/commands'
 import { Agent } from './features/agent'
@@ -1465,7 +1465,17 @@ export class Browser implements TabHost {
   }
 
   makeDefaultBrowser(): void {
-    if (!becomeDefaultBrowser() && !app.isPackaged) this.toast('Install YARC first, then pick it in Default apps')
+    const window = this.cur
+    void becomeDefaultBrowser().then((result) => {
+      if (this.quitting) return
+      this.defaultBrowser = defaultBrowserState()
+      this.emitSoon()
+      const message = defaultBrowserToast(result, app.isPackaged)
+      if (!message) return
+      if (result === 'set' && window?.open && window.main.overlayMode.kind === 'onboarding') return
+      if (window) this.resumeIn(window, () => this.toast(message))
+      else this.toast(message)
+    })
   }
 
   private quitting = false
