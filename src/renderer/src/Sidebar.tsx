@@ -15,29 +15,8 @@ const SWIPE_GESTURE_GAP_MS = 400
 const SWIPE_DISTANCE = 120
 const SWIPE_COOLDOWN_MS = 500
 
-const SIDEBAR_IGNORED_KEYS = new Set<keyof AppState>([
-  'archive',
-  'sitePermissions',
-  'blockedHosts',
-  'importChoices',
-  'lastImport',
-  'defaultBrowser',
-  'bends',
-  'agentConnect',
-  'seaMoving',
-  'maximized',
-  'fullscreen',
-  'sidebarReveal',
-  'tabDrag',
-  'tour',
-  'agentClients',
-  'agentPaused',
-  'windows',
-  'littleArc'
-])
-
 const SIDEBAR_WATCHED_KEYS = (Object.keys(APP_STATE_FIELDS) as (keyof AppState)[]).filter(
-  (key) => !SIDEBAR_IGNORED_KEYS.has(key)
+  (key) => APP_STATE_FIELDS[key] !== 'panel' && APP_STATE_FIELDS[key] !== 'ignored'
 )
 
 function sidebarPropsEqual(prev: { state: AppState; floating?: boolean }, next: { state: AppState; floating?: boolean }): boolean {
@@ -45,9 +24,7 @@ function sidebarPropsEqual(prev: { state: AppState; floating?: boolean }, next: 
   const prevState = prev.state
   const nextState = next.state
   if (prevState === nextState) return true
-  const ignoreLayout = prevState.media.cards.length === 0 && nextState.media.cards.length === 0
   for (const key of SIDEBAR_WATCHED_KEYS) {
-    if (key === 'layout' && ignoreLayout) continue
     if (prevState[key] !== nextState[key]) return false
   }
   return true

@@ -1,29 +1,13 @@
 import { APP_STATE_FIELDS, deepEqual, diffLive, type IncomingAppState, type LivePatch } from '../../shared/state-sync.ts'
-import type { AppState, ArchivedTab, ID, LiveInfo, PinnedNode, Profile, Space, Split, SplitNode, TabItem } from '../../shared/types'
+import type { AppState, ArchivedTab, ID, LiveInfo } from '../../shared/types.ts'
 
-const STRUCTURE_META_KEYS = (Object.keys(APP_STATE_FIELDS) as (keyof AppState)[]).filter(
-  (key) => APP_STATE_FIELDS[key] === 'structure' && key !== 'spaces' && key !== 'profiles'
-)
-
-type TabStruct = Omit<TabItem, 'lastActive'>
-type PinnedStruct =
-  | (TabStruct & { kind: 'tab' })
-  | Extract<PinnedNode, { kind: 'canvas' }>
-  | (Omit<Extract<PinnedNode, { kind: 'folder' }>, 'children'> & { children: PinnedStruct[] })
-type SpaceStruct = Omit<Space, 'activeItemId' | 'pinned' | 'today'> & { pinned: PinnedStruct[]; today: TabStruct[] }
-type ProfileStruct = Omit<Profile, 'favorites'> & { favorites: TabStruct[] }
-
-interface StructureSnapshot {
-  spaces: SpaceStruct[]
-  profiles: ProfileStruct[]
-  meta: string
-}
+const STRUCTURE_KEYS = (Object.keys(APP_STATE_FIELDS) as (keyof AppState)[]).filter((key) => APP_STATE_FIELDS[key] === 'structure')
 
 interface SentViewState {
   live: Record<ID, LiveInfo>
-  peek?: LiveInfo
-  media: AppState['media']
-  layout: AppState['layout']
+  peekKey: string
+  mediaKey: string
+  layoutKey: string
   activeSpaceId: ID
   activeItemId: ID | null
   seaMoving: boolean
@@ -47,59 +31,32 @@ export type PlannedSend =
   | { kind: 'live'; patch: LivePatch }
   | { kind: 'full'; payload: IncomingAppState }
 
-function copyTab(item: TabItem): TabStruct {
-  const { lastActive: _ignored, ...rest } = item
-  return rest
-}
-
-function copyPinned(node: PinnedNode): PinnedStruct {
-  if (node.kind === 'tab') return { ...copyTab(node), kind: 'tab' }
-  if (node.kind === 'canvas') return { ...node }
-  const { children, live, ...rest } = node
-  return { ...rest, live: live ? { ...live } : undefined, children: children.map(copyPinned) }
-}
-
-function copySplitNode(node: SplitNode): SplitNode {
-  if ('itemId' in node) return { itemId: node.itemId }
-  return { dir: node.dir, sizes: node.sizes.slice(), children: node.children.map(copySplitNode) }
-}
-
-function copySplits(splits: Split[]): Split[] {
-  return splits.map((split) => ({ id: split.id, root: copySplitNode(split.root) as Split['root'] }))
-}
-
-export function captureStructure(snap: AppState): StructureSnapshot {
-  const metaObject: Record<string, unknown> = {}
-  for (const key of STRUCTURE_META_KEYS) metaObject[key] = snap[key]
-  return {
-    spaces: snap.spaces.map((space) => {
-      const { activeItemId: _ignored, pinned, today, splits, ...rest } = space
-      return { ...rest, pinned: pinned.map(copyPinned), today: today.map(copyTab), splits: copySplits(splits) }
-    }),
-    profiles: snap.profiles.map((profile) => {
-      const { favorites, pinnedExtensions, ...rest } = profile
-      return { ...rest, pinnedExtensions: pinnedExtensions?.slice(), favorites: favorites.map(copyTab) }
-    }),
-    meta: JSON.stringify(metaObject)
+function cloneStructureValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(cloneStructureValue)
+  if (!value || typeof value !== 'object') return value
+  const record = value as Record<string, unknown>
+  const isTab = 'url' in record
+  const copy: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(record)) {
+    if (entry === undefined || key === 'activeItemId' || (key === 'lastActive' && isTab)) continue
+    copy[key] = cloneStructureValue(entry)
   }
+  return copy
 }
 
-function cloneLayout(layout: AppState['layout']): AppState['layout'] {
-  return {
-    content: { ...layout.content },
-    splitId: layout.splitId,
-    views: layout.views.map((view) => ({ ...view, rect: { ...view.rect }, bar: view.bar ? { ...view.bar } : undefined })),
-    devtools: layout.devtools?.map((docked) => ({ ...docked, bar: { ...docked.bar }, rect: { ...docked.rect } }))
-  }
+export function captureStructure(snap: AppState): Record<string, unknown> {
+  const fields: Record<string, unknown> = {}
+  for (const key of STRUCTURE_KEYS) fields[key] = cloneStructureValue(snap[key])
+  return fields
 }
 
 function sentViewOf(snap: AppState): SentViewState {
   const space = snap.spaces.find((candidate) => candidate.id === snap.activeSpaceId) ?? snap.spaces[0]
   return {
     live: snap.live,
-    peek: snap.peek,
-    media: { cards: snap.media.cards.slice(), floating: snap.media.floating, videos: snap.media.videos.slice() },
-    layout: cloneLayout(snap.layout),
+    peekKey: JSON.stringify(snap.peek) ?? '',
+    mediaKey: JSON.stringify(snap.media),
+    layoutKey: JSON.stringify(snap.layout),
     activeSpaceId: snap.activeSpaceId,
     activeItemId: space?.activeItemId ?? null,
     seaMoving: snap.seaMoving,
@@ -108,14 +65,14 @@ function sentViewOf(snap: AppState): SentViewState {
   }
 }
 
-function buildLivePatch(prev: SentViewState, next: SentViewState): LivePatch | undefined {
+function buildLivePatch(prev: SentViewState, next: SentViewState, snap: AppState): LivePatch | undefined {
   const patch: LivePatch = {}
   const { liveSet, liveDeleted } = diffLive(prev.live, next.live)
   if (liveSet) patch.liveSet = liveSet
   if (liveDeleted) patch.liveDeleted = liveDeleted
-  if (!deepEqual(prev.peek, next.peek)) patch.peek = next.peek ?? null
-  if (!deepEqual(prev.media, next.media)) patch.media = next.media
-  if (!deepEqual(prev.layout, next.layout)) patch.layout = next.layout
+  if (prev.peekKey !== next.peekKey) patch.peek = snap.peek ?? null
+  if (prev.mediaKey !== next.mediaKey) patch.media = snap.media
+  if (prev.layoutKey !== next.layoutKey) patch.layout = snap.layout
   if (prev.activeSpaceId !== next.activeSpaceId) patch.activeSpaceId = next.activeSpaceId
   if (prev.activeItemId !== next.activeItemId || prev.activeSpaceId !== next.activeSpaceId) patch.activeItemId = next.activeItemId
   if (prev.seaMoving !== next.seaMoving) patch.seaMoving = next.seaMoving
@@ -135,7 +92,7 @@ function sameArchive(sent: SentArchive | undefined, current: ArchivedTab[]): boo
 const sentArchiveOf = (archive: ArchivedTab[]): SentArchive => ({ items: archive.slice(), spaceIds: archive.map((tab) => tab.spaceId) })
 
 export class StateTarget {
-  private structure: StructureSnapshot | undefined
+  private structure: Record<string, unknown> | undefined
   private view: SentViewState | undefined
   private archive: SentArchive | undefined
   private panelKey: string | undefined
@@ -164,7 +121,7 @@ export class StateTarget {
     const archiveUnchanged = !panel?.archive ? this.archive === undefined : sameArchive(this.archive, panel.archive)
     const panelKeyUnchanged = this.panelKey === panel?.panelKey
     if (this.structure && this.view && !panel?.alwaysFull && archiveUnchanged && panelKeyUnchanged && deepEqual(this.structure, structure)) {
-      const patch = buildLivePatch(this.view, view)
+      const patch = buildLivePatch(this.view, view, snap)
       if (!patch) return { kind: 'none' }
       this.view = view
       return { kind: 'live', patch }

@@ -598,7 +598,7 @@ export class Browser implements TabHost {
       window.overlayTarget.recordFull(full, panel)
       return full
     }
-    window.uiTarget.recordFull(snap)
+    if (sender === window.main.ui) window.uiTarget.recordFull(snap)
     return snap
   }
 

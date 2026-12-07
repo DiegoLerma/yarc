@@ -55,21 +55,10 @@ const INVALID_URL = -300
 
 const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
 
-/** Avoids a bright flash before the first paint in dark mode; resets to white once the document commits so unstyled pages stay readable. */
-function applyInitialBackground(view: WebContentsView): void {
-  const wc = view.webContents
-  if (!nativeTheme.shouldUseDarkColors || (wc.getURL() !== '' && !wc.isLoading())) {
-    view.setBackgroundColor('#ffffff')
-    return
-  }
-  view.setBackgroundColor(DARK_WINDOW_BG)
-  wc.once('dom-ready', () => !wc.isDestroyed() && view.setBackgroundColor('#ffffff'))
-}
-
 /** For a page a site opened itself: Chromium already made its webContents, with the opener's preferences. */
 export function adoptedTabView(options: BrowserWindowConstructorOptions): WebContentsView {
   const view = new WebContentsView({ webContents: (options as { webContents?: WebContents }).webContents, webPreferences: options.webPreferences })
-  applyInitialBackground(view)
+  view.setBackgroundColor('#ffffff')
   return view
 }
 
@@ -77,7 +66,14 @@ export function createTabView(session: Session): WebContentsView {
   const view = new WebContentsView({
     webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, scrollBounce: true }
   })
-  applyInitialBackground(view)
+  // Avoid a white flash before first paint in dark mode, then restore white so pages without a background stay readable.
+  if (nativeTheme.shouldUseDarkColors) {
+    view.setBackgroundColor(DARK_WINDOW_BG)
+    const wc = view.webContents
+    wc.once('dom-ready', () => !wc.isDestroyed() && view.setBackgroundColor('#ffffff'))
+  } else {
+    view.setBackgroundColor('#ffffff')
+  }
   view.setBorderRadius(8)
   return view
 }

@@ -112,7 +112,7 @@ export function SidebarList({ list, ctx, section, folderId, onDrop }: { list: (P
         if (hidden.has(node.id)) return null
         const ids = rows.get(node.id)
         if (!ids) {
-          const dropPos = hint && 'id' in hint && hint.id === node.id ? hint.pos : undefined
+          const dropPos = rowDropPos(hint, node.id)
           const splitting = (dropPos === 'split-left' || dropPos === 'split-right') && !!dragTab
           return (
             <TabRow
@@ -142,6 +142,8 @@ export function SidebarList({ list, ctx, section, folderId, onDrop }: { list: (P
   )
 }
 
+const rowDropPos = (hint: DropHint | undefined, id: ID): RowDrop | undefined => (hint && 'id' in hint && hint.id === id ? hint.pos : undefined)
+
 function dropPosAt(event: DragEvent, middle: 'into' | 'split' | undefined, canSplit: boolean): RowDrop {
   const rect = event.currentTarget.getBoundingClientRect()
   const offsetY = event.clientY - rect.top
@@ -151,17 +153,14 @@ function dropPosAt(event: DragEvent, middle: 'into' | 'split' | undefined, canSp
   return next
 }
 
-function useRowDrop(ctx: Ctx, id: ID, middle: 'into' | 'split' | undefined) {
-  const { hint, setHint } = ctx
-  const pos = hint && 'id' in hint && hint.id === id ? hint.pos : undefined
-  const canSplit = middle === 'split' && !!ctx.dragTab && ctx.dragTab.id !== id
+function useRowDrop(id: ID, pos: RowDrop | undefined, setHint: (hint: DropHint | undefined) => void, middle: 'into' | 'split' | undefined, canSplit = false) {
   const onDragOver = (event: DragEvent) => {
     event.preventDefault()
     event.stopPropagation()
     const next = dropPosAt(event, middle, canSplit)
     if (pos !== next) setHint({ id, pos: next })
   }
-  return { pos, onDragOver, cls: pos && DROP_CLASS[pos] }
+  return { onDragOver, cls: pos && DROP_CLASS[pos] }
 }
 
 function SplitPreview({ liveById, items, beside, dragged, side }: { liveById: Record<ID, LiveInfo | undefined>; items: TabItem[]; beside: ID; dragged: TabItem; side: 'left' | 'right' }) {
@@ -304,7 +303,8 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (value: str
 }
 
 function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<PinnedNode, { kind: 'folder' }>; ctx: Ctx; index: number; parentId?: ID; onDrop: OnDrop }) {
-  const { pos, onDragOver, cls } = useRowDrop(ctx, node.id, 'into')
+  const pos = rowDropPos(ctx.hint, node.id)
+  const { onDragOver, cls } = useRowDrop(node.id, pos, ctx.setHint, 'into')
   const editing = ctx.edit?.kind === 'renameFolder' && ctx.edit.id === node.id
   return (
     <>
@@ -348,7 +348,8 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
 }
 
 function CanvasRow({ node, ctx, index, folderId, onDrop }: { node: PinnedCanvas; ctx: Ctx; index: number; folderId?: ID; onDrop: OnDrop }) {
-  const { pos, onDragOver, cls } = useRowDrop(ctx, node.id, undefined)
+  const pos = rowDropPos(ctx.hint, node.id)
+  const { onDragOver, cls } = useRowDrop(node.id, pos, ctx.setHint, undefined)
   const editing = ctx.edit?.kind === 'renameCanvas' && ctx.edit.id === node.id
   const active = ctx.space.activeItemId === node.id
   return (
@@ -417,15 +418,8 @@ const TabRow = memo(function TabRow({
   onDrop: OnDrop
 }) {
   const away = section === 'pinned' && isAwayFromSaved(item, live?.url)
-  const cls = dropPos && DROP_CLASS[dropPos]
+  const { onDragOver, cls } = useRowDrop(item.id, dropPos, setHint, 'split', canSplitDrop)
   const title = liveTabTitle(item, live?.title)
-
-  const onDragOver = (event: DragEvent) => {
-    event.preventDefault()
-    event.stopPropagation()
-    const next = dropPosAt(event, 'split', canSplitDrop)
-    if (dropPos !== next) setHint({ id: item.id, pos: next })
-  }
 
   let status: ReactNode = null
   if (live?.loading && !live.audible) status = <span className="spinner" />

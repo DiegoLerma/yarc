@@ -110,12 +110,19 @@ describe('StateTarget', () => {
     snap.spaces[0].activeItemId = 'tab-2'
     snap.spaces[0].today[0].lastActive = 99999
     snap.layout.views[0].elsewhere = true
+    snap.layout.devtools = [{ id: 'tab-1', bar: { x: 0, y: 0, width: 10, height: 10 }, rect: { x: 10, y: 0, width: 200, height: 700 } }]
     const patched = target.plan(snap)
     assert.equal(patched.kind, 'live')
     if (patched.kind === 'live') {
       assert.equal(patched.patch.activeItemId, 'tab-2')
       assert.equal(patched.patch.layout?.views[0].elsewhere, true)
+      assert.equal(patched.patch.layout?.devtools?.length, 1)
     }
+
+    snap.layout.devtools.pop()
+    const afterDevtoolsPop = target.plan(snap)
+    assert.equal(afterDevtoolsPop.kind, 'live')
+    if (afterDevtoolsPop.kind === 'live') assert.equal(afterDevtoolsPop.patch.layout?.devtools?.length, 0)
 
     snap.spaces[0].splits.push({ id: 'split-1', root: { dir: 'row', sizes: [0.5, 0.5], children: [{ itemId: 'tab-1' }, { itemId: 'tab-2' }] } })
     assert.equal(target.plan(snap).kind, 'full')

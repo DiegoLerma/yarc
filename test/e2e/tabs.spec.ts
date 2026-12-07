@@ -259,15 +259,34 @@ test('in dark mode, a page with no background of its own still paints white', as
   await dispatch({ type: 'settings', patch: { theme: 'dark' } })
   const id = await openTab('/dark-plain')
 
-  const pixel = async () =>
-    app.evaluate(async (_electron, tabId) => {
-      const tab = (globalThis as any).arcBrowser.live.get(tabId)
+  const pixelOf = (tabId: string) => () =>
+    app.evaluate(async (_electron, targetId) => {
+      const tab = (globalThis as any).arcBrowser.live.get(targetId)
       const image = await tab.wc.capturePage({ x: 250, y: 250, width: 4, height: 4 })
       const bitmap = image.toBitmap()
       return [bitmap[2], bitmap[1], bitmap[0]]
-    }, id)
+    }, tabId)
 
-  await expect.poll(pixel).toEqual([255, 255, 255])
+  await expect.poll(pixelOf(id)).toEqual([255, 255, 255])
+
+  // A site-opened blank window written with document.write never fires dom-ready; it must also paint white.
+  const page = await pageWithUrl('/dark-plain')
+  await page.evaluate(() => {
+    const popup = window.open('')
+    if (!popup) throw new Error('popup blocked')
+    popup.document.write('<body>written</body>')
+    popup.document.close()
+  })
+  let popupId = ''
+  await expect
+    .poll(async () => {
+      const state = await app.evaluate(() => (globalThis as any).arcBrowser.snapshot())
+      const active = state.spaces[0].activeItemId
+      if (active && active !== id) popupId = active
+      return popupId
+    })
+    .not.toBe('')
+  await expect.poll(pixelOf(popupId)).toEqual([255, 255, 255])
 })
 
 test('Library keeps archived tabs across background updates and updates when tabs are closed or restored', async () => {
