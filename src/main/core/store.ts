@@ -105,6 +105,7 @@ export class Store {
   private readonly file: string | undefined
   private readonly favicons: FaviconCache | undefined
   private timer: NodeJS.Timeout | undefined
+  private writeSequence = 0
   beforeWrite: (() => void) | undefined
 
   /** Without a file (incognito), it lives in memory only. */
@@ -146,6 +147,7 @@ export class Store {
   flush(): void {
     clearTimeout(this.timer)
     this.timer = undefined
+    this.writeSequence++
     if (!this.file) return
     const file = this.file
     timed('save state', () => {
@@ -160,11 +162,13 @@ export class Store {
     this.timer = undefined
     if (!this.file) return
     const file = this.file
+    const sequence = ++this.writeSequence
     const json = timed('save state', () => this.serializeForWrite())
     try {
       await writeFileAtomicAsync(file, json)
     } catch (err) {
       console.error('[store] could not save state', err)
+      if (sequence === this.writeSequence) this.save()
     }
   }
 
@@ -200,10 +204,13 @@ function pruneBackups(file: string): void {
 /** An abrupt exit during an async save leaves `state.json.<pid>.<n>.tmp` behind. */
 function pruneAbandonedTemps(file: string): void {
   const dir = dirname(file)
+  if (!existsSync(dir)) return
   const prefix = `${basename(file)}.`
   try {
     for (const name of readdirSync(dir)) {
       if (name.startsWith(prefix) && name.endsWith('.tmp')) rmSync(join(dir, name), { force: true })
     }
-  } catch {}
+  } catch (err) {
+    console.warn('[store] could not remove old temp file', err)
+  }
 }

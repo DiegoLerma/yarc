@@ -22,7 +22,7 @@ export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window'
 
 export interface TabHost {
   onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean }): void
-  storeFavicon?(dataUrl: string): string
+  storeFavicon(dataUrl: string): string
   /** The tab got a problem, or its problem went away: its page gives way to the window's card, or comes back. */
   onTabProblem?(tab: LiveTab): void
   onTabInput(tab: LiveTab, event: Event, input: Input): void
@@ -231,7 +231,7 @@ export class LiveTab {
       void faviconData(this.session, icons[0]).then((data) => {
         if (asked !== this.latestFaviconRequest || wc.isDestroyed()) return
         // Not for incognito: the sidebar would fetch the URL through the default, persistent session.
-        const cached = data && this.session.isPersistent() && this.host.storeFavicon ? this.host.storeFavicon(data) : data
+        const cached = data && this.session.isPersistent() ? this.host.storeFavicon(data) : data
         const favicon = cached ?? (this.session.isPersistent() && /^https:/i.test(icons[0] ?? '') ? icons[0] : undefined)
         this.favicon = favicon
         this.host.onTabChanged(this, { favicon })

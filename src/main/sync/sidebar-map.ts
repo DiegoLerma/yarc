@@ -147,9 +147,9 @@ export function stampChanges(
   base: SidebarMap,
   values: Values,
   device: string,
-  time = nextTime(base),
-  faviconData?: (favicon: string) => string | undefined
+  options: { time?: number; faviconData?: (favicon: string) => string | undefined } = {}
 ): SidebarMap {
+  const { time = nextTime(base), faviconData } = options
   const out: SidebarMap = { ...base }
   for (const [key, rawValue] of values) {
     const before = base[key]

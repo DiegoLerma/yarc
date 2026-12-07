@@ -3,7 +3,7 @@ import type { SpaceLinking } from '../../shared/sync'
 import type { Bend } from '../../shared/bends.ts'
 import type { ID, PersistedState } from '../../shared/types'
 import { newSyncId, writeAtomic, type SyncEngine } from './engine.ts'
-import { alive, mergeMaps, nextTime, ownEntries, settleSavedUrls, sidebarValues, stampChanges, type SidebarMap } from './sidebar-map.ts'
+import { alive, mergeMaps, ownEntries, settleSavedUrls, sidebarValues, stampChanges, type SidebarMap } from './sidebar-map.ts'
 import { freshInstallLinks, hasOwnSidebar, linkProfiles, newSyncedSpaceIds, spaceLinking } from './space-link.ts'
 
 export interface SidebarHost {
@@ -56,7 +56,7 @@ export class SidebarSync {
       }
       this.link(remote, freshInstallLinks(state, remote))
     }
-    const local = stampChanges(this.base!, this.values(), this.deviceId, nextTime(this.base!), this.host.faviconData)
+    const local = stampChanges(this.base!, this.values(), this.deviceId, { faviconData: this.host.faviconData })
     const merged = mergeMaps(local, remote)
     if (differs(merged, local)) this.host.applySidebar(merged, {})
     this.record(merged)
@@ -112,7 +112,7 @@ export class SidebarSync {
 
   private record(merged: SidebarMap): void {
     const values = this.values()
-    const next = stampChanges(merged, values, this.deviceId, nextTime(merged), this.host.faviconData)
+    const next = stampChanges(merged, values, this.deviceId, { faviconData: this.host.faviconData })
     this.sentValues = comparable(values)
     if (!this.base || differs(next, this.base)) this.save(next)
   }

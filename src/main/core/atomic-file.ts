@@ -15,7 +15,6 @@ function bumpGeneration(file: string): { key: string; generation: number } {
 /** A crash or power cut leaves the old or the new contents; readable only by this user. */
 export function writeFileAtomic(file: string, data: string | Buffer): void {
   if (generations.has(resolve(file))) bumpGeneration(file)
-  // Fixed temp name so repeated crash-time writes overwrite it instead of piling up copies.
   const tempFile = `${file}.tmp`
   const fd = openSync(tempFile, 'w', 0o600)
   try {
@@ -35,16 +34,18 @@ export function writeFileAtomic(file: string, data: string | Buffer): void {
   }
 }
 
-/** Checks generation and renames on main so a quit-time flush can't be overwritten by an older async write. */
+/** Quit runs writeFileAtomic synchronously while this may still be awaiting the disk. */
 export async function writeFileAtomicAsync(file: string, data: string | Buffer): Promise<boolean> {
   const { key, generation } = bumpGeneration(file)
   const tempFile = `${file}.${process.pid}.${++nextTempSequence}.tmp`
   const bytes = typeof data === 'string' ? Buffer.from(data) : data
+  let createdTemp = false
   let renamed = false
   try {
     await mkdir(dirname(file), { recursive: true })
     if (generations.get(key) !== generation) return false
     const handle = await open(tempFile, 'w', 0o600)
+    createdTemp = true
     try {
       await handle.writeFile(bytes)
       if (generations.get(key) !== generation) return false
@@ -57,6 +58,6 @@ export async function writeFileAtomicAsync(file: string, data: string | Buffer):
     renamed = true
     return true
   } finally {
-    if (!renamed) await rm(tempFile, { force: true }).catch(() => {})
+    if (createdTemp && !renamed) await rm(tempFile, { force: true }).catch((err) => console.warn('[atomic-file] could not remove temp file', err))
   }
 }

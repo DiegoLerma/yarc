@@ -50,8 +50,8 @@ export function faviconKeyOf(url: string | undefined): string | undefined {
   return parseFaviconKey(url.slice(FAVICON_URL_PREFIX.length))?.key
 }
 
-/** Percent-decodes data URL bytes without requiring valid UTF-8, leaving literal `%` (e.g. `width="100%"` in SVGs) intact. */
-const decodeDataUrlPayload = (payload: string): Buffer =>
+// decodeURIComponent throws on raw binary escapes and literal '%' in SVGs.
+const decodeRawPercentBytes = (payload: string): Buffer =>
   Buffer.from(
     Buffer.from(payload, 'utf8')
       .toString('latin1')
@@ -65,7 +65,7 @@ export function parseDataImageUrl(dataUrl: string): { mime: string; ext: string;
   const ext = MIME_TO_EXT[match[1].toLowerCase()]
   if (!ext) return undefined
   const params = match[2].toLowerCase().split(';').filter(Boolean)
-  const decoded = decodeDataUrlPayload(match[3])
+  const decoded = decodeRawPercentBytes(match[3])
   const body = params.includes('base64') ? Buffer.from(decoded.toString('latin1'), 'base64') : decoded
   if (!body.length || body.length > FAVICON_MAX) return undefined
   return { mime: FAVICON_EXT_TO_MIME[ext], ext, body }
@@ -158,19 +158,14 @@ export class FaviconCache {
     for (const name of names) {
       const filePath = join(this.dir, name)
       if (name.endsWith('.tmp')) {
-        try {
-          if (now - statSync(filePath).mtimeMs > graceMs) rmSync(filePath, { force: true })
-        } catch {}
+        if (isOlderThan(filePath, now, graceMs)) removeFile(filePath)
         continue
       }
       if (!parseFaviconKey(name) || keep.has(name)) continue
-      try {
-        if (now - statSync(filePath).mtimeMs <= graceMs) continue
-        rmSync(filePath, { force: true })
-        this.onDisk.delete(name)
-        this.memory.delete(name)
-        removed++
-      } catch {}
+      if (!isOlderThan(filePath, now, graceMs) || !removeFile(filePath)) continue
+      this.onDisk.delete(name)
+      this.memory.delete(name)
+      removed++
     }
     return removed
   }
@@ -178,7 +173,6 @@ export class FaviconCache {
   private cacheDiskBody(parsed: { key: string; mime: string }, body: Buffer): CachedFavicon | undefined {
     if (!body.length || body.length > FAVICON_MAX) return undefined
     const entry = { mime: parsed.mime, body }
-    this.onDisk.add(parsed.key)
     this.remember(parsed.key, entry)
     return entry
   }
@@ -186,12 +180,10 @@ export class FaviconCache {
   private writeIfMissing(key: string, body: Buffer): boolean {
     if (this.onDisk.has(key)) return true
     const filePath = join(this.dir, key)
-    try {
-      if (statSync(filePath).size > 0) {
-        this.onDisk.add(key)
-        return true
-      }
-    } catch {}
+    if (hasCachedFile(filePath)) {
+      this.onDisk.add(key)
+      return true
+    }
     const tempFile = `${filePath}.tmp`
     try {
       if (!this.dirReady) {
@@ -204,9 +196,7 @@ export class FaviconCache {
       this.onDisk.add(key)
       return true
     } catch {
-      try {
-        rmSync(tempFile, { force: true })
-      } catch {}
+      removeFile(tempFile)
       return false
     }
   }
@@ -226,5 +216,30 @@ export class FaviconCache {
     this.memory.delete(key)
     this.memory.set(key, entry)
     return entry
+  }
+}
+
+function hasCachedFile(filePath: string): boolean {
+  try {
+    return statSync(filePath).size > 0
+  } catch {
+    return false
+  }
+}
+
+function isOlderThan(filePath: string, now: number, graceMs: number): boolean {
+  try {
+    return now - statSync(filePath).mtimeMs > graceMs
+  } catch {
+    return false
+  }
+}
+
+function removeFile(filePath: string): boolean {
+  try {
+    rmSync(filePath, { force: true })
+    return true
+  } catch {
+    return false
   }
 }

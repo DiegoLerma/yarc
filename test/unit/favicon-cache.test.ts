@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
@@ -179,13 +179,27 @@ describe('favicon cache', () => {
     }
 
     const values = sidebarValues(state, true)
-    const first: SidebarMap = stampChanges({}, values, 'laptop', 1, resolveFavicon)
+    const first: SidebarMap = stampChanges({}, values, 'laptop', { time: 1, faviconData: resolveFavicon })
     assert.equal(lookups, 2)
     assert.deepEqual(first['look/fav-ok'].value, { title: 'OK', favicon: PNG_DATA_URL })
     assert.deepEqual(first['look/fav-missing'].value, { title: 'Gone', favicon: null })
 
     lookups = 0
-    stampChanges(first, values, 'laptop', 2, resolveFavicon)
+    stampChanges(first, values, 'laptop', { time: 2, faviconData: resolveFavicon })
     assert.equal(lookups, 0)
+  })
+
+  test('re-capturing a favicon writes the file back even after an earlier read raced a prune', async () => {
+    const dir = join(tempDir(), 'Favicons')
+    const writer = new FaviconCache(dir)
+    const url = writer.storeDataUrl(PNG_DATA_URL)
+    const key = faviconKeyOf(url)!
+
+    const reader = new FaviconCache(dir)
+    assert.deepEqual((await reader.read(key))?.body, PNG_BYTES)
+
+    rmSync(join(dir, key))
+    assert.equal(reader.storeDataUrl(PNG_DATA_URL), url)
+    assert.deepEqual(readFileSync(join(dir, key)), PNG_BYTES)
   })
 })
