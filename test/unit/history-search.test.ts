@@ -69,6 +69,7 @@ describe('searching history', () => {
     try {
       history.visit('https://ko.example/1', '서울 날씨 가이드', 1000)
       history.visit('https://el.example/1', 'Αθήνα Οδηγός', 2000)
+      history.visit('https://el.example/2', 'ΚΟΣΜΟΣ', 2500)
       history.visit('https://ru.example/1', 'Москва Новости', 3000)
 
       assert.deepEqual(
@@ -78,6 +79,10 @@ describe('searching history', () => {
       assert.deepEqual(
         history.search('αθήνα').map((entry) => entry.url),
         ['https://el.example/1']
+      )
+      assert.deepEqual(
+        history.search('ΚΟΣ').map((entry) => entry.url),
+        ['https://el.example/2']
       )
       assert.deepEqual(
         history.search('москва').map((entry) => entry.url),
@@ -277,5 +282,7 @@ describe('searching history', () => {
     assert.equal(foldedOrNull('Москва Новости'), 'москва новости')
     assert.equal(foldedOrNull('Médico general'), 'medico general')
     assert.equal(foldedOrNull('Αθήνα'), 'αθήνα')
+    assert.equal(foldedOrNull('ΚΟΣΜΟΣ'), 'κοσμοσ')
+    assert.equal(foldedOrNull('κόσμος'), 'κόσμοσ')
   })
 })
