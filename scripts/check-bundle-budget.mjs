@@ -1,18 +1,18 @@
-import { existsSync, readFileSync, statSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const KiB = 1024
 
-// Ceilings sit ~15% above origin/main to catch regressions now; tighten overlay.html after #250 merges.
+// Ceilings sit ~15% above the current build so unexpected bundle growth fails CI early.
 export const DEFAULT_BUDGETS = {
   surfaces: {
-    'index.html': { entryJs: 25 * KiB, js: 320 * KiB, css: 40 * KiB, total: 355 * KiB },
-    'overlay.html': { entryJs: 195 * KiB, js: 530 * KiB, css: 145 * KiB, total: 670 * KiB }
+    'index.html': { entryJs: 16 * KiB, js: 320 * KiB, css: 35 * KiB, total: 355 * KiB },
+    'overlay.html': { entryJs: 190 * KiB, js: 521 * KiB, css: 139 * KiB, total: 660 * KiB }
   },
   files: {
-    'preload/ui.js': 24 * KiB,
-    'main/index.js': 950 * KiB
+    'preload/ui.js': 19 * KiB,
+    'main/index.js': 925 * KiB
   }
 }
 
@@ -65,7 +65,7 @@ function resolveInside(rootDir, target) {
   const stripped = target.replace(/^\/+/, '')
   const resolvedPath = resolve(normalizedRoot, stripped)
   const rel = relative(normalizedRoot, resolvedPath)
-  if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
+  if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
     throw new Error(`Asset path escapes build directory: ${target}`)
   }
   return resolvedPath
@@ -137,7 +137,16 @@ function formatKiB(bytes) {
   return `${(bytes / KiB).toFixed(1)} KiB (${bytes} B)`
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+function isMainScript() {
+  if (!process.argv[1]) return false
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+}
+
+if (isMainScript()) {
   const outDir = resolve(process.argv[2] ?? join(import.meta.dirname, '..', 'out'))
   const report = checkBundleBudgets(outDir)
   for (const surface of report.surfaces) {
