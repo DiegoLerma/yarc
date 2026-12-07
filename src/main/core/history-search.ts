@@ -371,7 +371,9 @@ export class HistorySearchIndex {
     const foldedMatches = this.startingRankStmt.all(`${escapeLike(foldedQuery)}%`) as unknown as HistoryEntry[]
     if (!this.ready && foldedOrNull(trimmed) !== null) {
       const rawMatches = this.startingRankStmt.all(`${escapeLike(trimmed)}%`) as unknown as HistoryEntry[]
-      return mergeSearchResults(foldedMatches, rawMatches).slice(0, 100)
+      return mergeSearchResults(foldedMatches, rawMatches)
+        .sort((first, second) => second.visitCount - first.visitCount || second.lastVisit - first.lastVisit)
+        .slice(0, 100)
     }
     return foldedMatches
   }
