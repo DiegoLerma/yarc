@@ -188,6 +188,7 @@ export class Tabs {
   showStart(): void {
     const space = this.browser.space
     if (!space.activeItemId) return
+    this.browser.stampActiveLeft()
     space.activeItemId = undefined
     this.browser.relayout()
   }
