@@ -1,5 +1,6 @@
 import {
   BrowserWindow,
+  nativeTheme,
   WebContentsView,
   type BrowserWindowConstructorOptions,
   type ContextMenuParams,
@@ -53,10 +54,13 @@ const INVALID_URL = -300
 
 const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
 
+/** Avoids a bright flash before the first paint in dark mode; resets to white once the page commits so unstyled pages stay readable. */
+const initialTabBackground = (): string => (nativeTheme.shouldUseDarkColors ? '#1f1e24' : '#ffffff')
+
 /** For a page a site opened itself: Chromium already made its webContents, with the opener's preferences. */
 export function adoptedTabView(options: BrowserWindowConstructorOptions): WebContentsView {
   const view = new WebContentsView({ webContents: (options as { webContents?: WebContents }).webContents, webPreferences: options.webPreferences })
-  view.setBackgroundColor('#ffffff')
+  view.setBackgroundColor(initialTabBackground())
   return view
 }
 
@@ -64,7 +68,7 @@ export function createTabView(session: Session): WebContentsView {
   const view = new WebContentsView({
     webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, scrollBounce: true }
   })
-  view.setBackgroundColor('#ffffff')
+  view.setBackgroundColor(initialTabBackground())
   view.setBorderRadius(8)
   return view
 }
@@ -83,6 +87,7 @@ export class LiveTab {
   private lastClick = 0
   private lastActivation = 0
   private lastUnrequestedPopup = 0
+  private initialDarkBackground: boolean
 
   get userActivated(): boolean {
     return Date.now() - this.lastActivation < USER_ACTIVATION_MS
@@ -98,9 +103,17 @@ export class LiveTab {
   ) {
     this.view = adopt ?? createTabView(session)
     this.wc = this.view.webContents
+    this.initialDarkBackground = nativeTheme.shouldUseDarkColors
     this.view.setBorderRadius(8)
     this.wire()
+    if (adopt && this.wc.getURL() !== '' && !this.wc.isLoading()) this.resetInitialBackground()
     if (url) void this.load(url)
+  }
+
+  private resetInitialBackground(): void {
+    if (!this.initialDarkBackground) return
+    this.initialDarkBackground = false
+    if (!this.wc.isDestroyed()) this.view.setBackgroundColor('#ffffff')
   }
 
   get destroyed(): boolean {
@@ -222,7 +235,11 @@ export class LiveTab {
 
   private wire(): void {
     const wc = this.wc
-    wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
+    wc.on('dom-ready', () => {
+      this.resetInitialBackground()
+      void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {})
+    })
+    wc.on('did-finish-load', () => this.resetInitialBackground())
     wc.on('page-title-updated', (_e, title) => this.host.onTabChanged(this, { title }))
     wc.on('page-favicon-updated', (_e, icons) => {
       const asked = ++this.latestFaviconRequest

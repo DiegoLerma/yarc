@@ -1,9 +1,9 @@
-import { useEffect, useRef, type DragEvent, type MouseEvent, type ReactNode } from 'react'
+import { memo, useEffect, useRef, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
 import { MAX_PANES, paneIds, splitRows } from '../../shared/split'
 import { isAwayFromSaved, spaceItems, tabTitle } from '../../shared/tree'
-import type { AppState, ID, PinnedCanvas, PinnedNode, Space, TabItem } from '../../shared/types'
+import type { AppState, ID, LiveInfo, PinnedCanvas, PinnedNode, Space, TabItem } from '../../shared/types'
 import { arc, cx, dispatch, displayHost, openMenu } from './api'
 import { Favicon, Icon } from './icons'
 
@@ -28,8 +28,12 @@ export interface Ctx {
   dragTab: TabItem | undefined
 }
 
+function liveTabTitle(item: TabItem, liveTitle?: string): string {
+  return tabTitle(item, liveTitle) || displayHost(item.url)
+}
+
 function itemTitle(state: AppState, item: TabItem): string {
-  return tabTitle(item, state.live[item.id]?.title) || displayHost(item.url)
+  return liveTabTitle(item, state.live[item.id]?.title)
 }
 
 export function readDrag(event: DragEvent): string | undefined {
@@ -45,15 +49,27 @@ export function findTab(state: AppState, space: Space, id: ID): TabItem | undefi
   return spaceItems(state, space).find((tab) => tab.id === id)
 }
 
-export function FavoriteTile({ item, index, ctx, onDrop }: { item: TabItem; index: number; ctx: Ctx; onDrop: OnDrop }) {
-  const { state, space, hint, setHint } = ctx
-  const active = space.activeItemId === item.id
-  const live = state.live[item.id]
-  const dropPos = hint && 'id' in hint && hint.id === item.id ? hint.pos : undefined
+export const FavoriteTile = memo(function FavoriteTile({
+  item,
+  live,
+  active,
+  dropPos,
+  index,
+  setHint,
+  onDrop
+}: {
+  item: TabItem
+  live: LiveInfo | undefined
+  active: boolean
+  dropPos: RowDrop | undefined
+  index: number
+  setHint: (hint: DropHint | undefined) => void
+  onDrop: OnDrop
+}) {
   return (
     <div
       className={cx('favorite', active && 'active', live && 'live', dropPos && 'drop-into')}
-      title={itemTitle(state, item)}
+      title={liveTabTitle(item, live?.title)}
       draggable
       onDragStart={(event) => startDrag(event, item.id)}
       onDragOver={(event) => {
@@ -70,14 +86,24 @@ export function FavoriteTile({ item, index, ctx, onDrop }: { item: TabItem; inde
       <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
     </div>
   )
-}
+})
 
 export function PinnedList({ nodes, ctx, onDrop, folderId }: { nodes: PinnedNode[]; ctx: Ctx; onDrop: OnDrop; folderId?: ID }) {
   return <SidebarList list={nodes} ctx={ctx} section="pinned" folderId={folderId} onDrop={onDrop} />
 }
 
 export function SidebarList({ list, ctx, section, folderId, onDrop }: { list: (PinnedNode | TabItem)[]; ctx: Ctx; section: 'pinned' | 'today'; folderId?: ID; onDrop: OnDrop }) {
-  const { rows, hidden } = splitRows(ctx.space.splits, list)
+  const { state, space, edit, setEdit, hint, setHint, dragTab } = ctx
+  const { rows, hidden } = splitRows(space.splits, list)
+  const activeId = space.activeItemId
+  const activeSplitIds = new Set<ID>()
+  if (activeId) {
+    for (const split of space.splits) {
+      const ids = paneIds(split.root)
+      if (ids.includes(activeId)) for (const id of ids) activeSplitIds.add(id)
+    }
+  }
+  const dragLive = dragTab ? state.live[dragTab.id] : undefined
   return (
     <>
       {list.map((node, index) => {
@@ -85,7 +111,30 @@ export function SidebarList({ list, ctx, section, folderId, onDrop }: { list: (P
         if ('kind' in node && node.kind === 'canvas') return <CanvasRow key={node.id} node={node} ctx={ctx} index={index} folderId={folderId} onDrop={onDrop} />
         if (hidden.has(node.id)) return null
         const ids = rows.get(node.id)
-        if (!ids) return <TabRow key={node.id} item={node} ctx={ctx} section={section} folderId={folderId} index={index} onDrop={onDrop} />
+        if (!ids) {
+          const dropPos = hint && 'id' in hint && hint.id === node.id ? hint.pos : undefined
+          const splitting = (dropPos === 'split-left' || dropPos === 'split-right') && !!dragTab
+          return (
+            <TabRow
+              key={node.id}
+              item={node}
+              live={state.live[node.id]}
+              active={activeId === node.id}
+              inSplit={activeSplitIds.has(node.id)}
+              editing={edit?.kind === 'rename' && edit.id === node.id}
+              dropPos={dropPos}
+              canSplitDrop={!!dragTab && dragTab.id !== node.id}
+              dragTab={splitting ? dragTab : undefined}
+              dragLive={splitting ? dragLive : undefined}
+              section={section}
+              folderId={folderId}
+              index={index}
+              setEdit={setEdit}
+              setHint={setHint}
+              onDrop={onDrop}
+            />
+          )
+        }
         const last = Math.max(...ids.map((id) => list.findIndex((listed) => listed.id === id)))
         return <SplitRow key={`split-${node.id}`} ids={ids} ctx={ctx} section={section} folderId={folderId} index={index} after={last + 1} onDrop={onDrop} />
       })}
@@ -110,21 +159,24 @@ function useRowDrop(ctx: Ctx, id: ID, middle: 'into' | 'split' | undefined) {
   return { pos, onDragOver, cls: pos && DROP_CLASS[pos] }
 }
 
-function SplitPreview({ state, items, beside, dragged, side }: { state: AppState; items: TabItem[]; beside: ID; dragged: TabItem; side: 'left' | 'right' }) {
+function SplitPreview({ liveById, items, beside, dragged, side }: { liveById: Record<ID, LiveInfo | undefined>; items: TabItem[]; beside: ID; dragged: TabItem; side: 'left' | 'right' }) {
   const shown = items.filter((item) => item.id !== dragged.id)
   const at = shown.findIndex((item) => item.id === beside) + (side === 'right' ? 1 : 0)
   shown.splice(at, 0, dragged)
   return (
     <span className="split-preview">
-      {shown.map((item, index) => (
-        <span key={item.id} className="half-wrap">
-          {index > 0 ? <span className="split-divider" /> : null}
-          <span className={cx('half', item === dragged && 'incoming')}>
-            <Favicon url={item.url} favicon={state.live[item.id]?.favicon ?? item.favicon} />
-            <span className="title">{itemTitle(state, item)}</span>
+      {shown.map((item, index) => {
+        const live = liveById[item.id]
+        return (
+          <span key={item.id} className="half-wrap">
+            {index > 0 ? <span className="split-divider" /> : null}
+            <span className={cx('half', item === dragged && 'incoming')}>
+              <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
+              <span className="title">{liveTabTitle(item, live?.title)}</span>
+            </span>
           </span>
-        </span>
-      ))}
+        )
+      })}
     </span>
   )
 }
@@ -205,7 +257,7 @@ function SplitRow({
         )
       })}
       {splitting && rowHint?.beside && dragTab ? (
-        <SplitPreview state={state} items={items} beside={rowHint.beside} dragged={dragTab} side={rowHint.pos === 'split-left' ? 'left' : 'right'} />
+        <SplitPreview liveById={state.live} items={items} beside={rowHint.beside} dragged={dragTab} side={rowHint.pos === 'split-left' ? 'left' : 'right'} />
       ) : null}
     </div>
   )
@@ -326,18 +378,52 @@ function CanvasRow({ node, ctx, index, folderId, onDrop }: { node: PinnedCanvas;
   )
 }
 
-function TabRow({ item, ctx, section, folderId, index, onDrop }: { item: TabItem; ctx: Ctx; section: 'pinned' | 'today'; folderId?: ID; index: number; onDrop: OnDrop }) {
-  const { state, space } = ctx
-  const live = state.live[item.id]
-  const active = space.activeItemId === item.id
-  const inSplit = space.splits.some((split) => {
-    const ids = paneIds(split.root)
-    return ids.includes(item.id) && ids.includes(space.activeItemId ?? '')
-  })
+const TabRow = memo(function TabRow({
+  item,
+  live,
+  active,
+  inSplit,
+  editing,
+  dropPos,
+  canSplitDrop,
+  dragTab,
+  dragLive,
+  section,
+  folderId,
+  index,
+  setEdit,
+  setHint,
+  onDrop
+}: {
+  item: TabItem
+  live: LiveInfo | undefined
+  active: boolean
+  inSplit: boolean
+  editing: boolean
+  dropPos: RowDrop | undefined
+  canSplitDrop: boolean
+  dragTab: TabItem | undefined
+  dragLive: LiveInfo | undefined
+  section: 'pinned' | 'today'
+  folderId?: ID
+  index: number
+  setEdit: (edit: EditRequest | undefined) => void
+  setHint: (hint: DropHint | undefined) => void
+  onDrop: OnDrop
+}) {
   const away = section === 'pinned' && isAwayFromSaved(item, live?.url)
-  const { pos, onDragOver, cls } = useRowDrop(ctx, item.id, 'split')
-  const editing = ctx.edit?.kind === 'rename' && ctx.edit.id === item.id
-  const title = itemTitle(state, item)
+  const cls = dropPos && DROP_CLASS[dropPos]
+  const title = liveTabTitle(item, live?.title)
+
+  const onDragOver = (event: DragEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const rect = event.currentTarget.getBoundingClientRect()
+    const offsetY = event.clientY - rect.top
+    let next: RowDrop = offsetY < rect.height / 2 ? 'before' : 'after'
+    if (canSplitDrop && offsetY > rect.height * 0.25 && offsetY < rect.height * 0.75) next = event.clientX < rect.left + rect.width / 2 ? 'split-left' : 'split-right'
+    if (dropPos !== next) setHint({ id: item.id, pos: next })
+  }
 
   let status: ReactNode = null
   if (live?.loading && !live.audible) status = <span className="spinner" />
@@ -362,14 +448,14 @@ function TabRow({ item, ctx, section, folderId, index, onDrop }: { item: TabItem
       onDragStart={(event) => startDrag(event, item.id)}
       onDragOver={onDragOver}
       onDrop={(event) => {
-        if ((pos === 'split-left' || pos === 'split-right') && ctx.dragTab) {
+        if ((dropPos === 'split-left' || dropPos === 'split-right') && dragTab) {
           event.preventDefault()
           event.stopPropagation()
-          ctx.setHint(undefined)
-          dispatch({ type: 'placeInSplit', id: ctx.dragTab.id, target: item.id, side: pos === 'split-left' ? 'left' : 'right' })
+          setHint(undefined)
+          dispatch({ type: 'placeInSplit', id: dragTab.id, target: item.id, side: dropPos === 'split-left' ? 'left' : 'right' })
           return
         }
-        onDrop(event, section === 'pinned' ? { section, folderId, index: pos === 'after' ? index + 1 : index } : { section, index: pos === 'after' ? index + 1 : index })
+        onDrop(event, section === 'pinned' ? { section, folderId, index: dropPos === 'after' ? index + 1 : index } : { section, index: dropPos === 'after' ? index + 1 : index })
       }}
       onClick={(event: MouseEvent) => {
         // A double-click's second click starts a rename; activating again would give the page the keyboard.
@@ -378,7 +464,7 @@ function TabRow({ item, ctx, section, folderId, index, onDrop }: { item: TabItem
         else dispatch({ type: 'activate', id: item.id })
       }}
       onAuxClick={(event) => event.button === 1 && dispatch({ type: 'close', id: item.id })}
-      onDoubleClick={() => ctx.setEdit({ kind: 'rename', id: item.id })}
+      onDoubleClick={() => setEdit({ kind: 'rename', id: item.id })}
       onContextMenu={openMenu({ type: 'itemMenu', id: item.id })}
       title={live?.url ?? item.url}
     >
@@ -401,7 +487,7 @@ function TabRow({ item, ctx, section, folderId, index, onDrop }: { item: TabItem
         <RenameInput
           initial={title}
           onDone={(newTitle) => {
-            ctx.setEdit(undefined)
+            setEdit(undefined)
             if (newTitle !== undefined) dispatch({ type: 'rename', id: item.id, title: newTitle })
           }}
         />
@@ -417,8 +503,8 @@ function TabRow({ item, ctx, section, folderId, index, onDrop }: { item: TabItem
         </span>
       )}
       {status}
-      {(pos === 'split-left' || pos === 'split-right') && ctx.dragTab ? (
-        <SplitPreview state={state} items={[item]} beside={item.id} dragged={ctx.dragTab} side={pos === 'split-left' ? 'left' : 'right'} />
+      {(dropPos === 'split-left' || dropPos === 'split-right') && dragTab ? (
+        <SplitPreview liveById={{ [item.id]: live, [dragTab.id]: dragLive }} items={[item]} beside={item.id} dragged={dragTab} side={dropPos === 'split-left' ? 'left' : 'right'} />
       ) : null}
       <button
         className="icon-btn close"
@@ -432,4 +518,4 @@ function TabRow({ item, ctx, section, folderId, index, onDrop }: { item: TabItem
       </button>
     </div>
   )
-}
+})

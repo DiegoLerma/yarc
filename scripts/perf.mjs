@@ -157,6 +157,23 @@ async function resizeWindow(app) {
   }
 }
 
+async function emitWithLibraryOpen(app, ids) {
+  await inMain(app, () => globalThis.arcBrowser.dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } }))
+  await sleep(60)
+  for (let turn = 0; turn < 10; turn++) {
+    await inMain(
+      app,
+      ({ tabId, full }) => {
+        if (full) globalThis.arcBrowser.emit()
+        else globalThis.arcBrowser.activate(tabId)
+      },
+      { tabId: ids[turn % ids.length], full: turn % 2 === 0 }
+    )
+    await sleep(40)
+  }
+  await inMain(app, () => globalThis.arcBrowser.dispatch({ type: 'overlay', mode: { kind: 'none' } }))
+}
+
 const rounded = (value) => Math.round(value * 10) / 10
 const median = (values) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]
 const tallyTable = (tallies) => Object.fromEntries(Object.entries(tallies).map(([name, { count, total, max }]) => [name, { count, total: rounded(total), average: rounded(total / count), max: rounded(max) }]))
@@ -182,7 +199,8 @@ try {
     'Switching tabs 50 times': () => switchTabs(app, loaded),
     'Searching for each of 13 letters typed (main only, without drawing the results)': () => typeSearch(app),
     'Resizing the window 20 times': () => resizeWindow(app),
-    'Saving the state once': () => inMain(app, () => globalThis.arcBrowser.store.flush())
+    'Saving the state once': () => inMain(app, () => globalThis.arcBrowser.store.flush()),
+    'Emitting 10 updates with Library open': () => emitWithLibraryOpen(app, loaded)
   }
   for (const [name, work] of Object.entries(scenarios)) {
     const { tallies, cpu } = await measured(app, work)

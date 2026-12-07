@@ -14,6 +14,7 @@ const api: ArcApi = {
   getState: () => ipcRenderer.invoke(IPC.getState),
   getOverlay: () => ipcRenderer.invoke(IPC.getOverlay),
   onState: (cb) => listen(IPC.state, cb),
+  onLive: (cb) => listen(IPC.live, cb),
   onOverlay: (cb) => listen(IPC.overlay, cb),
   onToast: (cb) => listen(IPC.toast, cb),
   toast: (op) => ipcRenderer.invoke(IPC.toastOp, op),

@@ -3,6 +3,7 @@ import type { Action } from '../../shared/actions'
 import type { ArcApi } from '../../shared/ipc'
 import { SIDEBAR_CSS_LENGTHS } from '../../shared/sidebar-geometry'
 import { bindingLabel, type CommandId, type Shortcuts } from '../../shared/keymap'
+import { applyLivePatch, reconcileState, type IncomingAppState, type LivePatch } from '../../shared/state-sync'
 import type { AppState, OverlayMode, Space } from '../../shared/types'
 
 declare global {
@@ -33,15 +34,20 @@ export function useAppState(): AppState | undefined {
   const [state, setState] = useState<AppState>()
   useEffect(() => {
     let alive = true
-    const take = (s: AppState) => {
-      shortcuts = s.settings.shortcuts
-      setState(s)
+    const takeState = (incoming: IncomingAppState) => {
+      shortcuts = incoming.settings.shortcuts
+      setState((prev) => reconcileState(prev, incoming))
     }
-    void arc.getState().then((s) => alive && take(s))
-    const off = arc.onState(take)
+    const takeLive = (patch: LivePatch) => {
+      setState((prev) => applyLivePatch(prev, patch))
+    }
+    void arc.getState().then((s) => alive && takeState(s))
+    const offState = arc.onState(takeState)
+    const offLive = arc.onLive(takeLive)
     return () => {
       alive = false
-      off()
+      offState()
+      offLive()
     }
   }, [])
   return state

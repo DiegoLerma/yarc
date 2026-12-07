@@ -1,6 +1,7 @@
 import { nativeTheme, screen, WebContentsView, type BrowserWindow, type BrowserWindowConstructorOptions, type Point, type Rectangle, type View, type WebContents } from 'electron'
 import { release } from 'node:os'
 import { IPC } from '../../shared/ipc'
+import { sameRect } from '../../shared/state-sync'
 import type { OverlayMode } from '../../shared/types'
 import type { AgentBarView } from './agent-bar-view'
 import { perf } from './perf'
@@ -143,12 +144,15 @@ export class MainWindow {
 
   show(slots: ViewSlot[]): void {
     const next = slots.map((s) => s.view)
+    const changed = next.length !== this.shown.length || next.some((view, index) => view !== this.shown[index])
     for (const v of this.shown) if (!next.includes(v)) this.win.contentView.removeChildView(v)
     for (const s of slots) {
-      if (!this.shown.includes(s.view)) this.win.contentView.addChildView(s.view)
-      s.view.setBounds(s.rect)
+      const added = !this.shown.includes(s.view)
+      if (added) this.win.contentView.addChildView(s.view)
+      if (added || !sameRect(s.view.getBounds(), s.rect)) s.view.setBounds(s.rect)
     }
     this.shown = next
+    if (!changed) return
     if (this.overlayAttached) this.raiseOverlay()
     else this.raiseFloating()
     this.listenForPointer()
@@ -156,9 +160,11 @@ export class MainWindow {
 
   setTop(view: WebContentsView | undefined, rect?: Rectangle): void {
     if (this.top && this.top !== view) this.win.contentView.removeChildView(this.top)
+    const same = this.top === view
     this.top = view
     if (!view) return
-    if (rect) view.setBounds(rect)
+    if (rect && (!same || !sameRect(view.getBounds(), rect))) view.setBounds(rect)
+    if (same) return
     this.win.contentView.addChildView(view)
     this.raiseFloating()
     this.listenForPointer()
@@ -227,8 +233,9 @@ export class MainWindow {
   }
 
   setOverlay(mode: OverlayMode, rect: Rectangle | undefined): void {
+    const sameMode = this.overlayAttached && mode === this.overlayMode
     this.overlayMode = mode
-    this.sendToOverlay(IPC.overlay, mode)
+    if (!sameMode) this.sendToOverlay(IPC.overlay, mode)
     if (mode.kind === 'none' || !rect) {
       if (this.overlayAttached) {
         this.win.contentView.removeChildView(this.overlay)
@@ -236,7 +243,8 @@ export class MainWindow {
       }
       return
     }
-    this.overlay.setBounds(rect)
+    if (!sameMode || !sameRect(this.overlay.getBounds(), rect)) this.overlay.setBounds(rect)
+    if (sameMode) return
     this.overlayAttached = true
     this.raiseOverlay()
     const keepFocus = mode.kind === 'sidebar' || mode.kind === 'notice' || mode.kind === 'peek' || mode.kind === 'split-drop' || mode.kind === 'tour'

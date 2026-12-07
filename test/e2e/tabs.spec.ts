@@ -13,6 +13,7 @@ import {
   downloadsGoToNewFolder,
   openTab,
   overlay,
+  overlayKind,
   pageWithUrl,
   restart,
   scratchFolder,
@@ -252,4 +253,47 @@ test('a tab whose address can’t be an address says the site can’t be found',
   await app.evaluate(() => void (globalThis as any).arcBrowser.tabs.newTab('https://['))
 
   await expect((await sidebar()).getByRole('alert').getByRole('heading')).toHaveText('Can’t find the site')
+})
+
+test('in dark mode, a page with no background of its own still paints white', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  const id = await openTab('/dark-plain')
+
+  const pixel = async () =>
+    app.evaluate(async (_electron, tabId) => {
+      const tab = (globalThis as any).arcBrowser.live.get(tabId)
+      const image = await tab.wc.capturePage({ x: 250, y: 250, width: 4, height: 4 })
+      const bitmap = image.toBitmap()
+      return [bitmap[2], bitmap[1], bitmap[0]]
+    }, id)
+
+  await expect.poll(pixel).toEqual([255, 255, 255])
+})
+
+test('Library keeps archived tabs across background updates and updates when tabs are closed or restored', async () => {
+  const first = await openTab('/lib-one')
+  const second = await openTab('/lib-two')
+  await dispatch({ type: 'close', id: first })
+  await dispatch({ type: 'close', id: second })
+  const live = await openTab('/lib-live')
+
+  await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } })
+  const panel = await overlay()
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-one' })).toBeVisible()
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-two' })).toBeVisible()
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.emit())
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-one' })).toBeVisible()
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-two' })).toBeVisible()
+
+  await dispatch({ type: 'close', id: live })
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-live' })).toBeVisible()
+
+  await panel.locator('.lib-row', { hasText: 'Page lib-one' }).click()
+  await expect.poll(overlayKind).toBe('none')
+
+  await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } })
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-one' })).toHaveCount(0)
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-two' })).toBeVisible()
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-live' })).toBeVisible()
 })

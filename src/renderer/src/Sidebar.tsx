@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
 import { locationName, type HistorySyncStatus } from '../../shared/sync'
@@ -14,7 +14,33 @@ const SWIPE_GESTURE_GAP_MS = 400
 const SWIPE_DISTANCE = 120
 const SWIPE_COOLDOWN_MS = 500
 
-export function Sidebar({ state, floating }: { state: AppState; floating?: boolean }) {
+function sidebarPropsEqual(prev: { state: AppState; floating?: boolean }, next: { state: AppState; floating?: boolean }): boolean {
+  if (prev.floating !== next.floating) return false
+  const a = prev.state
+  const b = next.state
+  if (a === b) return true
+  return (
+    a.spaces === b.spaces &&
+    a.activeSpaceId === b.activeSpaceId &&
+    a.profiles === b.profiles &&
+    a.live === b.live &&
+    a.peek === b.peek &&
+    a.settings === b.settings &&
+    a.adblockOn === b.adblockOn &&
+    a.extensions === b.extensions &&
+    a.incognito === b.incognito &&
+    a.downloads === b.downloads &&
+    a.media === b.media &&
+    (a.media.cards.length === 0 || a.layout === b.layout) &&
+    a.historySync === b.historySync &&
+    a.update === b.update &&
+    a.whatsNew === b.whatsNew &&
+    a.newTabOpen === b.newTabOpen &&
+    a.sidebarEntrance === b.sidebarEntrance
+  )
+}
+
+export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppState; floating?: boolean }) {
   const space = activeSpace(state)
   const profile = state.profiles.find((owner) => owner.id === space.profileId)
   const [edit, setEdit] = useState<EditRequest>()
@@ -51,14 +77,14 @@ export function Sidebar({ state, floating }: { state: AppState; floating?: boole
     }
   }
 
-  const onDrop = (event: DragEvent, to: DropTarget) => {
+  const onDrop = useCallback((event: DragEvent, to: DropTarget) => {
     event.preventDefault()
     event.stopPropagation()
     const id = readDrag(event)
     setHint(undefined)
     setDragging(false)
     if (id) dispatch({ type: 'move', id, to })
-  }
+  }, [])
 
   return (
     <div
@@ -125,7 +151,16 @@ export function Sidebar({ state, floating }: { state: AppState; floating?: boole
       {favorites.length > 0 ? (
         <div className="favorites" onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDrop(event, { section: 'favorites', index: favorites.length })}>
           {favorites.map((favorite, index) => (
-            <FavoriteTile key={favorite.id} item={favorite} index={index} ctx={ctx} onDrop={onDrop} />
+            <FavoriteTile
+              key={favorite.id}
+              item={favorite}
+              live={state.live[favorite.id]}
+              active={activeId === favorite.id}
+              dropPos={hint && 'id' in hint && hint.id === favorite.id ? hint.pos : undefined}
+              index={index}
+              setHint={setHint}
+              onDrop={onDrop}
+            />
           ))}
         </div>
       ) : dragging ? (
@@ -192,7 +227,7 @@ export function Sidebar({ state, floating }: { state: AppState; floating?: boole
       <BottomBar ctx={ctx} />
     </div>
   )
-}
+}, sidebarPropsEqual)
 
 /** Settings closes while a drive's sign-in tab is open; this keeps it one click away. */
 function SignInPill({ sync }: { sync: HistorySyncStatus }) {
