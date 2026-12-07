@@ -157,6 +157,8 @@ export class MainWindow {
     if (changed) {
       if (this.overlayAttached) this.raiseOverlay()
       else this.raiseFloating()
+    } else if (this.questions?.waiting) {
+      this.questions.raise()
     }
     this.listenForPointer()
   }
