@@ -414,6 +414,8 @@ function Import() {
   )
 }
 
+const nameAndId = (extension: ExtensionInfo) => `${extension.name}\n${extension.id}`
+
 function Extensions({ state }: { state: AppState }) {
   const space = activeSpace(state)
   const profile = state.profiles.find((profile) => profile.id === space.profileId)
@@ -438,8 +440,13 @@ function Extensions({ state }: { state: AppState }) {
         {list.map((extension) => (
           <div key={extension.id} className="set-row set-ext">
             {extension.icon ? <img className="set-ext-icon" src={extension.icon} alt="" /> : <span className="set-ext-icon"><Icon name="puzzle" /></span>}
-            <span className="set-row-title">{extension.name}</span>
-            <span className="set-ext-id">{extension.id}</span>
+            <span className="set-row-title" title={nameAndId(extension)}>{extension.name}</span>
+            <span className="set-ext-id" title={nameAndId(extension)}>{extension.id}</span>
+            {extension.optionsUrl && (
+              <button className="btn" onClick={() => dispatch({ type: 'extensionOptions', profileId: space.profileId, id: extension.id })}>
+                Options
+              </button>
+            )}
             <button className="btn" onClick={() => remove(extension)}>
               Remove
             </button>

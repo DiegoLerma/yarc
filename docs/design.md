@@ -10,7 +10,7 @@ YARC's look is designed here. It is not measured or traced from another app.
 2. **The page is a card.** Web content sits 8px in from the window edge with 8px corners (`PAD` in `src/main/core/window.ts`, `setBorderRadius(8)` in `src/main/core/tab.ts`).
 3. **The sidebar is the browser.** No tab strip, no toolbar above the page.
 4. **Panels float, then leave.** They are drawn in a transparent overlay view that is attached only while something is open.
-5. **macOS first.** Vibrancy and inset traffic lights on the Mac; a 32px caption strip and a solid gradient on Windows and Linux.
+5. **macOS first.** Vibrancy and inset traffic lights on the Mac; a solid gradient on Windows and Linux, where the 32px strip Windows' own buttons sit in is the toolbar (`toolbar.tsx`): the menu and sidebar toggle over the sidebar, back, forward, reload and Start Page where the page starts (beside the toggle when the sidebar is hidden), and the address centred over the page. The sidebar there starts below it, with favorites.
 
 ## Colour
 
@@ -79,7 +79,7 @@ On a canvas: title 36/700, heading 24/600, body 16/400, line height 1.25.
 |---|---|
 | Sidebar width | 200–480, 260 by default |
 | Sidebar padding | 8 top and bottom, 10 outer side, 6 inner side; 6 between sections (`src/shared/sidebar-geometry.ts`, read by both the CSS and the main process) |
-| Top bar, pane bar, Windows caption | 32 |
+| Top bar, pane bar, Windows toolbar | 32 |
 | Address field | 36, radius 10 |
 | Tab row | 40, radius 10, 2 between rows |
 | Favorite tile | 48 tall, at least 64 wide, radius 10 |

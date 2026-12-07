@@ -262,11 +262,13 @@ test('an extension pinned from the puzzle button’s list shows in the address f
   await expect(puzzleButton(ui)).toBeVisible()
 })
 
-test('pinned extensions that don’t fit in a narrow sidebar leave the address showing, are counted on the puzzle button and come first in its list', async () => {
+test('pinned extensions that don’t fit in a narrow address field leave the address showing, are counted on the puzzle button and come first in its list', async () => {
   const ids = []
   for (const name of ['one', 'two', 'three', 'four', 'five', 'six']) ids.push(await installExtension(popupExtension(name)))
   for (const id of ids) await pin(id)
   await dispatch({ type: 'settings', patch: { sidebarWidth: 340 } })
+  // Windows and Linux centre the address over the page, as wide as the page leaves room for.
+  if (process.platform !== 'darwin') await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(1000, 700))
   const ui = await sidebar()
   await openTab('/narrow-sidebar')
 
@@ -398,13 +400,16 @@ test('an extension opened from the puzzle button’s list opens inside the windo
 
   for (const side of ['left', 'right'] as const) {
     await dispatch({ type: 'settings', patch: { sidebarRight: side === 'right' } })
-    await expect.poll(async () => (await puzzleButton(ui).boundingBox())!.x > width / 2).toBe(side === 'right')
+    // Windows and Linux keep the address in the toolbar, centred over the page whichever side the sidebar is on.
+    if (process.platform === 'darwin') await expect.poll(async () => (await puzzleButton(ui).boundingBox())!.x > width / 2).toBe(side === 'right')
+    else await expect.poll(() => addressOffCentre(ui)).toBeLessThanOrEqual(1)
     await puzzleButton(ui).click()
     await expect.poll(overlayKind).toBe('extensions')
     await openFromList(await overlay())
     await expect.poll(overlayKind, 'the list closed').toBe('none')
   }
 
+  if (process.platform !== 'darwin') return
   const revealed = await revealHiddenSidebar('right')
   await puzzleButton(revealed).click()
   await expect.poll(overlayKind).toBe('extensions')
@@ -455,24 +460,37 @@ async function pinnedButtonIn(extensionId: string, side: 'left' | 'right', shown
   if (shown) await dispatch({ type: 'settings', patch: { sidebarRight: side === 'right' } })
   const page = shown ? await sidebar() : await revealHiddenSidebar(side)
   const button = actionButton(page, extensionId)
-  await expect(button).toHaveAttribute('alignment', side === 'right' ? 'bottom left' : 'bottom right')
+  await expect(button).toHaveAttribute('alignment', side === 'right' || process.platform !== 'darwin' ? 'bottom left' : 'bottom right')
+  // Windows and Linux: the address moves to stay centred over the page, which moves with the sidebar.
+  if (process.platform !== 'darwin') await expect.poll(() => addressOffCentre(page)).toBeLessThanOrEqual(1)
   return button
+}
+
+async function addressOffCentre(ui: Page): Promise<number> {
+  const { content } = (await state()).layout
+  const address = await ui.locator('.toolbar .urlbar').boundingBox()
+  return address ? Math.abs(address.x + address.width / 2 - (content.x + content.width / 2)) : Infinity
 }
 
 test('an extension’s right-click menu and popup open under its button, from the sidebar shown or hidden on either side', async () => {
   await openTab('/popup-anchor')
   const id = await installExtension(popupExtension('placed'))
   await pin(id)
-  const layouts = [
+  const layouts: { side: 'left' | 'right'; shown: boolean }[] = [
     { side: 'left', shown: true },
     { side: 'right', shown: true },
-    { side: 'right', shown: false },
-    { side: 'left', shown: false }
-  ] as const
+    // Windows and Linux keep the buttons in the toolbar, not in the revealed sidebar.
+    ...(process.platform === 'darwin'
+      ? [
+          { side: 'right', shown: false } as const,
+          { side: 'left', shown: false } as const
+        ]
+      : [])
+  ]
 
   for (const { side, shown } of layouts) {
     const button = await pinnedButtonIn(id, side, shown)
-    await button.evaluate((node) => Promise.all(node.closest('.sidebar')!.getAnimations().map((animation) => animation.finished)))
+    await button.evaluate((node) => Promise.all(node.closest('.sidebar, .toolbar')!.getAnimations().map((animation) => animation.finished)))
     await keepNextMenuPlace()
 
     await button.click({ button: 'right' })
@@ -706,6 +724,24 @@ test('Remove in Settings uninstalls an extension once the question is confirmed,
   expect(Object.values((await state()).extensions).flat().map((extension) => extension.id)).not.toContain(id)
   await expect.poll(pinsInFront).not.toContain(id)
   await expect(actionButton(ui, id)).toHaveCount(0)
+})
+
+test('Options in Settings opens an extension’s options page in a tab, beside its whole name with the id in its tooltip, and an extension without one has no such button', async () => {
+  const id = await installExtension({ 'manifest.json': { manifest_version: 3, name: 'configurable download manager', version: '1.0', options_ui: { page: 'options.html' } }, 'options.html': 'its options' })
+  await installExtension({ 'manifest.json': { manifest_version: 3, name: 'plain', version: '1.0' } })
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'extensions' } })
+  const settings = await overlay()
+  await expect(settings.locator('.set-ext', { hasText: 'plain' }).getByRole('button', { name: 'Remove' })).toBeVisible()
+  await expect(settings.locator('.set-ext', { hasText: 'plain' }).getByRole('button', { name: 'Options' })).toHaveCount(0)
+
+  const configurable = settings.locator('.set-ext', { hasText: 'configurable' })
+  expect(await configurable.locator('.set-row-title').evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(true)
+  await expect(configurable.locator('.set-ext-id')).toHaveAttribute('title', `configurable download manager\n${id}`)
+
+  await configurable.getByRole('button', { name: 'Options' }).click()
+
+  await expect((await pageWithUrl(`chrome-extension://${id}/options.html`)).locator('body')).toHaveText('its options')
+  await expect.poll(overlayKind).toBe('none')
 })
 
 test('an Undo left from an earlier Turn Off Everywhere doesn’t undo a later one', async () => {

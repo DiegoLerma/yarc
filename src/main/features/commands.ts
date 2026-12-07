@@ -549,6 +549,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       if (action.turnedOff !== adblockTurnedOff) return browser.toast('Ad blocking was turned off again since. Turn it on in Settings.')
       return setAdblockEverywhere(browser, true)
     case 'extensionsPopover': {
+      if (browser.cur.peek) browser.expandPeek()
       const origin = browser.sidebarOrigin(browser.window.win) ?? { x: 0, y: 0 }
       return browser.setOverlay({ kind: 'extensions', profileId: action.profileId, hiddenPins: action.hiddenPins, anchor: { ...action.anchor, x: action.anchor.x + origin.x, y: action.anchor.y + origin.y } })
     }
@@ -590,6 +591,13 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       browser.setOverlay({ kind: 'none' }, false)
       browser.tabs.newTab('https://chromewebstore.google.com/category/extensions')
       return
+    case 'extensionOptions': {
+      const optionsUrl = browser.extensionList[action.profileId]?.find((extension) => extension.id === action.id)?.optionsUrl
+      if (!optionsUrl) return
+      browser.setOverlay({ kind: 'none' }, false)
+      browser.tabs.newTab(optionsUrl)
+      return
+    }
     case 'removeExtension':
       return afterYes(browser, action.ask ? removingExtension(browser, action.profileId, action.id) : undefined, () => browser.extensions.remove(action.profileId, action.id))
     case 'bend':

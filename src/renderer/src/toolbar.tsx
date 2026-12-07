@@ -1,0 +1,152 @@
+import { useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react'
+import type { AppState, Rect } from '../../shared/types'
+import { activeSpace, arc, cx, dispatch, displayHost, withShortcut } from './api'
+import { ExtensionBar } from './ExtensionBar'
+import { Icon } from './icons'
+import { findTab } from './sidebar-tree'
+
+const ADDRESS_MAX_WIDTH = 520
+const ADDRESS_MIN_WIDTH = 160
+const ADDRESS_GAP = 12
+/** Windows' three 46px buttons. */
+const CAPTION_BUTTONS_WIDTH = 140
+/** Back, forward, reload and Start Page: four 28px buttons 2px apart, after the toolbar's 2px gap. */
+const NAV_WIDTH = 120
+
+function currentPage(state: AppState) {
+  const space = activeSpace(state)
+  const activeId = space.activeItemId
+  return { space, live: state.peek ?? (activeId ? state.live[activeId] : undefined) }
+}
+
+/** Windows, Linux: the strip Windows' buttons sit in, holding what the Mac's sidebar has at its top. */
+export function Toolbar({ state }: { state: AppState }) {
+  const nav = useRef<HTMLSpanElement>(null)
+  const [navEnd, setNavEnd] = useState(0)
+  useLayoutEffect(() => setNavEnd(nav.current?.getBoundingClientRect().right ?? 0))
+  const { content } = state.layout
+  const end = window.innerWidth - CAPTION_BUTTONS_WIDTH - ADDRESS_GAP
+  const pinnedLeft = state.settings.sidebarVisible && !state.settings.sidebarRight
+  const navOverPage = pinnedLeft && end - content.x >= NAV_WIDTH + ADDRESS_GAP + ADDRESS_MIN_WIDTH
+  const start = navEnd + ADDRESS_GAP
+  return (
+    <div className="toolbar" style={sidebarColumn(state)}>
+      <div className="toolbar-lead" style={pinnedLeft ? { width: content.x } : undefined}>
+        <MenuButton />
+        <SidebarToggle />
+        {navOverPage ? null : <NavButtons state={state} ref={nav} />}
+      </div>
+      {navOverPage ? <NavButtons state={state} ref={nav} /> : null}
+      <AddressField state={state} style={addressPlace(content, start, end)} />
+    </div>
+  )
+}
+
+/** Centred over the page, narrower where the nav buttons or Windows' buttons come close, slid between them once centred would be too narrow. The window's minimum width leaves room for the whole field. */
+function addressPlace(content: Rect, start: number, end: number): CSSProperties {
+  const pageCentre = content.x + content.width / 2
+  const centredWidth = Math.min(ADDRESS_MAX_WIDTH, 2 * Math.min(pageCentre - start, end - pageCentre))
+  if (centredWidth >= ADDRESS_MIN_WIDTH) return { left: pageCentre, width: centredWidth }
+  const width = Math.min(ADDRESS_MAX_WIDTH, end - start)
+  return { left: start + width / 2, width }
+}
+
+/** Where the pinned sidebar is, so a sea space's frost covers its column from the top of the window (styles.css). */
+function sidebarColumn(state: AppState): CSSProperties | undefined {
+  const { sidebarVisible, sidebarRight } = state.settings
+  const { content } = state.layout
+  if (!sidebarVisible) return undefined
+  const [start, end] = sidebarRight ? [`${content.x + content.width}px`, '100%'] : ['0px', `${content.x}px`]
+  return { '--sidebar-column-start': start, '--sidebar-column-end': end } as CSSProperties
+}
+
+export function SidebarToggle() {
+  return (
+    <button className="icon-btn sidebar-toggle" title={withShortcut('Toggle sidebar', 'toggleSidebar')} onClick={() => dispatch({ type: 'toggleSidebar' })}>
+      <Icon name="sidebar" />
+    </button>
+  )
+}
+
+function MenuButton() {
+  return (
+    <button
+      className="icon-btn"
+      title="Menu"
+      onClick={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect()
+        dispatch({ type: 'appMenu', x: rect.left, y: rect.bottom + 4 })
+      }}
+    >
+      <Icon name="menu" />
+    </button>
+  )
+}
+
+export function NavButtons({ state, ref }: { state: AppState; ref?: Ref<HTMLSpanElement> }) {
+  const { space, live } = currentPage(state)
+  return (
+    <span className="nav-buttons" ref={ref}>
+      <button className="icon-btn" disabled={!live?.canGoBack} onClick={() => dispatch({ type: 'back' })} title="Back">
+        <Icon name="back" />
+      </button>
+      <button className="icon-btn" disabled={!live?.canGoForward} onClick={() => dispatch({ type: 'forward' })} title="Forward">
+        <Icon name="forward" />
+      </button>
+      <button
+        className="icon-btn"
+        disabled={!live}
+        onClick={(event) => dispatch(live?.loading ? { type: 'stop' } : { type: 'reload', hard: event.shiftKey })}
+        title={live?.loading ? 'Stop' : 'Reload'}
+      >
+        <Icon name={live?.loading ? 'x' : 'reload'} />
+      </button>
+      <button className="icon-btn" disabled={!space.activeItemId} onClick={() => dispatch({ type: 'showStart' })} title={withShortcut('Start Page', 'showStart')}>
+        <Icon name="home" />
+      </button>
+    </span>
+  )
+}
+
+export function AddressField({ state, style }: { state: AppState; style?: React.CSSProperties }) {
+  const { space, live } = currentPage(state)
+  const activeItem = space.activeItemId ? findTab(state, space, space.activeItemId) : undefined
+  const url = live?.url ?? activeItem?.url ?? ''
+  return (
+    <div className="urlbar" style={style} onClick={() => void arc.dispatch(state.peek ? { type: 'overlay', mode: { kind: 'command', target: 'tab', initial: url, editCurrent: true } } : { type: 'command', id: 'editUrl' })} title={url}>
+      <Icon name={!url ? 'search' : url.startsWith('https:') ? 'lock' : 'globe'} size={13} />
+      <span className={cx('host', !url && 'placeholder')}>{url ? displayHost(url) : 'Search or Enter URL…'}</span>
+      {live && state.adblockOn && /^https?:/.test(live.url) ? (
+        <button
+          className={cx('icon-btn shield', !live.shielded && 'off')}
+          title={live.shielded ? `${live.blocked} ads & trackers blocked` : 'Ads allowed on this site'}
+          onClick={(event) => {
+            event.stopPropagation()
+            const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
+            dispatch({ type: 'adblockPopover', anchor: { x, y, width, height } })
+          }}
+        >
+          <Icon name="shield" size={14} />
+          {live.shielded && live.blocked > 0 ? <span className="count">{live.blocked > 99 ? '99+' : live.blocked}</span> : null}
+        </button>
+      ) : null}
+      {live && /^https?:/.test(live.url) ? (
+        <button
+          className={cx('icon-btn bend-button', live.bends > 0 && 'on')}
+          title={live.bends ? `Bends on this site: ${live.bends} on${live.bendsAttention ? ', and one needs a look' : ''}` : 'Bend this site'}
+          onClick={(event) => {
+            event.stopPropagation()
+            const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
+            dispatch({ type: 'bend', op: 'popover', anchor: { x, y, width, height } })
+          }}
+        >
+          <Icon name="bend" size={14} />
+          {live.bendsAttention ? <span className="bend-dot" /> : null}
+        </button>
+      ) : null}
+      <span className="extension-bar" onClick={(event) => event.stopPropagation()}>
+        <ExtensionBar state={state} profileId={space.profileId} tab={live?.wcId} />
+      </span>
+    </div>
+  )
+}

@@ -73,16 +73,48 @@ async function chooseFromSidebarMenu(...path: string[]): Promise<void> {
   }, path)
 }
 
-test('on Windows and Linux, pages start below the native window buttons, the strip above them drags the window, and the menu button opens Settings', async () => {
+test('on Windows and Linux, a toolbar shares the strip with the native window buttons: it drags the window, holds the address over the page, and the menu button opens Settings', async () => {
   test.skip(process.platform === 'darwin', 'Windows and Linux only: macOS has the traffic lights and the menu bar instead')
   const ui = await sidebar()
-  const nativeButtonsHeight = 32
+  const toolbarHeight = 32
+  await openTab('/toolbar')
+  // Narrower than the address's 520px plus the buttons on either side: it stays centred by getting narrower.
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(1000, 700))
+  await expect.poll(async () => (await state()).layout.content.width).toBeLessThan(800)
 
-  expect((await state()).layout.content.y).toBe(nativeButtonsHeight)
+  const { content } = (await state()).layout
+  expect(content.y).toBe(toolbarHeight)
   await expect.poll(() => ui.evaluate(() => (navigator as any).windowControlsOverlay?.visible)).toBe(true)
-  await expect(ui.locator('.caption-strip')).toHaveCSS('-webkit-app-region', 'drag')
-  await expect(ui.locator('.caption-strip')).toHaveCSS('height', `${nativeButtonsHeight}px`)
-  await expect(ui.locator('.win-controls')).toHaveCount(0)
+  await expect(ui.locator('.toolbar')).toHaveCSS('-webkit-app-region', 'drag')
+  await expect(ui.locator('.toolbar')).toHaveCSS('height', `${toolbarHeight}px`)
+  await expect(ui.locator('.sidebar .urlbar')).toHaveCount(0)
+  await expect.poll(async () => {
+    const address = (await ui.locator('.toolbar .urlbar').boundingBox())!
+    return Math.abs(address.x + address.width / 2 - (content.x + content.width / 2))
+  }, 'the address is centred over the page').toBeLessThanOrEqual(1)
+  const back = ui.getByRole('button', { name: 'Back', exact: true })
+  expect((await back.boundingBox())!.x, 'back starts where the page starts').toBeGreaterThanOrEqual(content.x)
+
+  await dispatch({ type: 'toggleSidebar' })
+  await expect.poll(async () => (await back.boundingBox())?.x, 'back moves up beside the sidebar toggle').toBeLessThan(200)
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(800, 600))
+  const clearOfButtons = async () => {
+    const lastNav = (await ui.locator('.toolbar .nav-buttons button').last().boundingBox())!
+    const field = (await ui.locator('.toolbar .urlbar').boundingBox())!
+    const windowsButtonsStart = 800 - 140
+    return field.x > lastNav.x + lastNav.width && field.x + field.width < windowsButtonsStart
+  }
+  await expect.poll(clearOfButtons, 'in a narrow window the address fits between the nav buttons and Windows’ buttons').toBe(true)
+
+  await dispatch({ type: 'toggleSidebar' })
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(520, 600))
+  await expect.poll(async () => {
+    const lastNav = (await ui.locator('.toolbar .nav-buttons button').last().boundingBox())!
+    const field = (await ui.locator('.toolbar .urlbar').boundingBox())!
+    const overflows = await ui.locator('.toolbar .urlbar').evaluate((element) => element.scrollWidth > element.clientWidth)
+    return field.x > lastNav.x + lastNav.width && !overflows && field.x + field.width < 520 - 140
+  }, 'at the narrowest window the whole address, with its buttons, fits between the nav buttons and Windows’ buttons').toBe(true)
 
   await captureNextMenu('appMenu')
   await ui.getByRole('button', { name: 'Menu', exact: true }).click()

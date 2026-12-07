@@ -3,10 +3,10 @@ import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
 import { locationName, type HistorySyncStatus } from '../../shared/sync'
 import { SIDEBAR_WIDTH, type AppState, type ID, type FeatureBoard, type UpdateStatus } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, openMenu, withShortcut } from './api'
-import { ExtensionBar } from './ExtensionBar'
+import { activeSpace, arc, cx, dispatch, isMac, openMenu, withShortcut } from './api'
 import { Icon } from './icons'
 import { MediaCards } from './media-cards'
+import { AddressField, NavButtons, SidebarToggle } from './toolbar'
 import { FavoriteTile, findTab, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
 
 const SWIPE_MIN_HORIZONTAL_RATIO = 1.5
@@ -31,10 +31,6 @@ export function Sidebar({ state, floating }: { state: AppState; floating?: boole
 
   const dragTab = dragId ? findTab(state, space, dragId) : undefined
   const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab }
-  const activeId = space.activeItemId
-  const live = state.peek ?? (activeId ? state.live[activeId] : undefined)
-  const activeItem = activeId ? findTab(state, space, activeId) : undefined
-  const url = live?.url ?? activeItem?.url ?? ''
   const favorites = profile?.favorites ?? []
   const right = state.settings.sidebarRight && !floating
 
@@ -84,43 +80,9 @@ export function Sidebar({ state, floating }: { state: AppState; floating?: boole
       }}
     >
       <ResizeHandle width={state.settings.sidebarWidth} right={right} />
-      <TopBar state={state} />
+      {isMac ? <TopBar state={state} /> : null}
 
-      <div className="urlbar" onClick={() => void arc.dispatch({ type: 'command', id: 'editUrl' })} title={url}>
-        <Icon name={!url ? 'search' : url.startsWith('https:') ? 'lock' : 'globe'} size={13} />
-        <span className={cx('host', !url && 'placeholder')}>{url ? displayHost(url) : 'Search or Enter URL…'}</span>
-        {live && state.adblockOn && /^https?:/.test(live.url) ? (
-          <button
-            className={cx('icon-btn shield', !live.shielded && 'off')}
-            title={live.shielded ? `${live.blocked} ads & trackers blocked` : 'Ads allowed on this site'}
-            onClick={(event) => {
-              event.stopPropagation()
-              const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
-              dispatch({ type: 'adblockPopover', anchor: { x, y, width, height } })
-            }}
-          >
-            <Icon name="shield" size={14} />
-            {live.shielded && live.blocked > 0 ? <span className="count">{live.blocked > 99 ? '99+' : live.blocked}</span> : null}
-          </button>
-        ) : null}
-        {live && /^https?:/.test(live.url) ? (
-          <button
-            className={cx('icon-btn bend-button', live.bends > 0 && 'on')}
-            title={live.bends ? `Bends on this site: ${live.bends} on${live.bendsAttention ? ', and one needs a look' : ''}` : 'Bend this site'}
-            onClick={(event) => {
-              event.stopPropagation()
-              const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
-              dispatch({ type: 'bend', op: 'popover', anchor: { x, y, width, height } })
-            }}
-          >
-            <Icon name="bend" size={14} />
-            {live.bendsAttention ? <span className="bend-dot" /> : null}
-          </button>
-        ) : null}
-        <span className="extension-bar" onClick={(event) => event.stopPropagation()}>
-          <ExtensionBar state={state} profileId={space.profileId} tab={live?.wcId} />
-        </span>
-      </div>
+      {isMac ? <AddressField state={state} /> : null}
 
       {favorites.length > 0 ? (
         <div className="favorites" onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDrop(event, { section: 'favorites', index: favorites.length })}>
@@ -283,61 +245,19 @@ function ResizeHandle({ width, right }: { width: number; right: boolean }) {
 }
 
 function TopBar({ state }: { state: AppState }) {
-  const space = activeSpace(state)
-  const live = state.peek ?? (space.activeItemId ? state.live[space.activeItemId] : undefined)
-  const toggle = (
-    <button className="icon-btn sidebar-toggle" title={withShortcut('Toggle sidebar', 'toggleSidebar')} onClick={() => dispatch({ type: 'toggleSidebar' })}>
-      <Icon name="sidebar" />
-    </button>
-  )
-  const menu = isMac ? null : (
-    <button
-      className="icon-btn"
-      title="Menu"
-      onClick={(event) => {
-        const rect = event.currentTarget.getBoundingClientRect()
-        dispatch({ type: 'appMenu', x: rect.left, y: rect.bottom + 4 })
-      }}
-    >
-      <Icon name="menu" />
-    </button>
-  )
-  const nav = (
-    <>
-      <button className="icon-btn" disabled={!live?.canGoBack} onClick={() => dispatch({ type: 'back' })} title="Back">
-        <Icon name="back" />
-      </button>
-      <button className="icon-btn" disabled={!live?.canGoForward} onClick={() => dispatch({ type: 'forward' })} title="Forward">
-        <Icon name="forward" />
-      </button>
-      <button
-        className="icon-btn"
-        disabled={!live}
-        onClick={(event) => dispatch(live?.loading ? { type: 'stop' } : { type: 'reload', hard: event.shiftKey })}
-        title={live?.loading ? 'Stop' : 'Reload'}
-      >
-        <Icon name={live?.loading ? 'x' : 'reload'} />
-      </button>
-      <button className="icon-btn" disabled={!space.activeItemId} onClick={() => dispatch({ type: 'showStart' })} title={withShortcut('Start Page', 'showStart')}>
-        <Icon name="home" />
-      </button>
-    </>
-  )
   return (
     <div className="topbar">
       {state.settings.sidebarRight ? (
         <>
-          {nav}
+          <NavButtons state={state} />
           <div className="spacer" />
-          {menu}
-          {toggle}
+          <SidebarToggle />
         </>
       ) : (
         <>
-          {toggle}
-          {menu}
+          <SidebarToggle />
           <div className="spacer" />
-          {nav}
+          <NavButtons state={state} />
         </>
       )}
     </div>
