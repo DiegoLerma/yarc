@@ -21,6 +21,8 @@ export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window'
 
 export interface TabHost {
   onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean }): void
+  /** Stores a persistent tab's data: favicon in the local cache and returns its `yarc://favicon/` URL. */
+  storeFavicon?(dataUrl: string): string
   /** The tab got a problem, or its problem went away: its page gives way to the window's card, or comes back. */
   onTabProblem?(tab: LiveTab): void
   onTabInput(tab: LiveTab, event: Event, input: Input): void
@@ -229,7 +231,8 @@ export class LiveTab {
       void faviconData(this.session, icons[0]).then((data) => {
         if (asked !== this.latestFaviconRequest || wc.isDestroyed()) return
         // Not for incognito: the sidebar would fetch the URL through the default, persistent session.
-        const favicon = data ?? (this.session.isPersistent() && /^https:/i.test(icons[0] ?? '') ? icons[0] : undefined)
+        const cached = data && this.session.isPersistent() && this.host.storeFavicon ? this.host.storeFavicon(data) : data
+        const favicon = cached ?? (this.session.isPersistent() && /^https:/i.test(icons[0] ?? '') ? icons[0] : undefined)
         this.favicon = favicon
         this.host.onTabChanged(this, { favicon })
       })
@@ -370,7 +373,7 @@ function wirePopup(win: BrowserWindow, session: Session): void {
   show()
 }
 
-/** Each data: URL is stored with its tab and sent to the UI with every update. */
+/** Caps downloaded favicons before caching them in Favicons/ (or in memory for incognito). */
 export const FAVICON_MAX = 16_000
 const IMAGE_TYPES: Record<string, string> = { ico: 'image/x-icon', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' }
 

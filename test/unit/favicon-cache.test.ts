@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+import { FAVICON_MAX_BYTES, FAVICON_URL_PREFIX, FaviconCache, faviconKeyOf, parseFaviconKey } from '../../src/main/core/favicon-cache.ts'
+import { defaultState, Store } from '../../src/main/core/store.ts'
+import { sidebarValues, stampChanges, type SidebarMap } from '../../src/main/sync/sidebar-map.ts'
+
+const PNG_BYTES = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex')
+const PNG_DATA_URL = `data:image/png;base64,${PNG_BYTES.toString('base64')}`
+const SVG_TEXT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>'
+const SVG_DATA_URL = `data:image/svg+xml;base64,${Buffer.from(SVG_TEXT).toString('base64')}`
+const SVG_ENCODED_DATA_URL = `data:image/svg+xml,${encodeURIComponent(SVG_TEXT)}`
+
+const tempDir = () => mkdtempSync(join(tmpdir(), 'yarc-favicons-'))
+
+describe('favicon cache', () => {
+  test('stores allowlisted data URLs once by content hash and reads them back from memory and disk', async () => {
+    const dir = join(tempDir(), 'Favicons')
+    const cache = new FaviconCache(dir)
+
+    const url1 = cache.storeDataUrl(PNG_DATA_URL)
+    const url2 = cache.storeDataUrl(PNG_DATA_URL)
+    const svgUrl1 = cache.storeDataUrl(SVG_DATA_URL)
+    const svgUrl2 = cache.storeDataUrl(SVG_ENCODED_DATA_URL)
+    const svgPercent = cache.storeDataUrl('data:image/svg+xml;utf8,<svg width="100%"></svg>')
+
+    assert.equal(url1, url2)
+    assert.equal(svgUrl1, svgUrl2)
+    assert.ok(svgPercent.startsWith(FAVICON_URL_PREFIX))
+    assert.ok(url1.startsWith(FAVICON_URL_PREFIX))
+    assert.ok(url1.endsWith('.png'))
+    assert.ok(svgUrl1.endsWith('.svg'))
+    assert.equal(readdirSync(dir).length, 3)
+    if (process.platform !== 'win32') {
+      assert.equal(statSync(dir).mode & 0o777, 0o700)
+      assert.equal(statSync(join(dir, faviconKeyOf(url1)!)).mode & 0o777, 0o600)
+    }
+
+    const fromMemory = await cache.read(faviconKeyOf(url1)!)
+    assert.equal(fromMemory?.mime, 'image/png')
+    assert.deepEqual(fromMemory?.body, PNG_BYTES)
+
+    // Cold cache instance reads back from disk.
+    const cold = new FaviconCache(dir)
+    const fromDisk = await cold.read(faviconKeyOf(url1)!)
+    assert.equal(fromDisk?.mime, 'image/png')
+    assert.deepEqual(fromDisk?.body, PNG_BYTES)
+    assert.equal(cold.toDataUrl(url1), PNG_DATA_URL)
+  })
+
+  test('rejects path traversal, malformed keys, unknown extensions and oversized payloads', async () => {
+    const dir = join(tempDir(), 'Favicons')
+    const cache = new FaviconCache(dir)
+    for (const bad of ['../state.json', '%2e%2e/state.json', 'abcd.png', `${'a'.repeat(64)}.html`, `${'A'.repeat(64)}.png`, `${'a'.repeat(64)}.png/extra`]) {
+      assert.equal(parseFaviconKey(bad), undefined)
+      assert.equal(await cache.read(bad), undefined)
+    }
+
+    const oversized = `data:image/png;base64,${Buffer.alloc(FAVICON_MAX_BYTES + 1, 1).toString('base64')}`
+    assert.equal(cache.storeDataUrl(oversized), oversized)
+    const unknownMime = 'data:image/avif;base64,AAAA'
+    assert.equal(cache.storeDataUrl(unknownMime), unknownMime)
+    assert.equal(cache.storeDataUrl('https://example.com/favicon.ico'), 'https://example.com/favicon.ico')
+    assert.equal(cache.toDataUrl(`${FAVICON_URL_PREFIX}${'0'.repeat(64)}.png`), undefined)
+  })
+
+  test('migrates legacy state.json on load, shrinks it sharply and can re-inline icons for rollback', () => {
+    const root = tempDir()
+    const stateFile = join(root, 'state.json')
+    const favicons = new FaviconCache(join(root, 'Favicons'))
+    const paddedIcon = `data:image/svg+xml;base64,${Buffer.from(`${SVG_TEXT}<!--${'x'.repeat(1800)}-->`).toString('base64')}`
+
+    const legacy = defaultState()
+    const space = legacy.spaces[0]
+    legacy.profiles[0].favorites.push({ id: 'fav-1', url: 'https://fav.test', title: 'Fav', savedUrl: 'https://fav.test', favicon: PNG_DATA_URL, lastActive: 0 })
+    space.pinned.push({
+      kind: 'folder',
+      id: 'folder-1',
+      name: 'Work',
+      open: true,
+      children: [{ kind: 'tab', id: 'pin-1', url: 'https://pin.test', title: 'Pin', savedUrl: 'https://pin.test', favicon: SVG_DATA_URL, lastActive: 0 }]
+    })
+    for (let index = 0; index < 100; index++) {
+      space.today.push({ id: `tab-${index}`, url: `https://site.test/t/${index}`, title: `Tab ${index}`, favicon: index % 2 === 0 ? paddedIcon : undefined, lastActive: index })
+    }
+    for (let index = 0; index < 1000; index++) {
+      legacy.archive.push({ id: `arch-${index}`, url: `https://site.test/a/${index}`, title: `Archived ${index}`, favicon: index % 2 === 0 ? paddedIcon : undefined, spaceId: space.id, archivedAt: index })
+    }
+    const legacyJson = JSON.stringify(legacy)
+    writeFileSync(stateFile, legacyJson)
+
+    const store = new Store(stateFile, undefined, favicons)
+    store.flush()
+    const migratedBytes = statSync(stateFile).size
+    const savedText = readFileSync(stateFile, 'utf8')
+
+    assert.ok(Buffer.byteLength(legacyJson) > 1_200_000, 'fixture represents a heavy legacy profile')
+    assert.ok(migratedBytes < 250_000, `migrated state.json should stay under 250 KB, got ${migratedBytes}`)
+    assert.equal(savedText.includes('data:image/'), false)
+    assert.ok(store.state.profiles[0].favorites[0].favicon?.startsWith(FAVICON_URL_PREFIX))
+    assert.ok(store.state.archive[0].favicon?.startsWith(FAVICON_URL_PREFIX))
+
+    // Rollback re-hydrates cached favicons back to data: URLs without losing archived or pinned icons.
+    const cold = new FaviconCache(join(root, 'Favicons'))
+    assert.equal(cold.inlineState(store.state), true)
+    assert.equal(store.state.profiles[0].favorites[0].favicon, PNG_DATA_URL)
+    assert.equal(store.state.archive[0].favicon, paddedIcon)
+  })
+
+  test('prunes only unreferenced icons past the grace window and removes stale temp files', async () => {
+    const dir = join(tempDir(), 'Favicons')
+    const cache = new FaviconCache(dir)
+    const keptUrl = cache.storeDataUrl(PNG_DATA_URL)
+    const staleUrl = cache.storeDataUrl(SVG_DATA_URL)
+    const recentUrl = cache.storeDataUrl(`data:image/gif;base64,${Buffer.from('GIF89a').toString('base64')}`)
+
+    const now = Date.now()
+    const tenDaysAgo = new Date(now - 10 * 24 * 3600_000)
+    utimesSync(join(dir, faviconKeyOf(keptUrl)!), tenDaysAgo, tenDaysAgo)
+    utimesSync(join(dir, faviconKeyOf(staleUrl)!), tenDaysAgo, tenDaysAgo)
+    const staleTmp = join(dir, 'abandoned.tmp')
+    writeFileSync(staleTmp, 'partial')
+    utimesSync(staleTmp, tenDaysAgo, tenDaysAgo)
+
+    const removed = await cache.prune([keptUrl], 7 * 24 * 3600_000, now)
+    assert.equal(removed, 1)
+    assert.deepEqual(readdirSync(dir).sort(), [faviconKeyOf(keptUrl)!, faviconKeyOf(recentUrl)!].sort())
+  })
+
+  test('sync re-hydrates cached favicons only for new look/ entries and skips disk reads once stamped', () => {
+    const dir = join(tempDir(), 'Favicons')
+    const cache = new FaviconCache(dir)
+    const cachedUrl = cache.storeDataUrl(PNG_DATA_URL)
+    const missingUrl = `${FAVICON_URL_PREFIX}${'f'.repeat(64)}.png`
+
+    const state = defaultState()
+    state.profiles[0].syncKey = 'aaaaaaaaaaaaaaaa1111'
+    state.profiles[0].favorites.push(
+      { id: 'fav-ok', url: 'https://ok.test', title: 'OK', savedUrl: 'https://ok.test', favicon: cachedUrl, lastActive: 0 },
+      { id: 'fav-missing', url: 'https://gone.test', title: 'Gone', savedUrl: 'https://gone.test', favicon: missingUrl, lastActive: 0 }
+    )
+
+    let lookups = 0
+    const resolveFavicon = (favicon: string) => {
+      lookups++
+      return cache.toDataUrl(favicon)
+    }
+
+    const values = sidebarValues(state, true)
+    const first: SidebarMap = stampChanges({}, values, 'laptop', 1, resolveFavicon)
+    assert.equal(lookups, 2)
+    assert.deepEqual(first['look/fav-ok'].value, { title: 'OK', favicon: PNG_DATA_URL })
+    assert.deepEqual(first['look/fav-missing'].value, { title: 'Gone', favicon: null })
+
+    // Second pass with already-known look/ keys performs zero favicon lookups.
+    lookups = 0
+    stampChanges(first, values, 'laptop', 2, resolveFavicon)
+    assert.equal(lookups, 0)
+  })
+})

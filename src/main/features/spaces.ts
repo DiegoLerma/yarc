@@ -62,6 +62,7 @@ export class Spaces {
     const profileBefore = new Map([...itemsBefore].map((id) => [id, profileOfItem(state, id)]))
     const canvasProfileBefore = new Map(state.spaces.flatMap((space) => spaceCanvases(space).map((canvas) => [canvas.id, space.profileId] as const)))
     applySidebar(state, map, process.platform === 'darwin', newId)
+    browser.externalizeFavicons()
     for (const space of state.spaces) {
       for (const canvas of spaceCanvases(space)) {
         const from = canvasProfileBefore.get(canvas.id)

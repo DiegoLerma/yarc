@@ -320,6 +320,7 @@ function addSpaces(browser: Browser, from: string, profiles: SourceProfile[], sp
 
 function settle(browser: Browser, added: AddedSpaces, active?: string): void {
   if (added.replace) browser.state.activeSpaceId = active || added.spaces[0].id
+  browser.externalizeFavicons()
   browser.store.save()
   browser.emit()
   if (added.replacedActive) browser.spaces.switchSpace(browser.state.activeSpaceId)

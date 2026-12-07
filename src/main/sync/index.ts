@@ -28,6 +28,7 @@ export interface SyncHost {
   readonly mac: boolean
   applySidebar(map: SidebarMap, links: Record<ID, ID>): void
   bends(): readonly Bend[]
+  faviconData?(favicon: string): string | undefined
   saveState(): void
   emitSoon(): void
   window(): BrowserWindow | undefined
@@ -546,7 +547,8 @@ export class HistorySync {
         const history = host.history(profileId)
         if (!history.isClosed) history.setMeta('folder', '')
       },
-      saveState: () => this.host.saveState()
+      saveState: () => this.host.saveState(),
+      faviconData: host.faviconData ? (favicon) => host.faviconData!(favicon) : undefined
     })
     for (const profile of this.syncedProfiles()) this.linkHistory(profile.id)
     void this.readDevices(this.engine)

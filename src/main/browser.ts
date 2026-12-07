@@ -26,7 +26,7 @@ import type { BendsPanel } from '../shared/bend-views'
 import { withPin } from '../shared/extension-pins'
 import { IPC, type ToastMessage, type ToastPress } from '../shared/ipc'
 import type { CommandId } from '../shared/keymap'
-import { findCanvas, findItem, profileOfItem } from '../shared/tree'
+import { findCanvas, findItem, profileOfItem, walkPinned } from '../shared/tree'
 import type {
   AppState,
   DefaultBrowserState,
@@ -48,6 +48,7 @@ import { AdBlock } from './net/adblock'
 import { BEND_SCREENS, Bends } from './features/bends'
 import { Canvases } from './features/canvas'
 import { DownloadList } from './core/download-list'
+import { FaviconCache } from './core/favicon-cache'
 import { Extensions } from './net/extensions'
 import { ImportScan } from './importers'
 import { LittleWindow } from './features/little'
@@ -89,6 +90,8 @@ import { MainWindow, PAD, type ViewSlot } from './core/window'
 import { applyView, captureView, cascade, newView, stateForView, viewFromState } from './features/window-state'
 
 const HOUSEKEEPING_EVERY = 5 * 60_000
+const FAVICON_PRUNE_DELAY = 60_000
+const FAVICON_PRUNE_EVERY = 24 * 3600_000
 // Slack past the revealed sidebar's edge: room to grab it to resize, and no enter/leave flicker at the screen's edge.
 const SIDEBAR_REVEAL_GRACE_PX = 32
 const SIDEBAR_REVEAL_HIDE_DELAY_MS = 300
@@ -114,6 +117,7 @@ class WindowSession {
 
 export class Browser implements TabHost {
   readonly store: Store
+  readonly favicons: FaviconCache | undefined
   readonly profiles: Profiles
   readonly extensions: Extensions
   readonly adblock: AdBlock
@@ -160,6 +164,7 @@ export class Browser implements TabHost {
   extensionList: Record<ID, ExtensionInfo[]> = {}
   private emitTimer: NodeJS.Timeout | undefined
   private slowEmitTimer: NodeJS.Timeout | undefined
+  private lastFaviconPrune = 0
   readonly littles = new Set<LittleWindow>()
 
   /** Read this, not `littles`: Electron marks a closing window destroyed before 'closed' takes it off the list. */
@@ -175,11 +180,12 @@ export class Browser implements TabHost {
   private static readonly all = new Set<Browser>()
 
   /** Pass `main` for an incognito window: state and history in memory, no extensions, all gone when it closes. */
-  constructor(main?: Browser) {
+  constructor(main?: Browser, favicons?: FaviconCache) {
     this.main = main
     this.extensions = new Extensions(this)
     this.profiles = new Profiles((runtime) => this.onProfileCreated(runtime), !!main, () => this.syncPrompts())
     if (main) {
+      this.favicons = undefined
       this.store = new Store(undefined, incognitoState(main.state.settings))
       this.adblock = main.adblock
       this.updater = main.updater
@@ -188,7 +194,8 @@ export class Browser implements TabHost {
       return
     }
     const userData = app.getPath('userData')
-    const store = new Store(join(userData, 'state.json'))
+    this.favicons = favicons ?? new FaviconCache(join(userData, 'Favicons'))
+    const store = new Store(join(userData, 'state.json'), undefined, this.favicons)
     this.store = store
     this.legacyWindowFile = join(userData, 'window.json')
     // engine.bin was built from Ghostery's stale copies of the lists.
@@ -210,6 +217,7 @@ export class Browser implements TabHost {
         this.bends.takeSynced(map, links)
       },
       bends: () => this.bends.all(),
+      faviconData: (favicon) => this.faviconAsData(favicon),
       saveState: () => this.store.save(),
       emitSoon: () => this.emitSoon(),
       window: () => (this.window?.win.isDestroyed() === false ? this.window.win : undefined),
@@ -287,7 +295,9 @@ export class Browser implements TabHost {
       this.tabs.autoArchive()
       this.tabs.unloadHiddenTabs()
       this.closeIdleLittles()
+      if (Date.now() - this.lastFaviconPrune >= FAVICON_PRUNE_EVERY) this.pruneFavicons()
     }, HOUSEKEEPING_EVERY)
+    setTimeout(() => this.pruneFavicons(), FAVICON_PRUNE_DELAY).unref()
     this.tabs.autoArchive()
     this.liveFolders.start()
     this.updater.sync()
@@ -1249,6 +1259,34 @@ export class Browser implements TabHost {
   reviveCrashed(tab: LiveTab): void {
     this.dropLive(tab.itemId)
     this.relayout()
+  }
+
+  storeFavicon(dataUrl: string): string {
+    return this.favicons ? this.favicons.storeDataUrl(dataUrl) : dataUrl
+  }
+
+  faviconAsData(favicon: string | undefined): string | undefined {
+    return this.favicons ? this.favicons.toDataUrl(favicon) : favicon
+  }
+
+  externalizeFavicons(): void {
+    this.favicons?.externalizeState(this.state)
+  }
+
+  private pruneFavicons(): void {
+    if (!this.favicons) return
+    this.lastFaviconPrune = Date.now()
+    const referenced: string[] = [...this.sidebarUndo.referencedFavicons()]
+    for (const profile of this.state.profiles) for (const favorite of profile.favorites) if (favorite.favicon) referenced.push(favorite.favicon)
+    for (const space of this.state.spaces) {
+      for (const node of walkPinned(space.pinned)) if (node.kind === 'tab' && node.favicon) referenced.push(node.favicon)
+      for (const tab of space.today) if (tab.favicon) referenced.push(tab.favicon)
+    }
+    for (const archived of this.state.archive) if (archived.favicon) referenced.push(archived.favicon)
+    for (const tab of this.live.values()) if (tab.favicon) referenced.push(tab.favicon)
+    for (const little of this.openLittles()) if (little.favicon) referenced.push(little.favicon)
+    for (const window of this.wins) if (window.peek?.tab.favicon) referenced.push(window.peek.tab.favicon)
+    void this.favicons.prune(referenced)
   }
 
   onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean }): void {

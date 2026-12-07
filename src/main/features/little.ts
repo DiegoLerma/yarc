@@ -102,6 +102,10 @@ export class LittleWindow implements TabHost {
     this.win.close()
   }
 
+  get favicon(): string | undefined {
+    return this.tab?.favicon
+  }
+
   get url(): string {
     // '' once the page is gone: it can be destroyed while the window is still closing.
     return this.tab && !this.tab.destroyed ? this.tab.wc.getURL() : ''
@@ -219,6 +223,7 @@ export class LittleWindow implements TabHost {
   }
 
   onTabChanged = () => this.push()
+  storeFavicon = (dataUrl: string) => this.browser.storeFavicon(dataUrl)
   adoptOpenedPage = (opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string) =>
     this.browser.adoptOpenedPage(opener, options, disposition, url)
 

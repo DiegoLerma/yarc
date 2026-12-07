@@ -14,6 +14,8 @@ export interface SidebarHost {
   /** Its history starts over under its new key. */
   profileRekeyed(profileId: ID): void
   saveState(): void
+  /** Resolves a cached `yarc://favicon/` URL back to a `data:` URI for new `look/` entries. */
+  faviconData?(favicon: string): string | undefined
 }
 
 const CHECK_DELAY = 2_000
@@ -55,7 +57,7 @@ export class SidebarSync {
       }
       this.link(remote, freshInstallLinks(state, remote))
     }
-    const local = stampChanges(this.base!, this.values(), this.deviceId)
+    const local = stampChanges(this.base!, this.values(), this.deviceId, undefined, this.host.faviconData)
     const merged = mergeMaps(local, remote)
     if (differs(merged, local)) this.host.applySidebar(merged, {})
     this.record(merged)
@@ -111,7 +113,7 @@ export class SidebarSync {
 
   private record(merged: SidebarMap): void {
     const values = this.values()
-    const next = stampChanges(merged, values, this.deviceId)
+    const next = stampChanges(merged, values, this.deviceId, undefined, this.host.faviconData)
     this.sentValues = comparable(values)
     if (!this.base || differs(next, this.base)) this.save(next)
   }

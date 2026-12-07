@@ -46,6 +46,9 @@ try { const audio = new AudioContext(); const tone = audio.createOscillator(); c
 const video = document.getElementById('v'); video.srcObject = new MediaStream(tracks); video.play()
 </script>`
 
+/** A minimal valid 1×1 PNG for testing cached favicons. */
+const TINY_PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex')
+
 /** How long /slow-redirect-elsewhere waits before it redirects: longer than the agent's own wait for a page. */
 export const SLOW_REDIRECT_MS = 11_000
 
@@ -67,11 +70,16 @@ async function startServer(): Promise<void> {
       res.setHeader('content-disposition', `attachment; filename="${req.url!.slice(1)}"`)
       return res.end(offered)
     }
+    if (req.url === '/favicon.png') {
+      res.setHeader('content-type', 'image/png')
+      return res.end(TINY_PNG)
+    }
     if (req.url === '/report.txt') {
       res.setHeader('content-disposition', 'attachment; filename="report.txt"')
       return res.end('quarterly numbers')
     }
     res.setHeader('content-type', 'text/html')
+    if (req.url === '/with-favicon') return res.end('<!doctype html><title>With favicon</title><link rel="icon" href="/favicon.png"><h1>with-favicon</h1>')
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${otherSite()}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
     if (req.url === '/agent-new-tab')
       return res.end(

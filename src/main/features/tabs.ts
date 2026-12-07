@@ -104,7 +104,8 @@ export class Tabs {
 
   archive(item: Pick<TabItem, 'url' | 'title' | 'favicon'>, spaceId: ID): void {
     if (!/^https?:/.test(item.url)) return
-    this.browser.state.archive.unshift({ id: newId(), url: item.url, title: item.title, favicon: item.favicon, spaceId, archivedAt: Date.now() })
+    const favicon = item.favicon ? this.browser.storeFavicon(item.favicon) : undefined
+    this.browser.state.archive.unshift({ id: newId(), url: item.url, title: item.title, favicon, spaceId, archivedAt: Date.now() })
     if (this.browser.state.archive.length > MAX_ARCHIVE) this.browser.state.archive.length = MAX_ARCHIVE
   }
 

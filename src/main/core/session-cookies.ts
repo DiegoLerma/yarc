@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Cookie, CookiesSetDetails, Session } from 'electron'
-import { writeFileAtomic } from './atomic-file.ts'
+import { cancelAtomicWrite, writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
 
 export interface Cipher {
   encrypt(text: string): Buffer
@@ -135,15 +135,31 @@ export class SessionCookies {
     }
   }
 
+  private async saveAsync(): Promise<void> {
+    clearTimeout(this.timer)
+    this.timer = undefined
+    if (!this.dirty || this.stopped) return
+    this.dirty = false
+    const payload = encodeCookies(this.jar.list(), this.cipher)
+    try {
+      await writeFileAtomicAsync(this.file, payload)
+    } catch (err) {
+      if (!this.stopped) this.dirty = true
+      console.error('Could not save session cookies', err)
+    }
+  }
+
   forget(): void {
     this.stopped = true
     clearTimeout(this.timer)
+    this.timer = undefined
     this.session.cookies.off('changed', this.onChanged)
+    cancelAtomicWrite(this.file)
     rmSync(this.file, { force: true })
   }
 
   private changed(): void {
     this.dirty = true
-    if (!this.timer && !this.stopped) this.timer = setTimeout(() => this.save(), SAVE_DELAY)
+    if (!this.timer && !this.stopped) this.timer = setTimeout(() => void this.saveAsync(), SAVE_DELAY)
   }
 }
