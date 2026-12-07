@@ -24,15 +24,23 @@ describe('favicon cache', () => {
     const url2 = cache.storeDataUrl(PNG_DATA_URL)
     const svgUrl1 = cache.storeDataUrl(SVG_DATA_URL)
     const svgUrl2 = cache.storeDataUrl(SVG_ENCODED_DATA_URL)
-    const svgPercent = cache.storeDataUrl('data:image/svg+xml;utf8,<svg width="100%"></svg>')
+    const svgPercent = cache.storeDataUrl('data:image/svg+xml;utf8,<svg width="100%" fill="%23fff">é</svg>')
+    const pngPercentEncoded = `data:image/png,${Array.from(PNG_BYTES, (byte) => `%${byte.toString(16).padStart(2, '0')}`).join('')}`
+    const pngFromPercent = cache.storeDataUrl(pngPercentEncoded)
+    const pngBase64PercentEncoded = `data:image/png;base64,${PNG_BYTES.toString('base64').replaceAll('+', '%2B').replaceAll('/', '%2F').replaceAll('=', '%3D')}`
+    const pngFromEscapedBase64 = cache.storeDataUrl(pngBase64PercentEncoded)
 
     assert.equal(url1, url2)
+    assert.equal(url1, pngFromPercent)
+    assert.equal(url1, pngFromEscapedBase64)
     assert.equal(svgUrl1, svgUrl2)
     assert.ok(svgPercent.startsWith(FAVICON_URL_PREFIX))
     assert.ok(url1.startsWith(FAVICON_URL_PREFIX))
     assert.ok(url1.endsWith('.png'))
     assert.ok(svgUrl1.endsWith('.svg'))
     assert.equal(readdirSync(dir).length, 3)
+    const svgPercentRead = await cache.read(faviconKeyOf(svgPercent)!)
+    assert.equal(svgPercentRead?.body.toString('utf8'), '<svg width="100%" fill="#fff">é</svg>')
     if (process.platform !== 'win32') {
       assert.equal(statSync(dir).mode & 0o777, 0o700)
       assert.equal(statSync(join(dir, faviconKeyOf(url1)!)).mode & 0o777, 0o600)
@@ -63,6 +71,21 @@ describe('favicon cache', () => {
     assert.equal(cache.storeDataUrl(unknownMime), unknownMime)
     assert.equal(cache.storeDataUrl('https://example.com/favicon.ico'), 'https://example.com/favicon.ico')
     assert.equal(cache.toDataUrl(`${FAVICON_URL_PREFIX}${'0'.repeat(64)}.png`), undefined)
+  })
+
+  test('keeps inline data URLs without crashing startup when the cache path is blocked by a regular file', () => {
+    const root = tempDir()
+    const stateFile = join(root, 'state.json')
+    const blockedCachePath = join(root, 'Favicons')
+    writeFileSync(blockedCachePath, 'not-a-directory')
+
+    const legacy = defaultState()
+    legacy.spaces[0].today.push({ id: 'tab-1', url: 'https://blocked.test/', title: 'Blocked', favicon: PNG_DATA_URL, lastActive: 1 })
+    writeFileSync(stateFile, JSON.stringify(legacy))
+
+    const favicons = new FaviconCache(blockedCachePath)
+    const store = new Store(stateFile, undefined, favicons)
+    assert.equal(store.state.spaces[0].today[0].favicon, PNG_DATA_URL)
   })
 
   test('repairs a zero-byte cache file left behind after an interrupted write', () => {

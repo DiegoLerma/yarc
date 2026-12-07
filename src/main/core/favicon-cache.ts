@@ -50,22 +50,23 @@ export function faviconKeyOf(url: string | undefined): string | undefined {
   return parseFaviconKey(url.slice(FAVICON_URL_PREFIX.length))?.key
 }
 
+/** Percent-decodes data URL bytes without requiring valid UTF-8, leaving literal `%` (e.g. `width="100%"` in SVGs) intact. */
+const decodeDataUrlPayload = (payload: string): Buffer =>
+  Buffer.from(
+    Buffer.from(payload, 'utf8')
+      .toString('latin1')
+      .replace(/%([0-9a-f]{2})/gi, (_full, hex) => String.fromCharCode(parseInt(hex, 16))),
+    'latin1'
+  )
+
 export function parseDataImageUrl(dataUrl: string): { mime: string; ext: string; body: Buffer } | undefined {
   const match = DATA_IMAGE_PATTERN.exec(dataUrl)
   if (!match) return undefined
   const ext = MIME_TO_EXT[match[1].toLowerCase()]
   if (!ext) return undefined
   const params = match[2].toLowerCase().split(';').filter(Boolean)
-  let body: Buffer
-  if (params.includes('base64')) {
-    body = Buffer.from(match[3], 'base64')
-  } else {
-    try {
-      body = Buffer.from(decodeURIComponent(match[3]), 'utf8')
-    } catch {
-      body = Buffer.from(match[3], 'utf8')
-    }
-  }
+  const decoded = decodeDataUrlPayload(match[3])
+  const body = params.includes('base64') ? Buffer.from(decoded.toString('latin1'), 'base64') : decoded
   if (!body.length || body.length > FAVICON_MAX) return undefined
   return { mime: FAVICON_EXT_TO_MIME[ext], ext, body }
 }
@@ -203,7 +204,9 @@ export class FaviconCache {
       this.onDisk.add(key)
       return true
     } catch {
-      rmSync(tempFile, { force: true })
+      try {
+        rmSync(tempFile, { force: true })
+      } catch {}
       return false
     }
   }
