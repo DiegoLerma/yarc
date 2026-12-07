@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -128,17 +128,19 @@ describe('visits from other computers', () => {
   })
 })
 
+function rawDiskBytes(dir: string): string {
+  const file = join(dir, 'history.sqlite')
+  const wal = `${file}-wal`
+  return readFileSync(file).toString('latin1') + (existsSync(wal) ? readFileSync(wal).toString('latin1') : '')
+}
+
 function storedDatabaseText(dir: string): string {
   const file = join(dir, 'history.sqlite')
   const db = new DatabaseSync(file)
   try {
     const data = db.prepare('SELECT block FROM urls_fts_data').all() as { block: Uint8Array }[]
     const content = db.prepare('SELECT c0, c1 FROM urls_fts_content').all() as { c0: string; c1: string }[]
-    return (
-      data.map((row) => Buffer.from(row.block).toString('latin1')).join('') +
-      JSON.stringify(content) +
-      readFileSync(file).toString('latin1')
-    )
+    return data.map((row) => Buffer.from(row.block).toString('latin1')).join('') + JSON.stringify(content) + rawDiskBytes(dir)
   } finally {
     db.close()
   }
@@ -359,7 +361,7 @@ describe('searching history', () => {
     }
   })
 
-  test('deleting a page removes it from search results and leaves no trace of its title in the database', () => {
+  test('deleting a page removes it from search results and leaves no trace on disk even while open', () => {
     const dir = mkdtempSync(join(tmpdir(), 'yarc-history-delete-'))
     try {
       const history = new History(dir, NOW)
@@ -372,6 +374,11 @@ describe('searching history', () => {
           history.search('publica').map((entry) => entry.url),
           ['https://public.example/guide']
         )
+        const liveBytes = rawDiskBytes(dir)
+        assert.equal(liveBytes.includes('VIH'), false)
+        assert.equal(liveBytes.includes('vih'), false)
+        assert.equal(liveBytes.includes('Juan'), false)
+        assert.equal(liveBytes.includes('jua'), false)
       } finally {
         history.close()
       }
@@ -387,7 +394,7 @@ describe('searching history', () => {
     }
   })
 
-  test('clearing history removes all pages from search and leaves no trace of cleared titles in the database', () => {
+  test('clearing history removes all pages from search and leaves no trace on disk even while open', () => {
     const dir = mkdtempSync(join(tmpdir(), 'yarc-history-clear-'))
     try {
       const history = new History(dir, NOW)
@@ -395,6 +402,11 @@ describe('searching history', () => {
         history.visit('https://private.example/report', 'Diagnóstico VIH paciente Juan', NOW - HOUR)
         history.clear()
         assert.deepEqual(history.search('paciente'), [])
+        const liveBytes = rawDiskBytes(dir)
+        assert.equal(liveBytes.includes('VIH'), false)
+        assert.equal(liveBytes.includes('vih'), false)
+        assert.equal(liveBytes.includes('Juan'), false)
+        assert.equal(liveBytes.includes('jua'), false)
       } finally {
         history.close()
       }
@@ -410,7 +422,7 @@ describe('searching history', () => {
     }
   })
 
-  test('a remote clear removes older pages without leaving traces while keeping newer visits searchable', (t) => {
+  test('a remote clear removes older pages without leaving traces on disk while keeping newer visits searchable', (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
     const dir = mkdtempSync(join(tmpdir(), 'yarc-history-remote-clear-'))
     try {
@@ -430,6 +442,10 @@ describe('searching history', () => {
           history.search('medico').map((entry) => entry.url),
           ['https://kept.example/after']
         )
+        const liveBytes = rawDiskBytes(dir)
+        assert.equal(liveBytes.includes('VIH'), false)
+        assert.equal(liveBytes.includes('vih'), false)
+        assert.equal(liveBytes.includes('confidencial'), false)
         for (let step = 0; step < 5; step++) t.mock.timers.tick(200)
         assert.deepEqual(
           history.search('medico').map((entry) => entry.url),
@@ -585,28 +601,55 @@ describe('searching history', () => {
     }
   })
 
-  test('drops stale accent data if an older YARC renames a page before upgrading again', () => {
+  test('keeps a heavily visited accented page at the top after its title changes only in case or accents', () => {
+    const history = new History(undefined, NOW)
+    try {
+      history.import(
+        Array.from({ length: 1600 }, (_unused, index) => ({
+          url: `https://templates.example/resume/${index}`,
+          title: `Resume template ${index}`,
+          time: NOW - HOUR - index
+        }))
+      )
+      for (let count = 0; count < 50; count++) history.visit('https://favorite.example/cv', 'Résumé Olé', NOW - count)
+      history.setTitle('https://favorite.example/cv', 'RÉSUMÉ OLÉ')
+
+      const found = history.search('resume', 100)
+      assert.equal(found[0]?.url, 'https://favorite.example/cv')
+    } finally {
+      history.close()
+    }
+  })
+
+  test('repairs accented pages renamed or added by an older YARC across broad and narrow searches', () => {
     const dir = mkdtempSync(join(tmpdir(), 'yarc-history-downgrade-'))
     try {
       const first = new History(dir, NOW)
       try {
-        first.visit('https://clinic.example/doctor', 'Médico uno', NOW - HOUR)
+        first.import(
+          Array.from({ length: 1600 }, (_unused, index) => ({
+            url: `https://notes.example/cardio/${index}`,
+            title: `cardiologo notas ${index}`,
+            time: NOW - 2 * HOUR - index
+          }))
+        )
+        for (let count = 0; count < 50; count++) first.visit('https://clinic.example/doctor', 'Médico uno', NOW - HOUR - count)
       } finally {
         first.close()
       }
 
-      // Simulate an older YARC renaming title without knowing about fold_title.
+      // Simulate an older YARC renaming one accented title and inserting another without touching fold_title.
       const older = new DatabaseSync(join(dir, 'history.sqlite'))
       older.prepare('UPDATE urls SET title = ? WHERE url = ?').run('Cardiólogo uno', 'https://clinic.example/doctor')
+      older.prepare('INSERT INTO urls (url, title, visit_count, last_visit) VALUES (?, ?, 50, ?)').run('https://clinic.example/kids', 'Pediatría clínica', NOW)
+      older.prepare('INSERT INTO visits (url, time) VALUES (?, ?)').run('https://clinic.example/kids', NOW)
       older.close()
 
       const upgraded = new History(dir, NOW)
       try {
         assert.deepEqual(upgraded.search('medico'), [])
-        assert.deepEqual(
-          upgraded.search('cardiologo').map((entry) => entry.url),
-          ['https://clinic.example/doctor']
-        )
+        assert.equal(upgraded.search('cardiologo', 100)[0]?.url, 'https://clinic.example/doctor')
+        assert.equal(upgraded.search('pediatria', 100)[0]?.url, 'https://clinic.example/kids')
       } finally {
         upgraded.close()
       }

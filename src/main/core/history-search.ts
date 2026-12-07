@@ -18,7 +18,6 @@ export function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, (match) => `\\${match}`)
 }
 
-/** For LIKE … ESCAPE '\\'. */
 export function containsLike(text: string): string {
   return `%${escapeLike(text)}%`
 }
@@ -61,9 +60,13 @@ export class HistorySearchIndex {
     this.runTransaction = runTransaction
     this.isClosed = isClosed
     // Standalone FTS5 plus an explicit url->rowid map keeps deletes O(log N) and immune to VACUUM rowid shifts.
-    this.db.exec('CREATE TABLE IF NOT EXISTS urls_fts_id (url TEXT PRIMARY KEY, id INTEGER NOT NULL) WITHOUT ROWID')
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS urls_fts_id (url TEXT PRIMARY KEY, id INTEGER NOT NULL) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS urls_fold_dirty (url TEXT PRIMARY KEY) WITHOUT ROWID;
+    `)
     this.createFtsTable()
     this.createTriggers()
+    this.reconcileDirtyFolds()
     this.startingRankStmt = this.db.prepare(
       `SELECT url, title, visit_count AS visitCount, last_visit AS lastVisit FROM urls INDEXED BY urls_rank
        WHERE COALESCE(fold_title, title) LIKE ?1 ESCAPE '\\'
@@ -91,7 +94,7 @@ export class HistorySearchIndex {
 
   private createFtsTable(): void {
     this.db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS urls_fts USING fts5(url, title, tokenize='trigram remove_diacritics 1')")
-    // Scrub deleted trigrams from urls_fts_data; combined with PRAGMA secure_delete, deleted history leaves no bytes on disk.
+    // Scrub deleted trigrams on user deletes/clears (automatic 1-year expiry pauses this to keep startup fast).
     this.db.exec("INSERT INTO urls_fts(urls_fts, rank) VALUES('secure-delete', 1)")
   }
 
@@ -114,6 +117,7 @@ export class HistorySearchIndex {
       CREATE TRIGGER IF NOT EXISTS urls_fts_delete AFTER DELETE ON urls BEGIN
         DELETE FROM urls_fts WHERE rowid = (SELECT id FROM urls_fts_id WHERE url = OLD.url);
         DELETE FROM urls_fts_id WHERE url = OLD.url;
+        DELETE FROM urls_fold_dirty WHERE url = OLD.url;
       END;
       CREATE TRIGGER IF NOT EXISTS urls_fts_update AFTER UPDATE OF url, title ON urls
         WHEN OLD.url IS NOT NEW.url OR OLD.title IS NOT NEW.title BEGIN
@@ -122,13 +126,15 @@ export class HistorySearchIndex {
         INSERT INTO urls_fts(url, title) VALUES (NEW.url, char(1, 1) || NEW.title);
         INSERT OR REPLACE INTO urls_fts_id(url, id) VALUES (NEW.url, last_insert_rowid());
       END;
-      CREATE TRIGGER IF NOT EXISTS urls_fold_stale AFTER UPDATE OF url, title ON urls
-        WHEN (OLD.title IS NOT NEW.title AND OLD.fold_title IS NEW.fold_title AND NEW.fold_title IS NOT NULL)
-          OR (OLD.url IS NOT NEW.url AND OLD.fold_url IS NEW.fold_url AND NEW.fold_url IS NOT NULL) BEGIN
-        UPDATE urls SET
-          fold_url = CASE WHEN OLD.url IS NOT NEW.url AND OLD.fold_url IS NEW.fold_url THEN NULL ELSE fold_url END,
-          fold_title = CASE WHEN OLD.title IS NOT NEW.title AND OLD.fold_title IS NEW.fold_title THEN NULL ELSE fold_title END
-        WHERE url = NEW.url;
+      CREATE TRIGGER IF NOT EXISTS urls_fold_dirty_insert AFTER INSERT ON urls
+        WHEN (NEW.fold_title IS NULL AND NEW.title GLOB '*[^' || char(1) || '-' || char(127) || ']*')
+          OR (NEW.fold_url IS NULL AND NEW.url GLOB '*[^' || char(1) || '-' || char(127) || ']*') BEGIN
+        INSERT OR IGNORE INTO urls_fold_dirty(url) VALUES (NEW.url);
+      END;
+      CREATE TRIGGER IF NOT EXISTS urls_fold_dirty_update AFTER UPDATE OF url, title ON urls
+        WHEN (OLD.title IS NOT NEW.title AND OLD.fold_title IS NEW.fold_title)
+          OR (OLD.url IS NOT NEW.url AND OLD.fold_url IS NEW.fold_url) BEGIN
+        INSERT OR IGNORE INTO urls_fold_dirty(url) VALUES (NEW.url);
       END;
     `)
   }
@@ -138,8 +144,31 @@ export class HistorySearchIndex {
       DROP TRIGGER IF EXISTS urls_fts_insert;
       DROP TRIGGER IF EXISTS urls_fts_delete;
       DROP TRIGGER IF EXISTS urls_fts_update;
-      DROP TRIGGER IF EXISTS urls_fold_stale;
+      DROP TRIGGER IF EXISTS urls_fold_dirty_insert;
+      DROP TRIGGER IF EXISTS urls_fold_dirty_update;
     `)
+  }
+
+  private reconcileDirtyFolds(): void {
+    const dirty = this.db
+      .prepare(
+        `SELECT u.url, u.title, u.fold_url AS foldUrl, u.fold_title AS foldTitle
+         FROM urls_fold_dirty dirty JOIN urls u ON u.url = dirty.url`
+      )
+      .all() as { url: string; title: string; foldUrl: string | null; foldTitle: string | null }[]
+    if (!dirty.length) {
+      this.db.exec('DELETE FROM urls_fold_dirty')
+      return
+    }
+    const updateFold = this.db.prepare('UPDATE urls SET fold_url = ?, fold_title = ? WHERE url = ?')
+    this.runTransaction(() => {
+      for (const row of dirty) {
+        const foldUrl = foldedOrNull(row.url)
+        const foldTitle = foldedOrNull(row.title)
+        if (foldUrl !== row.foldUrl || foldTitle !== row.foldTitle) updateFold.run(foldUrl, foldTitle, row.url)
+      }
+      this.db.exec('DELETE FROM urls_fold_dirty')
+    })
   }
 
   private prepareFtsStatements(): void {
@@ -152,17 +181,15 @@ export class HistorySearchIndex {
     )
   }
 
-  /** Drop and recreate the FTS table so cleared or bulk-deleted history leaves zero trigrams behind. Call syncState() after commit. */
   reset(hasRemainingRows: boolean): void {
     this.dropTriggers()
-    this.db.exec('DROP TABLE IF EXISTS urls_fts; DELETE FROM urls_fts_id;')
+    this.db.exec('DROP TABLE IF EXISTS urls_fts; DELETE FROM urls_fts_id; DELETE FROM urls_fold_dirty;')
     this.createFtsTable()
     this.createTriggers()
     this.prepareFtsStatements()
     this.db.exec(hasRemainingRows ? 'PRAGMA user_version = 1' : 'PRAGMA user_version = 2')
   }
 
-  /** Reconcile in-memory readiness and backfill timer with committed PRAGMA user_version. */
   syncState(): void {
     const version = (this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
     if (version >= 2) {
@@ -176,7 +203,6 @@ export class HistorySearchIndex {
     }
   }
 
-  /** Sync only the URLs touched by a bulk import, avoiding full-index scans on large histories. */
   syncBulkImport(touched: Set<string>): void {
     if (!touched.size) return
     const hasIndexedRows = !!this.db.prepare('SELECT 1 FROM urls_fts_id LIMIT 1').get()

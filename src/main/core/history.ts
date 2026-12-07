@@ -230,6 +230,8 @@ export class History {
       this.db.prepare(`DELETE FROM sync_events WHERE kind = 'title' AND url = ?`).run(url)
       this.queue('delete', url, '', time)
     })
+    // Truncate the WAL immediately so deleted URLs and titles do not linger on disk while the app stays open.
+    this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
     this.onChange?.()
   }
 
@@ -244,6 +246,7 @@ export class History {
       this.db.exec(`DELETE FROM sync_events WHERE kind != 'clear'`)
       this.queue('clear', '', '', time)
     })
+    this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
     this.searchIndex.syncState()
     this.onChange?.()
   }
@@ -355,6 +358,7 @@ export class History {
     const horizon = Date.now() + MAX_CLOCK_SKEW
     const removedUntil = (time: number) => Math.min(time, horizon)
     let indexReset = false
+    let removedHistory = false
     this.transaction(() => {
       for (const record of records) {
         if (record.seq <= cursor) continue
@@ -378,11 +382,13 @@ export class History {
             this.tombstone(record.url, removedUntil(record.time))
             this.db.prepare('DELETE FROM visits WHERE url = ? AND time <= ?').run(record.url, removedUntil(record.time))
             this.refreshUrl(record.url)
+            removedHistory = true
             break
           case 'clear':
             this.tombstone(CLEAR, removedUntil(record.time))
             this.db.prepare('DELETE FROM visits WHERE time <= ?').run(removedUntil(record.time))
             if (this.refreshAllUrls()) indexReset = true
+            removedHistory = true
             break
         }
       }
@@ -390,6 +396,7 @@ export class History {
       // Another device's clock may run ahead: follow it, so local changes made after seeing its records sort after them.
       if (latest <= Date.now() + MAX_CLOCK_SKEW && latest > Number(this.meta('clock') ?? 0)) this.setMeta('clock', String(latest))
     })
+    if (removedHistory) this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
     if (indexReset) this.searchIndex.syncState()
   }
 
