@@ -87,7 +87,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 | To change | Go to |
 |---|---|
 | What happens on a command, shortcut or UI action | `dispatch` / `runCommand` in `features/commands.ts`; action types in `src/shared/actions.ts` |
-| Opening, closing, archiving, pinning, sleeping, moving tabs | `features/tabs.ts` (`browser.tabs`), `features/hidden-tabs.ts` (sleep policy and memory pressure), `core/tab.ts` (history snapshot/restore and input veto) |
+| Opening, closing, archiving, pinning, moving tabs | `features/tabs.ts` (`browser.tabs`) |
 | Split view | `features/splits.ts` (`browser.splits`), layout maths in `src/shared/split.ts` |
 | Spaces and folders | `features/spaces.ts` (`browser.spaces`) |
 | What's New, spotlights, boards | `features/whats-new.ts` (`browser.whatsNew`) |

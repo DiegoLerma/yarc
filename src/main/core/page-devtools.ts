@@ -187,12 +187,6 @@ const schemeWatched = new WeakSet<WebContents>()
 
 const schemeHeld = new WeakMap<WebContents, () => void>()
 
-export function hasActiveDebugger(wc: WebContents): boolean {
-  if (!wc.debugger.isAttached()) return false
-  const held = borrowers.get(wc) ?? 0
-  return held === 0 || held > (schemeHeld.has(wc) ? 1 : 0)
-}
-
 function sendScheme(wc: WebContents, scheme: 'light' | 'dark' | undefined): void {
   try {
     const release = scheme && !schemeHeld.has(wc) ? holdDebugger(wc) : undefined

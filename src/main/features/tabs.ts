@@ -6,7 +6,7 @@ import { resolveInput } from '../../shared/url'
 import type { Browser } from '../browser'
 import { MAX_ARCHIVE, newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
-import { HiddenTabs, isUnderMemoryPressure } from './hidden-tabs'
+import { HiddenTabs } from './hidden-tabs'
 import { inAnyView } from './window-state'
 
 interface ClosedTab {
@@ -146,43 +146,14 @@ export class Tabs {
     if (any) this.browser.changed()
   }
 
-  private tabInUse(id: ID, tab: LiveTab, now: number): boolean {
-    if (tab.playing || tab.wc.isCurrentlyAudible()) {
-      this.browser.profiles.renewMediaGrant(tab.wc.id, now)
-      this.browser.sharePicker.renewSharing(tab.wc.id, now)
-    }
-    return (
-      inAnyView(this.browser.state.windows, id) ||
-      tab.busyForSleep(now) ||
-      this.browser.media.keepsLoaded(id) ||
-      this.browser.profiles.hasActiveMediaGrant(tab.wc.id, now) ||
-      this.browser.sharePicker.isSharing(tab.wc.id, now) ||
-      this.browser.downloads.hasActiveDownload(tab.wc.id) ||
-      !!this.browser.devtools.viewOf(tab) ||
-      !!this.browser.agent?.actedOn(id) ||
-      !!this.browser.agent?.actingIn(tab.wc)
-    )
-  }
-
-  unloadHiddenTabs(options?: { now?: number; underPressure?: boolean; maxHidden?: number }): ID[] {
+  unloadHiddenTabs(now = Date.now()): ID[] {
     this.browser.captureCurrent()
-    const now = options?.now ?? Date.now()
-    const underPressure = options?.underPressure ?? isUnderMemoryPressure(process.getSystemMemoryInfo(), process.platform)
     const loaded = [...this.browser.live]
       .filter(([, tab]) => !tab.destroyed)
-      .map(([id, tab]) => {
-        const found = findItem(this.browser.state, id)
-        return {
-          id,
-          inUse: this.tabInUse(id, tab, now),
-          priority: found?.loc.kind ?? 'today',
-          lastUsed: found?.item.lastActive,
-          canEvictEarly: /^https?:/i.test(tab.wc.getURL())
-        }
-      })
-    const due = this.hidden.dueAt(now, loaded, { underPressure, maxHidden: options?.maxHidden })
+      .map(([id, tab]) => ({ id, inUse: inAnyView(this.browser.state.windows, id) || tab.wc.isCurrentlyAudible() || this.browser.media.keepsLoaded(id) }))
     const slept: ID[] = []
-    for (const id of due) if (this.browser.sleepLive(id)) slept.push(id)
+    for (const id of this.hidden.dueAt(now, loaded)) if (this.browser.sleepLive(id)) slept.push(id)
+    this.browser.pruneSleeping()
     if (slept.length) this.browser.emitSoon()
     return slept
   }

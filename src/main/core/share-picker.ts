@@ -1,29 +1,17 @@
 import { desktopCapturer, webContents, type DesktopCapturerSource, type DisplayMediaRequestHandlerHandlerRequest, type Session, type Streams, type WebContents } from 'electron'
 import { siteName } from '../../shared/permissions'
 import type { OverlayMode } from '../../shared/types'
-import { ExpiringMarks } from './expiring-marks'
 import { newId } from './store'
 
 const hasSystemAudioCapture = process.platform === 'win32'
 
 type Reply = (streams: Streams | null) => void
 type PickerMode = Extract<OverlayMode, { kind: 'share-picker' }>
-const SHARE_VETO_MS = 60 * 60_000
 
 export class SharePicker {
-  private pending: { id: string; sources: Map<string, DesktopCapturerSource>; audio: boolean; page: WebContents | undefined; reply: Reply } | undefined
-  private sharingPages = new ExpiringMarks(SHARE_VETO_MS)
-  private watched = new WeakSet<WebContents>()
+  private pending: { id: string; sources: Map<string, DesktopCapturerSource>; audio: boolean; reply: Reply } | undefined
 
   constructor(private show: (mode: PickerMode, page: WebContents | undefined) => void) {}
-
-  isSharing(wcId: number, now = Date.now()): boolean {
-    return this.sharingPages.has(wcId, now)
-  }
-
-  renewSharing(wcId: number, now = Date.now()): void {
-    this.sharingPages.renew(wcId, now)
-  }
 
   answerFor(session: Session): void {
     // Not macOS's own picker (useSystemPicker) until Electron 46: Electron 45 shows it again whenever a page restarts the capture, as Meet does right after the first pick.
@@ -42,8 +30,7 @@ export class SharePicker {
     if (!sources.length) return reply(null)
     if (this.pending) this.answer(this.pending.id)
     const id = newId()
-    const page = req.frame ? webContents.fromFrame(req.frame) : undefined
-    this.pending = { id, sources: new Map(sources.map((s) => [s.id, s])), audio: req.audioRequested, page, reply }
+    this.pending = { id, sources: new Map(sources.map((s) => [s.id, s])), audio: req.audioRequested, reply }
     this.show(
       {
         kind: 'share-picker',
@@ -57,7 +44,7 @@ export class SharePicker {
           thumbnail: s.thumbnail.isEmpty() ? '' : `data:image/jpeg;base64,${s.thumbnail.toJPEG(70).toString('base64')}`
         }))
       },
-      page
+      req.frame ? webContents.fromFrame(req.frame) : undefined
     )
   }
 
@@ -74,19 +61,9 @@ export class SharePicker {
     }
     try {
       pick.reply(streams)
-      if (streams && pick.page && !pick.page.isDestroyed()) this.markSharing(pick.page)
     } catch (err) {
       console.warn('[share] the page is gone', err)
     }
     return true
-  }
-
-  private markSharing(page: WebContents): void {
-    const pageId = page.id
-    this.sharingPages.mark(pageId)
-    if (this.watched.has(page)) return
-    this.watched.add(page)
-    page.on('did-navigate', () => this.sharingPages.forget(pageId))
-    page.once('destroyed', () => this.sharingPages.forget(pageId))
   }
 }

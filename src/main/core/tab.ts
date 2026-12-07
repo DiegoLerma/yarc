@@ -15,9 +15,7 @@ import type { ID, LiveInfo } from '../../shared/types'
 import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problems'
 import { hostOf, originOf } from '../../shared/url'
 import { openExternalLink } from './external-links'
-import { hasActiveDebugger } from './page-devtools'
 import { perf } from './perf'
-import { isTypingInput } from './tab-input'
 import { userAgentFor } from './useragent'
 
 export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window' | 'other'
@@ -62,8 +60,6 @@ const SLOW_LOAD_MS = 30_000
 const INVALID_URL = -300
 /** Chromium's net::ERR_ABORTED when the user stops or navigates away during a load. */
 const ABORTED = -3
-const TYPED_VETO_MS = 60 * 60_000
-const IS_MAC = process.platform === 'darwin'
 
 const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
 
@@ -94,7 +90,6 @@ export class LiveTab {
   crashed = false
   problem?: PageProblem
   playing = false
-  typedAt = 0
   private lastClick = 0
   private lastActivation = 0
   private lastUnrequestedPopup = 0
@@ -103,16 +98,6 @@ export class LiveTab {
 
   get userActivated(): boolean {
     return Date.now() - this.lastActivation < USER_ACTIVATION_MS
-  }
-
-  hasRecentTyping(now = Date.now()): boolean {
-    return this.typedAt > 0 && now - this.typedAt < TYPED_VETO_MS
-  }
-
-  busyForSleep(now = Date.now()): boolean {
-    if (this.destroyed) return false
-    const wc = this.wc
-    return this.hasRecentTyping(now) || this.playing || wc.isLoadingMainFrame() || wc.isCurrentlyAudible() || wc.isDevToolsOpened() || hasActiveDebugger(wc)
   }
 
   constructor(
@@ -164,42 +149,35 @@ export class LiveTab {
       if (code !== INVALID_URL && code !== ABORTED && (this.neverLoaded || retryOnFailure) && this.loadAttempts++ < LOAD_RETRIES) {
         this.setProblem(undefined)
         const seq = this.navSeq
-        const retry = retryOnFailure
-          ? () => {
-              if (!this.wc.isDestroyed() && !this.wc.isLoading() && this.wantedUrl === url && this.navSeq === seq) void this.load(url, true)
-              else if (this.restoredUrl === url) this.restoredUrl = undefined
-            }
-          : () => this.loadIfEmpty()
-        setTimeout(retry, LOAD_RETRY_MS * this.loadAttempts)
+        setTimeout(() => (retryOnFailure ? this.retryLoad(url, seq) : this.loadIfEmpty()), LOAD_RETRY_MS * this.loadAttempts)
         return
       }
       if (this.restoredUrl === url) this.restoredUrl = undefined
     }
   }
 
+  private retryLoad(url: string, seq: number): void {
+    if (!this.wc.isDestroyed() && !this.wc.isLoading() && this.wantedUrl === url && this.navSeq === seq) void this.load(url, true)
+    else if (this.restoredUrl === url) this.restoredUrl = undefined
+  }
+
   private async restore(snapshot: SleepingSnapshot): Promise<void> {
     this.wantedUrl = snapshot.url
     this.restoring = true
     this.restoredUrl = snapshot.url
-    let failed = false
     try {
       await this.wc.navigationHistory.restore({ entries: snapshot.entries, index: snapshot.index })
       this.loadAttempts = 0
     } catch (err) {
       const { errno: code, code: name } = err as { errno?: number; code?: string }
-      if (code === ABORTED) {
-        this.restoredUrl = undefined
-      } else {
-        failed = true
-        if (!this.wc.isDestroyed()) console.warn('[tab] restore failed, falling back to load', code, name ?? '')
+      this.restoring = false
+      if (code !== ABORTED && !this.wc.isDestroyed() && this.restoredUrl === snapshot.url) {
+        console.warn('[tab] restore failed, falling back to load', code, name ?? '')
+        this.setProblem(undefined)
+        return this.load(snapshot.url, true)
       }
     } finally {
       this.restoring = false
-    }
-    if (failed && !this.wc.isDestroyed() && this.wantedUrl === snapshot.url) {
-      this.setProblem(undefined)
-      await this.load(snapshot.url, true)
-      return
     }
     if (this.restoredUrl === snapshot.url) this.restoredUrl = undefined
   }
@@ -324,14 +302,13 @@ export class LiveTab {
     wc.on('did-navigate', (_e, url) => {
       this.goingTo = undefined
       this.crashed = false
-      this.typedAt = 0
       this.setProblem(undefined)
       const restored = this.restoredUrl !== undefined && url === this.restoredUrl
       this.restoredUrl = undefined
       this.host.onTabChanged(this, { url, navigated: true, restored })
     })
     wc.on('did-fail-load', (_e, errorCode, errorDescription, url, isMainFrame) => {
-      if (this.restoring) return
+      if (this.restoring && url === this.restoredUrl) return
       const problem = isMainFrame ? problemOfFailedLoad(errorCode, errorDescription, url) : undefined
       if (problem) this.setProblem(problem)
     })
@@ -347,10 +324,7 @@ export class LiveTab {
       this.goingTo = details.url
       this.setPlaying(false)
     })
-    wc.on('before-input-event', (event, input) => {
-      this.host.onTabInput(this, event, input)
-      if (!event.defaultPrevented && isTypingInput(input, IS_MAC)) this.typedAt = Date.now()
-    })
+    wc.on('before-input-event', (e, input) => this.host.onTabInput(this, e, input))
     wc.on('focus', () => this.host.onTabFocus(this))
     wc.on('context-menu', (_e, params) => this.host.showContextMenu(this, params))
     wc.on('found-in-page', (_e, result) => this.host.onFoundInPage(this, result))

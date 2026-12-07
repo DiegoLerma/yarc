@@ -19,13 +19,8 @@ export class DownloadList {
   items: DownloadItemInfo[] = []
   private burst = new DownloadBurst()
   private icons = new Map<ID, NativeImage>()
-  private activeByWc = new Map<number, number>()
 
   constructor(private host: DownloadHost) {}
-
-  hasActiveDownload(wcId: number): boolean {
-    return (this.activeByWc.get(wcId) ?? 0) > 0
-  }
 
   watch(session: Session, profileId: ID): void {
     session.on('will-download', (e, item, wc) => {
@@ -46,8 +41,6 @@ export class DownloadList {
         total: item.getTotalBytes(),
         startedAt: Date.now()
       }
-      const wcId = wc && !wc.isDestroyed() ? wc.id : undefined
-      if (wcId !== undefined) this.activeByWc.set(wcId, (this.activeByWc.get(wcId) ?? 0) + 1)
       item.setSavePath(uniquePath(app.getPath('downloads'), item.getFilename()))
       info.path = item.getSavePath()
       this.items.unshift(info)
@@ -59,11 +52,6 @@ export class DownloadList {
         this.host.progressed()
       })
       item.once('done', (_ev, state) => {
-        if (wcId !== undefined) {
-          const remaining = (this.activeByWc.get(wcId) ?? 1) - 1
-          if (remaining <= 0) this.activeByWc.delete(wcId)
-          else this.activeByWc.set(wcId, remaining)
-        }
         info.state = state
         info.received = item.getReceivedBytes()
         if (state === 'completed') {

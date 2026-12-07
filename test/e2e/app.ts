@@ -80,17 +80,11 @@ async function startServer(): Promise<void> {
       res.setHeader('content-disposition', 'attachment; filename="report.txt"')
       return res.end('quarterly numbers')
     }
-    if (req.url === '/slow-download.bin') {
-      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="slow-download.bin"', 'content-length': '100000' })
-      res.write(Buffer.alloc(1024, 65))
-      return
-    }
     res.setHeader('content-type', 'text/html')
     if (req.url?.startsWith('/tall-')) {
       const name = req.url.slice(1)
       return res.end(`<!doctype html><title>Page ${name}</title><body style="height:4000px"><h1>${name}</h1><a id="next" href="/tall-next">next</a><div style="margin-top:2400px">bottom</div></body>`)
     }
-    if (req.url?.startsWith('/form-draft')) return res.end('<!doctype html><title>Form Draft</title><input id="field" autofocus>')
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${otherSite()}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
     if (req.url === '/agent-new-tab')
       return res.end(
@@ -117,8 +111,6 @@ function newUserData(): string {
 // Pages and search suggestions from the internet make results differ from run to run, and Chromium's spell-check dictionary download
 // has crashed the app while saving (SpellcheckHunspellDictionary, Linux CI). Only the test's own server answers.
 const OFFLINE = '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'
-// CI runners have no physical microphone or camera, so Chromium would reject getUserMedia with NotFoundError before reaching setPermissionRequestHandler.
-const FAKE_MEDIA = '--use-fake-device-for-media-stream'
 
 /** `startWithin`: how long starting may take, for the warm-up; tests keep Playwright's defaults and 10 s for the window. */
 async function launch(env: Record<string, string> = {}, profileFolder = userData, startWithin?: number): Promise<ElectronApplication> {
@@ -127,7 +119,7 @@ async function launch(env: Record<string, string> = {}, profileFolder = userData
   const screen = await screenOfThisWorker()
   const { WAYLAND_DISPLAY: _onlyX, ...parentEnv } = process.env
   const launched = await electron.launch({
-    ...(exe ? { executablePath: exe, args: [OFFLINE, FAKE_MEDIA] } : { args: ['out/main/index.js', OFFLINE, FAKE_MEDIA] }),
+    ...(exe ? { executablePath: exe, args: [OFFLINE] } : { args: ['out/main/index.js', OFFLINE] }),
     // Playwright otherwise adds --no-sandbox on Linux, and service-worker preloads (extension APIs) don't run without the sandbox.
     chromiumSandbox: true,
     timeout: startWithin,

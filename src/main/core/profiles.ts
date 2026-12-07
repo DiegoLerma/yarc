@@ -2,7 +2,6 @@ import { app, safeStorage, session, type OnBeforeSendHeadersListenerDetails, typ
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { writeFileAtomic } from './atomic-file'
-import { ExpiringMarks } from './expiring-marks'
 import { History } from './history'
 import { bendPages } from './page-bends'
 import { PermissionQueue, type MediaType } from './permission-queue'
@@ -24,7 +23,6 @@ export interface ProfileRuntime {
 /** display-capture: a page can only ask after a click, and the screen picker it opens is the user's consent (share-picker.ts). */
 const AUTO_GRANT = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'speaker-selection', 'display-capture'])
 const PROMPT = new Set(['media', 'geolocation', 'notifications', 'midi', 'midiSysex', 'clipboard-read', 'idle-detection', 'hid', 'serial', 'usb', 'window-management'])
-const MEDIA_VETO_MS = 60 * 60_000
 
 /** Reported "granted" until blocked: Electron's check can't say "ask", and Meet reads "denied" as blocked and never requests. */
 const ASK_ON_REQUEST = new Set(['media'])
@@ -45,7 +43,6 @@ export class Profiles {
   readonly permissionQueue: PermissionQueue
   private siteDecisions = new Map<ID, SiteDecisions>()
   private watched = new WeakSet<WebContents>()
-  private activeMediaPages = new ExpiringMarks(MEDIA_VETO_MS)
   private sessionCookies = new Map<ID, SessionCookies>()
   private spellChecked = new WeakSet<Session>()
   /** Opened on their own too: history sync reads every profile's history without starting its session. */
@@ -218,14 +215,6 @@ export class Profiles {
     rmSync(file, { force: true })
   }
 
-  hasActiveMediaGrant(wcId: number, now = Date.now()): boolean {
-    return this.permissionQueue.waitingPages().includes(wcId) || this.activeMediaPages.has(wcId, now)
-  }
-
-  renewMediaGrant(wcId: number, now = Date.now()): void {
-    this.activeMediaPages.renew(wcId, now)
-  }
-
   closeAll(): void {
     for (const history of this.histories.values()) history.close()
     for (const kept of this.sessionCookies.values()) kept.save()
@@ -252,11 +241,7 @@ export class Profiles {
       const requested = (details as { mediaTypes?: string[] }).mediaTypes ?? []
       const mediaTypes = requested.filter((t): t is MediaType => t === 'video' || t === 'audio')
       this.cancelRequestsOnLeave(wc)
-      const done = (allowed: boolean) => {
-        if (allowed && permission === 'media') this.activeMediaPages.mark(wc.id)
-        callback(allowed)
-      }
-      this.permissionQueue.request({ profileId, wcId: wc.id, origin: top, permission, mediaTypes: permission === 'media' ? mediaTypes : undefined }, done)
+      this.permissionQueue.request({ profileId, wcId: wc.id, origin: top, permission, mediaTypes: permission === 'media' ? mediaTypes : undefined }, callback)
     })
   }
 
@@ -265,15 +250,9 @@ export class Profiles {
     this.watched.add(wc)
     const id = wc.id
     wc.on('did-start-navigation', (details) => {
-      if (details.isMainFrame && !details.isSameDocument) {
-        this.permissionQueue.cancel(id)
-      }
+      if (details.isMainFrame && !details.isSameDocument) this.permissionQueue.cancel(id)
     })
-    wc.on('did-navigate', () => this.activeMediaPages.forget(id))
-    wc.once('destroyed', () => {
-      this.activeMediaPages.forget(id)
-      this.permissionQueue.cancel(id)
-    })
+    wc.once('destroyed', () => this.permissionQueue.cancel(id))
   }
 }
 
