@@ -56,11 +56,6 @@ const TYPES: Record<OnBeforeRequestListenerDetails['resourceType'], ResourceType
 const bySession = new WeakMap<Session, NetRules>()
 let ipcListening = false
 
-export interface ExtensionRuleState {
-  hasRules: boolean
-  hasResponseHeaders: boolean
-}
-
 export function netRulesFor(session: Session): NetRules | undefined {
   return bySession.get(session)
 }
@@ -221,7 +216,7 @@ export class NetRules {
     session: Session,
     private dir: string,
     private onRequestHeaderRules: (wanted: boolean) => void,
-    private onExtensionRulesChanged: (state: ExtensionRuleState) => void,
+    private onRulesChanged: () => void,
     private grantedOrigins: (extensionId: string) => string[]
   ) {
     bySession.set(session, this)
@@ -238,7 +233,7 @@ export class NetRules {
     })
   }
 
-  get ruleState(): ExtensionRuleState {
+  get ruleState(): { hasRules: boolean; hasResponseHeaders: boolean } {
     return { hasRules: this.wantedAnyRules, hasResponseHeaders: this.wantedResponseHeaders }
   }
 
@@ -271,7 +266,9 @@ export class NetRules {
 
   requestHeaders(d: OnBeforeSendHeadersListenerDetails, headers: Record<string, string>): Record<string, string> | undefined {
     const rules = this.headerRules.get(d.id)
-    return rules && modifyRequestHeaders(headers, rules)
+    if (!rules) return undefined
+    if (!this.wantedResponseHeaders) this.headerRules.delete(d.id)
+    return modifyRequestHeaders(headers, rules)
   }
 
   headersReceived(d: OnHeadersReceivedListenerDetails, response: HeadersReceivedResponse): HeadersReceivedResponse {
@@ -346,7 +343,7 @@ export class NetRules {
     if (hasRules !== this.wantedAnyRules || hasResponseHeaders !== this.wantedResponseHeaders) {
       this.wantedAnyRules = hasRules
       this.wantedResponseHeaders = hasResponseHeaders
-      this.onExtensionRulesChanged({ hasRules, hasResponseHeaders })
+      this.onRulesChanged()
     }
   }
 

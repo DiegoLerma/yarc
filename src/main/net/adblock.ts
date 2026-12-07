@@ -9,27 +9,26 @@ import { PAGE_IPC } from '../../shared/ipc'
 import { hostOf } from '../../shared/url'
 import { handlePage, onPage } from '../core/page-ipc'
 import { perf } from '../core/perf'
-import { netRulesFor, type ExtensionRuleState } from './declarative-net-request'
+import { netRulesFor } from './declarative-net-request'
 
 const PRELOAD = createRequire(__filename).resolve('@ghostery/adblocker-electron-preload')
 const SCRIPTLETS_PRELOAD = join(__dirname, '../preload/adblock-scriptlets.js')
 const FILTERS_MAX_AGE = 24 * 3600_000
 const FILTERS_CHECK_INTERVAL = 3600_000
 const FRAME_TYPES = ['mainFrame', 'subFrame'] as const
+const isFrame = (type: string): boolean => (FRAME_TYPES as readonly string[]).includes(type)
 
-interface SessionWebRequestState {
-  ref?: WeakRef<Session>
-  attached: boolean
-  hasRules: boolean
-  hasResponseHeaders: boolean
-  beforeMode: 'none' | 'all'
-  headersMode: 'none' | 'frames' | 'all'
+interface SessionHooks {
+  ref: WeakRef<Session>
+  before: 'none' | 'all'
+  headers: 'none' | 'frames' | 'all'
+  preloads: string[]
 }
 
 export class AdBlock {
   private engine: ElectronBlocker | undefined
   private sessionRefs = new Set<WeakRef<Session>>()
-  private sessionStates = new WeakMap<Session, SessionWebRequestState>()
+  private sessionStates = new WeakMap<Session, SessionHooks>()
   private blocked = new Map<number, { total: number; hosts: Map<string, number> }>()
   private pendingReloads = new Map<WebContents, NodeJS.Timeout>()
   enabled = true
@@ -83,25 +82,18 @@ export class AdBlock {
   }
 
   attach(session: Session): void {
-    let state = this.sessionStates.get(session)
-    if (state?.attached) return
-    if (!state) {
-      const rulesState = netRulesFor(session)?.ruleState
-      state = {
-        attached: true,
-        hasRules: rulesState?.hasRules ?? false,
-        hasResponseHeaders: rulesState?.hasResponseHeaders ?? false,
-        beforeMode: 'none',
-        headersMode: 'none'
-      }
-      this.sessionStates.set(session, state)
-    } else {
-      state.attached = true
+    if (this.sessionStates.has(session)) return
+    const state: SessionHooks = {
+      ref: new WeakRef(session),
+      before: 'none',
+      headers: 'none',
+      preloads: [
+        session.registerPreloadScript({ type: 'frame', filePath: PRELOAD }),
+        session.registerPreloadScript({ type: 'frame', filePath: SCRIPTLETS_PRELOAD })
+      ]
     }
-    state.ref = new WeakRef(session)
+    this.sessionStates.set(session, state)
     this.sessionRefs.add(state.ref)
-    session.registerPreloadScript({ type: 'frame', filePath: PRELOAD })
-    session.registerPreloadScript({ type: 'frame', filePath: SCRIPTLETS_PRELOAD })
     this.refreshSession(session, state)
   }
 
@@ -109,26 +101,15 @@ export class AdBlock {
     const state = this.sessionStates.get(session)
     if (!state) return
     this.sessionStates.delete(session)
-    if (state.ref) this.sessionRefs.delete(state.ref)
-    if (state.beforeMode !== 'none') session.webRequest.onBeforeRequest(null)
-    if (state.headersMode !== 'none') session.webRequest.onHeadersReceived(null)
+    this.sessionRefs.delete(state.ref)
+    for (const id of state.preloads) session.unregisterPreloadScript(id)
+    if (state.before !== 'none') session.webRequest.onBeforeRequest(null)
+    if (state.headers !== 'none') session.webRequest.onHeadersReceived(null)
   }
 
-  setExtensionRules(session: Session, rules: ExtensionRuleState): void {
-    const existing = this.sessionStates.get(session)
-    if (existing) {
-      existing.hasRules = rules.hasRules
-      existing.hasResponseHeaders = rules.hasResponseHeaders
-      if (existing.attached) this.refreshSession(session, existing)
-      return
-    }
-    this.sessionStates.set(session, {
-      attached: false,
-      hasRules: rules.hasRules,
-      hasResponseHeaders: rules.hasResponseHeaders,
-      beforeMode: 'none',
-      headersMode: 'none'
-    })
+  refresh(session: Session): void {
+    const state = this.sessionStates.get(session)
+    if (state) this.refreshSession(session, state)
   }
 
   private refreshAllSessions(): void {
@@ -139,24 +120,25 @@ export class AdBlock {
         continue
       }
       const state = this.sessionStates.get(session)
-      if (state?.attached) this.refreshSession(session, state)
+      if (state) this.refreshSession(session, state)
     }
   }
 
-  private refreshSession(session: Session, state: SessionWebRequestState): void {
+  private refreshSession(session: Session, state: SessionHooks): void {
+    const rules = netRulesFor(session)?.ruleState
     const adblockActive = this.enabled && !!this.engine
-    const wantBefore: SessionWebRequestState['beforeMode'] = adblockActive || state.hasRules ? 'all' : 'none'
+    const wantBefore: SessionHooks['before'] = adblockActive || rules?.hasRules ? 'all' : 'none'
     // Ghostery's onHeadersReceived only adds CSP directives on frames; widen to all types only while an extension has responseHeaders rules.
-    const wantHeaders: SessionWebRequestState['headersMode'] = state.hasResponseHeaders ? 'all' : adblockActive ? 'frames' : 'none'
+    const wantHeaders: SessionHooks['headers'] = rules?.hasResponseHeaders ? 'all' : adblockActive ? 'frames' : 'none'
 
-    if (wantBefore !== state.beforeMode) {
-      state.beforeMode = wantBefore
+    if (wantBefore !== state.before) {
+      state.before = wantBefore
       if (wantBefore === 'none') {
         session.webRequest.onBeforeRequest(null)
       } else {
         // Electron keeps one listener per event: extensions' declarativeNetRequest rules go through this one too.
         session.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
-          const byExtension = state.hasRules ? netRulesFor(session)?.beforeRequest(details) : undefined
+          const byExtension = netRulesFor(session)?.beforeRequest(details)
           if (byExtension) return callback(byExtension)
           if (!this.engine || details.resourceType === 'mainFrame' || !this.activeForRequest(details)) return callback({})
           this.engine.onBeforeRequest(details, callback)
@@ -164,8 +146,8 @@ export class AdBlock {
       }
     }
 
-    if (wantHeaders !== state.headersMode) {
-      state.headersMode = wantHeaders
+    if (wantHeaders !== state.headers) {
+      state.headers = wantHeaders
       if (wantHeaders === 'none') {
         session.webRequest.onHeadersReceived(null)
       } else if (wantHeaders === 'frames') {
@@ -177,9 +159,9 @@ export class AdBlock {
       } else {
         session.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, (details, callback) => {
           perf?.add('response headers hook', 1)
-          const rules = netRulesFor(session)
-          const done = rules ? (response: HeadersReceivedResponse) => callback(rules.headersReceived(details, response)) : callback
-          if (!this.engine || (details.resourceType !== 'mainFrame' && details.resourceType !== 'subFrame') || !this.activeForRequest(details)) return done({})
+          const netRules = netRulesFor(session)
+          const done = netRules ? (response: HeadersReceivedResponse) => callback(netRules.headersReceived(details, response)) : callback
+          if (!this.engine || !isFrame(details.resourceType) || !this.activeForRequest(details)) return done({})
           this.engine.onHeadersReceived(details, done)
         })
       }

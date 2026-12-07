@@ -78,11 +78,15 @@ test('the shield’s popover lists what was blocked and turns blocking off every
   await expect.poll(async () => (await state()).settings.adblock).toBe(false)
   expect(await overlayKind()).toBe('none')
   await expect((await sidebar()).locator('.urlbar .shield')).toHaveCount(0)
+  await pageLoadsAds()
+  expect((await state()).live[id].blocked).toBe(2)
 
   await (await toasts()).locator('.toast', { hasText: 'Ad blocking is off everywhere' }).getByRole('button', { name: 'Undo' }).click()
 
   await expect.poll(async () => (await state()).settings.adblock).toBe(true)
   await expect((await sidebar()).locator('.urlbar .shield')).toHaveCount(1)
+  await pageLoadsAds()
+  expect((await state()).live[id].blocked).toBe(4)
 })
 
 test('the shield in Peek allows ads on the Peek’s site with one click and leaves Peek open', async () => {
@@ -228,16 +232,18 @@ test('an extension’s request rules block and redirect what a page loads', asyn
   expect(scripts.filter((script) => hits.includes(script))).toEqual(['/dnr-redirected.js', '/dnr-kept.js'])
 })
 
-test('an extension’s response header rule changes a subresource fetch, stays active with ad blocking off, and stops once removed', async () => {
+test('ad-block CSP and an extension’s response header rule work together, and each stops when turned off or removed', async () => {
   await expect.poll(adblockReady).toBe(true)
-  const tabId = await openTab('/one')
-  const fetchedHeader = () => inActiveTab(`fetch(${JSON.stringify(`${base}/one`)}).then((response) => response.headers.get('x-dnr-test'))`)
+  const tabId = await openTab('/adblock-csp')
+  const evalResult = () => inActiveTab('(() => { try { return eval("1 + 1") } catch { return "blocked" } })()')
+  const fetchedHeader = () => inActiveTab(`fetch(${JSON.stringify(`${base}/adblock-csp`)}).then((response) => response.headers.get('x-dnr-test'))`)
+  expect(await evalResult()).toBe('blocked')
   expect(await fetchedHeader()).toBeNull()
 
   const addRule = {
     id: 1,
     action: { type: 'modifyHeaders', responseHeaders: [{ header: 'X-Dnr-Test', operation: 'set', value: 'active' }] },
-    condition: { urlFilter: '/one', resourceTypes: ['xmlhttprequest'] }
+    condition: { urlFilter: '/adblock-csp', resourceTypes: ['xmlhttprequest'] }
   }
   const ready = await installAndHear(
     {
@@ -259,11 +265,19 @@ test('an extension’s response header rule changes a subresource fetch, stays a
   )
   expect(ready).toBe('dnr-headers ready')
 
+  await dispatch({ type: 'open', url: `${base}/adblock-csp?ext=1`, where: 'current' })
+  await expect.poll(async () => (await state()).live[tabId]?.url).toContain('/adblock-csp?ext=1')
+  await expect.poll(async () => (await state()).live[tabId]?.loading).toBe(false)
+  expect(await evalResult()).toBe('blocked')
   expect(await fetchedHeader()).toBe('active')
 
   await dispatch({ type: 'adblockOff' })
   await expect.poll(async () => (await state()).settings.adblock).toBe(false)
   expect(await fetchedHeader()).toBe('active')
+  await dispatch({ type: 'open', url: `${base}/adblock-csp?off=1`, where: 'current' })
+  await expect.poll(async () => (await state()).live[tabId]?.url).toContain('/adblock-csp?off=1')
+  await expect.poll(async () => (await state()).live[tabId]?.loading).toBe(false)
+  expect(await evalResult()).toBe(2)
 
   const profileId = (await space()).profileId
   const extensionId = (await state()).extensions[profileId].find((extension) => extension.name === 'dnr response headers')!.id

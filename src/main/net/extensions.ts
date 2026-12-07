@@ -54,7 +54,7 @@ export class Extensions {
       rt.session,
       join(b.profiles.dir(rt.id), 'Extension Rules'),
       (wanted) => listenBeforeSendHeaders(rt.session, wanted ? (details, headers) => rules.requestHeaders(details, headers) : undefined),
-      (state) => b.adblock.setExtensionRules(rt.session, state),
+      () => b.adblock.refresh(rt.session),
       (id) => grants.get(id)?.origins ?? []
     )
     // Before the library's preload, which freezes `chrome`.

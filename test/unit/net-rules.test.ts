@@ -245,7 +245,6 @@ describe('modifyHeaders', () => {
     assert.equal(responseOnly.hasRequestHeaders, false)
     assert.equal(responseOnly.hasResponseHeaders, true)
 
-    // Invalid rules or rules conditioned on responseHeaders are skipped and do not enable header hooks.
     const skipped = new RuleIndex('skipped', [
       rule({ urlFilter: '/api', responseHeaders: [{ header: 'X-In' }] }, { type: 'modifyHeaders', responseHeaders: [{ header: 'X-Out', operation: 'set', value: '1' }] }),
       rule({ urlFilter: '' }, { type: 'modifyHeaders', responseHeaders: [{ header: 'X-Out', operation: 'set', value: '1' }] })
@@ -253,7 +252,6 @@ describe('modifyHeaders', () => {
     assert.equal(skipped.size, 0)
     assert.equal(skipped.hasResponseHeaders, false)
 
-    // Non-modifyHeaders actions carrying stray header fields do not trigger header hooks.
     const stray = new RuleIndex('stray', [
       rule({ urlFilter: '/ads' }, { type: 'block', requestHeaders: [{ header: 'X-Req', operation: 'remove' }], responseHeaders: [{ header: 'X-Res', operation: 'remove' }] })
     ])
