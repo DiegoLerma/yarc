@@ -9,7 +9,6 @@ export interface TabInputEvent {
   shift?: boolean
 }
 
-/** True for a key event likely to edit a form or text box, while ignoring scrolling keys like Space and arrows. */
 export function isTypingInput(input: TabInputEvent, mac: boolean): boolean {
   if (input.type !== 'keyDown') return false
   if (input.isComposing) return true

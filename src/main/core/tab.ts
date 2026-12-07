@@ -62,7 +62,7 @@ const SLOW_LOAD_MS = 30_000
 const INVALID_URL = -300
 /** Chromium's net::ERR_ABORTED when the user stops or navigates away during a load. */
 const ABORTED = -3
-export const TYPED_VETO_MS = 60 * 60_000
+const TYPED_VETO_MS = 60 * 60_000
 const IS_MAC = process.platform === 'darwin'
 
 const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
@@ -342,9 +342,9 @@ export class LiveTab {
       this.goingTo = details.url
       this.setPlaying(false)
     })
-    wc.on('before-input-event', (e, input) => {
-      this.host.onTabInput(this, e, input)
-      if (!e.defaultPrevented && isTypingInput(input, IS_MAC)) this.typedAt = Date.now()
+    wc.on('before-input-event', (event, input) => {
+      this.host.onTabInput(this, event, input)
+      if (!event.defaultPrevented && isTypingInput(input, IS_MAC)) this.typedAt = Date.now()
     })
     wc.on('focus', () => this.host.onTabFocus(this))
     wc.on('context-menu', (_e, params) => this.host.showContextMenu(this, params))
