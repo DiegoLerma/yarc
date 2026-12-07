@@ -107,7 +107,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
               key={favorite.id}
               item={favorite}
               live={state.live[favorite.id]}
-              active={activeId === favorite.id}
+              active={space.activeItemId === favorite.id}
               dropPos={hint && 'id' in hint && hint.id === favorite.id ? hint.pos : undefined}
               index={index}
               setHint={setHint}

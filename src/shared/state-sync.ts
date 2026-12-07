@@ -1,4 +1,4 @@
-import type { AppState, ArchivedTab, ID, LiveInfo, PinnedNode, Profile, Rect, Space, TabItem } from './types'
+import type { AppState, ArchivedTab, ID, LiveInfo, Rect } from './types'
 
 export type IncomingAppState = Omit<AppState, 'archive'> & { archive?: ArchivedTab[] }
 
@@ -89,17 +89,6 @@ export function deepEqual(left: unknown, right: unknown): boolean {
   return true
 }
 
-function equalIgnoring(left: object, right: object, skipKeys: readonly string[]): boolean {
-  const leftObj = left as Record<string, unknown>
-  const rightObj = right as Record<string, unknown>
-  const keys = new Set([...Object.keys(leftObj), ...Object.keys(rightObj)])
-  for (const key of keys) {
-    if (skipKeys.includes(key)) continue
-    if (!deepEqual(leftObj[key], rightObj[key])) return false
-  }
-  return true
-}
-
 export function diffLive(prev: Record<ID, LiveInfo>, next: Record<ID, LiveInfo>): { liveSet?: Record<ID, LiveInfo>; liveDeleted?: ID[] } {
   let liveSet: Record<ID, LiveInfo> | undefined
   for (const [id, info] of Object.entries(next)) {
@@ -118,108 +107,43 @@ export function diffLive(prev: Record<ID, LiveInfo>, next: Record<ID, LiveInfo>)
   return { liveSet, liveDeleted }
 }
 
-function reconcileTabList(prev: TabItem[], next: TabItem[]): TabItem[] {
-  const byId = new Map(prev.map((item) => [item.id, item]))
-  let changed = prev.length !== next.length
-  const out = next.map((item, index) => {
-    const existing = byId.get(item.id)
-    const kept = existing && equalIgnoring(existing, item, ['lastActive']) ? existing : item
-    if (!changed && kept !== prev[index]) changed = true
-    return kept
-  })
-  return changed ? out : prev
+function hasId(value: unknown): value is { id: string } {
+  return !!value && typeof value === 'object' && typeof (value as { id?: unknown }).id === 'string'
 }
 
-function reconcilePinnedList(prev: PinnedNode[], next: PinnedNode[]): PinnedNode[] {
-  const byId = new Map(prev.map((node) => [node.id, node]))
-  let changed = prev.length !== next.length
-  const out = next.map((node, index) => {
-    const existing = byId.get(node.id)
-    let kept: PinnedNode = node
-    if (existing && existing.kind === node.kind) {
-      if (node.kind === 'tab' && existing.kind === 'tab') {
-        if (equalIgnoring(existing, node, ['lastActive'])) kept = existing
-      } else if (node.kind === 'canvas' && existing.kind === 'canvas') {
-        if (deepEqual(existing, node)) kept = existing
-      } else if (node.kind === 'folder' && existing.kind === 'folder') {
-        const children = reconcilePinnedList(existing.children, node.children)
-        if (children === existing.children && equalIgnoring(existing, node, ['children'])) kept = existing
-        else if (children !== node.children) kept = { ...node, children }
-      }
-    }
-    if (!changed && kept !== prev[index]) changed = true
-    return kept
-  })
-  return changed ? out : prev
-}
-
-function reconcileSpaces(prev: Space[], next: Space[]): Space[] {
-  const byId = new Map(prev.map((space) => [space.id, space]))
-  let changed = prev.length !== next.length
-  const out = next.map((space, index) => {
-    const existing = byId.get(space.id)
-    if (!existing) {
-      changed = true
-      return space
-    }
-    const pinned = reconcilePinnedList(existing.pinned, space.pinned)
-    const today = reconcileTabList(existing.today, space.today)
-    const splits = deepEqual(existing.splits, space.splits) ? existing.splits : space.splits
-    const kept =
-      pinned === existing.pinned && today === existing.today && splits === existing.splits && equalIgnoring(existing, space, ['pinned', 'today', 'splits'])
-        ? existing
-        : { ...space, pinned, today, splits }
-    if (!changed && kept !== prev[index]) changed = true
-    return kept
-  })
-  return changed ? out : prev
-}
-
-function reconcileProfiles(prev: Profile[], next: Profile[]): Profile[] {
-  const byId = new Map(prev.map((profile) => [profile.id, profile]))
-  let changed = prev.length !== next.length
-  const out = next.map((profile, index) => {
-    const existing = byId.get(profile.id)
-    if (!existing) {
-      changed = true
-      return profile
-    }
-    const favorites = reconcileTabList(existing.favorites, profile.favorites)
-    const pinnedExtensions = deepEqual(existing.pinnedExtensions, profile.pinnedExtensions) ? existing.pinnedExtensions : profile.pinnedExtensions
-    const kept =
-      favorites === existing.favorites && pinnedExtensions === existing.pinnedExtensions && equalIgnoring(existing, profile, ['favorites', 'pinnedExtensions'])
-        ? existing
-        : { ...profile, favorites, pinnedExtensions }
-    if (!changed && kept !== prev[index]) changed = true
-    return kept
-  })
-  return changed ? out : prev
-}
-
-function reconcileLiveMap(prev: Record<ID, LiveInfo>, next: Record<ID, LiveInfo>): Record<ID, LiveInfo> {
-  const nextKeys = Object.keys(next)
-  let changed = Object.keys(prev).length !== nextKeys.length
-  const out: Record<ID, LiveInfo> = {}
-  for (const id of nextKeys) {
-    const existing = prev[id]
-    const incoming = next[id]
-    const kept = existing && deepEqual(existing, incoming) ? existing : incoming
-    if (!changed && kept !== existing) changed = true
-    out[id] = kept
+function keepEqual<T>(prev: T, next: T): T {
+  if (Object.is(prev, next)) return prev
+  if (!prev || !next || typeof prev !== 'object' || typeof next !== 'object') return next
+  if (Array.isArray(prev) && Array.isArray(next)) {
+    const byId = prev.length > 0 && hasId(prev[0]) ? new Map(prev.filter(hasId).map((item) => [item.id, item])) : undefined
+    let changed = prev.length !== next.length
+    const out = next.map((item, index) => {
+      const existing = byId && hasId(item) ? byId.get(item.id) : prev[index]
+      const kept = existing !== undefined ? keepEqual(existing, item) : item
+      if (!changed && kept !== prev[index]) changed = true
+      return kept
+    })
+    return (changed ? out : prev) as T
   }
-  return changed ? out : prev
+  if (Array.isArray(prev) || Array.isArray(next)) return next
+  const prevObj = prev as Record<string, unknown>
+  const nextObj = next as Record<string, unknown>
+  const nextKeys = Object.keys(nextObj)
+  let changed = Object.keys(prevObj).length !== nextKeys.length
+  const out: Record<string, unknown> = {}
+  for (const key of nextKeys) {
+    const hasPrev = Object.prototype.hasOwnProperty.call(prevObj, key)
+    const kept = hasPrev ? keepEqual(prevObj[key], nextObj[key]) : nextObj[key]
+    if (!changed && (!hasPrev || kept !== prevObj[key])) changed = true
+    out[key] = kept
+  }
+  return (changed ? out : prev) as T
 }
 
 export function reconcileState(prev: AppState | undefined, next: IncomingAppState): AppState {
   if (!prev) return { ...next, archive: next.archive ?? [] }
-  const spaces = reconcileSpaces(prev.spaces, next.spaces)
-  const profiles = reconcileProfiles(prev.profiles, next.profiles)
-  const live = reconcileLiveMap(prev.live, next.live)
-  const layout = deepEqual(prev.layout, next.layout) ? prev.layout : next.layout
-  const media = deepEqual(prev.media, next.media) ? prev.media : next.media
-  const peek = deepEqual(prev.peek, next.peek) ? prev.peek : next.peek
-  const archive = next.archive === undefined ? prev.archive : next.archive
-  return { ...next, spaces, profiles, live, layout, media, peek, archive }
+  const incoming: AppState = { ...next, archive: next.archive === undefined ? prev.archive : next.archive }
+  return keepEqual(prev, incoming)
 }
 
 export function applyLivePatch(prev: AppState | undefined, patch: LivePatch): AppState | undefined {
@@ -235,8 +159,9 @@ export function applyLivePatch(prev: AppState | undefined, patch: LivePatch): Ap
       }
     }
     for (const [id, info] of Object.entries(patch.liveSet ?? {})) {
-      if (!deepEqual(nextLive[id], info)) {
-        nextLive[id] = info
+      const kept = id in nextLive ? keepEqual(nextLive[id], info) : info
+      if (kept !== nextLive[id]) {
+        nextLive[id] = kept
         liveChanged = true
       }
     }
@@ -254,9 +179,9 @@ export function applyLivePatch(prev: AppState | undefined, patch: LivePatch): Ap
     }
   }
 
-  const peek = patch.peek === undefined ? prev.peek : patch.peek === null ? undefined : deepEqual(prev.peek, patch.peek) ? prev.peek : patch.peek
-  const media = patch.media === undefined || deepEqual(prev.media, patch.media) ? prev.media : patch.media
-  const layout = patch.layout === undefined || deepEqual(prev.layout, patch.layout) ? prev.layout : patch.layout
+  const peek = patch.peek === undefined ? prev.peek : patch.peek === null ? undefined : keepEqual(prev.peek, patch.peek)
+  const media = patch.media === undefined ? prev.media : keepEqual(prev.media, patch.media)
+  const layout = patch.layout === undefined ? prev.layout : keepEqual(prev.layout, patch.layout)
   const seaMoving = patch.seaMoving ?? prev.seaMoving
   const maximized = patch.maximized ?? prev.maximized
   const fullscreen = patch.fullscreen ?? prev.fullscreen

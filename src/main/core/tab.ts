@@ -66,7 +66,8 @@ export function createTabView(session: Session): WebContentsView {
   const view = new WebContentsView({
     webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, scrollBounce: true }
   })
-  // Avoid a white flash before first paint in dark mode, then restore white so pages without a background stay readable.
+  // Avoid a white flash before first paint in dark mode, then restore white on dom-ready so pages without a background stay readable
+  // (pages with no blocking script after a slow stylesheet may briefly paint white once dom-ready fires).
   if (nativeTheme.shouldUseDarkColors) {
     view.setBackgroundColor(DARK_WINDOW_BG)
     const wc = view.webContents

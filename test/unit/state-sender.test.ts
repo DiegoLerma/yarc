@@ -142,10 +142,10 @@ describe('StateTarget', () => {
     assert.equal(target.plan(snap).kind, 'full')
   })
 
-  test('omits unchanged archive while Library is open, resends on archive or panelKey change, and resets on close', () => {
+  test('omits unchanged archive while Library is open, resends on archive or panel-field change, and resets on close', () => {
     const target = new StateTarget()
     const snap = sampleState()
-    const panel = { archive: snap.archive, panelKey: 'bends-v1' }
+    const panel = { archive: snap.archive }
 
     const opened = target.prepareFull(snap, panel)
     assert.equal(opened.archive?.length, 1)
@@ -156,17 +156,18 @@ describe('StateTarget', () => {
     assert.equal(structural.kind, 'full')
     if (structural.kind === 'full') assert.equal(structural.payload.archive, undefined)
 
-    const bendsChanged = target.plan(snap, { archive: snap.archive, panelKey: 'bends-v2' })
-    assert.equal(bendsChanged.kind, 'full')
-    if (bendsChanged.kind === 'full') assert.equal(bendsChanged.payload.archive, undefined)
+    snap.blockedHosts = [{ host: 'tracker.test', count: 3 }]
+    const panelChanged = target.plan(snap, panel)
+    assert.equal(panelChanged.kind, 'full')
+    if (panelChanged.kind === 'full') assert.equal(panelChanged.payload.archive, undefined)
 
     snap.archive.unshift({ id: 'arch-2', url: 'https://newer.test/', title: 'Newer', spaceId: 'space-1', archivedAt: 20 })
-    const archiveChanged = target.plan(snap, { archive: snap.archive, panelKey: 'bends-v2' })
+    const archiveChanged = target.plan(snap, { archive: snap.archive })
     assert.equal(archiveChanged.kind, 'full')
     if (archiveChanged.kind === 'full') assert.equal(archiveChanged.payload.archive?.length, 2)
 
     target.resetPanel()
-    const reopened = target.prepareFull(snap, { archive: snap.archive, panelKey: 'bends-v2' })
+    const reopened = target.prepareFull(snap, { archive: snap.archive })
     assert.equal(reopened.archive?.length, 2)
   })
 })

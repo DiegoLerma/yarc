@@ -2,6 +2,7 @@ import { APP_STATE_FIELDS, deepEqual, diffLive, type IncomingAppState, type Live
 import type { AppState, ArchivedTab, ID, LiveInfo } from '../../shared/types.ts'
 
 const STRUCTURE_KEYS = (Object.keys(APP_STATE_FIELDS) as (keyof AppState)[]).filter((key) => APP_STATE_FIELDS[key] === 'structure')
+const PANEL_KEYS = (Object.keys(APP_STATE_FIELDS) as (keyof AppState)[]).filter((key) => APP_STATE_FIELDS[key] === 'panel' && key !== 'archive')
 
 interface SentViewState {
   live: Record<ID, LiveInfo>
@@ -22,8 +23,6 @@ interface SentArchive {
 
 export interface OverlayPanelSpec {
   archive?: ArchivedTab[]
-  panelKey?: string
-  alwaysFull?: boolean
 }
 
 export type PlannedSend =
@@ -48,6 +47,12 @@ export function captureStructure(snap: AppState): Record<string, unknown> {
   const fields: Record<string, unknown> = {}
   for (const key of STRUCTURE_KEYS) fields[key] = cloneStructureValue(snap[key])
   return fields
+}
+
+function panelKeyOf(snap: AppState): string {
+  const panel: Record<string, unknown> = {}
+  for (const key of PANEL_KEYS) panel[key] = snap[key]
+  return JSON.stringify(panel)
 }
 
 function sentViewOf(snap: AppState): SentViewState {
@@ -106,7 +111,7 @@ export class StateTarget {
     this.structure = structure
     this.view = sentViewOf(snap)
     this.archive = panel?.archive ? sentArchiveOf(panel.archive) : undefined
-    this.panelKey = panel?.panelKey
+    this.panelKey = panel ? panelKeyOf(snap) : undefined
   }
 
   prepareFull(snap: AppState, panel?: OverlayPanelSpec, structure = captureStructure(snap)): IncomingAppState {
@@ -119,8 +124,9 @@ export class StateTarget {
   plan(snap: AppState, panel?: OverlayPanelSpec, structure = captureStructure(snap)): PlannedSend {
     const view = sentViewOf(snap)
     const archiveUnchanged = !panel?.archive ? this.archive === undefined : sameArchive(this.archive, panel.archive)
-    const panelKeyUnchanged = this.panelKey === panel?.panelKey
-    if (this.structure && this.view && !panel?.alwaysFull && archiveUnchanged && panelKeyUnchanged && deepEqual(this.structure, structure)) {
+    const nextPanelKey = panel ? panelKeyOf(snap) : undefined
+    const panelKeyUnchanged = this.panelKey === nextPanelKey
+    if (this.structure && this.view && archiveUnchanged && panelKeyUnchanged && deepEqual(this.structure, structure)) {
       const patch = buildLivePatch(this.view, view, snap)
       if (!patch) return { kind: 'none' }
       this.view = view

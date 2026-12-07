@@ -111,22 +111,23 @@ function sampleAppState(): AppState {
 }
 
 describe('reconcileState', () => {
-  test('preserves object identity for unchanged tabs, folders, spaces, profiles and live entries', () => {
+  test('preserves object identity for unchanged tabs, folders, spaces, profiles, settings and live entries', () => {
     const prev = sampleAppState()
     const incoming: IncomingAppState = structuredClone(prev)
-    incoming.spaces[0].today[0].lastActive = 99999
-    incoming.spaces[0].today[1].title = 'Renamed Tab 2'
+    incoming.spaces[0].today.unshift(tab('tab-0'))
+    incoming.spaces[0].today[2].title = 'Renamed Tab 2'
     incoming.live['tab-2'].loading = true
 
     const next = reconcileState(prev, incoming)
 
-    assert.equal(next.spaces[0].today[0], prev.spaces[0].today[0])
-    assert.notEqual(next.spaces[0].today[1], prev.spaces[0].today[1])
-    assert.equal(next.spaces[0].today[1].title, 'Renamed Tab 2')
-    assert.equal(next.spaces[0].today[2], prev.spaces[0].today[2])
+    assert.equal(next.spaces[0].today[1], prev.spaces[0].today[0])
+    assert.notEqual(next.spaces[0].today[2], prev.spaces[0].today[1])
+    assert.equal(next.spaces[0].today[2].title, 'Renamed Tab 2')
+    assert.equal(next.spaces[0].today[3], prev.spaces[0].today[2])
     assert.equal(next.spaces[0].pinned, prev.spaces[0].pinned)
     assert.equal(next.spaces[1], prev.spaces[1])
     assert.equal(next.profiles, prev.profiles)
+    assert.equal(next.settings, prev.settings)
     assert.equal(next.live['tab-1'], prev.live['tab-1'])
     assert.notEqual(next.live['tab-2'], prev.live['tab-2'])
     assert.equal(next.live['tab-2'].loading, true)

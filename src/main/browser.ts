@@ -94,7 +94,6 @@ const HOUSEKEEPING_EVERY = 5 * 60_000
 // Slack past the revealed sidebar's edge: room to grab it to resize, and no enter/leave flicker at the screen's edge.
 const SIDEBAR_REVEAL_GRACE_PX = 32
 const SIDEBAR_REVEAL_HIDE_DELAY_MS = 300
-const OVERLAY_PANEL_DATA_MODES = new Set<OverlayMode['kind']>(['adblock', 'settings', 'onboarding'])
 
 class WindowSession {
   peek: Peek | undefined
@@ -605,12 +604,7 @@ export class Browser implements TabHost {
 
   private overlayState(window: WindowSession, snap: AppState, mode: OverlayMode): { full: AppState; panel: OverlayPanelSpec } {
     const full = this.withPanelData(window, snap, mode)
-    const panel: OverlayPanelSpec = {
-      archive: mode.kind === 'library' ? this.state.archive : undefined,
-      panelKey: BEND_SCREENS.includes(mode.kind) ? JSON.stringify(full.bends) : undefined,
-      alwaysFull: OVERLAY_PANEL_DATA_MODES.has(mode.kind)
-    }
-    return { full, panel }
+    return { full, panel: { archive: mode.kind === 'library' ? this.state.archive : undefined } }
   }
 
   private sendOverlayFull(window: WindowSession, mode: OverlayMode): void {
