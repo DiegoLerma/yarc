@@ -89,9 +89,20 @@ describe('unloading tabs left in the background', () => {
           { id: 'brief-glance', inUse: false, priority: 'today', lastUsed: 4 * MINUTE },
           { id: 'local-file', inUse: false, priority: 'today', lastUsed: 50, canEvictEarly: false }
         ],
-        { underPressure: true, maxHidden: 1 }
+        { underPressure: true, maxHidden: 2 }
       ),
       ['brief-glance']
+    )
+    assert.deepEqual(
+      hidden.dueAt(
+        11 * MINUTE,
+        [
+          { id: 'long-session', inUse: false, priority: 'today', lastUsed: 100 },
+          { id: 'local-file', inUse: false, priority: 'today', lastUsed: 50, canEvictEarly: false }
+        ],
+        { underPressure: true, maxHidden: 1 }
+      ),
+      ['long-session']
     )
     assert.deepEqual(
       hidden.dueAt(70 * MINUTE, [{ id: 'local-file', inUse: false, priority: 'today', lastUsed: 50, canEvictEarly: false }], { underPressure: false }),

@@ -57,6 +57,7 @@ export class HiddenTabs {
   dueAt(now: number, loaded: LoadedTabState[], options: DueOptions = {}): ID[] {
     const due: ID[] = []
     const eligible: { id: ID; priority: number; lastUsed: number; since: number }[] = []
+    let hiddenCount = 0
     for (const tab of loaded) {
       const since = this.since.get(tab.id)
       if (tab.inUse) {
@@ -65,18 +66,21 @@ export class HiddenTabs {
       }
       if (since === undefined) {
         this.since.set(tab.id, now)
+        hiddenCount++
         if (tab.canEvictEarly !== false) eligible.push({ id: tab.id, priority: PRIORITY_RANK[tab.priority ?? 'today'], lastUsed: tab.lastUsed ?? now, since: now })
       } else if (now - since >= UNLOAD_HIDDEN_AFTER) {
         due.push(tab.id)
-      } else if (tab.canEvictEarly !== false) {
-        eligible.push({ id: tab.id, priority: PRIORITY_RANK[tab.priority ?? 'today'], lastUsed: tab.lastUsed ?? since, since })
+      } else {
+        hiddenCount++
+        if (tab.canEvictEarly !== false) eligible.push({ id: tab.id, priority: PRIORITY_RANK[tab.priority ?? 'today'], lastUsed: tab.lastUsed ?? since, since })
       }
     }
     if (options.underPressure) {
       const cap = Math.max(0, options.maxHidden ?? MAX_HIDDEN_UNDER_PRESSURE)
-      if (eligible.length > cap) {
+      const excess = hiddenCount - cap
+      if (excess > 0 && eligible.length > 0) {
         eligible.sort((first, second) => first.priority - second.priority || first.since - second.since || first.lastUsed - second.lastUsed)
-        for (const tab of eligible.slice(0, eligible.length - cap)) due.push(tab.id)
+        for (const tab of eligible.slice(0, excess)) due.push(tab.id)
       }
     }
     const dueSet = new Set(due)
