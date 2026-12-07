@@ -29,18 +29,16 @@ import type { CommandId } from '../shared/keymap'
 import { findCanvas, findItem, profileOfItem } from '../shared/tree'
 import type {
   AppState,
-  ArchivedTab,
   DefaultBrowserState,
   ExtensionInfo,
   ID,
-  LiveInfo,
   OverlayMode,
   Rect,
   Space,
   TabItem,
   WindowView
 } from '../shared/types'
-import { captureStructure, diffLive, sameLayout, sameLiveInfo, sameMedia, sameRect, sameStructure, type IncomingAppState, type LivePatch, type StructureSnapshot } from '../shared/state-sync'
+import { sameRect } from '../shared/state-sync'
 import { layoutPanes, PANE_BAR, paneIds, splitOf } from '../shared/split'
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
@@ -89,137 +87,25 @@ import { WhatsNew } from './features/whats-new'
 import { Practice } from './features/practice'
 import { Updater } from './update/updater'
 import { MainWindow, PAD, type ViewSlot } from './core/window'
+import { captureStructure, StateTarget, type OverlayPanelSpec } from './features/state-sender'
 import { applyView, captureView, cascade, newView, stateForView, viewFromState } from './features/window-state'
 
 const HOUSEKEEPING_EVERY = 5 * 60_000
 // Slack past the revealed sidebar's edge: room to grab it to resize, and no enter/leave flicker at the screen's edge.
 const SIDEBAR_REVEAL_GRACE_PX = 32
 const SIDEBAR_REVEAL_HIDE_DELAY_MS = 300
-const BOUNDS_SAVE_DEBOUNCE_MS = 250
-/** Overlays that don't render live tab state; skip background live patches while they are open. */
-const OVERLAY_STATIC_MODES = new Set<OverlayMode['kind']>(['find', 'notice', 'peek', 'share-picker', 'whats-new'])
-
-interface SentViewState {
-  live: Record<ID, LiveInfo>
-  peek?: LiveInfo
-  media: AppState['media']
-  layout: AppState['layout']
-  activeSpaceId: ID
-  activeItemId: ID | null
-  seaMoving: boolean
-  maximized: boolean
-  fullscreen: boolean
-}
-
-interface SentArchive {
-  items: ArchivedTab[]
-  spaceIds: ID[]
-}
-
-function sameArchive(sent: SentArchive | undefined, current: ArchivedTab[]): boolean {
-  if (!sent || sent.items.length !== current.length) return false
-  for (let index = 0; index < current.length; index++) {
-    if (sent.items[index] !== current[index] || sent.spaceIds[index] !== current[index].spaceId) return false
-  }
-  return true
-}
-
-const sentArchiveOf = (archive: ArchivedTab[]): SentArchive => ({ items: archive.slice(), spaceIds: archive.map((tab) => tab.spaceId) })
-
-function cloneLayout(layout: AppState['layout']): AppState['layout'] {
-  return {
-    content: { ...layout.content },
-    splitId: layout.splitId,
-    views: layout.views.map((view) => ({ ...view, rect: { ...view.rect }, bar: view.bar ? { ...view.bar } : undefined })),
-    devtools: layout.devtools?.map((docked) => ({ ...docked, bar: { ...docked.bar }, rect: { ...docked.rect } }))
-  }
-}
-
-function sentStateOf(snap: AppState): SentViewState {
-  const space = snap.spaces.find((candidate) => candidate.id === snap.activeSpaceId) ?? snap.spaces[0]
-  return {
-    live: snap.live,
-    peek: snap.peek,
-    media: { cards: snap.media.cards.slice(), floating: snap.media.floating, videos: snap.media.videos.slice() },
-    layout: cloneLayout(snap.layout),
-    activeSpaceId: snap.activeSpaceId,
-    activeItemId: space?.activeItemId ?? null,
-    seaMoving: snap.seaMoving,
-    maximized: snap.maximized,
-    fullscreen: snap.fullscreen
-  }
-}
-
-function buildLivePatch(prev: SentViewState, next: SentViewState): LivePatch | undefined {
-  const patch: LivePatch = {}
-  let any = false
-  const { liveSet, liveDeleted } = diffLive(prev.live, next.live)
-  if (liveSet) {
-    patch.liveSet = liveSet
-    any = true
-  }
-  if (liveDeleted) {
-    patch.liveDeleted = liveDeleted
-    any = true
-  }
-  if (!sameLiveInfo(prev.peek, next.peek)) {
-    patch.peek = next.peek ?? null
-    any = true
-  }
-  if (!sameMedia(prev.media, next.media)) {
-    patch.media = next.media
-    any = true
-  }
-  if (!sameLayout(prev.layout, next.layout)) {
-    patch.layout = next.layout
-    any = true
-  }
-  if (prev.activeSpaceId !== next.activeSpaceId) {
-    patch.activeSpaceId = next.activeSpaceId
-    any = true
-  }
-  if (prev.activeItemId !== next.activeItemId || prev.activeSpaceId !== next.activeSpaceId) {
-    patch.activeItemId = next.activeItemId
-    any = true
-  }
-  if (prev.seaMoving !== next.seaMoving) {
-    patch.seaMoving = next.seaMoving
-    any = true
-  }
-  if (prev.maximized !== next.maximized) {
-    patch.maximized = next.maximized
-    any = true
-  }
-  if (prev.fullscreen !== next.fullscreen) {
-    patch.fullscreen = next.fullscreen
-    any = true
-  }
-  return any ? patch : undefined
-}
-
-/** Overlays that need fresh panel-specific data from main on every emit while open. */
 const OVERLAY_PANEL_DATA_MODES = new Set<OverlayMode['kind']>(['adblock', 'settings', 'onboarding'])
-
-interface SentTarget {
-  structure: StructureSnapshot
-  view: SentViewState
-}
 
 class WindowSession {
   peek: Peek | undefined
   sidebarReveal = false
   tabDrag: ID | undefined
   sidebarRevealHide: ReturnType<typeof setTimeout> | undefined
-  boundsTimer: ReturnType<typeof setTimeout> | undefined
   fullscreenTab: LiveTab | undefined
   switcher: { order: ID[]; index: number } | undefined
   layout: AppState['layout'] = { content: { x: 0, y: 0, width: 0, height: 0 }, views: [] }
-  uiSent: SentTarget | undefined
-  overlaySent: SentTarget | undefined
-  overlayArchiveSent: SentArchive | undefined
-  overlayBendsKey: string | undefined
-  overlaySentVersion = -1
-  overlaySentMode: OverlayMode | undefined
+  uiTarget = new StateTarget()
+  overlayTarget = new StateTarget()
 
   constructor(
     readonly main: MainWindow,
@@ -279,7 +165,6 @@ export class Browser implements TabHost {
   extensionList: Record<ID, ExtensionInfo[]> = {}
   private emitTimer: NodeJS.Timeout | undefined
   private slowEmitTimer: NodeJS.Timeout | undefined
-  private stateVersion = 0
   readonly littles = new Set<LittleWindow>()
 
   /** Read this, not `littles`: Electron marks a closing window destroyed before 'closed' takes it off the list. */
@@ -491,10 +376,10 @@ export class Browser implements TabHost {
     win.on('resize', () =>
       this.inWin(window, () => {
         this.layout()
-        this.saveBoundsSoon(window)
+        this.saveBounds(window)
       })
     )
-    win.on('move', () => this.saveBoundsSoon(window))
+    win.on('move', () => this.saveBounds(window))
     const stepHistory = (step: 'back' | 'forward') => this.inWin(window, () => void this.dispatch({ type: step }))
     win.on('swipe', (_event, direction) => {
       if (direction === 'left') stepHistory('back')
@@ -563,7 +448,6 @@ export class Browser implements TabHost {
     this.wins = this.wins.filter((other) => other !== window)
     logInfo(`${this.incognito ? 'incognito ' : ''}window ${short(window.view.id)} closed, ${this.wins.length} left`)
     clearTimeout(window.sidebarRevealHide)
-    clearTimeout(window.boundsTimer)
     if (this.colorPreview?.window === window) this.colorPreview = undefined
     window.peek?.destroy()
     window.peek = undefined
@@ -616,12 +500,6 @@ export class Browser implements TabHost {
     const curViewLost = this.wins.length > 0 && (!this.cur.open || !this.state.windows.includes(this.cur.view))
     if (curViewLost && this.reportedLost !== this.cur) logProblem(`saving while the current window ${short(this.cur.view.id)} is closed or not saved`)
     this.reportedLost = curViewLost ? this.cur : undefined
-    for (const window of this.wins) {
-      if (!window.boundsTimer) continue
-      clearTimeout(window.boundsTimer)
-      window.boundsTimer = undefined
-      this.captureWindowBounds(window)
-    }
     captureView(this.state, this.cur.view)
   }
 
@@ -673,29 +551,15 @@ export class Browser implements TabHost {
     this.profiles.closeAll()
   }
 
-  private captureWindowBounds(window: WindowSession): boolean {
+  private saveBounds(window: WindowSession): void {
     const win = window.main.win
-    if (win.isDestroyed() || win.isFullScreen()) return false
+    if (win.isDestroyed() || win.isFullScreen()) return
     const bounds = win.getNormalBounds()
     const maximized = win.isMaximized()
-    if (sameRect(window.view.bounds, bounds) && window.view.maximized === maximized) return false
+    if (sameRect(window.view.bounds, bounds) && window.view.maximized === maximized) return
     window.view.bounds = bounds
     window.view.maximized = maximized
-    return true
-  }
-
-  private saveBounds(window: WindowSession): void {
-    clearTimeout(window.boundsTimer)
-    window.boundsTimer = undefined
-    if (this.captureWindowBounds(window)) this.store.save()
-  }
-
-  private saveBoundsSoon(window: WindowSession): void {
-    clearTimeout(window.boundsTimer)
-    window.boundsTimer = setTimeout(() => {
-      window.boundsTimer = undefined
-      if (this.captureWindowBounds(window)) this.store.save()
-    }, BOUNDS_SAVE_DEBOUNCE_MS)
+    this.store.save()
   }
 
   private legacyBounds(): Pick<WindowView, 'bounds' | 'maximized'> {
@@ -722,50 +586,38 @@ export class Browser implements TabHost {
   }
 
   snapshot(window: WindowSession = this.cur, mode = window.main.overlayMode): AppState {
-    return this.withPanelData(window, this.snapshotWith(window, this.liveInfo()), mode)
+    return this.withPanelData(window, this.snapshotWith(window, this.liveInfo(), mode), mode)
   }
 
   snapshotFor(sender: WebContents): AppState {
     const window = this.winFor(sender) ?? this.cur
     const snap = this.snapshotWith(window, this.liveInfo())
-    const sent: SentTarget = { structure: captureStructure(snap), view: sentStateOf(snap) }
     if (sender === window.main.overlay.webContents) {
       const mode = window.main.overlayMode
-      const full = this.withPanelData(window, snap, mode)
-      window.overlaySent = sent
-      window.overlayArchiveSent = mode.kind === 'library' ? sentArchiveOf(this.state.archive) : undefined
-      window.overlayBendsKey = BEND_SCREENS.includes(mode.kind) ? JSON.stringify(full.bends) : undefined
-      window.overlaySentVersion = this.stateVersion
-      window.overlaySentMode = mode
+      const { full, panel } = this.overlayState(window, snap, mode)
+      window.overlayTarget.recordFull(full, panel)
       return full
     }
-    window.uiSent = sent
+    window.uiTarget.recordFull(snap)
     return snap
   }
 
-  private overlayPayload(window: WindowSession, snap: AppState, mode: OverlayMode): IncomingAppState {
-    if (mode.kind !== 'library') {
-      window.overlayArchiveSent = undefined
-      const full = this.withPanelData(window, snap, mode)
-      window.overlayBendsKey = BEND_SCREENS.includes(mode.kind) ? JSON.stringify(full.bends) : undefined
-      return full
+  private overlayState(window: WindowSession, snap: AppState, mode: OverlayMode): { full: AppState; panel: OverlayPanelSpec } {
+    const full = this.withPanelData(window, snap, mode)
+    const panel: OverlayPanelSpec = {
+      archive: mode.kind === 'library' ? this.state.archive : undefined,
+      panelKey: BEND_SCREENS.includes(mode.kind) ? JSON.stringify(full.bends) : undefined,
+      alwaysFull: OVERLAY_PANEL_DATA_MODES.has(mode.kind)
     }
-    const bends = this.bendsPanel(window, mode)
-    window.overlayBendsKey = JSON.stringify(bends)
-    const base = bends ? { ...snap, bends } : snap
-    if (sameArchive(window.overlayArchiveSent, this.state.archive)) return { ...base, archive: undefined }
-    window.overlayArchiveSent = sentArchiveOf(this.state.archive)
-    return { ...base, archive: this.state.archive }
+    return { full, panel }
   }
 
-  private sendOverlayFull(window: WindowSession, mode: OverlayMode, baseSnap?: AppState, structure?: StructureSnapshot): void {
-    const snap = baseSnap ?? this.snapshotWith(window, this.liveInfo())
-    const forOverlay = this.overlayPayload(window, snap, mode)
-    window.main.sendToOverlay(IPC.state, forOverlay)
-    perf?.addSize('overlay snapshot', forOverlay)
-    window.overlaySent = { structure: structure ?? captureStructure(snap), view: sentStateOf(snap) }
-    window.overlaySentVersion = this.stateVersion
-    window.overlaySentMode = mode
+  private sendOverlayFull(window: WindowSession, mode: OverlayMode): void {
+    const snap = this.snapshotWith(window, this.liveInfo(), mode)
+    const { full, panel } = this.overlayState(window, snap, mode)
+    const payload = window.overlayTarget.prepareFull(full, panel)
+    window.main.sendToOverlay(IPC.state, payload)
+    perf?.addSize('overlay snapshot', payload)
   }
 
   private withPanelData(window: WindowSession, snap: AppState, mode: OverlayMode): AppState {
@@ -781,14 +633,14 @@ export class Browser implements TabHost {
     return snap
   }
 
-  private sidebarEntrance(window: WindowSession): AppState['sidebarEntrance'] {
-    if (window.main.overlayMode.kind === 'onboarding') return 'waiting'
+  private sidebarEntrance(window: WindowSession, mode = window.main.overlayMode): AppState['sidebarEntrance'] {
+    if (mode.kind === 'onboarding') return 'waiting'
     return Date.now() < this.sidebarArrivesUntil ? 'arriving' : undefined
   }
 
-  private seaShows(window: WindowSession): boolean {
+  private seaShows(window: WindowSession, mode = window.main.overlayMode): boolean {
     const startSurface = window.layout.views.length === 0
-    return startSurface || window.main.overlayMode.kind === 'onboarding'
+    return startSurface || mode.kind === 'onboarding'
   }
 
   private bendsPanel(window: WindowSession, mode: OverlayMode): BendsPanel | undefined {
@@ -812,10 +664,9 @@ export class Browser implements TabHost {
     return live
   }
 
-  private snapshotWith(window: WindowSession, live: AppState['live']): AppState {
+  private snapshotWith(window: WindowSession, live: AppState['live'], mode = window.main.overlayMode): AppState {
     const win = window.main.win
     const open = !win.isDestroyed()
-    const mode = window.main.overlayMode
     return {
       ...this.withColorPreview(window, window === this.cur ? this.state : stateForView(this.state, window.view)),
       live,
@@ -830,8 +681,8 @@ export class Browser implements TabHost {
       sidebarReveal: window.sidebarReveal,
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
-      seaMoving: open && win.isFocused() && !win.isMinimized() && this.seaShows(window),
-      sidebarEntrance: this.sidebarEntrance(window),
+      seaMoving: open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
+      sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,
       peek: window.peek && !window.peek.tab.destroyed ? window.peek.tab.info() : undefined,
       layout: window.layout,
@@ -856,11 +707,6 @@ export class Browser implements TabHost {
   }
 
   emit(): void {
-    this.stateVersion++
-    this.flushEmit()
-  }
-
-  private flushEmit(): void {
     clearTimeout(this.emitTimer)
     clearTimeout(this.slowEmitTimer)
     this.emitTimer = this.slowEmitTimer = undefined
@@ -870,64 +716,41 @@ export class Browser implements TabHost {
       if (!window.open) continue
       const snap = this.snapshotWith(window, live)
       const structure = captureStructure(snap)
-      const view = sentStateOf(snap)
-      if (window.uiSent && sameStructure(window.uiSent.structure, structure)) {
-        const uiPatch = buildLivePatch(window.uiSent.view, view)
-        if (uiPatch) {
-          window.main.ui.send(IPC.live, uiPatch)
-          perf?.addSize('sidebar snapshot', uiPatch)
-          window.uiSent.view = view
-        }
-      } else {
-        window.main.ui.send(IPC.state, snap)
-        perf?.addSize('sidebar snapshot', snap)
-        window.uiSent = { structure, view }
+      const uiSend = window.uiTarget.plan(snap, undefined, structure)
+      if (uiSend.kind === 'live') {
+        window.main.ui.send(IPC.live, uiSend.patch)
+        perf?.addSize('sidebar snapshot', uiSend.patch)
+      } else if (uiSend.kind === 'full') {
+        window.main.ui.send(IPC.state, uiSend.payload)
+        perf?.addSize('sidebar snapshot', uiSend.payload)
       }
       const { content } = window.layout
       window.main.agentBar?.show((this.main ?? this).agent?.barState(), content)
       const mode = window.main.overlayMode
       if (mode.kind === 'none') {
-        window.overlayArchiveSent = undefined
-        window.overlayBendsKey = undefined
+        window.overlayTarget.resetPanel()
         continue
       }
-      if (window.overlaySentVersion === this.stateVersion && window.overlaySentMode === mode) continue
-      const archiveUnchanged = mode.kind !== 'library' || sameArchive(window.overlayArchiveSent, this.state.archive)
-      const bendsUnchanged = !BEND_SCREENS.includes(mode.kind) || JSON.stringify(this.bendsPanel(window, mode)) === window.overlayBendsKey
-      if (window.overlaySent && archiveUnchanged && bendsUnchanged && sameStructure(window.overlaySent.structure, structure)) {
-        if (OVERLAY_STATIC_MODES.has(mode.kind)) continue
-        if (OVERLAY_PANEL_DATA_MODES.has(mode.kind)) {
-          this.sendOverlayFull(window, mode, snap, structure)
-          continue
-        }
-        const overlayPatch = buildLivePatch(window.overlaySent.view, view)
-        if (overlayPatch) {
-          window.main.sendToOverlay(IPC.live, overlayPatch)
-          perf?.addSize('overlay snapshot', overlayPatch)
-          window.overlaySent.view = view
-          window.overlaySentVersion = this.stateVersion
-          window.overlaySentMode = mode
-        }
-        continue
+      const { full, panel } = this.overlayState(window, snap, mode)
+      const overlaySend = window.overlayTarget.plan(full, panel, structure)
+      if (overlaySend.kind === 'live') {
+        window.main.sendToOverlay(IPC.live, overlaySend.patch)
+        perf?.addSize('overlay snapshot', overlaySend.patch)
+      } else if (overlaySend.kind === 'full') {
+        window.main.sendToOverlay(IPC.state, overlaySend.payload)
+        perf?.addSize('overlay snapshot', overlaySend.payload)
       }
-      this.sendOverlayFull(window, mode, snap, structure)
     }
     this.practice.tell()
     emitted()
   }
 
-  private scheduleEmit(bumpVersion = true): void {
-    if (bumpVersion) this.stateVersion++
-    this.emitTimer ??= setTimeout(() => this.flushEmit(), 30)
-  }
-
   emitSoon(): void {
-    this.scheduleEmit()
+    this.emitTimer ??= setTimeout(() => this.emit(), 30)
   }
 
   private emitSlowly(): void {
-    this.stateVersion++
-    this.slowEmitTimer ??= setTimeout(() => this.flushEmit(), 1000)
+    this.slowEmitTimer ??= setTimeout(() => this.emit(), 1000)
   }
 
   emitAllSlowly(): void {
@@ -1301,19 +1124,14 @@ export class Browser implements TabHost {
     if (mode.kind !== 'switcher') this.cur.switcher = undefined
     if (mode.kind !== 'space-editor' && this.colorPreview?.window === this.cur) this.colorPreview = undefined
     mode = this.placed(mode)
-    if (mode.kind === 'none') {
-      this.cur.overlayArchiveSent = undefined
-      this.cur.overlayBendsKey = undefined
-      this.cur.overlaySentMode = undefined
-    } else if (mode.kind !== current.kind) {
-      this.sendOverlayFull(this.cur, mode)
-    }
+    if (mode.kind === 'none') this.cur.overlayTarget.resetPanel()
+    else if (mode.kind !== current.kind) this.sendOverlayFull(this.cur, mode)
     this.window.setOverlay(mode, overlayRect(mode, this.frame(), !!this.cur.tabDrag))
     this.syncTrafficLights()
     if (mode.kind === 'none' && refocus) this.focusWhatIsShown()
     if (mode.kind === 'command') this.tourEvent('newTab')
     this.syncPrompts()
-    this.scheduleEmit(false)
+    this.emitSoon()
   }
 
   syncPrompts(): void {
@@ -1366,7 +1184,6 @@ export class Browser implements TabHost {
   private watchSidebarReveal(on: boolean): void {
     const window = this.cur
     clearTimeout(window.sidebarRevealHide)
-    clearTimeout(window.boundsTimer)
     window.sidebarRevealHide = undefined
     if (!on) return window.main.watchPointer(undefined)
     window.main.watchPointer((pointer) => {
@@ -1374,7 +1191,6 @@ export class Browser implements TabHost {
       const reach = settings.sidebarWidth + PAD + SIDEBAR_REVEAL_GRACE_PX
       if (settings.sidebarRight ? pointer.x >= window.main.size().width - reach : pointer.x <= reach) {
         clearTimeout(window.sidebarRevealHide)
-    clearTimeout(window.boundsTimer)
         window.sidebarRevealHide = undefined
       } else {
         window.sidebarRevealHide ??= setTimeout(() => this.inWin(window, () => this.setOverlay({ kind: 'none' }, false)), SIDEBAR_REVEAL_HIDE_DELAY_MS)

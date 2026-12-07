@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { pinnedOf } from '../../shared/extension-pins'
 import type { AppState, ID } from '../../shared/types'
 import { dispatch } from './api'
@@ -71,7 +71,7 @@ function useHiddenPins(row: RefObject<HTMLElement | null>, pinKey: string): stri
 
 export const actionAlignment = (state: AppState) => (state.settings.sidebarRight ? 'bottom left' : 'bottom right')
 
-export const ExtensionBar = memo(function ExtensionBar({ state, profileId, tab }: { state: AppState; profileId: ID; tab?: number }) {
+export function ExtensionBar({ state, profileId, tab }: { state: AppState; profileId: ID; tab?: number }) {
   const installed = state.extensions[profileId] ?? []
   const ready = useBrowserActions(partitionOf(profileId), installed.length > 0)
   const profile = state.profiles.find((candidate) => candidate.id === profileId)
@@ -101,7 +101,7 @@ export const ExtensionBar = memo(function ExtensionBar({ state, profileId, tab }
       </button>
     </>
   )
-})
+}
 
 declare module 'react' {
   interface ButtonHTMLAttributes<T> {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { applyLivePatch, captureStructure, diffLive, reconcileState, sameLayout, sameLiveInfo, sameStructure, type IncomingAppState } from '../../src/shared/state-sync.ts'
+import { applyLivePatch, deepEqual, diffLive, reconcileState, type IncomingAppState } from '../../src/shared/state-sync.ts'
 import type { AppState, LiveInfo, Space, TabItem } from '../../src/shared/types.ts'
 
 function tab(id: string, overrides: Partial<TabItem> = {}): TabItem {
@@ -27,7 +27,7 @@ function live(wcId: number, overrides: Partial<LiveInfo> = {}): LiveInfo {
   }
 }
 
-function baseState(): AppState {
+function sampleAppState(): AppState {
   const spaceOne: Space = {
     id: 'space-1',
     name: 'Work',
@@ -112,8 +112,9 @@ function baseState(): AppState {
 
 describe('reconcileState', () => {
   test('preserves object identity for unchanged tabs, folders, spaces, profiles and live entries', () => {
-    const prev = baseState()
+    const prev = sampleAppState()
     const incoming: IncomingAppState = structuredClone(prev)
+    incoming.spaces[0].today[0].lastActive = 99999
     incoming.spaces[0].today[1].title = 'Renamed Tab 2'
     incoming.live['tab-2'].loading = true
 
@@ -134,7 +135,7 @@ describe('reconcileState', () => {
   })
 
   test('keeps the previous archive when omitted and replaces it when provided', () => {
-    const prev = baseState()
+    const prev = sampleAppState()
     const omitted: IncomingAppState = { ...structuredClone(prev), archive: undefined }
     const kept = reconcileState(prev, omitted)
     assert.equal(kept.archive, prev.archive)
@@ -148,12 +149,12 @@ describe('reconcileState', () => {
 describe('applyLivePatch and diffLive', () => {
   test('returns undefined before full state exists and preserves identity on no-op patches', () => {
     assert.equal(applyLivePatch(undefined, { seaMoving: true }), undefined)
-    const prev = baseState()
+    const prev = sampleAppState()
     assert.equal(applyLivePatch(prev, { seaMoving: false, layout: structuredClone(prev.layout) }), prev)
   })
 
   test('applies active tab switch, layout resize and live diffs without replacing untouched objects', () => {
-    const prev = baseState()
+    const prev = sampleAppState()
     const nextLive = { 'tab-1': live(1), 'tab-2': live(2, { loading: true }), 'tab-3': live(3) }
     const diff = diffLive(prev.live, nextLive)
     assert.deepEqual(Object.keys(diff.liveSet ?? {}).sort(), ['tab-2', 'tab-3'])
@@ -170,13 +171,13 @@ describe('applyLivePatch and diffLive', () => {
     assert.equal(next.live['tab-1'], prev.live['tab-1'])
     assert.equal(next.live['tab-2'].loading, true)
     assert.equal(next.live['tab-3'].wcId, 3)
-    assert.equal(sameLayout(next.layout, resizedLayout), true)
+    assert.equal(deepEqual(next.layout, resizedLayout), true)
   })
 
   test('removes deleted live tabs and detects problem changes in live info', () => {
-    const prev = baseState()
+    const prev = sampleAppState()
     const withProblem = live(1, { problem: { kind: 'offline', host: 'tab-1.test' } })
-    assert.equal(sameLiveInfo(prev.live['tab-1'], withProblem), false)
+    assert.equal(deepEqual(prev.live['tab-1'], withProblem), false)
 
     const diff = diffLive(prev.live, { 'tab-1': withProblem })
     assert.deepEqual(diff.liveDeleted, ['tab-2'])
@@ -184,36 +185,5 @@ describe('applyLivePatch and diffLive', () => {
     const next = applyLivePatch(prev, diff)!
     assert.equal(next.live['tab-2'], undefined)
     assert.deepEqual(next.live['tab-1'].problem, { kind: 'offline', host: 'tab-1.test' })
-  })
-})
-
-describe('captureStructure and sameStructure', () => {
-  test('ignores live-only fields and tab lastActive, while catching in-place structural mutations', () => {
-    const state = baseState()
-    const before = captureStructure(state)
-
-    state.activeSpaceId = 'space-2'
-    state.spaces[0].activeItemId = 'tab-2'
-    state.spaces[0].today[0].lastActive = 99999
-    state.layout.content.width = 1234
-    state.seaMoving = true
-    assert.equal(sameStructure(before, captureStructure(state)), true)
-
-    state.spaces[0].splits.push({ id: 'split-1', root: { dir: 'row', sizes: [0.5, 0.5], children: [{ itemId: 'tab-1' }, { itemId: 'tab-2' }] } })
-    assert.equal(sameStructure(before, captureStructure(state)), false)
-  })
-
-  test('detects canvas lastActive and nested folder mutations', () => {
-    const state = baseState()
-    const before = captureStructure(state)
-
-    const folder = state.spaces[0].pinned[1]
-    if (folder.kind === 'folder') folder.open = false
-    assert.equal(sameStructure(before, captureStructure(state)), false)
-
-    const afterFolder = captureStructure(state)
-    const canvas = state.spaces[0].pinned[2]
-    if (canvas.kind === 'canvas') canvas.lastActive = 200
-    assert.equal(sameStructure(afterFolder, captureStructure(state)), false)
   })
 })

@@ -142,6 +142,15 @@ export function SidebarList({ list, ctx, section, folderId, onDrop }: { list: (P
   )
 }
 
+function dropPosAt(event: DragEvent, middle: 'into' | 'split' | undefined, canSplit: boolean): RowDrop {
+  const rect = event.currentTarget.getBoundingClientRect()
+  const offsetY = event.clientY - rect.top
+  let next: RowDrop = offsetY < rect.height / 2 ? 'before' : 'after'
+  if (middle === 'into' && offsetY > rect.height * 0.3 && offsetY < rect.height * 0.7) next = 'into'
+  if (canSplit && offsetY > rect.height * 0.25 && offsetY < rect.height * 0.75) next = event.clientX < rect.left + rect.width / 2 ? 'split-left' : 'split-right'
+  return next
+}
+
 function useRowDrop(ctx: Ctx, id: ID, middle: 'into' | 'split' | undefined) {
   const { hint, setHint } = ctx
   const pos = hint && 'id' in hint && hint.id === id ? hint.pos : undefined
@@ -149,11 +158,7 @@ function useRowDrop(ctx: Ctx, id: ID, middle: 'into' | 'split' | undefined) {
   const onDragOver = (event: DragEvent) => {
     event.preventDefault()
     event.stopPropagation()
-    const rect = event.currentTarget.getBoundingClientRect()
-    const offsetY = event.clientY - rect.top
-    let next: RowDrop = offsetY < rect.height / 2 ? 'before' : 'after'
-    if (middle === 'into' && offsetY > rect.height * 0.3 && offsetY < rect.height * 0.7) next = 'into'
-    if (canSplit && offsetY > rect.height * 0.25 && offsetY < rect.height * 0.75) next = event.clientX < rect.left + rect.width / 2 ? 'split-left' : 'split-right'
+    const next = dropPosAt(event, middle, canSplit)
     if (pos !== next) setHint({ id, pos: next })
   }
   return { pos, onDragOver, cls: pos && DROP_CLASS[pos] }
@@ -418,10 +423,7 @@ const TabRow = memo(function TabRow({
   const onDragOver = (event: DragEvent) => {
     event.preventDefault()
     event.stopPropagation()
-    const rect = event.currentTarget.getBoundingClientRect()
-    const offsetY = event.clientY - rect.top
-    let next: RowDrop = offsetY < rect.height / 2 ? 'before' : 'after'
-    if (canSplitDrop && offsetY > rect.height * 0.25 && offsetY < rect.height * 0.75) next = event.clientX < rect.left + rect.width / 2 ? 'split-left' : 'split-right'
+    const next = dropPosAt(event, 'split', canSplitDrop)
     if (dropPos !== next) setHint({ id: item.id, pos: next })
   }
 

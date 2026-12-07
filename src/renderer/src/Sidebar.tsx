@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
+import { APP_STATE_FIELDS } from '../../shared/state-sync'
 import { locationName, type HistorySyncStatus } from '../../shared/sync'
 import { SIDEBAR_WIDTH, type AppState, type ID, type FeatureBoard, type UpdateStatus } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, openMenu, withShortcut } from './api'
@@ -14,30 +15,42 @@ const SWIPE_GESTURE_GAP_MS = 400
 const SWIPE_DISTANCE = 120
 const SWIPE_COOLDOWN_MS = 500
 
+const SIDEBAR_IGNORED_KEYS = new Set<keyof AppState>([
+  'archive',
+  'sitePermissions',
+  'blockedHosts',
+  'importChoices',
+  'lastImport',
+  'defaultBrowser',
+  'bends',
+  'agentConnect',
+  'seaMoving',
+  'maximized',
+  'fullscreen',
+  'sidebarReveal',
+  'tabDrag',
+  'tour',
+  'agentClients',
+  'agentPaused',
+  'windows',
+  'littleArc'
+])
+
+const SIDEBAR_WATCHED_KEYS = (Object.keys(APP_STATE_FIELDS) as (keyof AppState)[]).filter(
+  (key) => !SIDEBAR_IGNORED_KEYS.has(key)
+)
+
 function sidebarPropsEqual(prev: { state: AppState; floating?: boolean }, next: { state: AppState; floating?: boolean }): boolean {
   if (prev.floating !== next.floating) return false
-  const a = prev.state
-  const b = next.state
-  if (a === b) return true
-  return (
-    a.spaces === b.spaces &&
-    a.activeSpaceId === b.activeSpaceId &&
-    a.profiles === b.profiles &&
-    a.live === b.live &&
-    a.peek === b.peek &&
-    a.settings === b.settings &&
-    a.adblockOn === b.adblockOn &&
-    a.extensions === b.extensions &&
-    a.incognito === b.incognito &&
-    a.downloads === b.downloads &&
-    a.media === b.media &&
-    (a.media.cards.length === 0 || a.layout === b.layout) &&
-    a.historySync === b.historySync &&
-    a.update === b.update &&
-    a.whatsNew === b.whatsNew &&
-    a.newTabOpen === b.newTabOpen &&
-    a.sidebarEntrance === b.sidebarEntrance
-  )
+  const prevState = prev.state
+  const nextState = next.state
+  if (prevState === nextState) return true
+  const ignoreLayout = prevState.media.cards.length === 0 && nextState.media.cards.length === 0
+  for (const key of SIDEBAR_WATCHED_KEYS) {
+    if (key === 'layout' && ignoreLayout) continue
+    if (prevState[key] !== nextState[key]) return false
+  }
+  return true
 }
 
 export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppState; floating?: boolean }) {
