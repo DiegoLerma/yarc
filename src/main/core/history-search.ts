@@ -132,8 +132,8 @@ export class HistorySearchIndex {
         INSERT OR IGNORE INTO urls_fold_dirty(url) VALUES (NEW.url);
       END;
       CREATE TRIGGER IF NOT EXISTS urls_fold_dirty_update AFTER UPDATE OF url, title ON urls
-        WHEN (OLD.title IS NOT NEW.title AND OLD.fold_title IS NEW.fold_title)
-          OR (OLD.url IS NOT NEW.url AND OLD.fold_url IS NEW.fold_url) BEGIN
+        WHEN (OLD.title IS NOT NEW.title AND OLD.fold_title IS NEW.fold_title AND (NEW.fold_title IS NOT NULL OR NEW.title GLOB '*[^' || char(1) || '-' || char(127) || ']*'))
+          OR (OLD.url IS NOT NEW.url AND OLD.fold_url IS NEW.fold_url AND (NEW.fold_url IS NOT NULL OR NEW.url GLOB '*[^' || char(1) || '-' || char(127) || ']*')) BEGIN
         INSERT OR IGNORE INTO urls_fold_dirty(url) VALUES (NEW.url);
       END;
     `)

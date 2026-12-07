@@ -464,6 +464,26 @@ describe('searching history', () => {
     }
   })
 
+  test('a remote delete removes the page title from disk even while the app stays open', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-remote-delete-'))
+    try {
+      const history = new History(dir, NOW)
+      try {
+        history.visit('https://private.example/note', 'Diagnóstico VIH confidencial', NOW - 2 * HOUR)
+        history.applyRemote('laptop', [{ kind: 'delete', seq: 1, url: 'https://private.example/note', time: NOW - HOUR }], 1)
+        assert.deepEqual(history.search('confidencial'), [])
+        const liveBytes = rawDiskBytes(dir)
+        assert.equal(liveBytes.includes('VIH'), false)
+        assert.equal(liveBytes.includes('vih'), false)
+        assert.equal(liveBytes.includes('confidencial'), false)
+      } finally {
+        history.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test('stays searchable and deletable after the database file is compacted externally', () => {
     const dir = mkdtempSync(join(tmpdir(), 'yarc-history-compact-'))
     try {
