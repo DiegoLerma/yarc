@@ -154,9 +154,10 @@ export class MainWindow {
       if (added || !sameRect(s.view.getBounds(), s.rect)) s.view.setBounds(s.rect)
     }
     this.shown = next
-    if (!changed) return
-    if (this.overlayAttached) this.raiseOverlay()
-    else this.raiseFloating()
+    if (changed) {
+      if (this.overlayAttached) this.raiseOverlay()
+      else this.raiseFloating()
+    }
     this.listenForPointer()
   }
 
