@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -128,12 +128,17 @@ describe('visits from other computers', () => {
   })
 })
 
-function indexedBytes(dir: string): string {
-  const db = new DatabaseSync(join(dir, 'history.sqlite'))
+function storedDatabaseText(dir: string): string {
+  const file = join(dir, 'history.sqlite')
+  const db = new DatabaseSync(file)
   try {
     const data = db.prepare('SELECT block FROM urls_fts_data').all() as { block: Uint8Array }[]
     const content = db.prepare('SELECT c0, c1 FROM urls_fts_content').all() as { c0: string; c1: string }[]
-    return data.map((row) => Buffer.from(row.block).toString('latin1')).join('') + JSON.stringify(content)
+    return (
+      data.map((row) => Buffer.from(row.block).toString('latin1')).join('') +
+      JSON.stringify(content) +
+      readFileSync(file).toString('latin1')
+    )
   } finally {
     db.close()
   }
@@ -194,6 +199,51 @@ describe('searching history', () => {
       assert.deepEqual(
         history.search('cafe').map((entry) => entry.url),
         ['https://paris.example/classe']
+      )
+    } finally {
+      history.close()
+    }
+  })
+
+  test('finds pages in Korean, Greek, and Cyrillic across short and multi-word queries', () => {
+    const history = new History(undefined, NOW)
+    try {
+      history.visit('https://korea.example/news', '한국 뉴스 서울 날씨', NOW - HOUR)
+      history.visit('https://korea.example/lang', '한국어 공부', NOW - 2 * HOUR)
+      history.visit('https://greece.example/athens', 'Αθήνα οδηγός', NOW - 3 * HOUR)
+      history.visit('https://russia.example/winter', 'Ёлка и Йога', NOW - 4 * HOUR)
+
+      assert.deepEqual(
+        history.search('한').map((entry) => entry.url),
+        ['https://korea.example/news', 'https://korea.example/lang']
+      )
+      assert.deepEqual(
+        history.search('한국').map((entry) => entry.url),
+        ['https://korea.example/news', 'https://korea.example/lang']
+      )
+      assert.deepEqual(
+        history.search('한국어').map((entry) => entry.url),
+        ['https://korea.example/lang']
+      )
+      assert.deepEqual(
+        history.search('서울 뉴스').map((entry) => entry.url),
+        ['https://korea.example/news']
+      )
+      assert.deepEqual(
+        history.search('Αθήνα').map((entry) => entry.url),
+        ['https://greece.example/athens']
+      )
+      assert.deepEqual(
+        history.search('αθήνα').map((entry) => entry.url),
+        ['https://greece.example/athens']
+      )
+      assert.deepEqual(
+        history.search('ёлка').map((entry) => entry.url),
+        ['https://russia.example/winter']
+      )
+      assert.deepEqual(
+        history.search('йога').map((entry) => entry.url),
+        ['https://russia.example/winter']
       )
     } finally {
       history.close()
@@ -326,8 +376,10 @@ describe('searching history', () => {
         history.close()
       }
 
-      const stored = indexedBytes(dir)
+      const stored = storedDatabaseText(dir)
+      assert.equal(stored.includes('VIH'), false)
       assert.equal(stored.includes('vih'), false)
+      assert.equal(stored.includes('Juan'), false)
       assert.equal(stored.includes('jua'), false)
       assert.equal(stored.includes('uan'), false)
     } finally {
@@ -347,8 +399,10 @@ describe('searching history', () => {
         history.close()
       }
 
-      const stored = indexedBytes(dir)
+      const stored = storedDatabaseText(dir)
+      assert.equal(stored.includes('VIH'), false)
       assert.equal(stored.includes('vih'), false)
+      assert.equal(stored.includes('Juan'), false)
       assert.equal(stored.includes('jua'), false)
       assert.equal(stored.includes('uan'), false)
     } finally {
@@ -385,7 +439,8 @@ describe('searching history', () => {
         history.close()
       }
 
-      const stored = indexedBytes(dir)
+      const stored = storedDatabaseText(dir)
+      assert.equal(stored.includes('VIH'), false)
       assert.equal(stored.includes('vih'), false)
       assert.equal(stored.includes('confidencial'), false)
     } finally {
@@ -493,6 +548,70 @@ describe('searching history', () => {
       assert.ok(history.search('medico 42', 100).some((entry) => entry.url === 'https://favorito.example/42'))
     } finally {
       history.close()
+    }
+  })
+
+  test('pruning hundreds of year-old pages on startup removes them while keeping recent pages immediately searchable', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-prune-'))
+    const day = 864e5
+    try {
+      const initial = new History(dir, NOW)
+      try {
+        initial.import([
+          ...Array.from({ length: 300 }, (_unused, index) => ({
+            url: `https://expired.example/page/${index}`,
+            title: `Expired Article ${index}`,
+            time: NOW - 360 * day - index
+          })),
+          { url: 'https://fresh.example/clinic', title: 'Médico vigente', time: NOW - day }
+        ])
+      } finally {
+        initial.close()
+      }
+
+      // Ten days later, all 300 old pages expire at once on launch; remaining pages stay ready without re-indexing.
+      const reopened = new History(dir, NOW + 10 * day)
+      try {
+        assert.deepEqual(reopened.search('Expired Article'), [])
+        assert.deepEqual(
+          reopened.search('medico').map((entry) => entry.url),
+          ['https://fresh.example/clinic']
+        )
+      } finally {
+        reopened.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('drops stale accent data if an older YARC renames a page before upgrading again', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-downgrade-'))
+    try {
+      const first = new History(dir, NOW)
+      try {
+        first.visit('https://clinic.example/doctor', 'Médico uno', NOW - HOUR)
+      } finally {
+        first.close()
+      }
+
+      // Simulate an older YARC renaming title without knowing about fold_title.
+      const older = new DatabaseSync(join(dir, 'history.sqlite'))
+      older.prepare('UPDATE urls SET title = ? WHERE url = ?').run('Cardiólogo uno', 'https://clinic.example/doctor')
+      older.close()
+
+      const upgraded = new History(dir, NOW)
+      try {
+        assert.deepEqual(upgraded.search('medico'), [])
+        assert.deepEqual(
+          upgraded.search('cardiologo').map((entry) => entry.url),
+          ['https://clinic.example/doctor']
+        )
+      } finally {
+        upgraded.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 })

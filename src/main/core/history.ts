@@ -59,6 +59,7 @@ export class History {
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = NORMAL;
+      PRAGMA secure_delete = ON;
       CREATE TABLE IF NOT EXISTS urls (
         url TEXT PRIMARY KEY,
         title TEXT NOT NULL DEFAULT '',
@@ -93,12 +94,12 @@ export class History {
       CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `)
     this.removeDuplicateVisits()
-    this.prune(now)
     this.searchIndex = new HistorySearchIndex(
       this.db,
       (work) => this.transaction(work),
       () => this.closed
     )
+    this.prune(now)
     this.visitUrlStmt = this.db.prepare(
       `INSERT INTO urls (url, title, visit_count, last_visit, fold_url, fold_title) VALUES (?, ?, 1, ?, ?, ?)
        ON CONFLICT(url) DO UPDATE SET visit_count = visit_count + 1, last_visit = excluded.last_visit,
@@ -129,22 +130,11 @@ export class History {
     this.db.prepare('DELETE FROM visits WHERE time < ?').run(before)
     const expired = (this.db.prepare('SELECT COUNT(*) AS count FROM urls WHERE last_visit < ? AND url NOT IN (SELECT url FROM visits)').get(before) as { count: number }).count
     if (expired === 0) return
-    if (expired > BULK_DELETE_THRESHOLD) {
-      // Drop the FTS table before large prunes so HistorySearchIndex rebuilds cleanly without per-row trigger churn or leftover trigrams.
-      const version = (this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
-      this.transaction(() => {
-        this.db.exec(`
-          DROP TRIGGER IF EXISTS urls_fts_insert;
-          DROP TRIGGER IF EXISTS urls_fts_delete;
-          DROP TRIGGER IF EXISTS urls_fts_update;
-        `)
+    this.transaction(() => {
+      this.searchIndex.withoutSecureDelete(() => {
         this.db.prepare('DELETE FROM urls WHERE last_visit < ? AND url NOT IN (SELECT url FROM visits)').run(before)
-        this.db.exec('DROP TABLE IF EXISTS urls_fts; DROP TABLE IF EXISTS urls_fts_id;')
-        if (version >= 2) this.db.exec('PRAGMA user_version = 1')
       })
-      return
-    }
-    this.db.prepare('DELETE FROM urls WHERE last_visit < ? AND url NOT IN (SELECT url FROM visits)').run(before)
+    })
   }
 
   /** Never earlier than anything merged from another device, so a change made here after seeing its deletion sorts after it even if this clock runs behind. */
@@ -254,6 +244,7 @@ export class History {
       this.db.exec(`DELETE FROM sync_events WHERE kind != 'clear'`)
       this.queue('clear', '', '', time)
     })
+    this.searchIndex.syncState()
     this.onChange?.()
   }
 
@@ -363,6 +354,7 @@ export class History {
     // A device whose date is years ahead would otherwise remove every later visit, on every device.
     const horizon = Date.now() + MAX_CLOCK_SKEW
     const removedUntil = (time: number) => Math.min(time, horizon)
+    let indexReset = false
     this.transaction(() => {
       for (const record of records) {
         if (record.seq <= cursor) continue
@@ -390,7 +382,7 @@ export class History {
           case 'clear':
             this.tombstone(CLEAR, removedUntil(record.time))
             this.db.prepare('DELETE FROM visits WHERE time <= ?').run(removedUntil(record.time))
-            this.refreshAllUrls()
+            if (this.refreshAllUrls()) indexReset = true
             break
         }
       }
@@ -398,6 +390,7 @@ export class History {
       // Another device's clock may run ahead: follow it, so local changes made after seeing its records sort after them.
       if (latest <= Date.now() + MAX_CLOCK_SKEW && latest > Number(this.meta('clock') ?? 0)) this.setMeta('clock', String(latest))
     })
+    if (indexReset) this.searchIndex.syncState()
   }
 
   tombstones(): { url: Map<string, number>; clear: number } {
@@ -430,7 +423,7 @@ export class History {
     else this.db.prepare('UPDATE urls SET visit_count = ?, last_visit = ? WHERE url = ?').run(row.count, row.last, url)
   }
 
-  private refreshAllUrls(): void {
+  private refreshAllUrls(): boolean {
     const removed = (this.db.prepare('SELECT COUNT(*) AS count FROM urls WHERE url NOT IN (SELECT url FROM visits)').get() as { count: number }).count
     if (removed > BULK_DELETE_THRESHOLD) {
       this.searchIndex.dropTriggers()
@@ -441,13 +434,14 @@ export class History {
       `)
       const hasRemaining = !!this.db.prepare('SELECT 1 FROM urls LIMIT 1').get()
       this.searchIndex.reset(hasRemaining)
-      return
+      return true
     }
     this.db.exec(`
       DELETE FROM urls WHERE url NOT IN (SELECT url FROM visits);
       UPDATE urls SET visit_count = (SELECT COUNT(*) FROM visits v WHERE v.url = urls.url),
         last_visit = (SELECT MAX(time) FROM visits v WHERE v.url = urls.url);
     `)
+    return false
   }
 
   private transaction(work: () => void): void {

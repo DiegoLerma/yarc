@@ -91,8 +91,18 @@ export class HistorySearchIndex {
 
   private createFtsTable(): void {
     this.db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS urls_fts USING fts5(url, title, tokenize='trigram remove_diacritics 1')")
-    // Scrub deleted trigrams from urls_fts_data so deleting a URL leaves no recoverable history text behind.
+    // Scrub deleted trigrams from urls_fts_data; combined with PRAGMA secure_delete, deleted history leaves no bytes on disk.
     this.db.exec("INSERT INTO urls_fts(urls_fts, rank) VALUES('secure-delete', 1)")
+  }
+
+  /** Temporarily pause FTS5 secure-delete during automatic 1-year expiry so daily pruning stays fast without rebuilding the index. */
+  withoutSecureDelete(work: () => void): void {
+    this.db.exec("INSERT INTO urls_fts(urls_fts, rank) VALUES('secure-delete', 0)")
+    try {
+      work()
+    } finally {
+      this.db.exec("INSERT INTO urls_fts(urls_fts, rank) VALUES('secure-delete', 1)")
+    }
   }
 
   createTriggers(): void {
@@ -112,6 +122,14 @@ export class HistorySearchIndex {
         INSERT INTO urls_fts(url, title) VALUES (NEW.url, char(1, 1) || NEW.title);
         INSERT OR REPLACE INTO urls_fts_id(url, id) VALUES (NEW.url, last_insert_rowid());
       END;
+      CREATE TRIGGER IF NOT EXISTS urls_fold_stale AFTER UPDATE OF url, title ON urls
+        WHEN (OLD.title IS NOT NEW.title AND OLD.fold_title IS NEW.fold_title AND NEW.fold_title IS NOT NULL)
+          OR (OLD.url IS NOT NEW.url AND OLD.fold_url IS NEW.fold_url AND NEW.fold_url IS NOT NULL) BEGIN
+        UPDATE urls SET
+          fold_url = CASE WHEN OLD.url IS NOT NEW.url AND OLD.fold_url IS NEW.fold_url THEN NULL ELSE fold_url END,
+          fold_title = CASE WHEN OLD.title IS NOT NEW.title AND OLD.fold_title IS NEW.fold_title THEN NULL ELSE fold_title END
+        WHERE url = NEW.url;
+      END;
     `)
   }
 
@@ -120,6 +138,7 @@ export class HistorySearchIndex {
       DROP TRIGGER IF EXISTS urls_fts_insert;
       DROP TRIGGER IF EXISTS urls_fts_delete;
       DROP TRIGGER IF EXISTS urls_fts_update;
+      DROP TRIGGER IF EXISTS urls_fold_stale;
     `)
   }
 
@@ -133,22 +152,27 @@ export class HistorySearchIndex {
     )
   }
 
-  /** Drop and recreate the FTS table so cleared or bulk-pruned history leaves zero trigrams behind. */
+  /** Drop and recreate the FTS table so cleared or bulk-deleted history leaves zero trigrams behind. Call syncState() after commit. */
   reset(hasRemainingRows: boolean): void {
-    this.stopBackfill()
     this.dropTriggers()
     this.db.exec('DROP TABLE IF EXISTS urls_fts; DELETE FROM urls_fts_id;')
     this.createFtsTable()
     this.createTriggers()
     this.prepareFtsStatements()
-    this.backfillCursor = ''
-    if (hasRemainingRows) {
-      this.db.exec('PRAGMA user_version = 1')
-      this.ready = false
-      this.scheduleBackfill(BACKFILL_MIN_DELAY_MS)
-    } else {
-      this.db.exec('PRAGMA user_version = 2')
+    this.db.exec(hasRemainingRows ? 'PRAGMA user_version = 1' : 'PRAGMA user_version = 2')
+  }
+
+  /** Reconcile in-memory readiness and backfill timer with committed PRAGMA user_version. */
+  syncState(): void {
+    const version = (this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+    if (version >= 2) {
+      this.stopBackfill()
       this.ready = true
+      this.backfillCursor = ''
+    } else {
+      this.ready = false
+      this.backfillCursor = ''
+      this.scheduleBackfill(BACKFILL_MIN_DELAY_MS)
     }
   }
 
