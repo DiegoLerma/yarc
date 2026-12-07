@@ -53,7 +53,7 @@ export class HistorySearchIndex {
   private startingRankStmt: StatementSync
   private ftsBroadStmt!: StatementSync
   private ftsJoinStmt!: StatementSync
-  private containingRankStmts = new Map<number, StatementSync>()
+  private containingRankStmts = new Map<string, StatementSync>()
 
   constructor(db: DatabaseSync, runTransaction: (work: () => void) => void, isClosed: () => boolean) {
     this.db = db
@@ -300,19 +300,20 @@ export class HistorySearchIndex {
     }
   }
 
-  private containingStatement(wordCount: number): StatementSync {
-    const cached = this.containingRankStmts.get(wordCount)
+  private containingStatement(wordCount: number, withRaw = false): StatementSync {
+    const cacheKey = `${wordCount}:${withRaw ? 1 : 0}`
+    const cached = this.containingRankStmts.get(cacheKey)
     if (cached) return cached
-    const everyWord = Array.from(
-      { length: wordCount },
-      () => `(COALESCE(fold_url, url) LIKE ? ESCAPE '\\' OR COALESCE(fold_title, title) LIKE ? ESCAPE '\\')`
-    ).join(' AND ')
+    const wordClause = withRaw
+      ? `(COALESCE(fold_url, url) LIKE ? ESCAPE '\\' OR COALESCE(fold_title, title) LIKE ? ESCAPE '\\' OR COALESCE(fold_url, url) LIKE ? ESCAPE '\\' OR COALESCE(fold_title, title) LIKE ? ESCAPE '\\')`
+      : `(COALESCE(fold_url, url) LIKE ? ESCAPE '\\' OR COALESCE(fold_title, title) LIKE ? ESCAPE '\\')`
+    const everyWord = Array.from({ length: wordCount }, () => wordClause).join(' AND ')
     const stmt = this.db.prepare(
       `SELECT url, title, visit_count AS visitCount, last_visit AS lastVisit FROM urls INDEXED BY urls_rank
        WHERE ${everyWord}
        ORDER BY visit_count DESC, last_visit DESC LIMIT ?`
     )
-    if (wordCount <= MAX_CACHED_CONTAINING_WORDS) this.containingRankStmts.set(wordCount, stmt)
+    if (wordCount <= MAX_CACHED_CONTAINING_WORDS) this.containingRankStmts.set(cacheKey, stmt)
     return stmt
   }
 
@@ -342,8 +343,16 @@ export class HistorySearchIndex {
     }
 
     const starting = this.searchStarting(trimmed, foldedQuery, canUseFts, probeLimit)
-    const containing = this.containingStatement(foldedWords.length).all(...foldedWords.flatMap((word) => [containsLike(word), containsLike(word)]), limit) as unknown as HistoryEntry[]
+    const containing = this.searchContaining(words, foldedWords, limit)
     return mergeSearchResults(starting, containing)
+  }
+
+  private searchContaining(words: string[], foldedWords: string[], limit: number): HistoryEntry[] {
+    const withRaw = !this.ready && words.some((word) => foldedOrNull(word) !== null)
+    const params = withRaw
+      ? words.flatMap((word, index) => [containsLike(foldedWords[index]), containsLike(foldedWords[index]), containsLike(word), containsLike(word)])
+      : foldedWords.flatMap((word) => [containsLike(word), containsLike(word)])
+    return this.containingStatement(foldedWords.length, withRaw).all(...params, limit) as unknown as HistoryEntry[]
   }
 
   private searchStarting(trimmed: string, foldedQuery: string, canUseFts: boolean, probeLimit: number): HistoryEntry[] {
@@ -359,7 +368,12 @@ export class HistorySearchIndex {
         return (this.ftsJoinStmt.all(startExpr) as unknown as HistoryEntry[]).filter((entry) => matchesStart(entry, foldedQuery)).slice(0, 100)
       }
     }
-    return this.startingRankStmt.all(`${escapeLike(foldedQuery)}%`) as unknown as HistoryEntry[]
+    const foldedMatches = this.startingRankStmt.all(`${escapeLike(foldedQuery)}%`) as unknown as HistoryEntry[]
+    if (!this.ready && foldedOrNull(trimmed) !== null) {
+      const rawMatches = this.startingRankStmt.all(`${escapeLike(trimmed)}%`) as unknown as HistoryEntry[]
+      return mergeSearchResults(foldedMatches, rawMatches).slice(0, 100)
+    }
+    return foldedMatches
   }
 }
 

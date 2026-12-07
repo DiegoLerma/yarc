@@ -532,19 +532,45 @@ describe('searching history', () => {
       legacy.exec('BEGIN')
       for (let index = 0; index < 700; index++) {
         const url = `https://legacy.example/page/${index}`
-        const title = index === 650 ? 'Médico clínico especializado' : `Legacy Page ${index}`
-        insertUrl.run(url, title, 1 + (index % 5), NOW - HOUR - index)
+        const title =
+          index === 650
+            ? 'Médico clínico especializado'
+            : index === 651
+              ? 'Привет Новости дня'
+              : index === 652
+                ? 'Ølhallen i Oslo'
+                : index === 653
+                  ? 'En Øl i baren'
+                  : `Legacy Page ${index}`
+        insertUrl.run(url, title, index === 653 ? 50 : 1 + (index % 5), NOW - HOUR - index)
         insertVisit.run(url, NOW - HOUR - index)
       }
       legacy.exec('COMMIT')
       legacy.close()
 
-      // First open: searches work immediately before background indexing finishes, and closing early is safe.
+      // First open: searches work immediately before background indexing finishes, including non-ASCII legacy titles, and closing early is safe.
       const firstOpen = new History(dir, NOW)
       assert.deepEqual(
         firstOpen.search('Legacy Page 420').map((entry) => entry.url),
         ['https://legacy.example/page/420']
       )
+      assert.deepEqual(
+        firstOpen.search('Médico').map((entry) => entry.url),
+        ['https://legacy.example/page/650']
+      )
+      assert.deepEqual(
+        firstOpen.search('clínico').map((entry) => entry.url),
+        ['https://legacy.example/page/650']
+      )
+      assert.deepEqual(
+        firstOpen.search('Привет').map((entry) => entry.url),
+        ['https://legacy.example/page/651']
+      )
+      assert.deepEqual(
+        firstOpen.search('Новости').map((entry) => entry.url),
+        ['https://legacy.example/page/651']
+      )
+      assert.equal(firstOpen.search('Øl', 1)[0]?.url, 'https://legacy.example/page/652')
       t.mock.timers.tick(200)
       firstOpen.close()
 
