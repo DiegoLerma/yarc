@@ -228,6 +228,52 @@ test('an extension’s request rules block and redirect what a page loads', asyn
   expect(scripts.filter((script) => hits.includes(script))).toEqual(['/dnr-redirected.js', '/dnr-kept.js'])
 })
 
+test('an extension’s response header rule changes a subresource fetch, stays active with ad blocking off, and stops once removed', async () => {
+  await expect.poll(adblockReady).toBe(true)
+  const tabId = await openTab('/one')
+  const fetchedHeader = () => inActiveTab(`fetch(${JSON.stringify(`${base}/one`)}).then((response) => response.headers.get('x-dnr-test'))`)
+  expect(await fetchedHeader()).toBeNull()
+
+  const addRule = {
+    id: 1,
+    action: { type: 'modifyHeaders', responseHeaders: [{ header: 'X-Dnr-Test', operation: 'set', value: 'active' }] },
+    condition: { urlFilter: '/one', resourceTypes: ['xmlhttprequest'] }
+  }
+  const ready = await installAndHear(
+    {
+      'manifest.json': {
+        manifest_version: 3,
+        name: 'dnr response headers',
+        version: '1.0',
+        permissions: ['declarativeNetRequest'],
+        optional_host_permissions: ['<all_urls>'],
+        background: { service_worker: 'bg.js' }
+      },
+      'bg.js': `chrome.permissions.request({ origins: ['<all_urls>'] })
+        .then(() => chrome.declarativeNetRequest.updateDynamicRules({ addRules: [${JSON.stringify(addRule)}] }))
+        .then(() => console.log('dnr-headers ready'))`,
+      'remove.html': '<!doctype html><title>removing</title><script src="remove.js"></script>',
+      'remove.js': `chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1] }).then(() => { document.title = 'removed' })`
+    },
+    'dnr-headers ready'
+  )
+  expect(ready).toBe('dnr-headers ready')
+
+  expect(await fetchedHeader()).toBe('active')
+
+  await dispatch({ type: 'adblockOff' })
+  await expect.poll(async () => (await state()).settings.adblock).toBe(false)
+  expect(await fetchedHeader()).toBe('active')
+
+  const profileId = (await space()).profileId
+  const extensionId = (await state()).extensions[profileId].find((extension) => extension.name === 'dnr response headers')!.id
+  await dispatch({ type: 'open', url: `chrome-extension://${extensionId}/remove.html`, where: 'tab' })
+  await expect.poll(() => inActiveTab('document.title')).toBe('removed')
+
+  await dispatch({ type: 'activate', id: tabId })
+  expect(await fetchedHeader()).toBeNull()
+})
+
 test('a profile from before pins starts with every extension it has pinned', async () => {
   const installed = 'abcdefghijklmnopabcdefghijklmnop'
   const profileId = await profileInFront()

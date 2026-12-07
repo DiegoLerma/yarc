@@ -227,6 +227,39 @@ describe('modifyHeaders', () => {
   test('no header rules leave the headers untouched', () => {
     assert.equal(modifyRequestHeaders({ A: '1' }, []), undefined)
   })
+
+  test('the index reports whether any active rule rewrites request or response headers', () => {
+    const empty = new RuleIndex('empty', [rule({ urlFilter: '||ads.example^' })])
+    assert.equal(empty.hasRequestHeaders, false)
+    assert.equal(empty.hasResponseHeaders, false)
+
+    const requestOnly = new RuleIndex('req', [
+      rule({ urlFilter: '/api' }, { type: 'modifyHeaders', requestHeaders: [{ header: 'X-Req', operation: 'set', value: '1' }] })
+    ])
+    assert.equal(requestOnly.hasRequestHeaders, true)
+    assert.equal(requestOnly.hasResponseHeaders, false)
+
+    const responseOnly = new RuleIndex('res', [
+      rule({ urlFilter: '/api' }, { type: 'modifyHeaders', responseHeaders: [{ header: 'X-Res', operation: 'set', value: '1' }] })
+    ])
+    assert.equal(responseOnly.hasRequestHeaders, false)
+    assert.equal(responseOnly.hasResponseHeaders, true)
+
+    // Invalid rules or rules conditioned on responseHeaders are skipped and do not enable header hooks.
+    const skipped = new RuleIndex('skipped', [
+      rule({ urlFilter: '/api', responseHeaders: [{ header: 'X-In' }] }, { type: 'modifyHeaders', responseHeaders: [{ header: 'X-Out', operation: 'set', value: '1' }] }),
+      rule({ urlFilter: '' }, { type: 'modifyHeaders', responseHeaders: [{ header: 'X-Out', operation: 'set', value: '1' }] })
+    ])
+    assert.equal(skipped.size, 0)
+    assert.equal(skipped.hasResponseHeaders, false)
+
+    // Non-modifyHeaders actions carrying stray header fields do not trigger header hooks.
+    const stray = new RuleIndex('stray', [
+      rule({ urlFilter: '/ads' }, { type: 'block', requestHeaders: [{ header: 'X-Req', operation: 'remove' }], responseHeaders: [{ header: 'X-Res', operation: 'remove' }] })
+    ])
+    assert.equal(stray.hasRequestHeaders, false)
+    assert.equal(stray.hasResponseHeaders, false)
+  })
 })
 
 describe('rule validation, as updateDynamicRules reports it', () => {

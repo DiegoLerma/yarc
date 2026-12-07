@@ -56,6 +56,11 @@ const TYPES: Record<OnBeforeRequestListenerDetails['resourceType'], ResourceType
 const bySession = new WeakMap<Session, NetRules>()
 let ipcListening = false
 
+export interface ExtensionRuleState {
+  hasRules: boolean
+  hasResponseHeaders: boolean
+}
+
 export function netRulesFor(session: Session): NetRules | undefined {
   return bySession.get(session)
 }
@@ -155,12 +160,20 @@ class ExtensionRules {
     return out
   }
 
+  get hasRules(): boolean {
+    return this.indexes.length > 0
+  }
+
   get hasAllowAll(): boolean {
-    return this.indexes.some((i) => i.hasAllowAll)
+    return this.indexes.some((index) => index.hasAllowAll)
   }
 
   get hasRequestHeaders(): boolean {
-    return this.indexes.some((i) => i.hasRequestHeaders)
+    return this.indexes.some((index) => index.hasRequestHeaders)
+  }
+
+  get hasResponseHeaders(): boolean {
+    return this.indexes.some((index) => index.hasResponseHeaders)
   }
 
   hostAccess(url: string): boolean {
@@ -200,12 +213,15 @@ export class NetRules {
   private headerRules = new Map<number, Match[]>()
   private frameAllows = new Map<string, number>()
   private wantedRequestHeaders = false
+  private wantedAnyRules = false
+  private wantedResponseHeaders = false
   private workers = new WeakSet<ServiceWorkerMain>()
 
   constructor(
     session: Session,
     private dir: string,
     private onRequestHeaderRules: (wanted: boolean) => void,
+    private onExtensionRulesChanged: (state: ExtensionRuleState) => void,
     private grantedOrigins: (extensionId: string) => string[]
   ) {
     bySession.set(session, this)
@@ -222,8 +238,12 @@ export class NetRules {
     })
   }
 
+  get ruleState(): ExtensionRuleState {
+    return { hasRules: this.wantedAnyRules, hasResponseHeaders: this.wantedResponseHeaders }
+  }
+
   beforeRequest(d: OnBeforeRequestListenerDetails): BlockOrRedirect | undefined {
-    if (!this.order.length || !filterable(d)) return undefined
+    if (!this.wantedAnyRules || !filterable(d)) return undefined
     this.headerRules.delete(d.id)
     const req = new PreparedRequest(requestOf(d))
     let redirect: string | undefined
@@ -319,8 +339,15 @@ export class NetRules {
   private changed(): void {
     this.order = [...this.loaded.values()].reverse()
     this.frameAllows.clear()
-    const wanted = this.order.some((x) => x.hasRequestHeaders)
-    if (wanted !== this.wantedRequestHeaders) this.onRequestHeaderRules((this.wantedRequestHeaders = wanted))
+    const requestHeaders = this.order.some((extension) => extension.hasRequestHeaders)
+    if (requestHeaders !== this.wantedRequestHeaders) this.onRequestHeaderRules((this.wantedRequestHeaders = requestHeaders))
+    const hasRules = this.order.some((extension) => extension.hasRules)
+    const hasResponseHeaders = this.order.some((extension) => extension.hasResponseHeaders)
+    if (hasRules !== this.wantedAnyRules || hasResponseHeaders !== this.wantedResponseHeaders) {
+      this.wantedAnyRules = hasRules
+      this.wantedResponseHeaders = hasResponseHeaders
+      this.onExtensionRulesChanged({ hasRules, hasResponseHeaders })
+    }
   }
 
   private file(id: string): string {
