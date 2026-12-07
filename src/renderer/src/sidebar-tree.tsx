@@ -1,21 +1,26 @@
-import { memo, useEffect, useRef, type DragEvent, type MouseEvent, type ReactNode } from 'react'
-import type { DropTarget } from '../../shared/actions'
+import { memo, type MouseEvent } from 'react'
 import type { EditRequest } from '../../shared/ipc'
 import { MAX_PANES, paneIds, splitRows } from '../../shared/split'
-import { isAwayFromSaved, spaceItems, tabTitle } from '../../shared/tree'
+import { spaceItems } from '../../shared/tree'
 import type { AppState, ID, LiveInfo, PinnedCanvas, PinnedNode, Space, TabItem } from '../../shared/types'
-import { arc, cx, dispatch, displayHost, openMenu } from './api'
+import { cx, dispatch, openMenu } from './api'
 import { Favicon, Icon } from './icons'
+import {
+  DROP_CLASS,
+  liveTabTitle,
+  readDrag,
+  RenameInput,
+  rowDropPos,
+  SplitPreview,
+  startDrag,
+  TabRow,
+  useRowDrop,
+  type DropHint,
+  type OnDrop,
+  type RowDrop
+} from './sidebar-tab-row'
 
-const DRAG_TYPE = 'application/x-arc-item'
-
-type RowDrop = 'before' | 'after' | 'into' | 'split-left' | 'split-right'
-
-const DROP_CLASS: Record<RowDrop, string> = { before: 'drop-before', after: 'drop-after', into: 'drop-into', 'split-left': 'drop-split', 'split-right': 'drop-split' }
-
-export type DropHint = { id: string; pos: RowDrop; beside?: ID } | { section: 'favorites' | 'pinned' | 'today' | `space:${string}` }
-
-type OnDrop = (event: DragEvent, to: DropTarget) => void
+export { readDrag, type DropHint }
 
 export interface Ctx {
   state: AppState
@@ -28,21 +33,8 @@ export interface Ctx {
   dragTab: TabItem | undefined
 }
 
-function liveTabTitle(item: TabItem, liveTitle?: string): string {
-  return tabTitle(item, liveTitle) || displayHost(item.url)
-}
-
 function itemTitle(state: AppState, item: TabItem): string {
   return liveTabTitle(item, state.live[item.id]?.title)
-}
-
-export function readDrag(event: DragEvent): string | undefined {
-  return event.dataTransfer.getData(DRAG_TYPE) || undefined
-}
-
-function startDrag(event: DragEvent, id: string): void {
-  event.dataTransfer.setData(DRAG_TYPE, id)
-  event.dataTransfer.effectAllowed = 'move'
 }
 
 export function findTab(state: AppState, space: Space, id: ID): TabItem | undefined {
@@ -142,49 +134,6 @@ export function SidebarList({ list, ctx, section, folderId, onDrop }: { list: (P
   )
 }
 
-const rowDropPos = (hint: DropHint | undefined, id: ID): RowDrop | undefined => (hint && 'id' in hint && hint.id === id ? hint.pos : undefined)
-
-function dropPosAt(event: DragEvent, middle: 'into' | 'split' | undefined, canSplit: boolean): RowDrop {
-  const rect = event.currentTarget.getBoundingClientRect()
-  const offsetY = event.clientY - rect.top
-  let next: RowDrop = offsetY < rect.height / 2 ? 'before' : 'after'
-  if (middle === 'into' && offsetY > rect.height * 0.3 && offsetY < rect.height * 0.7) next = 'into'
-  if (canSplit && offsetY > rect.height * 0.25 && offsetY < rect.height * 0.75) next = event.clientX < rect.left + rect.width / 2 ? 'split-left' : 'split-right'
-  return next
-}
-
-function useRowDrop(id: ID, pos: RowDrop | undefined, setHint: (hint: DropHint | undefined) => void, middle: 'into' | 'split' | undefined, canSplit = false) {
-  const onDragOver = (event: DragEvent) => {
-    event.preventDefault()
-    event.stopPropagation()
-    const next = dropPosAt(event, middle, canSplit)
-    if (pos !== next) setHint({ id, pos: next })
-  }
-  return { onDragOver, cls: pos && DROP_CLASS[pos] }
-}
-
-function SplitPreview({ liveById, items, beside, dragged, side }: { liveById: Record<ID, LiveInfo | undefined>; items: TabItem[]; beside: ID; dragged: TabItem; side: 'left' | 'right' }) {
-  const shown = items.filter((item) => item.id !== dragged.id)
-  const at = shown.findIndex((item) => item.id === beside) + (side === 'right' ? 1 : 0)
-  shown.splice(at, 0, dragged)
-  return (
-    <span className="split-preview">
-      {shown.map((item, index) => {
-        const live = liveById[item.id]
-        return (
-          <span key={item.id} className="half-wrap">
-            {index > 0 ? <span className="split-divider" /> : null}
-            <span className={cx('half', item === dragged && 'incoming')}>
-              <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
-              <span className="title">{liveTabTitle(item, live?.title)}</span>
-            </span>
-          </span>
-        )
-      })}
-    </span>
-  )
-}
-
 function SplitRow({
   ids,
   ctx,
@@ -264,41 +213,6 @@ function SplitRow({
         <SplitPreview liveById={state.live} items={items} beside={rowHint.beside} dragged={dragTab} side={rowHint.pos === 'split-left' ? 'left' : 'right'} />
       ) : null}
     </div>
-  )
-}
-
-function takeKeyboardFromPage(onLost: () => void): () => void {
-  let stopListening: (() => void) | undefined
-  let mounted = true
-  void arc.focus().then(() => {
-    if (mounted) stopListening = arc.onBlur(onLost)
-  })
-  return () => {
-    mounted = false
-    stopListening?.()
-  }
-}
-
-function RenameInput({ initial, onDone }: { initial: string; onDone: (value: string | undefined) => void }) {
-  const ref = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    ref.current?.focus()
-    ref.current?.select()
-    return takeKeyboardFromPage(() => ref.current?.blur())
-  }, [])
-  const finish = (value: string | undefined) => onDone(value === initial ? undefined : value)
-  return (
-    <input
-      ref={ref}
-      className="rename"
-      defaultValue={initial}
-      onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') finish(event.currentTarget.value)
-        if (event.key === 'Escape') finish(undefined)
-      }}
-      onBlur={(event) => finish(event.currentTarget.value)}
-    />
   )
 }
 
@@ -383,135 +297,3 @@ function CanvasRow({ node, ctx, index, folderId, onDrop }: { node: PinnedCanvas;
     </div>
   )
 }
-
-const TabRow = memo(function TabRow({
-  item,
-  live,
-  active,
-  inSplit,
-  editing,
-  dropPos,
-  canSplitDrop,
-  dragTab,
-  dragLive,
-  section,
-  folderId,
-  index,
-  setEdit,
-  setHint,
-  onDrop
-}: {
-  item: TabItem
-  live: LiveInfo | undefined
-  active: boolean
-  inSplit: boolean
-  editing: boolean
-  dropPos: RowDrop | undefined
-  canSplitDrop: boolean
-  dragTab: TabItem | undefined
-  dragLive: LiveInfo | undefined
-  section: 'pinned' | 'today'
-  folderId?: ID
-  index: number
-  setEdit: (edit: EditRequest | undefined) => void
-  setHint: (hint: DropHint | undefined) => void
-  onDrop: OnDrop
-}) {
-  const away = section === 'pinned' && isAwayFromSaved(item, live?.url)
-  const { onDragOver, cls } = useRowDrop(item.id, dropPos, setHint, 'split', canSplitDrop)
-  const title = liveTabTitle(item, live?.title)
-
-  let status: ReactNode = null
-  if (live?.loading && !live.audible) status = <span className="spinner" />
-  else if (live?.audible || live?.muted)
-    status = (
-      <button
-        className="icon-btn audio"
-        onClick={(event) => {
-          event.stopPropagation()
-          dispatch({ type: 'mute', id: item.id })
-        }}
-        title={live.muted ? 'Unmute' : 'Mute'}
-      >
-        <Icon name={live.muted ? 'muted' : 'speaker'} size={14} />
-      </button>
-    )
-
-  return (
-    <div
-      className={cx('row', active && 'active', inSplit && 'in-split', !live && 'unloaded', cls)}
-      draggable={!editing}
-      onDragStart={(event) => startDrag(event, item.id)}
-      onDragOver={onDragOver}
-      onDrop={(event) => {
-        if ((dropPos === 'split-left' || dropPos === 'split-right') && dragTab) {
-          event.preventDefault()
-          event.stopPropagation()
-          setHint(undefined)
-          dispatch({ type: 'placeInSplit', id: dragTab.id, target: item.id, side: dropPos === 'split-left' ? 'left' : 'right' })
-          return
-        }
-        onDrop(event, section === 'pinned' ? { section, folderId, index: dropPos === 'after' ? index + 1 : index } : { section, index: dropPos === 'after' ? index + 1 : index })
-      }}
-      onClick={(event: MouseEvent) => {
-        // A double-click's second click starts a rename; activating again would give the page the keyboard.
-        if (event.detail > 1) return
-        if (event.shiftKey && !active) dispatch({ type: 'splitWith', id: item.id })
-        else dispatch({ type: 'activate', id: item.id })
-      }}
-      onAuxClick={(event) => event.button === 1 && dispatch({ type: 'close', id: item.id })}
-      onDoubleClick={() => setEdit({ kind: 'rename', id: item.id })}
-      onContextMenu={openMenu({ type: 'itemMenu', id: item.id })}
-      title={live?.url ?? item.url}
-    >
-      <span className={cx('favicon-wrap', away && 'away')}>
-        <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
-        {away ? (
-          <button
-            className="reset"
-            title="Back to pinned URL"
-            onClick={(event) => {
-              event.stopPropagation()
-              dispatch({ type: 'resetToSaved', id: item.id })
-            }}
-          >
-            <Icon name="reset" size={12} />
-          </button>
-        ) : null}
-      </span>
-      {editing ? (
-        <RenameInput
-          initial={title}
-          onDone={(newTitle) => {
-            setEdit(undefined)
-            if (newTitle !== undefined) dispatch({ type: 'rename', id: item.id, title: newTitle })
-          }}
-        />
-      ) : (
-        <span className="title">
-          {away ? <span className="slash">/</span> : null}
-          {title}
-        </span>
-      )}
-      {live?.agent && (
-        <span className="agent-mark" title="An AI app is reading this tab">
-          <Icon name="sparkle" size={13} />
-        </span>
-      )}
-      {status}
-      {(dropPos === 'split-left' || dropPos === 'split-right') && dragTab ? (
-        <SplitPreview liveById={{ [item.id]: live, [dragTab.id]: dragLive }} items={[item]} beside={item.id} dragged={dragTab} side={dropPos === 'split-left' ? 'left' : 'right'} />
-      ) : null}
-      <button
-        className="icon-btn close"
-        title={section === 'today' ? 'Close tab' : 'Close (keep in sidebar)'}
-        onClick={(event) => {
-          event.stopPropagation()
-          dispatch({ type: 'close', id: item.id })
-        }}
-      >
-        <Icon name={section === 'today' ? 'x' : 'minus'} size={14} />
-      </button>
-    </div>
-  )
-})

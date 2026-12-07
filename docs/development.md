@@ -65,7 +65,7 @@ Details and gaps are in [docs/electron-notes.md](electron-notes.md#6-security-up
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-- The **main process** owns all state (`src/main/browser.ts`). The UI renderers receive full snapshots when structure or panel data changes, small `IPC.live` patches for live tab, selection and layout updates, and send back typed actions (`src/shared/actions.ts`).
+- The **main process** owns all state (`src/main/browser.ts`). The UI renderers get a full snapshot whenever something changes, and send back typed actions (`src/shared/actions.ts`).
 - **Several windows** share that state; each has its own space, selected tabs, splits and sidebar visibility (`src/main/features/window-state.ts`, see `docs/multi-window.md`). A page lives in one window at a time.
 - Every **profile** is an Electron session partition (`persist:profile-<id>`). Each one has its own extension host (`electron-chrome-extensions`, `electron-chrome-web-store`) and its own SQLite history (`node:sqlite`, so there are no native modules).
 - Every **sidebar item** can have a live `WebContentsView`. Pages load lazily and unload when closed or archived, which keeps memory down.
@@ -82,7 +82,7 @@ pnpm build
 node scripts/perf.mjs          # --tabs=100 --archive=1000 --history=20000 --favicon=700 --launches=3
 ```
 
-[`scripts/perf.mjs`](../scripts/perf.mjs) fills a throwaway profile, starts the built app on it and prints what startup, loading 20 tabs, switching tabs, searching as letters are typed (main's side of it), resizing, saving and emitting updates with Library open cost, with each process's CPU time and memory. The defaults are the size of a profile in daily use. It answers only from its own local server. Run it before and after a change that should make something faster, on the same machine with little else running: the numbers compare runs, they aren't absolute (Playwright starts the app with a debugger attached).
+[`scripts/perf.mjs`](../scripts/perf.mjs) fills a throwaway profile, starts the built app on it and prints what startup, loading 20 tabs, switching tabs, searching as letters are typed (main's side of it), resizing, saving and switching tabs with Library open cost, with each process's CPU time and memory. The defaults are the size of a profile in daily use. It answers only from its own local server. Run it before and after a change that should make something faster, on the same machine with little else running: the numbers compare runs, they aren't absolute (Playwright starts the app with a debugger attached).
 
 A new thing to time is one line where the work happens: `timed('name', () => work())`, `stopwatch('name')` around a longer stretch, or `perf?.mark('name')` for a step of startup.
 

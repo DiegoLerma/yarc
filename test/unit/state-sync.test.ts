@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { applyLivePatch, deepEqual, diffLive, reconcileState, type IncomingAppState } from '../../src/shared/state-sync.ts'
+import { reconcileState, type IncomingAppState } from '../../src/shared/state-sync.ts'
 import type { AppState, LiveInfo, Space, TabItem } from '../../src/shared/types.ts'
 
 function tab(id: string, overrides: Partial<TabItem> = {}): TabItem {
@@ -111,6 +111,12 @@ function sampleAppState(): AppState {
 }
 
 describe('reconcileState', () => {
+  test('returns the previous state object unchanged when nothing differs', () => {
+    const prev = sampleAppState()
+    const identical: IncomingAppState = structuredClone(prev)
+    assert.equal(reconcileState(prev, identical), prev)
+  })
+
   test('preserves object identity for unchanged tabs, folders, spaces, profiles, settings and live entries', () => {
     const prev = sampleAppState()
     const incoming: IncomingAppState = structuredClone(prev)
@@ -145,46 +151,14 @@ describe('reconcileState', () => {
     const replaced = reconcileState(kept, cleared)
     assert.deepEqual(replaced.archive, [])
   })
-})
 
-describe('applyLivePatch and diffLive', () => {
-  test('returns undefined before full state exists and preserves identity on no-op patches', () => {
-    assert.equal(applyLivePatch(undefined, { seaMoving: true }), undefined)
+  test('preserves object identity for unchanged tabs when rows are reordered or removed', () => {
     const prev = sampleAppState()
-    assert.equal(applyLivePatch(prev, { seaMoving: false, layout: structuredClone(prev.layout) }), prev)
-  })
+    const incoming: IncomingAppState = structuredClone(prev)
+    incoming.spaces[0].today = [incoming.spaces[0].today[2], incoming.spaces[0].today[0]]
 
-  test('applies active tab switch, layout resize and live diffs without replacing untouched objects', () => {
-    const prev = sampleAppState()
-    const nextLive = { 'tab-1': live(1), 'tab-2': live(2, { loading: true }), 'tab-3': live(3) }
-    const diff = diffLive(prev.live, nextLive)
-    assert.deepEqual(Object.keys(diff.liveSet ?? {}).sort(), ['tab-2', 'tab-3'])
-    assert.equal(diff.liveDeleted, undefined)
-
-    const resizedLayout = { content: { x: 260, y: 8, width: 1100, height: 700 }, views: [{ id: 'tab-2', rect: { x: 260, y: 8, width: 1100, height: 700 } }] }
-    const next = applyLivePatch(prev, { ...diff, activeSpaceId: 'space-1', activeItemId: 'tab-2', layout: resizedLayout })!
-
-    assert.equal(next.spaces[0].activeItemId, 'tab-2')
-    assert.equal(next.spaces[0].today, prev.spaces[0].today)
-    assert.equal(next.spaces[0].pinned, prev.spaces[0].pinned)
-    assert.equal(next.spaces[1], prev.spaces[1])
-    assert.equal(next.profiles, prev.profiles)
-    assert.equal(next.live['tab-1'], prev.live['tab-1'])
-    assert.equal(next.live['tab-2'].loading, true)
-    assert.equal(next.live['tab-3'].wcId, 3)
-    assert.equal(deepEqual(next.layout, resizedLayout), true)
-  })
-
-  test('removes deleted live tabs and detects problem changes in live info', () => {
-    const prev = sampleAppState()
-    const withProblem = live(1, { problem: { kind: 'offline', host: 'tab-1.test' } })
-    assert.equal(deepEqual(prev.live['tab-1'], withProblem), false)
-
-    const diff = diffLive(prev.live, { 'tab-1': withProblem })
-    assert.deepEqual(diff.liveDeleted, ['tab-2'])
-
-    const next = applyLivePatch(prev, diff)!
-    assert.equal(next.live['tab-2'], undefined)
-    assert.deepEqual(next.live['tab-1'].problem, { kind: 'offline', host: 'tab-1.test' })
+    const next = reconcileState(prev, incoming)
+    assert.equal(next.spaces[0].today[0], prev.spaces[0].today[2])
+    assert.equal(next.spaces[0].today[1], prev.spaces[0].today[0])
   })
 })

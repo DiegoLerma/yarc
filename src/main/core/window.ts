@@ -11,7 +11,6 @@ import type { ToastView } from './toast-view'
 import { uiView, uiWindow } from './ui-view'
 
 export const PAD = 8
-export const DARK_WINDOW_BG = '#1f1e24'
 
 const mac = process.platform === 'darwin'
 export const TRAFFIC_LIGHTS = { x: 13, y: 16 }
@@ -71,7 +70,7 @@ export class MainWindow {
       options.visualEffectState = 'active'
       options.backgroundColor = '#00000000'
     } else {
-      options.backgroundColor = nativeTheme.shouldUseDarkColors ? DARK_WINDOW_BG : '#e9e7f3'
+      options.backgroundColor = nativeTheme.shouldUseDarkColors ? '#1f1e24' : '#e9e7f3'
       this.captionDark = nativeTheme.shouldUseDarkColors
       options.titleBarOverlay = { color: '#00000000', symbolColor: captionSymbols(this.captionDark), height: CAPTION_H }
     }
@@ -154,12 +153,8 @@ export class MainWindow {
       if (added || !sameRect(s.view.getBounds(), s.rect)) s.view.setBounds(s.rect)
     }
     this.shown = next
-    if (changed) {
-      if (this.overlayAttached) this.raiseOverlay()
-      else this.raiseFloating()
-    } else if (this.questions?.waiting) {
-      this.questions.raise()
-    }
+    if (this.overlayAttached && changed) this.raiseOverlay()
+    else this.raiseFloating()
     this.listenForPointer()
   }
 
@@ -169,8 +164,7 @@ export class MainWindow {
     this.top = view
     if (!view) return
     if (rect && (!same || !sameRect(view.getBounds(), rect))) view.setBounds(rect)
-    if (same) return
-    this.win.contentView.addChildView(view)
+    if (!same) this.win.contentView.addChildView(view)
     this.raiseFloating()
     this.listenForPointer()
   }
@@ -249,12 +243,13 @@ export class MainWindow {
       return
     }
     if (!sameMode || !sameRect(this.overlay.getBounds(), rect)) this.overlay.setBounds(rect)
-    if (sameMode) return
-    this.overlayAttached = true
-    this.raiseOverlay()
+    if (!sameMode) {
+      this.overlayAttached = true
+      this.raiseOverlay()
+    }
     const keepFocus = mode.kind === 'sidebar' || mode.kind === 'notice' || mode.kind === 'peek' || mode.kind === 'split-drop' || mode.kind === 'tour'
     // A question over the panel keeps the keys until it is answered: Esc is its Cancel, not the panel's close.
-    if (!keepFocus && !this.questions?.waiting) this.overlay.webContents.focus()
+    if (!keepFocus && !this.questions?.waiting && (!sameMode || !this.overlay.webContents.isFocused())) this.overlay.webContents.focus()
   }
 
   private raiseOverlay(): void {

@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
-import { APP_STATE_FIELDS } from '../../shared/state-sync'
 import { locationName, type HistorySyncStatus } from '../../shared/sync'
 import { SIDEBAR_WIDTH, type AppState, type ID, type FeatureBoard, type UpdateStatus } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, isMac, openMenu, withShortcut } from './api'
@@ -14,21 +13,6 @@ const SWIPE_MIN_HORIZONTAL_RATIO = 1.5
 const SWIPE_GESTURE_GAP_MS = 400
 const SWIPE_DISTANCE = 120
 const SWIPE_COOLDOWN_MS = 500
-
-const SIDEBAR_WATCHED_KEYS = (Object.keys(APP_STATE_FIELDS) as (keyof AppState)[]).filter(
-  (key) => APP_STATE_FIELDS[key] !== 'panel' && APP_STATE_FIELDS[key] !== 'ignored'
-)
-
-function sidebarPropsEqual(prev: { state: AppState; floating?: boolean }, next: { state: AppState; floating?: boolean }): boolean {
-  if (prev.floating !== next.floating) return false
-  const prevState = prev.state
-  const nextState = next.state
-  if (prevState === nextState) return true
-  for (const key of SIDEBAR_WATCHED_KEYS) {
-    if (prevState[key] !== nextState[key]) return false
-  }
-  return true
-}
 
 export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppState; floating?: boolean }) {
   const space = activeSpace(state)
@@ -179,7 +163,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       <BottomBar ctx={ctx} />
     </div>
   )
-}, sidebarPropsEqual)
+})
 
 /** Settings closes while a drive's sign-in tab is open; this keeps it one click away. */
 function SignInPill({ sync }: { sync: HistorySyncStatus }) {

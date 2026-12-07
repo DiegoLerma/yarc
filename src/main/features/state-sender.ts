@@ -1,89 +1,9 @@
-import { APP_STATE_FIELDS, deepEqual, diffLive, type IncomingAppState, type LivePatch } from '../../shared/state-sync.ts'
-import type { AppState, ArchivedTab, ID, LiveInfo } from '../../shared/types.ts'
-
-const STRUCTURE_KEYS = (Object.keys(APP_STATE_FIELDS) as (keyof AppState)[]).filter((key) => APP_STATE_FIELDS[key] === 'structure')
-const PANEL_KEYS = (Object.keys(APP_STATE_FIELDS) as (keyof AppState)[]).filter((key) => APP_STATE_FIELDS[key] === 'panel' && key !== 'archive')
-
-interface SentViewState {
-  live: Record<ID, LiveInfo>
-  peekKey: string
-  mediaKey: string
-  layoutKey: string
-  activeSpaceId: ID
-  activeItemId: ID | null
-  seaMoving: boolean
-  maximized: boolean
-  fullscreen: boolean
-}
+import type { IncomingAppState } from '../../shared/state-sync.ts'
+import type { AppState, ArchivedTab, ID } from '../../shared/types.ts'
 
 interface SentArchive {
   items: ArchivedTab[]
   spaceIds: ID[]
-}
-
-export interface OverlayPanelSpec {
-  archive?: ArchivedTab[]
-}
-
-export type PlannedSend =
-  | { kind: 'none' }
-  | { kind: 'live'; patch: LivePatch }
-  | { kind: 'full'; payload: IncomingAppState }
-
-function cloneStructureValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(cloneStructureValue)
-  if (!value || typeof value !== 'object') return value
-  const record = value as Record<string, unknown>
-  const isTab = 'url' in record
-  const copy: Record<string, unknown> = {}
-  for (const [key, entry] of Object.entries(record)) {
-    if (entry === undefined || key === 'activeItemId' || (key === 'lastActive' && isTab)) continue
-    copy[key] = cloneStructureValue(entry)
-  }
-  return copy
-}
-
-export function captureStructure(snap: AppState): Record<string, unknown> {
-  const fields: Record<string, unknown> = {}
-  for (const key of STRUCTURE_KEYS) fields[key] = cloneStructureValue(snap[key])
-  return fields
-}
-
-function panelKeyOf(snap: AppState): string {
-  const panel: Record<string, unknown> = {}
-  for (const key of PANEL_KEYS) panel[key] = snap[key]
-  return JSON.stringify(panel)
-}
-
-function sentViewOf(snap: AppState): SentViewState {
-  const space = snap.spaces.find((candidate) => candidate.id === snap.activeSpaceId) ?? snap.spaces[0]
-  return {
-    live: snap.live,
-    peekKey: JSON.stringify(snap.peek) ?? '',
-    mediaKey: JSON.stringify(snap.media),
-    layoutKey: JSON.stringify(snap.layout),
-    activeSpaceId: snap.activeSpaceId,
-    activeItemId: space?.activeItemId ?? null,
-    seaMoving: snap.seaMoving,
-    maximized: snap.maximized,
-    fullscreen: snap.fullscreen
-  }
-}
-
-function buildLivePatch(prev: SentViewState, next: SentViewState, snap: AppState): LivePatch | undefined {
-  const patch: LivePatch = {}
-  const { liveSet, liveDeleted } = diffLive(prev.live, next.live)
-  if (liveSet) patch.liveSet = liveSet
-  if (liveDeleted) patch.liveDeleted = liveDeleted
-  if (prev.peekKey !== next.peekKey) patch.peek = snap.peek ?? null
-  if (prev.mediaKey !== next.mediaKey) patch.media = snap.media
-  if (prev.layoutKey !== next.layoutKey) patch.layout = snap.layout
-  if (prev.activeSpaceId !== next.activeSpaceId) patch.activeSpaceId = next.activeSpaceId
-  if (prev.activeItemId !== next.activeItemId || prev.activeSpaceId !== next.activeSpaceId) patch.activeItemId = next.activeItemId
-  if (prev.seaMoving !== next.seaMoving) patch.seaMoving = next.seaMoving
-  if (prev.maximized !== next.maximized) patch.maximized = next.maximized
-  if (prev.fullscreen !== next.fullscreen) patch.fullscreen = next.fullscreen
-  return Object.keys(patch).length > 0 ? patch : undefined
 }
 
 function sameArchive(sent: SentArchive | undefined, current: ArchivedTab[]): boolean {
@@ -96,42 +16,80 @@ function sameArchive(sent: SentArchive | undefined, current: ArchivedTab[]): boo
 
 const sentArchiveOf = (archive: ArchivedTab[]): SentArchive => ({ items: archive.slice(), spaceIds: archive.map((tab) => tab.spaceId) })
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object') return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+function cloneValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(cloneValue)
+  if (!isPlainObject(value)) return value
+  const copy: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(value)) copy[key] = cloneValue(entry)
+  return copy
+}
+
+function cloneBody(snap: AppState): Record<string, unknown> {
+  const copy: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(snap)) {
+    if (key !== 'archive') copy[key] = cloneValue(entry)
+  }
+  return copy
+}
+
+function sameValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false
+    for (let index = 0; index < left.length; index++) if (!sameValue(left[index], right[index])) return false
+    return true
+  }
+  if (!isPlainObject(left) || !isPlainObject(right)) return false
+  const leftKeys = Object.keys(left)
+  if (leftKeys.length !== Object.keys(right).length) return false
+  for (const key of leftKeys) {
+    if (!Object.prototype.hasOwnProperty.call(right, key) || !sameValue(left[key], right[key])) return false
+  }
+  return true
+}
+
+function sameBody(prev: Record<string, unknown>, snap: AppState): boolean {
+  const nextObj = snap as unknown as Record<string, unknown>
+  let count = 0
+  for (const key of Object.keys(nextObj)) {
+    if (key === 'archive') continue
+    count++
+    if (!Object.prototype.hasOwnProperty.call(prev, key) || !sameValue(prev[key], nextObj[key])) return false
+  }
+  return count === Object.keys(prev).length
+}
+
 export class StateTarget {
-  private structure: Record<string, unknown> | undefined
-  private view: SentViewState | undefined
+  private body: Record<string, unknown> | undefined
   private archive: SentArchive | undefined
-  private panelKey: string | undefined
 
-  resetPanel(): void {
+  reset(): void {
+    this.body = undefined
     this.archive = undefined
-    this.panelKey = undefined
   }
 
-  recordFull(snap: AppState, panel?: OverlayPanelSpec, structure = captureStructure(snap)): void {
-    this.structure = structure
-    this.view = sentViewOf(snap)
-    this.archive = panel?.archive ? sentArchiveOf(panel.archive) : undefined
-    this.panelKey = panel ? panelKeyOf(snap) : undefined
+  record(snap: AppState, archive?: ArchivedTab[]): void {
+    this.body = cloneBody(snap)
+    this.archive = archive ? sentArchiveOf(archive) : undefined
   }
 
-  prepareFull(snap: AppState, panel?: OverlayPanelSpec, structure = captureStructure(snap)): IncomingAppState {
-    const archiveUnchanged = !!panel?.archive && sameArchive(this.archive, panel.archive)
+  payloadFor(snap: AppState, archive?: ArchivedTab[]): IncomingAppState {
+    const archiveUnchanged = !!archive && sameArchive(this.archive, archive)
     const payload: IncomingAppState = archiveUnchanged ? { ...snap, archive: undefined } : snap
-    this.recordFull(snap, panel, structure)
+    this.record(snap, archive)
     return payload
   }
 
-  plan(snap: AppState, panel?: OverlayPanelSpec, structure = captureStructure(snap)): PlannedSend {
-    const view = sentViewOf(snap)
-    const archiveUnchanged = !panel?.archive ? this.archive === undefined : sameArchive(this.archive, panel.archive)
-    const nextPanelKey = panel ? panelKeyOf(snap) : undefined
-    const panelKeyUnchanged = this.panelKey === nextPanelKey
-    if (this.structure && this.view && archiveUnchanged && panelKeyUnchanged && deepEqual(this.structure, structure)) {
-      const patch = buildLivePatch(this.view, view, snap)
-      if (!patch) return { kind: 'none' }
-      this.view = view
-      return { kind: 'live', patch }
-    }
-    return { kind: 'full', payload: this.prepareFull(snap, panel, structure) }
+  payloadIfChanged(snap: AppState, archive?: ArchivedTab[]): IncomingAppState | undefined {
+    const archiveUnchanged = !archive ? this.archive === undefined : sameArchive(this.archive, archive)
+    if (this.body && archiveUnchanged && sameBody(this.body, snap)) return undefined
+    return this.payloadFor(snap, archive)
   }
 }

@@ -39,7 +39,7 @@ flowchart TB
 | `src/renderer` | YARC's own pages | `renderer`, `shared` |
 | `src/shared` | all three | `shared` only: no Electron, no Node |
 
-The main process owns all state. Renderers receive full snapshots on `IPC.state` when structure or panel data changes, lightweight patches on `IPC.live` when only live tab state, selection or layout changed (`APP_STATE_FIELDS` in `src/shared/state-sync.ts` classifies every `AppState` field), and send typed `Action`s back (`src/shared/actions.ts`). The two arrows into main are the attack surface, so each has one file: `src/main/ipc.ts` lists everything the UI can ask, and `PAGE_IPC` in `src/shared/ipc.ts` lists every channel a web page can send on.
+The main process owns all state. Renderers get whole snapshots and send typed `Action`s back (`src/shared/actions.ts`). The two arrows into main are the attack surface, so each has one file: `src/main/ipc.ts` lists everything the UI can ask, and `PAGE_IPC` in `src/shared/ipc.ts` lists every channel a web page can send on.
 
 ## Layers inside the main process
 

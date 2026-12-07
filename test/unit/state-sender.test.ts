@@ -100,74 +100,72 @@ function sampleState(): AppState {
 }
 
 describe('StateTarget', () => {
-  test('sends full state once, nothing on identical state, and a live patch when only live, selection or layout changed', () => {
+  test('sends once, skips unchanged state, and resends when any field changes', () => {
     const target = new StateTarget()
     const snap = sampleState()
 
-    assert.equal(target.plan(snap).kind, 'full')
-    assert.equal(target.plan(snap).kind, 'none')
+    assert.ok(target.payloadIfChanged(snap))
+    assert.equal(target.payloadIfChanged(snap), undefined)
 
     snap.spaces[0].activeItemId = 'tab-2'
-    snap.spaces[0].today[0].lastActive = 99999
-    snap.layout.views[0].elsewhere = true
-    snap.layout.devtools = [{ id: 'tab-1', bar: { x: 0, y: 0, width: 10, height: 10 }, rect: { x: 10, y: 0, width: 200, height: 700 } }]
-    const patched = target.plan(snap)
-    assert.equal(patched.kind, 'live')
-    if (patched.kind === 'live') {
-      assert.equal(patched.patch.activeItemId, 'tab-2')
-      assert.equal(patched.patch.layout?.views[0].elsewhere, true)
-      assert.equal(patched.patch.layout?.devtools?.length, 1)
-    }
-
-    snap.layout.devtools.pop()
-    const afterDevtoolsPop = target.plan(snap)
-    assert.equal(afterDevtoolsPop.kind, 'live')
-    if (afterDevtoolsPop.kind === 'live') assert.equal(afterDevtoolsPop.patch.layout?.devtools?.length, 0)
-
-    snap.spaces[0].splits.push({ id: 'split-1', root: { dir: 'row', sizes: [0.5, 0.5], children: [{ itemId: 'tab-1' }, { itemId: 'tab-2' }] } })
-    assert.equal(target.plan(snap).kind, 'full')
-  })
-
-  test('detects nested folder and canvas lastActive mutations as structural changes', () => {
-    const target = new StateTarget()
-    const snap = sampleState()
-    target.recordFull(snap)
+    const afterSelect = target.payloadIfChanged(snap)
+    assert.equal(afterSelect?.spaces[0].activeItemId, 'tab-2')
+    assert.equal(target.payloadIfChanged(snap), undefined)
 
     const folder = snap.spaces[0].pinned[1]
     if (folder.kind === 'folder') folder.open = false
-    assert.equal(target.plan(snap).kind, 'full')
+    assert.ok(target.payloadIfChanged(snap))
 
     const canvas = snap.spaces[0].pinned[2]
     if (canvas.kind === 'canvas') canvas.lastActive = 500
-    assert.equal(target.plan(snap).kind, 'full')
+    assert.ok(target.payloadIfChanged(snap))
+
+    snap.layout.views[0].elsewhere = true
+    assert.ok(target.payloadIfChanged(snap))
   })
 
-  test('omits unchanged archive while Library is open, resends on archive or panel-field change, and resets on close', () => {
+  test('omits unchanged archive while Library is open, resends when archive changes, and resets on panel switch or close', () => {
     const target = new StateTarget()
     const snap = sampleState()
-    const panel = { archive: snap.archive }
 
-    const opened = target.prepareFull(snap, panel)
+    const opened = target.payloadFor(snap, snap.archive)
     assert.equal(opened.archive?.length, 1)
-    assert.equal(target.plan(snap, panel).kind, 'none')
+    assert.equal(target.payloadIfChanged(snap, snap.archive), undefined)
 
-    snap.newTabOpen = true
-    const structural = target.plan(snap, panel)
-    assert.equal(structural.kind, 'full')
-    if (structural.kind === 'full') assert.equal(structural.payload.archive, undefined)
+    snap.spaces[0].activeItemId = 'tab-2'
+    const whileOpen = target.payloadIfChanged(snap, snap.archive)
+    assert.ok(whileOpen)
+    assert.equal(whileOpen.archive, undefined)
 
     snap.blockedHosts = [{ host: 'tracker.test', count: 3 }]
-    const panelChanged = target.plan(snap, panel)
-    assert.equal(panelChanged.kind, 'full')
-    if (panelChanged.kind === 'full') assert.equal(panelChanged.payload.archive, undefined)
+    const panelChanged = target.payloadIfChanged(snap, snap.archive)
+    assert.ok(panelChanged)
+    assert.equal(panelChanged.archive, undefined)
+
+    snap.archive[0].spaceId = 'space-2'
+    const spaceRelinked = target.payloadIfChanged(snap, snap.archive)
+    assert.equal(spaceRelinked?.archive?.[0].spaceId, 'space-2')
 
     snap.archive.unshift({ id: 'arch-2', url: 'https://newer.test/', title: 'Newer', spaceId: 'space-1', archivedAt: 20 })
-    const archiveChanged = target.plan(snap, { archive: snap.archive })
-    assert.equal(archiveChanged.kind, 'full')
-    if (archiveChanged.kind === 'full') assert.equal(archiveChanged.payload.archive?.length, 2)
+    const archiveChanged = target.payloadIfChanged(snap, snap.archive)
+    assert.equal(archiveChanged?.archive?.length, 2)
 
-    target.resetPanel()
-    const reopened = target.prepareFull(snap, { archive: snap.archive })
+    const switchedToOtherPanel = target.payloadFor({ ...snap, archive: [] }, undefined)
+    assert.deepEqual(switchedToOtherPanel.archive, [])
+    const backToLibrary = target.payloadIfChanged(snap, snap.archive)
+    assert.equal(backToLibrary?.archive?.length, 2)
+
+    target.reset()
+    const reopened = target.payloadFor(snap, snap.archive)
     assert.equal(reopened.archive?.length, 2)
+  })
+
+  test('treats non-plain objects as changed instead of silently skipping updates', () => {
+    const target = new StateTarget()
+    const snap = sampleState()
+    const withDate = Object.assign(snap, { extra: new Date(1000) })
+    assert.ok(target.payloadIfChanged(withDate))
+    const nextWithDate = Object.assign(sampleState(), { extra: new Date(2000) })
+    assert.ok(target.payloadIfChanged(nextWithDate))
   })
 })

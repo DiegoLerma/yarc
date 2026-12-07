@@ -255,38 +255,29 @@ test('a tab whose address can’t be an address says the site can’t be found',
   await expect((await sidebar()).getByRole('alert').getByRole('heading')).toHaveText('Can’t find the site')
 })
 
-test('in dark mode, a page with no background of its own still paints white', async () => {
-  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
-  const id = await openTab('/dark-plain')
+test('with Library open, after the page takes the keyboard and the window is laid out again, typing goes to Library', async () => {
+  const tabId = await openTab('/lib-focus')
+  await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } })
+  const panel = await overlay()
+  const search = panel.getByPlaceholder('Search archived tabs')
+  await expect(search).toBeVisible()
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.webContents.isFocused())).toBe(true)
 
-  const pixelOf = (tabId: string) => () =>
-    app.evaluate(async (_electron, targetId) => {
-      const tab = (globalThis as any).arcBrowser.live.get(targetId)
-      const image = await tab.wc.capturePage({ x: 250, y: 250, width: 4, height: 4 })
-      const bitmap = image.toBitmap()
-      return [bitmap[2], bitmap[1], bitmap[0]]
-    }, tabId)
+  await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id).wc.focus(), tabId)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.webContents.isFocused())).toBe(false)
 
-  await expect.poll(pixelOf(id)).toEqual([255, 255, 255])
+  await app.evaluate(() => (globalThis as any).arcBrowser.layout())
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.webContents.isFocused())).toBe(true)
 
-  // A site-opened blank window written with document.write never fires dom-ready; it must also paint white.
-  const page = await pageWithUrl('/dark-plain')
-  await page.evaluate(() => {
-    const popup = window.open('')
-    if (!popup) throw new Error('popup blocked')
-    popup.document.write('<body>written</body>')
-    popup.document.close()
+  await app.evaluate(({ webContents }) => {
+    const focused = webContents.getFocusedWebContents()
+    for (const ch of 'abc') {
+      focused?.sendInputEvent({ type: 'keyDown', keyCode: ch })
+      focused?.sendInputEvent({ type: 'char', keyCode: ch })
+      focused?.sendInputEvent({ type: 'keyUp', keyCode: ch })
+    }
   })
-  let popupId = ''
-  await expect
-    .poll(async () => {
-      const state = await app.evaluate(() => (globalThis as any).arcBrowser.snapshot())
-      const active = state.spaces[0].activeItemId
-      if (active && active !== id) popupId = active
-      return popupId
-    })
-    .not.toBe('')
-  await expect.poll(pixelOf(popupId)).toEqual([255, 255, 255])
+  await expect(search).toHaveValue('abc')
 })
 
 test('Library keeps archived tabs across background updates and updates when tabs are closed or restored', async () => {
@@ -294,19 +285,29 @@ test('Library keeps archived tabs across background updates and updates when tab
   const second = await openTab('/lib-two')
   await dispatch({ type: 'close', id: first })
   await dispatch({ type: 'close', id: second })
-  const live = await openTab('/lib-live')
+  const liveOne = await openTab('/lib-live-one')
+  const liveTwo = await openTab('/lib-live-two')
 
   await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } })
   const panel = await overlay()
   await expect(panel.locator('.lib-row', { hasText: 'Page lib-one' })).toBeVisible()
   await expect(panel.locator('.lib-row', { hasText: 'Page lib-two' })).toBeVisible()
 
-  await app.evaluate(() => (globalThis as any).arcBrowser.emit())
+  await panel.evaluate(() => {
+    const win = window as any
+    win.__overlayUpdate = undefined
+    win.arc.onState((incoming: any) => {
+      win.__overlayUpdate = { activeItemId: incoming.spaces[0]?.activeItemId, hasArchive: incoming.archive !== undefined }
+    })
+  })
+  await dispatch({ type: 'activate', id: liveOne })
+  await expect.poll(() => panel.evaluate(() => (window as any).__overlayUpdate)).toEqual({ activeItemId: liveOne, hasArchive: false })
+  await panel.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await expect(panel.locator('.lib-row', { hasText: 'Page lib-one' })).toBeVisible()
   await expect(panel.locator('.lib-row', { hasText: 'Page lib-two' })).toBeVisible()
 
-  await dispatch({ type: 'close', id: live })
-  await expect(panel.locator('.lib-row', { hasText: 'Page lib-live' })).toBeVisible()
+  await dispatch({ type: 'close', id: liveTwo })
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-live-two' })).toBeVisible()
 
   await panel.locator('.lib-row', { hasText: 'Page lib-one' }).click()
   await expect.poll(overlayKind).toBe('none')
@@ -314,5 +315,5 @@ test('Library keeps archived tabs across background updates and updates when tab
   await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } })
   await expect(panel.locator('.lib-row', { hasText: 'Page lib-one' })).toHaveCount(0)
   await expect(panel.locator('.lib-row', { hasText: 'Page lib-two' })).toBeVisible()
-  await expect(panel.locator('.lib-row', { hasText: 'Page lib-live' })).toBeVisible()
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-live-two' })).toBeVisible()
 })

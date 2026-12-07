@@ -1,6 +1,5 @@
 import {
   BrowserWindow,
-  nativeTheme,
   WebContentsView,
   type BrowserWindowConstructorOptions,
   type ContextMenuParams,
@@ -17,7 +16,6 @@ import { hostOf, originOf } from '../../shared/url'
 import { openExternalLink } from './external-links'
 import { perf } from './perf'
 import { userAgentFor } from './useragent'
-import { DARK_WINDOW_BG } from './window'
 
 export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window' | 'other'
 
@@ -66,15 +64,7 @@ export function createTabView(session: Session): WebContentsView {
   const view = new WebContentsView({
     webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, scrollBounce: true }
   })
-  // Avoid a white flash before first paint in dark mode, then restore white on dom-ready so pages without a background stay readable
-  // (pages with no blocking script after a slow stylesheet may briefly paint white once dom-ready fires).
-  if (nativeTheme.shouldUseDarkColors) {
-    view.setBackgroundColor(DARK_WINDOW_BG)
-    const wc = view.webContents
-    wc.once('dom-ready', () => !wc.isDestroyed() && view.setBackgroundColor('#ffffff'))
-  } else {
-    view.setBackgroundColor('#ffffff')
-  }
+  view.setBackgroundColor('#ffffff')
   view.setBorderRadius(8)
   return view
 }

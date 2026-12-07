@@ -157,18 +157,11 @@ async function resizeWindow(app) {
   }
 }
 
-async function emitWithLibraryOpen(app, ids) {
+async function switchTabsWithLibraryOpen(app, ids) {
   await inMain(app, () => globalThis.arcBrowser.dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } }))
   await sleep(60)
   for (let turn = 0; turn < 10; turn++) {
-    await inMain(
-      app,
-      ({ tabId, full }) => {
-        if (full) globalThis.arcBrowser.emit()
-        else globalThis.arcBrowser.activate(tabId)
-      },
-      { tabId: ids[turn % ids.length], full: turn % 2 === 0 }
-    )
+    await inMain(app, (tabId) => globalThis.arcBrowser.activate(tabId), ids[turn % ids.length])
     await sleep(40)
   }
   await inMain(app, () => globalThis.arcBrowser.dispatch({ type: 'overlay', mode: { kind: 'none' } }))
@@ -200,7 +193,7 @@ try {
     'Searching for each of 13 letters typed (main only, without drawing the results)': () => typeSearch(app),
     'Resizing the window 20 times': () => resizeWindow(app),
     'Saving the state once': () => inMain(app, () => globalThis.arcBrowser.store.flush()),
-    'Emitting 10 updates with Library open': () => emitWithLibraryOpen(app, loaded)
+    'Switching tabs 10 times with Library open': () => switchTabsWithLibraryOpen(app, loaded)
   }
   for (const [name, work] of Object.entries(scenarios)) {
     const { tallies, cpu } = await measured(app, work)
