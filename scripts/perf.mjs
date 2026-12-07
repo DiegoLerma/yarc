@@ -191,6 +191,14 @@ try {
   }
   const memory = Object.entries(await processCosts(app)).map(([name, cost]) => `${name} ${Math.round(cost.megabytes)}`)
   console.log(`\nMemory with ${TABS_TO_LOAD} tabs loaded (MB): ${memory.join(', ')}`)
+  const sleptCount = await inMain(app, () => {
+    const start = Date.now()
+    globalThis.arcBrowser.tabs.unloadHiddenTabs({ now: start, underPressure: false })
+    return globalThis.arcBrowser.tabs.unloadHiddenTabs({ now: start + 15 * 60_000, underPressure: true }).length
+  })
+  await settle()
+  const afterSleep = Object.entries(await processCosts(app)).map(([name, cost]) => `${name} ${Math.round(cost.megabytes)}`)
+  console.log(`Memory after pressure sleep (${sleptCount} slept, MB): ${afterSleep.join(', ')}`)
 } finally {
   await app?.close()
   server.close()
