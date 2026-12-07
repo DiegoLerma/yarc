@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 const KiB = 1024
 
-// Ceilings sit ~15% above the current build so unexpected bundle growth fails CI early.
+// Ceilings leave ~15% headroom so unexpected bundle growth fails CI early.
 export const DEFAULT_BUDGETS = {
   surfaces: {
     'index.html': { entryJs: 16 * KiB, js: 320 * KiB, css: 35 * KiB, total: 355 * KiB },
@@ -116,7 +116,7 @@ export function checkBundleBudgets(outDir, budgets = DEFAULT_BUDGETS) {
         }
       }
     } catch (err) {
-      failures.push((err instanceof Error ? err.message : String(err)))
+      failures.push(err instanceof Error ? err.message : String(err))
     }
   }
 
@@ -126,7 +126,7 @@ export function checkBundleBudgets(outDir, budgets = DEFAULT_BUDGETS) {
       files.push({ filePath, bytes, limit })
       if (bytes > limit) failures.push(`${filePath}: ${formatKiB(bytes)} exceeds budget ${formatKiB(limit)}`)
     } catch (err) {
-      failures.push((err instanceof Error ? err.message : String(err)))
+      failures.push(err instanceof Error ? err.message : String(err))
     }
   }
 
