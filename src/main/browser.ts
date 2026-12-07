@@ -126,13 +126,22 @@ function sameArchive(sent: SentArchive | undefined, current: ArchivedTab[]): boo
 
 const sentArchiveOf = (archive: ArchivedTab[]): SentArchive => ({ items: archive.slice(), spaceIds: archive.map((tab) => tab.spaceId) })
 
+function cloneLayout(layout: AppState['layout']): AppState['layout'] {
+  return {
+    content: { ...layout.content },
+    splitId: layout.splitId,
+    views: layout.views.map((view) => ({ ...view, rect: { ...view.rect }, bar: view.bar ? { ...view.bar } : undefined })),
+    devtools: layout.devtools?.map((docked) => ({ ...docked, bar: { ...docked.bar }, rect: { ...docked.rect } }))
+  }
+}
+
 function sentStateOf(snap: AppState): SentViewState {
   const space = snap.spaces.find((candidate) => candidate.id === snap.activeSpaceId) ?? snap.spaces[0]
   return {
     live: snap.live,
     peek: snap.peek,
-    media: snap.media,
-    layout: snap.layout,
+    media: { cards: snap.media.cards.slice(), floating: snap.media.floating, videos: snap.media.videos.slice() },
+    layout: cloneLayout(snap.layout),
     activeSpaceId: snap.activeSpaceId,
     activeItemId: space?.activeItemId ?? null,
     seaMoving: snap.seaMoving,
