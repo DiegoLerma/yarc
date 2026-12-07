@@ -14,7 +14,7 @@ function bumpGeneration(file: string): { key: string; generation: number } {
 
 /** A crash or power cut leaves the old or the new contents; readable only by this user. */
 export function writeFileAtomic(file: string, data: string | Buffer): void {
-  bumpGeneration(file)
+  if (generations.has(resolve(file))) bumpGeneration(file)
   // Fixed temp name so repeated crash-time writes overwrite it instead of piling up copies.
   const tempFile = `${file}.tmp`
   const fd = openSync(tempFile, 'w', 0o600)

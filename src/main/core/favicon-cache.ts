@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { itemsWithFavicon } from '../../shared/tree.ts'
 import type { PersistedState } from '../../shared/types.ts'
-import { writeFileAtomic } from './atomic-file.ts'
 
 export const FAVICON_URL_PREFIX = 'yarc://favicon/'
 export const FAVICON_MAX = 16_000
@@ -105,12 +104,7 @@ export class FaviconCache {
     const cached = this.recall(parsed.key)
     if (cached) return cached
     try {
-      const body = await readFile(join(this.dir, parsed.key))
-      if (!body.length || body.length > FAVICON_MAX) return undefined
-      const entry = { mime: parsed.mime, body }
-      this.onDisk.add(parsed.key)
-      this.remember(parsed.key, entry)
-      return entry
+      return this.cacheDiskBody(parsed, await readFile(join(this.dir, parsed.key)))
     } catch {
       return undefined
     }
@@ -122,18 +116,15 @@ export class FaviconCache {
     if (!favicon.startsWith(FAVICON_URL_PREFIX)) return favicon
     const parsed = parseFaviconKey(favicon.slice(FAVICON_URL_PREFIX.length))
     if (!parsed) return undefined
-    const cached = this.recall(parsed.key)
-    if (cached) return `data:${cached.mime};base64,${cached.body.toString('base64')}`
-    try {
-      const body = readFileSync(join(this.dir, parsed.key))
-      if (!body.length || body.length > FAVICON_MAX) return undefined
-      const entry = { mime: parsed.mime, body }
-      this.onDisk.add(parsed.key)
-      this.remember(parsed.key, entry)
-      return `data:${entry.mime};base64,${entry.body.toString('base64')}`
-    } catch {
-      return undefined
+    let entry = this.recall(parsed.key)
+    if (!entry) {
+      try {
+        entry = this.cacheDiskBody(parsed, readFileSync(join(this.dir, parsed.key)))
+      } catch {
+        return undefined
+      }
     }
+    return entry ? `data:${entry.mime};base64,${entry.body.toString('base64')}` : undefined
   }
 
   externalizeState(state: PersistedState): boolean {
@@ -183,6 +174,14 @@ export class FaviconCache {
     return removed
   }
 
+  private cacheDiskBody(parsed: { key: string; mime: string }, body: Buffer): CachedFavicon | undefined {
+    if (!body.length || body.length > FAVICON_MAX) return undefined
+    const entry = { mime: parsed.mime, body }
+    this.onDisk.add(parsed.key)
+    this.remember(parsed.key, entry)
+    return entry
+  }
+
   private writeIfMissing(key: string, body: Buffer): boolean {
     if (this.onDisk.has(key)) return true
     const filePath = join(this.dir, key)
@@ -192,15 +191,19 @@ export class FaviconCache {
         return true
       }
     } catch {}
+    const tempFile = `${filePath}.tmp`
     try {
       if (!this.dirReady) {
         mkdirSync(this.dir, { recursive: true, mode: 0o700 })
         this.dirReady = true
       }
-      writeFileAtomic(filePath, body)
+      // No fsync: icons are a rebuildable cache, and per-icon fsync stalls first-launch migration by 700ms–seconds.
+      writeFileSync(tempFile, body, { mode: 0o600 })
+      renameSync(tempFile, filePath)
       this.onDisk.add(key)
       return true
     } catch {
+      rmSync(tempFile, { force: true })
       return false
     }
   }

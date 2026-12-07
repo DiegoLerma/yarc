@@ -373,8 +373,6 @@ function wirePopup(win: BrowserWindow, session: Session): void {
   show()
 }
 
-export { FAVICON_MAX }
-
 /** With the tab's own session (in memory for incognito), so YARC's UI never loads anything from the network itself. */
 export async function faviconData(session: Session, url: string | undefined): Promise<string | undefined> {
   if (!url) return undefined

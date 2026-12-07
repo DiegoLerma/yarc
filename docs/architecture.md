@@ -103,7 +103,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 | A request YARC makes itself | `net/outbound.ts`; updates in `update/`, sync in `sync/` |
 | A view or window of YARC's own | `uiView` / `uiWindow` in `core/ui-view.ts`; a tab's view in `core/tab.ts` |
 | Sessions, permissions, downloads, cookies | `core/profiles.ts`, `core/site-permissions.ts`, `core/permission-queue.ts`, `core/download-list.ts`, `core/session-cookies.ts` |
-| What is saved | `core/store.ts` (`state.json`), `core/favicon-cache.ts` (shared `Favicons/` folder, served on `yarc://favicon/` to UI views only; unreferenced icons pruned after an hour), `core/history.ts` (SQLite), state types in `src/shared/types.ts` |
+| What is saved | `core/store.ts` (`state.json`), `core/favicon-cache.ts` (shared `Favicons/` folder, served on `yarc://favicon/` to UI views only; unreferenced icons older than an hour are pruned a minute after launch and daily), `core/history.ts` (SQLite), state types in `src/shared/types.ts` |
 | Window layout, overlay | `core/window.ts`, `features/overlay-layout.ts`, `features/window-state.ts` |
 | A feature | its file in `features/`, its panel in `src/renderer/src/panels/` |
 

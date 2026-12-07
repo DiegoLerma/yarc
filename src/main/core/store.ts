@@ -118,6 +118,7 @@ export class Store {
 
   private load(): PersistedState {
     if (!this.file) return defaultState()
+    pruneAbandonedTemps(this.file)
     try {
       if (existsSync(this.file)) return normalize(JSON.parse(readFileSync(this.file, 'utf8')))
     } catch (err) {
@@ -194,4 +195,15 @@ function pruneBackups(file: string): void {
     .filter((name) => name.startsWith(prefix))
     .sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)))
   for (const old of backups.slice(3)) rmSync(join(dir, old), { force: true })
+}
+
+/** An abrupt exit during an async save leaves `state.json.<pid>.<n>.tmp` behind. */
+function pruneAbandonedTemps(file: string): void {
+  const dir = dirname(file)
+  const prefix = `${basename(file)}.`
+  try {
+    for (const name of readdirSync(dir)) {
+      if (name.startsWith(prefix) && name.endsWith('.tmp')) rmSync(join(dir, name), { force: true })
+    }
+  } catch {}
 }

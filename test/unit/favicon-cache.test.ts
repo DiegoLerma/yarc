@@ -101,6 +101,7 @@ describe('favicon cache', () => {
     }
     const legacyJson = JSON.stringify(legacy)
     writeFileSync(stateFile, legacyJson)
+    writeFileSync(`${stateFile}.99999.1.tmp`, '{"partial":true}')
 
     const store = new Store(stateFile, undefined, favicons)
     store.flush()
@@ -110,6 +111,7 @@ describe('favicon cache', () => {
     assert.ok(Buffer.byteLength(legacyJson) > 1_200_000)
     assert.ok(migratedBytes < 250_000, `migrated state.json should stay under 250 KB, got ${migratedBytes}`)
     assert.equal(savedText.includes('data:image/'), false)
+    assert.equal(readdirSync(root).some((name) => name.endsWith('.tmp')), false)
     assert.ok(store.state.profiles[0].favorites[0].favicon?.startsWith(FAVICON_URL_PREFIX))
     assert.ok(store.state.archive[0].favicon?.startsWith(FAVICON_URL_PREFIX))
   })
