@@ -2,6 +2,7 @@ import { app, safeStorage, session, type OnBeforeSendHeadersListenerDetails, typ
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { writeFileAtomic } from './atomic-file'
+import { ExpiringMarks } from './expiring-marks'
 import { History } from './history'
 import { bendPages } from './page-bends'
 import { PermissionQueue, type MediaType } from './permission-queue'
@@ -44,7 +45,7 @@ export class Profiles {
   readonly permissionQueue: PermissionQueue
   private siteDecisions = new Map<ID, SiteDecisions>()
   private watched = new WeakSet<WebContents>()
-  private activeMediaPages = new Map<number, number>()
+  private activeMediaPages = new ExpiringMarks(MEDIA_VETO_MS)
   private sessionCookies = new Map<ID, SessionCookies>()
   private spellChecked = new WeakSet<Session>()
   /** Opened on their own too: history sync reads every profile's history without starting its session. */
@@ -217,17 +218,12 @@ export class Profiles {
     rmSync(file, { force: true })
   }
 
-  hasActiveMediaGrant(wcId: number, now = Date.now(), keepAlive = false): boolean {
-    if (this.permissionQueue.waitingPages().includes(wcId)) return true
-    const grantedAt = this.activeMediaPages.get(wcId)
-    if (grantedAt === undefined) return false
-    if (keepAlive) {
-      this.activeMediaPages.set(wcId, now)
-      return true
-    }
-    if (now - grantedAt < MEDIA_VETO_MS) return true
-    this.activeMediaPages.delete(wcId)
-    return false
+  hasActiveMediaGrant(wcId: number, now = Date.now()): boolean {
+    return this.permissionQueue.waitingPages().includes(wcId) || this.activeMediaPages.has(wcId, now)
+  }
+
+  renewMediaGrant(wcId: number, now = Date.now()): void {
+    this.activeMediaPages.renew(wcId, now)
   }
 
   closeAll(): void {
@@ -257,7 +253,7 @@ export class Profiles {
       const mediaTypes = requested.filter((t): t is MediaType => t === 'video' || t === 'audio')
       this.cancelRequestsOnLeave(wc)
       const done = (allowed: boolean) => {
-        if (allowed && permission === 'media') this.activeMediaPages.set(wc.id, Date.now())
+        if (allowed && permission === 'media') this.activeMediaPages.mark(wc.id)
         callback(allowed)
       }
       this.permissionQueue.request({ profileId, wcId: wc.id, origin: top, permission, mediaTypes: permission === 'media' ? mediaTypes : undefined }, done)
@@ -270,12 +266,12 @@ export class Profiles {
     const id = wc.id
     wc.on('did-start-navigation', (details) => {
       if (details.isMainFrame && !details.isSameDocument) {
-        this.activeMediaPages.delete(id)
+        this.activeMediaPages.forget(id)
         this.permissionQueue.cancel(id)
       }
     })
     wc.once('destroyed', () => {
-      this.activeMediaPages.delete(id)
+      this.activeMediaPages.forget(id)
       this.permissionQueue.cancel(id)
     })
   }

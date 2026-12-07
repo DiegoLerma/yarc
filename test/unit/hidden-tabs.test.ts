@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { ExpiringMarks } from '../../src/main/core/expiring-marks.ts'
 import { isTypingInput } from '../../src/main/core/tab-input.ts'
 import { availableMemoryKb, HiddenTabs, isUnderMemoryPressure, MAX_HIDDEN_UNDER_PRESSURE } from '../../src/main/features/hidden-tabs.ts'
 
@@ -139,5 +140,23 @@ describe('detecting typing input for the form sleep veto', () => {
     assert.equal(isTypingInput(key({ key: 'Process', isComposing: true }), false), true)
     assert.equal(isTypingInput(key({ key: 'c', control: true }), false), false)
     assert.equal(isTypingInput(key({ key: 'c', meta: true }), true), false)
+  })
+})
+
+describe('expiring sleep-veto marks', () => {
+  test('expire after their TTL, extend when renewed, ignore renewals for unmarked pages, and clear when forgotten', () => {
+    const marks = new ExpiringMarks(60 * MINUTE)
+    marks.mark(1, 1000)
+    assert.equal(marks.has(1, 1000 + 59 * MINUTE), true)
+    marks.renew(1, 1000 + 59 * MINUTE)
+    assert.equal(marks.has(1, 1000 + 118 * MINUTE), true)
+    assert.equal(marks.has(1, 1000 + 119 * MINUTE), false)
+
+    marks.renew(2, 1000)
+    assert.equal(marks.has(2, 1000), false)
+
+    marks.mark(3, 1000)
+    marks.forget(3)
+    assert.equal(marks.has(3, 1000), false)
   })
 })

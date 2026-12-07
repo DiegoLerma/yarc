@@ -1,6 +1,7 @@
 import { desktopCapturer, webContents, type DesktopCapturerSource, type DisplayMediaRequestHandlerHandlerRequest, type Session, type Streams, type WebContents } from 'electron'
 import { siteName } from '../../shared/permissions'
 import type { OverlayMode } from '../../shared/types'
+import { ExpiringMarks } from './expiring-marks'
 import { newId } from './store'
 
 const hasSystemAudioCapture = process.platform === 'win32'
@@ -11,21 +12,17 @@ const SHARE_VETO_MS = 60 * 60_000
 
 export class SharePicker {
   private pending: { id: string; sources: Map<string, DesktopCapturerSource>; audio: boolean; page: WebContents | undefined; reply: Reply } | undefined
-  private sharingPages = new Map<number, number>()
+  private sharingPages = new ExpiringMarks(SHARE_VETO_MS)
   private watched = new WeakSet<WebContents>()
 
   constructor(private show: (mode: PickerMode, page: WebContents | undefined) => void) {}
 
-  isSharing(wcId: number, now = Date.now(), keepAlive = false): boolean {
-    const sharedAt = this.sharingPages.get(wcId)
-    if (sharedAt === undefined) return false
-    if (keepAlive) {
-      this.sharingPages.set(wcId, now)
-      return true
-    }
-    if (now - sharedAt < SHARE_VETO_MS) return true
-    this.sharingPages.delete(wcId)
-    return false
+  isSharing(wcId: number, now = Date.now()): boolean {
+    return this.sharingPages.has(wcId, now)
+  }
+
+  renewSharing(wcId: number, now = Date.now()): void {
+    this.sharingPages.renew(wcId, now)
   }
 
   answerFor(session: Session): void {
@@ -86,12 +83,12 @@ export class SharePicker {
 
   private markSharing(page: WebContents): void {
     const pageId = page.id
-    this.sharingPages.set(pageId, Date.now())
+    this.sharingPages.mark(pageId)
     if (this.watched.has(page)) return
     this.watched.add(page)
     page.on('did-start-navigation', (details) => {
-      if (details.isMainFrame && !details.isSameDocument) this.sharingPages.delete(pageId)
+      if (details.isMainFrame && !details.isSameDocument) this.sharingPages.forget(pageId)
     })
-    page.once('destroyed', () => this.sharingPages.delete(pageId))
+    page.once('destroyed', () => this.sharingPages.forget(pageId))
   }
 }

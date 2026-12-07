@@ -62,7 +62,6 @@ const SLOW_LOAD_MS = 30_000
 const INVALID_URL = -300
 /** Chromium's net::ERR_ABORTED when the user stops or navigates away during a load. */
 const ABORTED = -3
-/** How long recent typing protects a tab from sleeping without a navigation. */
 export const TYPED_VETO_MS = 60 * 60_000
 const IS_MAC = process.platform === 'darwin'
 
@@ -164,13 +163,12 @@ export class LiveTab {
       if (code !== INVALID_URL && code !== ABORTED && (this.neverLoaded || retryOnFailure) && this.loadAttempts++ < LOAD_RETRIES) {
         this.setProblem(undefined)
         const seq = this.navSeq
-        setTimeout(() => {
-          if (retryOnFailure) {
-            if (!this.wc.isDestroyed() && !this.wc.isLoading() && this.wantedUrl === url && this.navSeq === seq) void this.load(url, true)
-          } else {
-            this.loadIfEmpty()
-          }
-        }, LOAD_RETRY_MS * this.loadAttempts)
+        const retry = retryOnFailure
+          ? () => {
+              if (!this.wc.isDestroyed() && !this.wc.isLoading() && this.wantedUrl === url && this.navSeq === seq) void this.load(url, true)
+            }
+          : () => this.loadIfEmpty()
+        setTimeout(retry, LOAD_RETRY_MS * this.loadAttempts)
       }
     }
   }
