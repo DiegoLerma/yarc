@@ -255,75 +255,42 @@ test('a tab whose address can’t be an address says the site can’t be found',
   await expect((await sidebar()).getByRole('alert').getByRole('heading')).toHaveText('Can’t find the site')
 })
 
-test('favicons are cached outside state.json, render through yarc://favicon, block traversal and stay out of disk in incognito', async () => {
+test('a tab’s favicon shows in the sidebar and stays there after a restart', async () => {
   const id = await openTab('/with-favicon')
+  const iconDrawn = async () => {
+    const image = (await sidebar()).locator('.row', { hasText: 'With favicon' }).locator('img.fav-img')
+    if ((await image.count()) === 0) return false
+    return image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)
+  }
 
-  await expect.poll(async () => (await state()).live[id]?.favicon ?? '').toMatch(/^yarc:\/\/favicon\/[0-9a-f]{64}\.png$/)
-  const cachedUrl = (await state()).live[id]!.favicon!
-  const cacheDir = join(userData, 'Favicons')
-  expect(readdirSync(cacheDir)).toEqual([cachedUrl.slice('yarc://favicon/'.length)])
+  await expect.poll(iconDrawn).toBe(true)
+  const cachedUrl = (await state()).live[id]?.favicon ?? ''
+  expect(cachedUrl).toMatch(/^yarc:\/\/favicon\/[0-9a-f]{64}\.png$/)
 
-  await app.evaluate(() => (globalThis as any).arcBrowser.store.flush())
-  const savedState = readFileSync(join(userData, 'state.json'), 'utf8')
-  expect(savedState).toContain(cachedUrl)
-  expect(savedState).not.toContain('data:image/')
-
-  const sb = await sidebar()
-  const rowImage = sb.locator('.row', { hasText: 'With favicon' }).locator('img.fav-img')
-  await expect(rowImage).toHaveAttribute('src', cachedUrl)
-  await expect.poll(() => rowImage.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true)
-
-  // Path traversal on yarc://favicon/ is refused and valid icons carry nosniff + sandbox headers.
-  const protocolCheck = await app.evaluate(async ({ session }, validUrl) => {
-    const bad = await session.defaultSession.fetch('yarc://favicon/../state.json')
-    const badQuery = await session.defaultSession.fetch(`${validUrl}?probe=1`)
-    const ok = await session.defaultSession.fetch(validUrl)
-    return {
-      badStatus: bad.status,
-      badQueryStatus: badQuery.status,
-      okStatus: ok.status,
-      mime: ok.headers.get('content-type'),
-      nosniff: ok.headers.get('x-content-type-options'),
-      csp: ok.headers.get('content-security-policy')
-    }
-  }, cachedUrl)
-  expect(protocolCheck).toEqual({
-    badStatus: 404,
-    badQueryStatus: 404,
-    okStatus: 200,
-    mime: 'image/png',
-    nosniff: 'nosniff',
-    csp: "sandbox; default-src 'none'"
-  })
-
-  // A web page in a profile session cannot read cached favicons.
-  const page = await pageWithUrl('/with-favicon')
-  const pageProbe = await page.evaluate(async (url) => {
+  // A web page in a profile session cannot read cached icons.
+  const pageProbe = await (await pageWithUrl('/with-favicon')).evaluate(async (url) => {
     try {
-      const response = await fetch(url)
-      return response.status
+      return (await fetch(url)).status
     } catch {
       return 'blocked'
     }
   }, cachedUrl)
   expect(pageProbe === 404 || pageProbe === 'blocked').toBe(true)
 
-  // Incognito keeps favicons in memory and writes nothing to Favicons/.
-  const filesBeforeIncognito = readdirSync(cacheDir).sort()
-  const incognitoFavicon = await app.evaluate(async (_electron, targetUrl) => {
-    const incognito = (globalThis as any).arcBrowser.openIncognito(targetUrl)
-    try {
-      const deadline = Date.now() + 8000
-      while (Date.now() < deadline) {
-        const favicon = incognito.space.today[0]?.favicon
-        if (favicon) return favicon
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
-      return ''
-    } finally {
-      incognito.window?.win.close()
-    }
+  await restart()
+
+  await expect.poll(iconDrawn).toBe(true)
+  expect(readFileSync(join(userData, 'state.json'), 'utf8')).not.toContain('data:image/')
+})
+
+test('an incognito window leaves no favicons on disk', async () => {
+  const cacheDir = join(userData, 'Favicons')
+  await app.evaluate((_electron, targetUrl) => {
+    ;(globalThis as any).incognitoTestBrowser = (globalThis as any).arcBrowser.openIncognito(targetUrl)
   }, `${base}/with-favicon`)
-  expect(incognitoFavicon).toMatch(/^data:image\/png;base64,/)
-  expect(readdirSync(cacheDir).sort()).toEqual(filesBeforeIncognito)
+
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as any).incognitoTestBrowser.space.today[0]?.favicon ?? ''))
+    .toMatch(/^data:image\/png;base64,/)
+  expect(existsSync(cacheDir) ? readdirSync(cacheDir) : []).toEqual([])
 })

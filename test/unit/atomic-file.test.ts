@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { cancelAtomicWrite, writeFileAtomic, writeFileAtomicAsync } from '../../src/main/core/atomic-file.ts'
+import { writeFileAtomic, writeFileAtomicAsync } from '../../src/main/core/atomic-file.ts'
 
 const tempDir = () => mkdtempSync(join(tmpdir(), 'yarc-atomic-'))
 
@@ -45,17 +45,5 @@ describe('atomic file writes', () => {
     assert.equal(outcomes[outcomes.length - 1], true)
     assert.equal(readFileSync(file, 'utf8'), '{"step":11}')
     assert.deepEqual(readdirSync(dir), ['state.json'])
-  })
-
-  test('canceling an in-flight async write stops a deleted file from coming back', async () => {
-    const dir = tempDir()
-    const file = join(dir, 'session-cookies.json')
-    writeFileAtomic(file, '{"cookies":[]}')
-    const pending = writeFileAtomicAsync(file, '{"cookies":["resurrected"]}')
-    cancelAtomicWrite(file)
-    rmSync(file, { force: true })
-    assert.equal(await pending, false)
-    assert.equal(existsSync(file), false)
-    assert.deepEqual(readdirSync(dir), [])
   })
 })

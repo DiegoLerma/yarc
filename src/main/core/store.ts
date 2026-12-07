@@ -136,13 +136,12 @@ export class Store {
 
   private serializeForWrite(): string {
     this.beforeWrite?.()
-    this.favicons?.externalizeState(this.state)
     const json = JSON.stringify(this.state)
     perf?.add('state.json bytes', Buffer.byteLength(json))
     return json
   }
 
-  /** Synchronous: called at quit and in tests that exit right after. */
+  /** Synchronous: runs at quit. */
   flush(): void {
     clearTimeout(this.timer)
     this.timer = undefined
@@ -155,7 +154,6 @@ export class Store {
     })
   }
 
-  /** Normal debounced write: serializes on main, writes and syncs off-thread, renames atomically on main. */
   async flushAsync(): Promise<void> {
     clearTimeout(this.timer)
     this.timer = undefined

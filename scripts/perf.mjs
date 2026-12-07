@@ -189,7 +189,7 @@ try {
     'Switching tabs 50 times': () => switchTabs(app, loaded),
     'Searching for each of 13 letters typed (main only, without drawing the results)': () => typeSearch(app),
     'Resizing the window 20 times': () => resizeWindow(app),
-    'Saving the state once (async)': () => inMain(app, () => globalThis.arcBrowser.store.flushAsync()),
+    'Saving the state once (async, main thread)': () => inMain(app, () => globalThis.arcBrowser.store.flushAsync()),
     'Saving the state once (sync flush)': () => inMain(app, () => globalThis.arcBrowser.store.flush())
   }
   const scenarioResults = {}

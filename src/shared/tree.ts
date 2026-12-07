@@ -70,6 +70,15 @@ export function* walkPinned(nodes: PinnedNode[]): Generator<PinnedNode> {
   }
 }
 
+export function* itemsWithFavicon(state: PersistedState): Generator<{ favicon?: string }> {
+  for (const profile of state.profiles) yield* profile.favorites
+  for (const space of state.spaces) {
+    for (const node of walkPinned(space.pinned)) if (node.kind === 'tab') yield node
+    yield* space.today
+  }
+  yield* state.archive
+}
+
 /** In sidebar order: favorites, pinned (depth-first), today. */
 export function spaceItems(state: PersistedState, space: Space): TabItem[] {
   const profile = state.profiles.find((p) => p.id === space.profileId)

@@ -14,6 +14,7 @@ import type { ID, LiveInfo } from '../../shared/types'
 import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problems'
 import { hostOf, originOf } from '../../shared/url'
 import { openExternalLink } from './external-links'
+import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { perf } from './perf'
 import { userAgentFor } from './useragent'
 
@@ -21,7 +22,6 @@ export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window'
 
 export interface TabHost {
   onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean }): void
-  /** Stores a persistent tab's data: favicon in the local cache and returns its `yarc://favicon/` URL. */
   storeFavicon?(dataUrl: string): string
   /** The tab got a problem, or its problem went away: its page gives way to the window's card, or comes back. */
   onTabProblem?(tab: LiveTab): void
@@ -373,9 +373,7 @@ function wirePopup(win: BrowserWindow, session: Session): void {
   show()
 }
 
-/** Caps downloaded favicons before caching them in Favicons/ (or in memory for incognito). */
-export const FAVICON_MAX = 16_000
-const IMAGE_TYPES: Record<string, string> = { ico: 'image/x-icon', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' }
+export { FAVICON_MAX }
 
 /** With the tab's own session (in memory for incognito), so YARC's UI never loads anything from the network itself. */
 export async function faviconData(session: Session, url: string | undefined): Promise<string | undefined> {
@@ -387,7 +385,7 @@ export async function faviconData(session: Session, url: string | undefined): Pr
     if (!res.ok) return undefined
     let type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
     // Servers often send .ico files as text/plain or application/octet-stream.
-    if (!type.startsWith('image/')) type = IMAGE_TYPES[/\.(\w+)$/.exec(new URL(url).pathname)?.[1]?.toLowerCase() ?? ''] ?? ''
+    if (!type.startsWith('image/')) type = FAVICON_EXT_TO_MIME[/\.(\w+)$/.exec(new URL(url).pathname)?.[1]?.toLowerCase() ?? ''] ?? ''
     if (!type) return undefined
     const body = Buffer.from(await res.arrayBuffer())
     if (!body.length || body.length > FAVICON_MAX) return undefined

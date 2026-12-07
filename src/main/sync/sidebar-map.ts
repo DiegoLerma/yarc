@@ -165,7 +165,7 @@ export function stampChanges(
   return out
 }
 
-/** Re-hydrates cached favicons only when stamping a new `look/` record, so older YARC versions still see them. */
+/** Older YARC versions cannot resolve yarc://favicon/, so new look/ records carry data: URLs. */
 function resolveLookFavicon(rawValue: unknown, faviconData: (favicon: string) => string | undefined): unknown {
   if (!rawValue || typeof rawValue !== 'object' || !('favicon' in rawValue)) return rawValue
   const look = rawValue as LookValue

@@ -26,7 +26,7 @@ import type { BendsPanel } from '../shared/bend-views'
 import { withPin } from '../shared/extension-pins'
 import { IPC, type ToastMessage, type ToastPress } from '../shared/ipc'
 import type { CommandId } from '../shared/keymap'
-import { findCanvas, findItem, profileOfItem, walkPinned } from '../shared/tree'
+import { findCanvas, findItem, itemsWithFavicon, profileOfItem } from '../shared/tree'
 import type {
   AppState,
   DefaultBrowserState,
@@ -194,7 +194,7 @@ export class Browser implements TabHost {
       return
     }
     const userData = app.getPath('userData')
-    this.favicons = favicons ?? new FaviconCache(join(userData, 'Favicons'))
+    this.favicons = favicons
     const store = new Store(join(userData, 'state.json'), undefined, this.favicons)
     this.store = store
     this.legacyWindowFile = join(userData, 'window.json')
@@ -1277,16 +1277,11 @@ export class Browser implements TabHost {
     if (!this.favicons) return
     this.lastFaviconPrune = Date.now()
     const referenced: string[] = [...this.sidebarUndo.referencedFavicons()]
-    for (const profile of this.state.profiles) for (const favorite of profile.favorites) if (favorite.favicon) referenced.push(favorite.favicon)
-    for (const space of this.state.spaces) {
-      for (const node of walkPinned(space.pinned)) if (node.kind === 'tab' && node.favicon) referenced.push(node.favicon)
-      for (const tab of space.today) if (tab.favicon) referenced.push(tab.favicon)
-    }
-    for (const archived of this.state.archive) if (archived.favicon) referenced.push(archived.favicon)
+    for (const item of itemsWithFavicon(this.state)) if (item.favicon) referenced.push(item.favicon)
     for (const tab of this.live.values()) if (tab.favicon) referenced.push(tab.favicon)
     for (const little of this.openLittles()) if (little.favicon) referenced.push(little.favicon)
     for (const window of this.wins) if (window.peek?.tab.favicon) referenced.push(window.peek.tab.favicon)
-    void this.favicons.prune(referenced)
+    this.favicons.prune(referenced)
   }
 
   onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean }): void {

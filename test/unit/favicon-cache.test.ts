@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFile
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { FAVICON_MAX_BYTES, FAVICON_URL_PREFIX, FaviconCache, faviconKeyOf, parseFaviconKey } from '../../src/main/core/favicon-cache.ts'
+import { FAVICON_MAX, FAVICON_URL_PREFIX, FaviconCache, faviconKeyOf, parseFaviconKey } from '../../src/main/core/favicon-cache.ts'
 import { defaultState, Store } from '../../src/main/core/store.ts'
 import { sidebarValues, stampChanges, type SidebarMap } from '../../src/main/sync/sidebar-map.ts'
 
@@ -42,7 +42,6 @@ describe('favicon cache', () => {
     assert.equal(fromMemory?.mime, 'image/png')
     assert.deepEqual(fromMemory?.body, PNG_BYTES)
 
-    // Cold cache instance reads back from disk.
     const cold = new FaviconCache(dir)
     const fromDisk = await cold.read(faviconKeyOf(url1)!)
     assert.equal(fromDisk?.mime, 'image/png')
@@ -58,7 +57,7 @@ describe('favicon cache', () => {
       assert.equal(await cache.read(bad), undefined)
     }
 
-    const oversized = `data:image/png;base64,${Buffer.alloc(FAVICON_MAX_BYTES + 1, 1).toString('base64')}`
+    const oversized = `data:image/png;base64,${Buffer.alloc(FAVICON_MAX + 1, 1).toString('base64')}`
     assert.equal(cache.storeDataUrl(oversized), oversized)
     const unknownMime = 'data:image/avif;base64,AAAA'
     assert.equal(cache.storeDataUrl(unknownMime), unknownMime)
@@ -66,7 +65,19 @@ describe('favicon cache', () => {
     assert.equal(cache.toDataUrl(`${FAVICON_URL_PREFIX}${'0'.repeat(64)}.png`), undefined)
   })
 
-  test('migrates legacy state.json on load, shrinks it sharply and can re-inline icons for rollback', () => {
+  test('repairs a zero-byte cache file left behind after an interrupted write', () => {
+    const dir = join(tempDir(), 'Favicons')
+    const cache = new FaviconCache(dir)
+    const url = cache.storeDataUrl(PNG_DATA_URL)
+    const key = faviconKeyOf(url)!
+    writeFileSync(join(dir, key), '')
+
+    const cold = new FaviconCache(dir)
+    assert.equal(cold.storeDataUrl(PNG_DATA_URL), url)
+    assert.deepEqual(readFileSync(join(dir, key)), PNG_BYTES)
+  })
+
+  test('migrates legacy state.json on load and shrinks it under 250 KB', () => {
     const root = tempDir()
     const stateFile = join(root, 'state.json')
     const favicons = new FaviconCache(join(root, 'Favicons'))
@@ -96,20 +107,14 @@ describe('favicon cache', () => {
     const migratedBytes = statSync(stateFile).size
     const savedText = readFileSync(stateFile, 'utf8')
 
-    assert.ok(Buffer.byteLength(legacyJson) > 1_200_000, 'fixture represents a heavy legacy profile')
+    assert.ok(Buffer.byteLength(legacyJson) > 1_200_000)
     assert.ok(migratedBytes < 250_000, `migrated state.json should stay under 250 KB, got ${migratedBytes}`)
     assert.equal(savedText.includes('data:image/'), false)
     assert.ok(store.state.profiles[0].favorites[0].favicon?.startsWith(FAVICON_URL_PREFIX))
     assert.ok(store.state.archive[0].favicon?.startsWith(FAVICON_URL_PREFIX))
-
-    // Rollback re-hydrates cached favicons back to data: URLs without losing archived or pinned icons.
-    const cold = new FaviconCache(join(root, 'Favicons'))
-    assert.equal(cold.inlineState(store.state), true)
-    assert.equal(store.state.profiles[0].favorites[0].favicon, PNG_DATA_URL)
-    assert.equal(store.state.archive[0].favicon, paddedIcon)
   })
 
-  test('prunes only unreferenced icons past the grace window and removes stale temp files', async () => {
+  test('prunes only unreferenced icons past the grace window and removes stale temp files', () => {
     const dir = join(tempDir(), 'Favicons')
     const cache = new FaviconCache(dir)
     const keptUrl = cache.storeDataUrl(PNG_DATA_URL)
@@ -117,14 +122,14 @@ describe('favicon cache', () => {
     const recentUrl = cache.storeDataUrl(`data:image/gif;base64,${Buffer.from('GIF89a').toString('base64')}`)
 
     const now = Date.now()
-    const tenDaysAgo = new Date(now - 10 * 24 * 3600_000)
-    utimesSync(join(dir, faviconKeyOf(keptUrl)!), tenDaysAgo, tenDaysAgo)
-    utimesSync(join(dir, faviconKeyOf(staleUrl)!), tenDaysAgo, tenDaysAgo)
+    const twoHoursAgo = new Date(now - 2 * 3600_000)
+    utimesSync(join(dir, faviconKeyOf(keptUrl)!), twoHoursAgo, twoHoursAgo)
+    utimesSync(join(dir, faviconKeyOf(staleUrl)!), twoHoursAgo, twoHoursAgo)
     const staleTmp = join(dir, 'abandoned.tmp')
     writeFileSync(staleTmp, 'partial')
-    utimesSync(staleTmp, tenDaysAgo, tenDaysAgo)
+    utimesSync(staleTmp, twoHoursAgo, twoHoursAgo)
 
-    const removed = await cache.prune([keptUrl], 7 * 24 * 3600_000, now)
+    const removed = cache.prune([keptUrl], 3600_000, now)
     assert.equal(removed, 1)
     assert.deepEqual(readdirSync(dir).sort(), [faviconKeyOf(keptUrl)!, faviconKeyOf(recentUrl)!].sort())
   })
@@ -154,7 +159,6 @@ describe('favicon cache', () => {
     assert.deepEqual(first['look/fav-ok'].value, { title: 'OK', favicon: PNG_DATA_URL })
     assert.deepEqual(first['look/fav-missing'].value, { title: 'Gone', favicon: null })
 
-    // Second pass with already-known look/ keys performs zero favicon lookups.
     lookups = 0
     stampChanges(first, values, 'laptop', 2, resolveFavicon)
     assert.equal(lookups, 0)

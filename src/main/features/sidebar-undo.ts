@@ -47,7 +47,6 @@ export class SidebarUndo {
     if (this.steps.some((step) => step.id === id)) this.browser.toast('Other changes came after this one: undo those first')
   }
 
-  /** Favicon URLs still reachable by undoing recent sidebar changes. */
   referencedFavicons(): string[] {
     return this.steps.flatMap((step) => [...faviconsIn(step.before), ...faviconsIn(step.after)])
   }

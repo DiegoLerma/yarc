@@ -12,19 +12,11 @@ function bumpGeneration(file: string): { key: string; generation: number } {
   return { key, generation }
 }
 
-function tempPathFor(file: string): string {
-  return `${file}.${process.pid}.${++nextTempSequence}.tmp`
-}
-
-/** Prevents any earlier async write to `file` from replacing it after a deletion. */
-export function cancelAtomicWrite(file: string): void {
-  bumpGeneration(file)
-}
-
 /** A crash or power cut leaves the old or the new contents; readable only by this user. */
 export function writeFileAtomic(file: string, data: string | Buffer): void {
   bumpGeneration(file)
-  const tempFile = tempPathFor(file)
+  // Fixed temp name so repeated crash-time writes overwrite it instead of piling up copies.
+  const tempFile = `${file}.tmp`
   const fd = openSync(tempFile, 'w', 0o600)
   try {
     writeSync(fd, typeof data === 'string' ? Buffer.from(data) : data)
@@ -43,14 +35,10 @@ export function writeFileAtomic(file: string, data: string | Buffer): void {
   }
 }
 
-/**
- * Writes and syncs off the main thread, then checks the generation and renames on it so a synchronous
- * flush at quit (or a newer write) can never be overwritten by an older async write finishing late.
- * Returns false when a newer write or cancel superseded this one.
- */
+/** Checks generation and renames on main so a quit-time flush can't be overwritten by an older async write. */
 export async function writeFileAtomicAsync(file: string, data: string | Buffer): Promise<boolean> {
   const { key, generation } = bumpGeneration(file)
-  const tempFile = tempPathFor(file)
+  const tempFile = `${file}.${process.pid}.${++nextTempSequence}.tmp`
   const bytes = typeof data === 'string' ? Buffer.from(data) : data
   let renamed = false
   try {
