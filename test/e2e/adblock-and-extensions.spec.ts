@@ -279,12 +279,19 @@ test('ad-block CSP and an extension’s response header rule work together, and 
   await expect.poll(async () => (await state()).live[tabId]?.loading).toBe(false)
   expect(await evalResult()).toBe(2)
 
+  await dispatch({ type: 'adblockOn', turnedOff: 1 })
+  await expect.poll(async () => (await state()).settings.adblock).toBe(true)
+
   const profileId = (await space()).profileId
   const extensionId = (await state()).extensions[profileId].find((extension) => extension.name === 'dnr response headers')!.id
   await dispatch({ type: 'open', url: `chrome-extension://${extensionId}/remove.html`, where: 'tab' })
   await expect.poll(() => inActiveTab('document.title')).toBe('removed')
 
   await dispatch({ type: 'activate', id: tabId })
+  await dispatch({ type: 'open', url: `${base}/adblock-csp?frames=1`, where: 'current' })
+  await expect.poll(async () => (await state()).live[tabId]?.url).toContain('/adblock-csp?frames=1')
+  await expect.poll(async () => (await state()).live[tabId]?.loading).toBe(false)
+  expect(await evalResult()).toBe('blocked')
   expect(await fetchedHeader()).toBeNull()
 })
 
@@ -813,26 +820,4 @@ test('an Undo left from an earlier Turn Off Everywhere doesn’t undo a later on
 
   await dispatch({ type: 'adblockOn', turnedOff: 2 })
   await expect.poll(async () => (await state()).settings.adblock).toBe(true)
-})
-
-test('deleting a space whose profile has no other spaces closes its Little Windows and detaches its ad-block session', async () => {
-  await dispatch({ type: 'createSpace', name: 'Disposable', emoji: '🧪', color: '#3fa7d6', profileId: 'new' })
-  const created = (await state()).spaces.find((space) => space.name === 'Disposable')!
-  await openTab('/disposable-profile')
-  await app.evaluate((_electron, [url, profileId]) => (globalThis as any).arcBrowser.openLittle(url, profileId), [`${base}/little-disposable`, created.profileId] as const)
-  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.openLittles().length)).toBe(1)
-  const adblockPreloadCount = () =>
-    app.evaluate(
-      ({ session }, profileId) =>
-        session
-          .fromPartition(`persist:profile-${profileId}`)
-          .getPreloadScripts()
-          .filter((script) => script.filePath.includes('adblock')).length,
-      created.profileId
-    )
-  await expect.poll(adblockPreloadCount).toBe(2)
-
-  await dispatch({ type: 'deleteSpace', id: created.id })
-  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.openLittles().length)).toBe(0)
-  await expect.poll(adblockPreloadCount).toBe(0)
 })

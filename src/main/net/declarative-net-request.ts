@@ -266,9 +266,7 @@ export class NetRules {
 
   requestHeaders(d: OnBeforeSendHeadersListenerDetails, headers: Record<string, string>): Record<string, string> | undefined {
     const rules = this.headerRules.get(d.id)
-    if (!rules) return undefined
-    if (!this.wantedResponseHeaders) this.headerRules.delete(d.id)
-    return modifyRequestHeaders(headers, rules)
+    return rules && modifyRequestHeaders(headers, rules)
   }
 
   headersReceived(d: OnHeadersReceivedListenerDetails, response: HeadersReceivedResponse): HeadersReceivedResponse {
@@ -287,7 +285,7 @@ export class NetRules {
 
   private keepHeaderRules(id: number, rules: Match[]): void {
     this.headerRules.set(id, rules)
-    // Requests that fail or are blocked later never reach onHeadersReceived to clear theirs.
+    // Requests that fail, are blocked later, or skip onHeadersReceived while no extension rewrites response headers never clear theirs.
     if (this.headerRules.size > 1000) this.headerRules.delete(this.headerRules.keys().next().value!)
   }
 
@@ -341,6 +339,7 @@ export class NetRules {
     const hasRules = this.order.some((extension) => extension.hasRules)
     const hasResponseHeaders = this.order.some((extension) => extension.hasResponseHeaders)
     if (hasRules !== this.wantedAnyRules || hasResponseHeaders !== this.wantedResponseHeaders) {
+      if (this.wantedResponseHeaders && !hasResponseHeaders) this.headerRules.clear()
       this.wantedAnyRules = hasRules
       this.wantedResponseHeaders = hasResponseHeaders
       this.onRulesChanged()

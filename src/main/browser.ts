@@ -178,17 +178,7 @@ export class Browser implements TabHost {
   constructor(main?: Browser) {
     this.main = main
     this.extensions = new Extensions(this)
-    this.profiles = new Profiles(
-      (runtime) => this.onProfileCreated(runtime),
-      !!main,
-      () => this.syncPrompts(),
-      (runtime) => {
-        for (const little of this.openLittles()) if (little.profile.id === runtime.id) little.discard()
-        for (const window of this.wins) if (window.peek?.tab.profileId === runtime.id) this.inWin(window, () => this.closePeek())
-        for (const [id, tab] of [...this.live]) if (tab.session === runtime.session) this.dropLive(id)
-        this.adblock.detach(runtime.session)
-      }
-    )
+    this.profiles = new Profiles((runtime) => this.onProfileCreated(runtime), !!main, () => this.syncPrompts())
     if (main) {
       this.store = new Store(undefined, incognitoState(main.state.settings))
       this.adblock = main.adblock

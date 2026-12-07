@@ -16,7 +16,6 @@ const SCRIPTLETS_PRELOAD = join(__dirname, '../preload/adblock-scriptlets.js')
 const FILTERS_MAX_AGE = 24 * 3600_000
 const FILTERS_CHECK_INTERVAL = 3600_000
 const FRAME_TYPES = ['mainFrame', 'subFrame'] as const
-const isFrame = (type: string): boolean => (FRAME_TYPES as readonly string[]).includes(type)
 
 interface SessionHooks {
   before: boolean
@@ -115,7 +114,7 @@ export class AdBlock {
     const rules = netRulesFor(session)?.ruleState
     const adblockActive = this.enabled && !!this.engine
     const wantBefore = adblockActive || !!rules?.hasRules
-    // Ghostery's onHeadersReceived only adds CSP directives on frames; widen to all types only while an extension has responseHeaders rules.
+    // Ghostery's onHeadersReceived only adds CSP directives on frames.
     const wantHeaders: SessionHooks['headers'] = rules?.hasResponseHeaders ? 'all' : adblockActive ? 'frames' : 'none'
 
     if (wantBefore !== state.before) {
@@ -137,18 +136,13 @@ export class AdBlock {
       state.headers = wantHeaders
       if (wantHeaders === 'none') {
         session.webRequest.onHeadersReceived(null)
-      } else if (wantHeaders === 'frames') {
-        session.webRequest.onHeadersReceived({ urls: ['<all_urls>'], types: [...FRAME_TYPES] }, (details, callback) => {
-          perf?.add('response headers hook', 1)
-          if (!this.engine || !this.activeForRequest(details)) return callback({})
-          this.engine.onHeadersReceived(details, callback)
-        })
       } else {
-        session.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, (details, callback) => {
+        const filter = wantHeaders === 'frames' ? { urls: ['<all_urls>'], types: [...FRAME_TYPES] } : { urls: ['<all_urls>'] }
+        session.webRequest.onHeadersReceived(filter, (details, callback) => {
           perf?.add('response headers hook', 1)
           const netRules = netRulesFor(session)
           const done = netRules ? (response: HeadersReceivedResponse) => callback(netRules.headersReceived(details, response)) : callback
-          if (!this.engine || !isFrame(details.resourceType) || !this.activeForRequest(details)) return done({})
+          if (!this.engine || !this.activeForRequest(details)) return done({})
           this.engine.onHeadersReceived(details, done)
         })
       }
