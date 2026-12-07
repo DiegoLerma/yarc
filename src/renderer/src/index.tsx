@@ -12,6 +12,7 @@ import { Sea } from './sea/Sea'
 import { Sidebar } from './Sidebar'
 import { PageProblems } from './PageProblems'
 import { StartSurface } from './StartSurface'
+import { Toolbar } from './toolbar'
 import './styles.css'
 
 if (isMac) document.body.classList.add('vibrant')
@@ -45,7 +46,7 @@ function App() {
     <div className={cx(isMac ? 'mac' : 'win', hidden && 'sidebar-hidden', s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%' }}>
       {space.background === 'sea' ? <Sea time="sunrise" moving={state.seaMoving} water={space.color} sky={space.color2} /> : null}
       {!hidden && !fullscreenPage ? <Sidebar state={state} /> : null}
-      {!isMac && !state.fullscreen && !fullscreenPage ? <CaptionStrip state={state} /> : null}
+      {!isMac && !fullscreenPage ? <Toolbar state={state} /> : null}
       {hidden ? (
         <>
           {isMac ? <div className="drag-strip" /> : null}
@@ -95,13 +96,6 @@ function SwipeArrow() {
       </div>
     </div>
   )
-}
-
-function CaptionStrip({ state }: { state: AppState }) {
-  const { content } = state.layout
-  const s = state.settings
-  const left = s.sidebarVisible && !s.sidebarRight ? content.x : 0
-  return <div className="caption-strip" style={{ left, right: 0, height: content.y }} />
 }
 
 function useStills(): Record<string, string> {

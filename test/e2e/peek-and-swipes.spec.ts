@@ -10,7 +10,9 @@ import {
   openTab,
   otherSite,
   overlay,
+  overlayKind,
   pageWithUrl,
+  sidebar,
   space,
   state,
   useApp
@@ -85,6 +87,34 @@ test('shift-clicking a link opens it in Peek instead of in the tab, Open as a Ta
 
   await expect.poll(peekUrl).toBe(`${base}/child-of-next-shiftpeek`)
   expect((await space()).today.length).toBe(tabCount)
+})
+
+const openPeek = async (path: string) => {
+  await app.evaluate((_electron, url) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.openPeek(browser.space.profileId, url)
+  }, `${base}${path}`)
+  await expect.poll(async () => (await state()).peek?.loading).toBe(false)
+}
+
+test('clicking the address in Peek offers its URL in the command bar for a new tab and leaves the tab under Peek alone; opening Bends turns Peek into a tab first', async () => {
+  const id = await openTab('/peek-owner')
+  await openPeek('/peeked')
+
+  const address = (await sidebar()).locator('.urlbar')
+  await expect(address, 'the address shows the Peek page').toHaveAttribute('title', `${base}/peeked`)
+  await address.click()
+
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.window.overlayMode)).toMatchObject({ kind: 'command', target: 'tab', initial: `${base}/peeked` })
+  expect((await state()).live[id]?.url).toBe(`${base}/peek-owner`)
+
+  await openPeek('/peeked-again')
+  await dispatch({ type: 'bend', op: 'popover', anchor: { x: 10, y: 10, width: 28, height: 24 } })
+
+  await expect.poll(overlayKind).toBe('bends')
+  const current = await space()
+  expect(current.today.find((item) => item.id === current.activeItemId)?.url).toBe(`${base}/peeked-again`)
+  expect(await peekUrl()).toBeUndefined()
 })
 
 /** Opens /`name` and follows its link to /next-`name`, so the tab can go back; gives the tab's id. */

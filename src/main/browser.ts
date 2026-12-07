@@ -542,7 +542,8 @@ export class Browser implements TabHost {
     const window = this.wins.find((open) => open.main.win === win)
     if (!window) return undefined
     const sidebarVisible = window === this.cur ? this.state.settings.sidebarVisible : window.view.sidebarVisible
-    return sidebarVisible ? { x: 0, y: 0 } : window.main.sidebarOrigin()
+    // Windows, Linux: what asks is in the toolbar, never in the revealed sidebar.
+    return sidebarVisible || process.platform !== 'darwin' ? { x: 0, y: 0 } : window.main.sidebarOrigin()
   }
 
   isMainWindow(win: BaseWindow): boolean {
