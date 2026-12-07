@@ -18,6 +18,7 @@ Open-source Arc-browser replacement (Electron 45 / Chromium 156, React 19, TypeS
   - `none` for what they won't notice (CI, tests, docs, refactors, logging).
   - No "like Arc", no PR numbers, no internals (file, function or setting names users never see).
   - Example, for a PR that adds pinning of extensions with a popover, a context-menu item and a menu-position fix: `Pin the extensions you use to the address field; the puzzle button lists the rest.` That one line, not three.
+- No link to the Claude session on GitHub (since 2026-12-07): a PR description doesn't end with one, nor with a "Generated with Claude Code" line, and a commit message has no `Claude-Session:` line; the squash merge copies every commit message onto `main`. Commits keep `Co-Authored-By: Claude`.
 - A big feature also gets a spotlight card in What's New, shown once per profile: an entry in `src/shared/spotlights.ts` and its picture in `src/renderer/src/panels/spotlight-pictures.tsx`, in the feature's own PR. When the feature has something to show or try, it also gets a What's New board, the canvas its What's New card offers with a Try It on a Canvas button (the card opens by itself at launch when an unseen spotlight waits; the board never does): `src/main/features/boards/<spotlight id>.json`, listed in `src/main/features/whats-new-boards.ts`. Make it as `docs/whats-new-canvas.md` ("Making a board") says, look at it with `node scripts/board-preview.mjs <spotlight id>`, and put that picture in the PR.
 
 ## Architecture (`docs/architecture.md`: diagrams, where to change what)

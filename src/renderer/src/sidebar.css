@@ -100,23 +100,52 @@
   padding-left: 0;
 }
 
-/* Windows, Linux: the top bar shares the native caption buttons' 32px strip (CAPTION_H, window.ts). */
-.win:not(.fullscreen) .sidebar:not(.floating):not(.right) {
-  padding-top: 0;
+/* Windows, Linux: the sidebar starts below the toolbar, the strip Windows' own buttons sit in (CAPTION_H, window.ts). */
+.win .sidebar:not(.floating) {
+  top: var(--top-bar-height);
 }
 
-.win:not(.fullscreen) .sidebar.right:not(.floating) {
-  padding-top: 32px;
-}
-
-.win.sidebar-right:not(.fullscreen) .sidebar.floating {
-  top: 32px;
-}
-
-.caption-strip {
+.toolbar {
   position: absolute;
   top: 0;
+  left: 0;
+  right: 0;
+  height: var(--top-bar-height);
+  display: flex;
+  align-items: center;
+  gap: 2px;
   -webkit-app-region: drag;
+}
+
+.toolbar-lead {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  padding-left: 10px;
+  flex: none;
+}
+
+.toolbar-lead .nav-buttons {
+  margin-left: 8px;
+}
+
+.nav-buttons {
+  display: flex;
+  gap: 2px;
+}
+
+.toolbar .urlbar {
+  position: absolute;
+  top: 4px;
+  height: calc(var(--top-bar-height) - 8px);
+  border-radius: var(--radius-md);
+  transform: translateX(-50%);
+  -webkit-app-region: no-drag;
+}
+
+.toolbar .urlbar .host {
+  text-align: center;
 }
 
 .urlbar {
