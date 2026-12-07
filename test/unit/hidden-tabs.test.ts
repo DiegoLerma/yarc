@@ -65,8 +65,32 @@ describe('unloading tabs left in the background', () => {
       { id: 'today-typing', inUse: true, priority: 'today' as const, lastUsed: 50 }
     ]
 
-    assert.deepEqual(hidden.dueAt(1000, loaded, { underPressure: true, maxHidden: 4 }), ['today-oldest', 'today-mid'])
-    assert.deepEqual(hidden.dueAt(2000, loaded, { underPressure: true, maxHidden: 2 }), ['today-oldest', 'today-mid', 'today-newest', 'pin-old'])
+    const firstPass = hidden.dueAt(1000, loaded, { underPressure: true, maxHidden: 4 })
+    assert.deepEqual(firstPass, ['today-oldest', 'today-mid'])
+    const remaining = loaded.filter((tab) => !firstPass.includes(tab.id))
+    assert.deepEqual(hidden.dueAt(2000, remaining, { underPressure: true, maxHidden: 2 }), ['today-newest', 'pin-old'])
+  })
+
+  test('under memory pressure, a tab left recently survives over one left earlier even if it was opened first', () => {
+    const hidden = new HiddenTabs()
+    assert.deepEqual(
+      hidden.dueAt(5 * MINUTE, [
+        { id: 'long-session', inUse: true, priority: 'today', lastUsed: 100 },
+        { id: 'brief-glance', inUse: false, priority: 'today', lastUsed: 4 * MINUTE }
+      ]),
+      []
+    )
+    assert.deepEqual(
+      hidden.dueAt(
+        10 * MINUTE,
+        [
+          { id: 'long-session', inUse: false, priority: 'today', lastUsed: 100 },
+          { id: 'brief-glance', inUse: false, priority: 'today', lastUsed: 4 * MINUTE }
+        ],
+        { underPressure: true, maxHidden: 1 }
+      ),
+      ['brief-glance']
+    )
   })
 
   test('memory pressure accounts for Linux available, macOS fileBacked+purgeable, and Windows free memory', () => {
@@ -86,27 +110,34 @@ describe('unloading tabs left in the background', () => {
 })
 
 describe('detecting typing input for the form sleep veto', () => {
-  test('marks character typing, Backspace/Delete and paste as typing, while ignoring scrolling and copy shortcuts', () => {
-    assert.equal(isTypingInput({ type: 'char', key: 'a' }, false), true)
-    assert.equal(isTypingInput({ type: 'char', key: 'ñ' }, true), true)
-    assert.equal(isTypingInput({ type: 'char', key: ' ' }, false), false)
-    assert.equal(isTypingInput({ type: 'keyDown', key: 'a', control: false, meta: false, alt: false }, false), true)
-    assert.equal(isTypingInput({ type: 'keyDown', key: ' ', control: false, meta: false, alt: false }, false), false)
-    assert.equal(isTypingInput({ type: 'keyDown', key: '@', control: false, meta: false, alt: true }, true), true)
-    assert.equal(isTypingInput({ type: 'keyDown', key: 'f', control: false, meta: false, alt: true }, false), false)
-    assert.equal(isTypingInput({ type: 'rawKeyDown', key: 'Backspace' }, false), true)
-    assert.equal(isTypingInput({ type: 'keyDown', key: 'Delete' }, true), true)
-    assert.equal(isTypingInput({ type: 'rawKeyDown', key: 'ArrowDown' }, false), false)
-    assert.equal(isTypingInput({ type: 'rawKeyDown', key: 'v', control: true }, false), true)
-    assert.equal(isTypingInput({ type: 'rawKeyDown', key: 'V', control: true, shift: true }, false), true)
-    assert.equal(isTypingInput({ type: 'rawKeyDown', key: 'м', code: 'KeyV', control: true }, false), true)
-    assert.equal(isTypingInput({ type: 'rawKeyDown', key: 'k', code: 'KeyV', control: true }, false), false)
-    assert.equal(isTypingInput({ type: 'rawKeyDown', key: 'v', meta: true }, true), true)
-    assert.equal(isTypingInput({ type: 'rawKeyDown', key: 'V', meta: true, shift: true }, true), true)
-    assert.equal(isTypingInput({ type: 'rawKeyDown', key: 'v', modifiers: ['meta'] }, true), true)
-    assert.equal(isTypingInput({ type: 'rawKeyDown', key: 'v', control: true }, true), false)
-    assert.equal(isTypingInput({ type: 'keyDown', key: 'Process', isComposing: true }, false), true)
-    assert.equal(isTypingInput({ type: 'rawKeyDown', key: 'c', control: true }, false), false)
-    assert.equal(isTypingInput({ type: 'rawKeyDown', key: 'c', meta: true }, true), false)
+  test('marks character typing, Backspace/Delete, IME composition and paste as typing, while ignoring scrolling and copy shortcuts', () => {
+    const key = (overrides: Partial<Parameters<typeof isTypingInput>[0]>) => ({
+      type: 'keyDown',
+      key: '',
+      control: false,
+      meta: false,
+      alt: false,
+      ...overrides
+    })
+    assert.equal(isTypingInput(key({ key: 'a' }), false), true)
+    assert.equal(isTypingInput(key({ key: 'ñ' }), true), true)
+    assert.equal(isTypingInput(key({ type: 'keyUp', key: 'a' }), false), false)
+    assert.equal(isTypingInput(key({ key: ' ' }), false), false)
+    assert.equal(isTypingInput(key({ key: '@', alt: true }), true), true)
+    assert.equal(isTypingInput(key({ key: 'f', alt: true }), false), false)
+    assert.equal(isTypingInput(key({ key: '@', control: true, alt: true }), false), true)
+    assert.equal(isTypingInput(key({ key: 'Backspace' }), false), true)
+    assert.equal(isTypingInput(key({ key: 'Delete' }), true), true)
+    assert.equal(isTypingInput(key({ key: 'ArrowDown' }), false), false)
+    assert.equal(isTypingInput(key({ key: 'v', control: true }), false), true)
+    assert.equal(isTypingInput(key({ key: 'V', control: true, shift: true }), false), true)
+    assert.equal(isTypingInput(key({ key: 'м', code: 'KeyV', control: true }), false), true)
+    assert.equal(isTypingInput(key({ key: 'k', code: 'KeyV', control: true }), false), false)
+    assert.equal(isTypingInput(key({ key: 'v', meta: true }), true), true)
+    assert.equal(isTypingInput(key({ key: 'V', meta: true, shift: true }), true), true)
+    assert.equal(isTypingInput(key({ key: 'v', control: true }), true), false)
+    assert.equal(isTypingInput(key({ key: 'Process', isComposing: true }), false), true)
+    assert.equal(isTypingInput(key({ key: 'c', control: true }), false), false)
+    assert.equal(isTypingInput(key({ key: 'c', meta: true }), true), false)
   })
 })

@@ -857,12 +857,23 @@ export class Browser implements TabHost {
     tab.destroy()
   }
 
+  private stampActiveLeft(nextId: ID, now: number): void {
+    const previousId = this.space.activeItemId
+    if (!previousId || previousId === nextId) return
+    const previousTab = findItem(this.state, previousId)?.item
+    if (previousTab) previousTab.lastActive = now
+    const previousCanvas = findCanvas(this.state, previousId)?.canvas
+    if (previousCanvas) previousCanvas.lastActive = now
+  }
+
   activate(id: ID, focus = true): void {
     const canvas = findCanvas(this.state, id)
     if (canvas) return this.activateCanvas(id, focus)
     const found = findItem(this.state, id)
     if (!found) return
     this.closePeek()
+    const now = Date.now()
+    this.stampActiveLeft(id, now)
     let space = this.space
     if (found.loc.kind === 'favorite') {
       const profileId = found.loc.profileId
@@ -872,7 +883,7 @@ export class Browser implements TabHost {
     }
     this.state.activeSpaceId = space.id
     space.activeItemId = id
-    found.item.lastActive = Date.now()
+    found.item.lastActive = now
     this.tabs.used(id)
     const tab = this.liveFor(found.item)
     tab.loadIfEmpty()
@@ -894,9 +905,11 @@ export class Browser implements TabHost {
     const hit = findCanvas(this.state, id)
     if (!hit) return
     this.closePeek()
+    const now = Date.now()
+    this.stampActiveLeft(id, now)
     this.state.activeSpaceId = hit.space.id
     hit.space.activeItemId = id
-    hit.canvas.lastActive = Date.now()
+    hit.canvas.lastActive = now
     const page = this.canvases.page(id)
     this.layout()
     if (focus && this.pageInFront()) page.wc.focus()

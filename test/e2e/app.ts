@@ -54,6 +54,10 @@ async function startServer(): Promise<void> {
     hits.push(req.url ?? '')
     if (req.url === '/never-loads') return
     if (req.url === '/down-once' && hits.filter((hit) => hit === '/down-once').length === 1) return void req.socket.destroy()
+    if (req.url === '/redirect-on-wake') {
+      res.setHeader('cache-control', 'no-store')
+      if (hits.filter((hit) => hit === '/redirect-on-wake').length > 1) return void res.writeHead(302, { Location: `${base}/wake-redirected` }).end()
+    }
     const redirectElsewhere = () => res.writeHead(302, { Location: `${otherSite()}/agent-redirected` }).end()
     if (req.url === '/agent-slow-page') return void setTimeout(() => res.end('<!doctype html><title>slow</title><p>agent-slow-page'), 3000)
     if (req.url === '/redirect-elsewhere') return redirectElsewhere()
@@ -81,7 +85,7 @@ async function startServer(): Promise<void> {
       const name = req.url.slice(1)
       return res.end(`<!doctype html><title>Page ${name}</title><body style="height:4000px"><h1>${name}</h1><a id="next" href="/tall-next">next</a><div style="margin-top:2400px">bottom</div></body>`)
     }
-    if (req.url === '/form-draft') return res.end('<!doctype html><title>Form Draft</title><input id="field" autofocus>')
+    if (req.url?.startsWith('/form-draft')) return res.end('<!doctype html><title>Form Draft</title><input id="field" autofocus>')
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${otherSite()}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
     if (req.url === '/agent-new-tab')
       return res.end(

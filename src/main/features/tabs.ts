@@ -146,10 +146,10 @@ export class Tabs {
     if (any) this.browser.changed()
   }
 
-  private tabInUse(id: ID, tab: LiveTab): boolean {
+  private tabInUse(id: ID, tab: LiveTab, now: number): boolean {
     return (
       inAnyView(this.browser.state.windows, id) ||
-      tab.busyForSleep ||
+      tab.busyForSleep(now) ||
       this.browser.media.keepsLoaded(id) ||
       this.browser.profiles.hasActiveMediaGrant(tab.wc.id) ||
       this.browser.sharePicker.isSharing(tab.wc.id) ||
@@ -168,7 +168,7 @@ export class Tabs {
       .filter(([, tab]) => !tab.destroyed)
       .map(([id, tab]) => {
         const found = findItem(this.browser.state, id)
-        return { id, inUse: this.tabInUse(id, tab), priority: found?.loc.kind ?? 'today', lastUsed: found?.item.lastActive }
+        return { id, inUse: this.tabInUse(id, tab, now), priority: found?.loc.kind ?? 'today', lastUsed: found?.item.lastActive }
       })
     const due = this.hidden.dueAt(now, loaded, { underPressure, maxHidden: options?.maxHidden })
     const slept: ID[] = []

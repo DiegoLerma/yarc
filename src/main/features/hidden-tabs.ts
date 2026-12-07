@@ -74,7 +74,7 @@ export class HiddenTabs {
     if (options.underPressure) {
       const cap = Math.max(0, options.maxHidden ?? MAX_HIDDEN_UNDER_PRESSURE)
       if (eligible.length > cap) {
-        eligible.sort((first, second) => first.priority - second.priority || first.lastUsed - second.lastUsed || first.since - second.since)
+        eligible.sort((first, second) => first.priority - second.priority || first.since - second.since || first.lastUsed - second.lastUsed)
         for (const tab of eligible.slice(0, eligible.length - cap)) due.push(tab.id)
       }
     }

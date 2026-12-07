@@ -1,31 +1,25 @@
 export interface TabInputEvent {
   type: string
-  key?: string
+  key: string
   code?: string
   isComposing?: boolean
-  control?: boolean
-  meta?: boolean
-  alt?: boolean
+  control: boolean
+  meta: boolean
+  alt: boolean
   shift?: boolean
-  modifiers?: string[]
 }
 
-/** True for input likely to edit a form or text box, while ignoring scrolling keys like Space and arrows. */
+/** True for a key event likely to edit a form or text box, while ignoring scrolling keys like Space and arrows. */
 export function isTypingInput(input: TabInputEvent, mac: boolean): boolean {
+  if (input.type !== 'keyDown') return false
   if (input.isComposing) return true
-  const mods = input.modifiers ?? []
-  const control = input.control ?? (mods.includes('control') || mods.includes('ctrl'))
-  const meta = input.meta ?? (mods.includes('meta') || mods.includes('command') || mods.includes('cmd'))
-  const alt = input.alt ?? mods.includes('alt')
-  if (input.type === 'char') return input.key !== ' '
-  if (input.type !== 'keyDown' && input.type !== 'rawKeyDown') return false
-  if (input.key === 'Backspace' || input.key === 'Delete') return !control && !meta && !alt
-  const primaryMod = mac ? meta && !control : control && !meta
-  const isPasteKey = input.key?.toLowerCase() === 'v' || (input.code === 'KeyV' && !/^[a-z]$/i.test(input.key ?? ''))
-  if (primaryMod && !alt && isPasteKey) return true
-  if (input.type === 'keyDown' && input.key && input.key.length === 1 && input.key !== ' ') {
-    const plain = !control && !meta && !alt
-    const optionOrAltGr = mac ? alt && !control && !meta : control && alt && !meta
+  if (input.key === 'Backspace' || input.key === 'Delete') return !input.control && !input.meta && !input.alt
+  const primaryMod = mac ? input.meta && !input.control : input.control && !input.meta
+  const isPasteKey = input.key.toLowerCase() === 'v' || (input.code === 'KeyV' && !/^[a-z]$/i.test(input.key))
+  if (primaryMod && !input.alt && isPasteKey) return true
+  if (input.key.length === 1 && input.key !== ' ') {
+    const plain = !input.control && !input.meta && !input.alt
+    const optionOrAltGr = mac ? input.alt && !input.control && !input.meta : input.control && input.alt && !input.meta
     return plain || optionOrAltGr
   }
   return false
