@@ -21,8 +21,6 @@ export interface ImportedVisit {
 }
 
 const KEEP_FOR = 365 * 864e5
-const BULK_IMPORT_THRESHOLD = 500
-const BULK_DELETE_THRESHOLD = 200
 
 export interface Outbox {
   records: DistributiveOmit<SyncRecord, 'seq'>[]
@@ -43,10 +41,10 @@ export class History {
   /** Pages can still report navigations while the app quits. */
   private closed = false
   private linked = false
-  private searchIndex: HistorySearchIndex
-  private visitUrlStmt: StatementSync
-  private visitRowStmt: StatementSync
-  private setTitleStmt: StatementSync
+  private readonly searchIndex: HistorySearchIndex
+  private readonly visitUrlStmt: StatementSync
+  private readonly visitRowStmt: StatementSync
+  private readonly setTitleStmt: StatementSync
   onChange: (() => void) | undefined
 
   /** Without a folder (incognito), it lives in memory. */
@@ -59,7 +57,6 @@ export class History {
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = NORMAL;
-      PRAGMA secure_delete = ON;
       CREATE TABLE IF NOT EXISTS urls (
         url TEXT PRIMARY KEY,
         title TEXT NOT NULL DEFAULT '',
@@ -72,12 +69,6 @@ export class History {
       CREATE INDEX IF NOT EXISTS visits_time ON visits(time);
       CREATE INDEX IF NOT EXISTS urls_last ON urls(last_visit);
     `)
-    const urlColumns = this.db.prepare('PRAGMA table_info(urls)').all() as { name: string }[]
-    // Stored only for non-ASCII rows so the rank-ordered fallback folds diacritics identically to FTS5.
-    if (!urlColumns.some((column) => column.name === 'fold_url')) this.db.exec('ALTER TABLE urls ADD COLUMN fold_url TEXT')
-    if (!urlColumns.some((column) => column.name === 'fold_title')) this.db.exec('ALTER TABLE urls ADD COLUMN fold_title TEXT')
-    this.db.exec('CREATE INDEX IF NOT EXISTS urls_rank ON urls(visit_count DESC, last_visit DESC, COALESCE(fold_url, url), COALESCE(fold_title, title))')
-
     const columns = this.db.prepare('PRAGMA table_info(visits)').all() as { name: string }[]
     // synced: 0 = made here and not in the sync folder yet, 1 = in the folder (sent, or received from another device).
     if (!columns.some((column) => column.name === 'synced')) this.db.exec('ALTER TABLE visits ADD COLUMN synced INTEGER NOT NULL DEFAULT 0')
@@ -128,13 +119,7 @@ export class History {
   private prune(now: number): void {
     const before = now - KEEP_FOR
     this.db.prepare('DELETE FROM visits WHERE time < ?').run(before)
-    const expired = (this.db.prepare('SELECT COUNT(*) AS count FROM urls WHERE last_visit < ? AND url NOT IN (SELECT url FROM visits)').get(before) as { count: number }).count
-    if (expired === 0) return
-    this.transaction(() => {
-      this.searchIndex.withoutSecureDelete(() => {
-        this.db.prepare('DELETE FROM urls WHERE last_visit < ? AND url NOT IN (SELECT url FROM visits)').run(before)
-      })
-    })
+    this.db.prepare('DELETE FROM urls WHERE last_visit < ? AND url NOT IN (SELECT url FROM visits)').run(before)
   }
 
   /** Never earlier than anything merged from another device, so a change made here after seeing its deletion sorts after it even if this clock runs behind. */
@@ -200,20 +185,12 @@ export class History {
          title = CASE WHEN urls.title = '' THEN excluded.title ELSE urls.title END,
          fold_title = CASE WHEN urls.title = '' THEN excluded.fold_title ELSE urls.fold_title END`
     )
-    const bulk = visits.length > BULK_IMPORT_THRESHOLD
-    const touched = bulk ? new Set<string>() : undefined
     let added = 0
     this.transaction(() => {
-      if (bulk) this.searchIndex.dropTriggers()
       for (const item of visits) {
         if (!/^https?:/.test(item.url) || !insert.run(item.url, item.time).changes) continue
         upsert.run(item.url, item.title, item.time, foldedOrNull(item.url), foldedOrNull(item.title))
-        touched?.add(item.url)
         added++
-      }
-      if (bulk) {
-        if (touched && touched.size > 0) this.searchIndex.syncBulkImport(touched)
-        this.searchIndex.createTriggers()
       }
     })
     if (added) this.onChange?.()
@@ -230,31 +207,24 @@ export class History {
       this.db.prepare(`DELETE FROM sync_events WHERE kind = 'title' AND url = ?`).run(url)
       this.queue('delete', url, '', time)
     })
-    // Truncate the WAL immediately so deleted URLs and titles do not linger on disk while the app stays open.
-    this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
     this.onChange?.()
   }
 
   clear(): void {
     this.transaction(() => {
-      this.searchIndex.dropTriggers()
       this.db.exec('DELETE FROM visits; DELETE FROM urls;')
-      this.searchIndex.reset(false)
       if (!this.linked) return
       const time = this.now()
       this.tombstone(CLEAR, time)
       this.db.exec(`DELETE FROM sync_events WHERE kind != 'clear'`)
       this.queue('clear', '', '', time)
     })
-    this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
-    this.searchIndex.syncState()
     this.onChange?.()
   }
 
   close(): void {
     if (this.closed) return
     this.closed = true
-    this.searchIndex.stopBackfill()
     this.db.close()
   }
 
@@ -357,8 +327,6 @@ export class History {
     // A device whose date is years ahead would otherwise remove every later visit, on every device.
     const horizon = Date.now() + MAX_CLOCK_SKEW
     const removedUntil = (time: number) => Math.min(time, horizon)
-    let indexReset = false
-    let removedHistory = false
     this.transaction(() => {
       for (const record of records) {
         if (record.seq <= cursor) continue
@@ -382,13 +350,11 @@ export class History {
             this.tombstone(record.url, removedUntil(record.time))
             this.db.prepare('DELETE FROM visits WHERE url = ? AND time <= ?').run(record.url, removedUntil(record.time))
             this.refreshUrl(record.url)
-            removedHistory = true
             break
           case 'clear':
             this.tombstone(CLEAR, removedUntil(record.time))
             this.db.prepare('DELETE FROM visits WHERE time <= ?').run(removedUntil(record.time))
-            if (this.refreshAllUrls()) indexReset = true
-            removedHistory = true
+            this.refreshAllUrls()
             break
         }
       }
@@ -396,8 +362,6 @@ export class History {
       // Another device's clock may run ahead: follow it, so local changes made after seeing its records sort after them.
       if (latest <= Date.now() + MAX_CLOCK_SKEW && latest > Number(this.meta('clock') ?? 0)) this.setMeta('clock', String(latest))
     })
-    if (removedHistory) this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
-    if (indexReset) this.searchIndex.syncState()
   }
 
   tombstones(): { url: Map<string, number>; clear: number } {
@@ -430,25 +394,12 @@ export class History {
     else this.db.prepare('UPDATE urls SET visit_count = ?, last_visit = ? WHERE url = ?').run(row.count, row.last, url)
   }
 
-  private refreshAllUrls(): boolean {
-    const removed = (this.db.prepare('SELECT COUNT(*) AS count FROM urls WHERE url NOT IN (SELECT url FROM visits)').get() as { count: number }).count
-    if (removed > BULK_DELETE_THRESHOLD) {
-      this.searchIndex.dropTriggers()
-      this.db.exec(`
-        DELETE FROM urls WHERE url NOT IN (SELECT url FROM visits);
-        UPDATE urls SET visit_count = (SELECT COUNT(*) FROM visits v WHERE v.url = urls.url),
-          last_visit = (SELECT MAX(time) FROM visits v WHERE v.url = urls.url);
-      `)
-      const hasRemaining = !!this.db.prepare('SELECT 1 FROM urls LIMIT 1').get()
-      this.searchIndex.reset(hasRemaining)
-      return true
-    }
+  private refreshAllUrls(): void {
     this.db.exec(`
       DELETE FROM urls WHERE url NOT IN (SELECT url FROM visits);
       UPDATE urls SET visit_count = (SELECT COUNT(*) FROM visits v WHERE v.url = urls.url),
         last_visit = (SELECT MAX(time) FROM visits v WHERE v.url = urls.url);
     `)
-    return false
   }
 
   private transaction(work: () => void): void {
