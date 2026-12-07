@@ -86,6 +86,8 @@ node scripts/perf.mjs          # --tabs=100 --archive=1000 --history=20000 --fav
 
 A new thing to time is one line where the work happens: `timed('name', () => work())`, `stopwatch('name')` around a longer stretch, or `perf?.mark('name')` for a step of startup.
 
+`node scripts/check-bundle-budget.mjs` checks the built sidebar, overlay, preload and main bundle sizes after `pnpm build`, and runs in CI (`check`) alongside the `state.json` size budget in `test/unit/perf-budgets.test.ts`.
+
 ## Contributing
 
 Before opening a PR, run `pnpm typecheck && pnpm test && pnpm test:e2e`. `main` only accepts pull requests whose CI passes (`check`, and `e2e` on Ubuntu, Windows and macOS), and every PR needs a `## What's New` section. [arc-reference.md](arc-reference.md) collects what we know about Arc's behavior; corrections are welcome.
