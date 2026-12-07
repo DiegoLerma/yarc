@@ -145,6 +145,22 @@ describe('the order of the other rows', () => {
   test('leaves out what does not match', () => {
     assert.deepEqual(typeInBar('setti', [command('Reload Page'), visited('https://example.com/', 'Home')]), ['Search "setti"'])
   })
+
+  test('matches titles with accents whether typed with or without them', () => {
+    const rows = typeInBar('medico', [
+      visited('https://clinica.example/p/1', 'Médico general'),
+      openTab('Consultorio médico', 'https://clinica.example/consultorio')
+    ])
+    assert.deepEqual(rows, ['Search "medico"', 'Médico general', 'Consultorio médico'])
+    assert.deepEqual(typeInBar('arbol', [openTab('Árbol de decisiones', 'https://clinica.example/arbol')]), [
+      'Árbol de decisiones',
+      'Search "arbol"'
+    ])
+    assert.deepEqual(typeInBar('médico', [visited('https://clinica.example/p/2', 'Medico general')]), [
+      'Search "médico"',
+      'Medico general'
+    ])
+  })
 })
 
 describe('searches made before', () => {
