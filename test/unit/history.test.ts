@@ -542,7 +542,7 @@ describe('searching history', () => {
                 : index === 653
                   ? 'En Øl i baren'
                   : `Legacy Page ${index}`
-        insertUrl.run(url, title, index === 653 ? 50 : 1 + (index % 5), NOW - HOUR - index)
+        insertUrl.run(url, title, index === 650 || index === 653 ? 50 : 1 + (index % 5), NOW - HOUR - index)
         insertVisit.run(url, NOW - HOUR - index)
       }
       legacy.exec('COMMIT')
@@ -557,6 +557,11 @@ describe('searching history', () => {
       assert.deepEqual(
         firstOpen.search('Médico').map((entry) => entry.url),
         ['https://legacy.example/page/650']
+      )
+      firstOpen.visit('https://low.example/med', 'Medical reference', NOW - 10)
+      assert.deepEqual(
+        firstOpen.search('Mé').map((entry) => entry.url),
+        ['https://legacy.example/page/650', 'https://low.example/med']
       )
       assert.deepEqual(
         firstOpen.search('clínico').map((entry) => entry.url),
