@@ -338,8 +338,8 @@ export class NetRules {
     if (requestHeaders !== this.wantedRequestHeaders) this.onRequestHeaderRules((this.wantedRequestHeaders = requestHeaders))
     const hasRules = this.order.some((extension) => extension.hasRules)
     const hasResponseHeaders = this.order.some((extension) => extension.hasResponseHeaders)
+    if (!requestHeaders && !hasResponseHeaders) this.headerRules.clear()
     if (hasRules !== this.wantedAnyRules || hasResponseHeaders !== this.wantedResponseHeaders) {
-      if (this.wantedResponseHeaders && !hasResponseHeaders) this.headerRules.clear()
       this.wantedAnyRules = hasRules
       this.wantedResponseHeaders = hasResponseHeaders
       this.onRulesChanged()
