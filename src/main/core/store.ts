@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { AGENT_DEFAULT_PORT } from '../../shared/agent.ts'
-import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors.ts'
-import { writeFileAtomic } from './atomic-file.ts'
-import { perf, timed } from './perf.ts'
-import { upgradeSplit } from '../../shared/split.ts'
-import type { PersistedState, Profile, Settings, Space } from '../../shared/types.ts'
+import { AGENT_DEFAULT_PORT } from '../../shared/agent'
+import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors'
+import { writeFileAtomic } from './atomic-file'
+import { perf, timed } from './perf'
+import { upgradeSplit } from '../../shared/split'
+import type { PersistedState, Profile, Settings, Space } from '../../shared/types'
 
 export const newId = (): string => randomUUID()
 export const MAX_ARCHIVE = 1000
@@ -101,13 +101,14 @@ export function incognitoState(settings: Settings): PersistedState {
 export class Store {
   state: PersistedState
   readonly firstRun: boolean
-  private readonly file: string | undefined
   private timer: NodeJS.Timeout | undefined
   beforeWrite: (() => void) | undefined
 
   /** Without a file (incognito), it lives in memory only. */
-  constructor(file: string | undefined, initial?: PersistedState) {
-    this.file = file
+  constructor(
+    private file: string | undefined,
+    initial?: PersistedState
+  ) {
     this.firstRun = !!file && !existsSync(file)
     this.state = initial ?? this.load()
   }
