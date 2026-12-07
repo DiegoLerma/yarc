@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { appearanceOf } from '../../shared/sea'
 import { createRoot } from 'react-dom/client'
 import { MAX_PANES, paneIds, placePane, previewRect, sideAt, type Side } from '../../shared/split'
+import { TOP_BAR_HEIGHT } from '../../shared/sidebar-geometry'
 import { findItem, tabTitle } from '../../shared/tree'
 import type { AppState, ID, Rect } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, useAppState, useOverlayMode, useSpaceTheme } from './api'
@@ -43,7 +44,7 @@ function App() {
       return (
         <div className={cx(isMac ? 'mac' : 'win', state.fullscreen && 'fullscreen', state.settings.sidebarRight && 'sidebar-right')} style={{ height: '100%' }}>
           {/* Zones first so the sidebar stays on top: only over the page does a drag make a split. */}
-          {state.tabDrag ? <SplitDropZones state={state} overlayInWindow={{ x: 0, y: 0 }} /> : null}
+          {state.tabDrag ? <SplitDropZones state={state} overlayInWindow={{ x: 0, y: isMac ? 0 : TOP_BAR_HEIGHT }} /> : null}
           <Sidebar state={state} floating />
         </div>
       )

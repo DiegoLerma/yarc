@@ -16,6 +16,10 @@ body.sea-space .sidebar:not(.floating) {
   background: var(--sea-frost);
 }
 
+body.sea-space .toolbar {
+  background: linear-gradient(to right, transparent var(--sidebar-column-start, 0), var(--sea-frost) var(--sidebar-column-start, 0) var(--sidebar-column-end, 0), transparent var(--sidebar-column-end, 0));
+}
+
 body.sea-space .sidebar.floating {
   background: linear-gradient(var(--sea-frost), var(--sea-frost)), var(--panel);
 }
