@@ -110,8 +110,9 @@ export class MainWindow {
     return { width, height }
   }
 
+  /** Windows, Linux: the toolbar's strip, kept in fullscreen too as it holds the address. */
   captionHeight(): number {
-    return mac || this.win.isFullScreen() ? 0 : CAPTION_H
+    return mac ? 0 : CAPTION_H
   }
 
   /** Electron shows them again at macOS's default spot, out of line with the sidebar's top bar. */

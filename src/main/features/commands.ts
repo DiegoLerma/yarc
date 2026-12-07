@@ -549,6 +549,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       if (action.turnedOff !== adblockTurnedOff) return browser.toast('Ad blocking was turned off again since. Turn it on in Settings.')
       return setAdblockEverywhere(browser, true)
     case 'extensionsPopover': {
+      if (browser.cur.peek) browser.expandPeek()
       const origin = browser.sidebarOrigin(browser.window.win) ?? { x: 0, y: 0 }
       return browser.setOverlay({ kind: 'extensions', profileId: action.profileId, hiddenPins: action.hiddenPins, anchor: { ...action.anchor, x: action.anchor.x + origin.x, y: action.anchor.y + origin.y } })
     }

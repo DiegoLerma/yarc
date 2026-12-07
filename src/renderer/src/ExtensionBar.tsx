@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { pinnedOf } from '../../shared/extension-pins'
 import type { AppState, ID } from '../../shared/types'
-import { dispatch } from './api'
+import { dispatch, isMac } from './api'
 import { Icon } from './icons'
 import './extension-bar.css'
 
@@ -69,7 +69,8 @@ function useHiddenPins(row: RefObject<HTMLElement | null>, pinKey: string): stri
   return hidden
 }
 
-export const actionAlignment = (state: AppState) => (state.settings.sidebarRight ? 'bottom left' : 'bottom right')
+/** Windows, Linux: the buttons are in the toolbar, right of the page's middle, so popups grow towards it. */
+export const actionAlignment = (state: AppState) => (state.settings.sidebarRight || !isMac ? 'bottom left' : 'bottom right')
 
 export function ExtensionBar({ state, profileId, tab }: { state: AppState; profileId: ID; tab?: number }) {
   const installed = state.extensions[profileId] ?? []
