@@ -23,6 +23,7 @@ export interface ProfileRuntime {
 /** display-capture: a page can only ask after a click, and the screen picker it opens is the user's consent (share-picker.ts). */
 const AUTO_GRANT = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'speaker-selection', 'display-capture'])
 const PROMPT = new Set(['media', 'geolocation', 'notifications', 'midi', 'midiSysex', 'clipboard-read', 'idle-detection', 'hid', 'serial', 'usb', 'window-management'])
+const MEDIA_VETO_MS = 60 * 60_000
 
 /** Reported "granted" until blocked: Electron's check can't say "ask", and Meet reads "denied" as blocked and never requests. */
 const ASK_ON_REQUEST = new Set(['media'])
@@ -43,7 +44,7 @@ export class Profiles {
   readonly permissionQueue: PermissionQueue
   private siteDecisions = new Map<ID, SiteDecisions>()
   private watched = new WeakSet<WebContents>()
-  private activeMediaPages = new Set<number>()
+  private activeMediaPages = new Map<number, number>()
   private sessionCookies = new Map<ID, SessionCookies>()
   private spellChecked = new WeakSet<Session>()
   /** Opened on their own too: history sync reads every profile's history without starting its session. */
@@ -216,8 +217,17 @@ export class Profiles {
     rmSync(file, { force: true })
   }
 
-  hasActiveMediaGrant(wcId: number): boolean {
-    return this.activeMediaPages.has(wcId) || this.permissionQueue.waitingPages().includes(wcId)
+  hasActiveMediaGrant(wcId: number, now = Date.now(), keepAlive = false): boolean {
+    if (this.permissionQueue.waitingPages().includes(wcId)) return true
+    const grantedAt = this.activeMediaPages.get(wcId)
+    if (grantedAt === undefined) return false
+    if (keepAlive) {
+      this.activeMediaPages.set(wcId, now)
+      return true
+    }
+    if (now - grantedAt < MEDIA_VETO_MS) return true
+    this.activeMediaPages.delete(wcId)
+    return false
   }
 
   closeAll(): void {
@@ -247,7 +257,7 @@ export class Profiles {
       const mediaTypes = requested.filter((t): t is MediaType => t === 'video' || t === 'audio')
       this.cancelRequestsOnLeave(wc)
       const done = (allowed: boolean) => {
-        if (allowed && permission === 'media') this.activeMediaPages.add(wc.id)
+        if (allowed && permission === 'media') this.activeMediaPages.set(wc.id, Date.now())
         callback(allowed)
       }
       this.permissionQueue.request({ profileId, wcId: wc.id, origin: top, permission, mediaTypes: permission === 'media' ? mediaTypes : undefined }, done)

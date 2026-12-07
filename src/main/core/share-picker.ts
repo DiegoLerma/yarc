@@ -7,16 +7,25 @@ const hasSystemAudioCapture = process.platform === 'win32'
 
 type Reply = (streams: Streams | null) => void
 type PickerMode = Extract<OverlayMode, { kind: 'share-picker' }>
+const SHARE_VETO_MS = 60 * 60_000
 
 export class SharePicker {
   private pending: { id: string; sources: Map<string, DesktopCapturerSource>; audio: boolean; page: WebContents | undefined; reply: Reply } | undefined
-  private sharingPages = new Set<number>()
+  private sharingPages = new Map<number, number>()
   private watched = new WeakSet<WebContents>()
 
   constructor(private show: (mode: PickerMode, page: WebContents | undefined) => void) {}
 
-  isSharing(wcId: number): boolean {
-    return this.sharingPages.has(wcId)
+  isSharing(wcId: number, now = Date.now(), keepAlive = false): boolean {
+    const sharedAt = this.sharingPages.get(wcId)
+    if (sharedAt === undefined) return false
+    if (keepAlive) {
+      this.sharingPages.set(wcId, now)
+      return true
+    }
+    if (now - sharedAt < SHARE_VETO_MS) return true
+    this.sharingPages.delete(wcId)
+    return false
   }
 
   answerFor(session: Session): void {
@@ -77,7 +86,7 @@ export class SharePicker {
 
   private markSharing(page: WebContents): void {
     const pageId = page.id
-    this.sharingPages.add(pageId)
+    this.sharingPages.set(pageId, Date.now())
     if (this.watched.has(page)) return
     this.watched.add(page)
     page.on('did-start-navigation', (details) => {

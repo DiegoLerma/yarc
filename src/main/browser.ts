@@ -857,7 +857,7 @@ export class Browser implements TabHost {
     tab.destroy()
   }
 
-  private stampActiveLeft(nextId: ID, now: number): void {
+  stampActiveLeft(nextId?: ID, now = Date.now()): void {
     const previousId = this.space.activeItemId
     if (!previousId || previousId === nextId) return
     const previousTab = findItem(this.state, previousId)?.item

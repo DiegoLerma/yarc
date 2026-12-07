@@ -254,6 +254,27 @@ test('a tab whose address can’t be an address says the site can’t be found',
   await expect((await sidebar()).getByRole('alert').getByRole('heading')).toHaveText('Can’t find the site')
 })
 
+const typeInTab = (tabId: string, text: string) =>
+  app.evaluate(
+    (_electron, [id, value]) => {
+      const wc = (globalThis as any).arcBrowser.live.get(id).wc
+      for (const char of value) {
+        wc.sendInputEvent({ type: 'keyDown', keyCode: char })
+        wc.sendInputEvent({ type: 'char', keyCode: char })
+        wc.sendInputEvent({ type: 'keyUp', keyCode: char })
+      }
+    },
+    [tabId, text] as const
+  )
+
+const pressSpaceInTab = (tabId: string) =>
+  app.evaluate((_electron, id) => {
+    const wc = (globalThis as any).arcBrowser.live.get(id).wc
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Space' })
+    wc.sendInputEvent({ type: 'char', keyCode: ' ' })
+    wc.sendInputEvent({ type: 'keyUp', keyCode: 'Space' })
+  }, tabId)
+
 test('a tab put to sleep wakes with its back history, scroll position, and no duplicate history visit', async () => {
   const sleeper = await openTab('/tall-first')
   await (await pageWithUrl('/tall-first')).locator('#next').click()
@@ -319,24 +340,32 @@ test('a tab put to sleep wakes with its back history, scroll position, and no du
 
   await dispatch({ type: 'back' })
   await expect((await pageWithUrl('/tall-first')).locator('h1')).toHaveText('tall-first')
+})
 
+test('a sleeping tab that redirects or briefly loses connection on wake records the new page and retries', async () => {
   const redirectingTab = await openTab('/redirect-on-wake')
-  await openTab('/front-redirect')
-  const sleptRedirect = await app.evaluate(() => {
+  const flakyTab = await openTab('/down-on-wake')
+  await openTab('/front-wake')
+
+  const slept = await app.evaluate(() => {
     const browser = (globalThis as any).arcBrowser
     const start = Date.now()
     browser.tabs.unloadHiddenTabs({ now: start, underPressure: false })
     return browser.tabs.unloadHiddenTabs({ now: start + 3600_000, underPressure: false })
   })
-  expect(sleptRedirect).toContain(redirectingTab)
+  expect(slept.sort()).toEqual([redirectingTab, flakyTab].sort())
+
   await dispatch({ type: 'activate', id: redirectingTab })
   await expect((await pageWithUrl('/wake-redirected')).locator('h1')).toHaveText('wake-redirected')
   await expect
     .poll(() => app.evaluate((_electron, target) => (globalThis as any).arcBrowser.profiles.history((globalThis as any).arcBrowser.space.profileId).search('wake-redirected').find((row: any) => row.url === target)?.visitCount ?? 0, `${base}/wake-redirected`))
     .toBe(1)
+
+  await dispatch({ type: 'activate', id: flakyTab })
+  await expect((await pageWithUrl('/down-on-wake')).locator('h1')).toHaveText('down-on-wake')
 })
 
-test('background sleep protects typed forms, media calls, active downloads, and open DevTools, while still sleeping scrolled, SPA-navigated, and dark-Bend tabs', async () => {
+test('background sleep protects active work until it ends while still sleeping idle tabs', async () => {
   await downloadsGoToNewFolder()
   await app.evaluate((_electron, host) => {
     ;(globalThis as any).arcBrowser.bends.put({ bend: 1, id: 'dark-sleep', name: 'Dark', sites: [host], look: { appearance: 'dark' } })
@@ -347,29 +376,9 @@ test('background sleep protects typed forms, media calls, active downloads, and 
   const field = formPage.locator('#field')
   await field.click()
   await expect(field).toBeFocused()
-  await app.evaluate((_electron, tabId) => {
-    const wc = (globalThis as any).arcBrowser.live.get(tabId).wc
-    for (const char of 'draft') {
-      wc.sendInputEvent({ type: 'keyDown', keyCode: char })
-      wc.sendInputEvent({ type: 'char', keyCode: char })
-      wc.sendInputEvent({ type: 'keyUp', keyCode: char })
-    }
-  }, formTab)
+  await typeInTab(formTab, 'draft')
   await expect(field).toHaveValue('draft')
   await expect.poll(() => app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.get(tabId).hasRecentTyping(), formTab)).toBe(true)
-
-  const spaTab = await openTab('/form-draft-spa')
-  const spaPage = await pageWithUrl('/form-draft-spa')
-  await spaPage.locator('#field').click()
-  await app.evaluate((_electron, tabId) => {
-    const wc = (globalThis as any).arcBrowser.live.get(tabId).wc
-    wc.sendInputEvent({ type: 'keyDown', keyCode: 'x' })
-    wc.sendInputEvent({ type: 'char', keyCode: 'x' })
-    wc.sendInputEvent({ type: 'keyUp', keyCode: 'x' })
-  }, spaTab)
-  await expect.poll(() => app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.get(tabId).hasRecentTyping(), spaTab)).toBe(true)
-  await spaPage.evaluate(() => history.pushState({}, '', '/form-draft-next'))
-  await expect.poll(() => app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.get(tabId).hasRecentTyping(), spaTab)).toBe(false)
 
   const mediaTab = await openTab('/call-page')
   await app.evaluate((_electron, origin) => {
@@ -383,13 +392,8 @@ test('background sleep protects typed forms, media calls, active downloads, and 
   await expect.poll(() => app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.profiles.hasActiveMediaGrant((globalThis as any).arcBrowser.live.get(tabId).wc.id), mediaTab)).toBe(true)
 
   const scrolledTab = await openTab('/tall-scroll')
-  await expect.poll(() => (pageWithUrl('/tall-scroll').then((page) => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)))).toBe(true)
-  await app.evaluate((_electron, tabId) => {
-    const wc = (globalThis as any).arcBrowser.live.get(tabId).wc
-    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Space' })
-    wc.sendInputEvent({ type: 'char', keyCode: ' ' })
-    wc.sendInputEvent({ type: 'keyUp', keyCode: 'Space' })
-  }, scrolledTab)
+  await expect.poll(() => pageWithUrl('/tall-scroll').then((page) => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches))).toBe(true)
+  await pressSpaceInTab(scrolledTab)
 
   const downloadTab = await openTab('/download-source')
   await app.evaluate((_electron, [tabId, url]) => (globalThis as any).arcBrowser.live.get(tabId).wc.downloadURL(url), [downloadTab, `${base}/slow-download.bin`] as const)
@@ -407,16 +411,17 @@ test('background sleep protects typed forms, media calls, active downloads, and 
     browser.tabs.unloadHiddenTabs({ now: start, underPressure: false })
     return browser.tabs.unloadHiddenTabs({ now: start + 3500_000, underPressure: true, maxHidden: 0 })
   })
-  expect(slept.sort()).toEqual([scrolledTab, spaTab].sort())
+  expect(slept).toEqual([scrolledTab])
   expect(await app.evaluate((_electron, ids) => ids.map((id: string) => (globalThis as any).arcBrowser.live.has(id)), [formTab, mediaTab, downloadTab, devtoolsTab])).toEqual([true, true, true, true])
 
-  const sleptAfterTypingExpiry = await app.evaluate(() => {
+  const sleptAfterExpiry = await app.evaluate(() => {
     const browser = (globalThis as any).arcBrowser
     const afterExpiry = Date.now() + 2 * 3600_000
     browser.tabs.unloadHiddenTabs({ now: afterExpiry, underPressure: false })
     return browser.tabs.unloadHiddenTabs({ now: afterExpiry + 3600_000, underPressure: false })
   })
-  expect(sleptAfterTypingExpiry).toEqual([formTab])
+  expect(sleptAfterExpiry.sort()).toEqual([formTab, mediaTab].sort())
+  expect(await app.evaluate((_electron, ids) => ids.map((id: string) => (globalThis as any).arcBrowser.live.has(id)), [downloadTab, devtoolsTab])).toEqual([true, true])
 })
 
 test('under memory pressure Today tabs sleep before Pinned and Favorite tabs, and manual Unload Tab still resets pinned tabs to their saved URL', async () => {

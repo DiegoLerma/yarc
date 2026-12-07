@@ -148,8 +148,9 @@ export class LiveTab {
 
   private wantedUrl?: string
   private loadAttempts = 0
+  private navSeq = 0
 
-  async load(url: string): Promise<void> {
+  async load(url: string, retryOnFailure = false): Promise<void> {
     if (url !== this.restoredUrl) this.restoredUrl = undefined
     this.wantedUrl = url
     try {
@@ -160,9 +161,16 @@ export class LiveTab {
       // Never the error's message: Electron puts the whole address in it. The site is named only while measuring (YARC_PERF), an incognito tab's never.
       console.warn('[tab] load failed', code, name ?? '', perf && this.session.isPersistent() ? originOf(url) : '')
       // Right after waking or unlocking, the Mac's network is often still coming back and the first load fails.
-      if (code !== INVALID_URL && this.neverLoaded && this.loadAttempts++ < LOAD_RETRIES) {
+      if (code !== INVALID_URL && code !== ABORTED && (this.neverLoaded || retryOnFailure) && this.loadAttempts++ < LOAD_RETRIES) {
         this.setProblem(undefined)
-        setTimeout(() => this.loadIfEmpty(), LOAD_RETRY_MS * this.loadAttempts)
+        const seq = this.navSeq
+        setTimeout(() => {
+          if (retryOnFailure) {
+            if (!this.wc.isDestroyed() && !this.wc.isLoading() && this.wantedUrl === url && this.navSeq === seq) void this.load(url, true)
+          } else {
+            this.loadIfEmpty()
+          }
+        }, LOAD_RETRY_MS * this.loadAttempts)
       }
     }
   }
@@ -188,7 +196,7 @@ export class LiveTab {
     }
     if (failed && !this.wc.isDestroyed() && this.wantedUrl === snapshot.url) {
       this.setProblem(undefined)
-      await this.load(snapshot.url)
+      await this.load(snapshot.url, true)
     }
     if (this.restoredUrl === snapshot.url) this.restoredUrl = undefined
   }
@@ -325,15 +333,14 @@ export class LiveTab {
       if (problem) this.setProblem(problem)
     })
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
-      if (!isMainFrame) return
-      this.typedAt = 0
-      this.host.onTabChanged(this, { url })
+      if (isMainFrame) this.host.onTabChanged(this, { url })
     })
     wc.on('audio-state-changed', () => this.host.onTabChanged(this, {}))
     wc.on('media-started-playing', () => this.setPlaying(true))
     wc.on('media-paused', () => this.setPlaying(false))
     wc.on('did-start-navigation', (details) => {
       if (!details.isMainFrame || details.isSameDocument) return
+      this.navSeq++
       this.goingTo = details.url
       this.setPlaying(false)
     })

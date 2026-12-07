@@ -54,6 +54,11 @@ async function startServer(): Promise<void> {
     hits.push(req.url ?? '')
     if (req.url === '/never-loads') return
     if (req.url === '/down-once' && hits.filter((hit) => hit === '/down-once').length === 1) return void req.socket.destroy()
+    if (req.url === '/down-on-wake') {
+      res.setHeader('cache-control', 'no-store')
+      const count = hits.filter((hit) => hit === '/down-on-wake').length
+      if (count === 2 || count === 3) return void req.socket.destroy()
+    }
     if (req.url === '/redirect-on-wake') {
       res.setHeader('cache-control', 'no-store')
       if (hits.filter((hit) => hit === '/redirect-on-wake').length > 1) return void res.writeHead(302, { Location: `${base}/wake-redirected` }).end()

@@ -187,7 +187,7 @@ const schemeWatched = new WeakSet<WebContents>()
 
 const schemeHeld = new WeakMap<WebContents, () => void>()
 
-/** True when DevTools or an in-flight CDP call holds the debugger, ignoring a Bend's passive color-scheme override. */
+/** True when an external debugger or an in-flight CDP call holds the debugger, ignoring a Bend's passive color-scheme override. */
 export function hasActiveDebugger(wc: WebContents): boolean {
   if (!wc.debugger.isAttached()) return false
   const held = borrowers.get(wc) ?? 0

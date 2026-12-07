@@ -147,12 +147,15 @@ export class Tabs {
   }
 
   private tabInUse(id: ID, tab: LiveTab, now: number): boolean {
+    const activeMedia = tab.playing || tab.wc.isCurrentlyAudible()
+    const hasMediaGrant = this.browser.profiles.hasActiveMediaGrant(tab.wc.id, now, activeMedia)
+    const isSharing = this.browser.sharePicker.isSharing(tab.wc.id, now, activeMedia)
     return (
       inAnyView(this.browser.state.windows, id) ||
       tab.busyForSleep(now) ||
       this.browser.media.keepsLoaded(id) ||
-      this.browser.profiles.hasActiveMediaGrant(tab.wc.id) ||
-      this.browser.sharePicker.isSharing(tab.wc.id) ||
+      hasMediaGrant ||
+      isSharing ||
       this.browser.downloads.hasActiveDownload(tab.wc.id) ||
       !!this.browser.devtools.viewOf(tab) ||
       !!this.browser.agent?.actedOn(id) ||
