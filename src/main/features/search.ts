@@ -73,7 +73,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
     if (!entry.result.url || !openUrls.has(entry.result.url)) candidates.push(entry)
   }
   for (const archived of state.archive) {
-    if ((archived.spaceId !== active.id && spaceIds.has(archived.spaceId)) || openUrls.has(archived.url)) continue
+    if ((archived.spaceId !== active.id && spaceIds.has(archived.spaceId)) || (archived.url && openUrls.has(archived.url))) continue
     candidates.push({
       source: 'archive',
       result: { kind: 'archive', id: `arch:${archived.id}`, title: archived.title, subtitle: `Archived · ${archived.url}`, url: archived.url, favicon: archived.favicon, target: archived.id }

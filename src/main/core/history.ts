@@ -2,6 +2,8 @@ import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import type { SyncRecord } from '../../shared/sync'
+import { foldedOrNull } from '../../shared/text.ts'
+import { containsLike, HistorySearchIndex } from './history-search.ts'
 
 export interface HistoryEntry {
   url: string
@@ -19,54 +21,8 @@ export interface ImportedVisit {
 }
 
 const KEEP_FOR = 365 * 864e5
-const NON_ASCII = /[^\x00-\x7f]/
-/** Prefixed to indexed titles so even 1- and 2-character start-of-title queries form a 3-char FTS5 trigram. */
-const FTS_TITLE_SENTINEL = '\x01\x01'
-/** Above this many FTS5 matches, walking the rank-ordered covering index stops sooner than fetching and sorting all hits. */
-const FTS_PROBE_LIMIT = 1500
-const BACKFILL_BATCH = 250
-const BACKFILL_DELAY_MS = 5
 const BULK_IMPORT_THRESHOLD = 500
-const MAX_CACHED_CONTAINING_WORDS = 12
-
-/** Lowercase and strip combining diacritics, matching SQLite FTS5's remove_diacritics 1. */
-export function foldText(text: string): string {
-  const lowered = text.toLowerCase()
-  return NON_ASCII.test(lowered) ? lowered.normalize('NFD').replace(/\p{Diacritic}/gu, '') : lowered
-}
-
-function escapeLike(text: string): string {
-  return text.replace(/[\\%_]/g, (match) => `\\${match}`)
-}
-
-/** For LIKE … ESCAPE '\\'. */
-function contains(text: string): string {
-  return `%${escapeLike(text)}%`
-}
-
-function ftsPhrase(text: string): string {
-  return `"${text.replaceAll('"', '""')}"`
-}
-
-function ftsCodePointLength(text: string): number {
-  if (!NON_ASCII.test(text)) return text.length
-  const base = text.normalize('NFD').replace(/\p{Diacritic}/gu, '')
-  let count = 0
-  for (const _char of base) count++
-  return count
-}
-
-function matchesStart(entry: HistoryEntry, foldedQuery: string): boolean {
-  if (foldText(entry.title).startsWith(foldedQuery)) return true
-  const noScheme = foldText(entry.url).replace(/^https?:\/\//, '')
-  return noScheme.startsWith(foldedQuery) || (noScheme.startsWith('www.') && noScheme.startsWith(foldedQuery, 4))
-}
-
-function matchesAllWords(entry: HistoryEntry, foldedWords: string[]): boolean {
-  const foldedUrl = foldText(entry.url)
-  const foldedTitle = foldText(entry.title)
-  return foldedWords.every((word) => foldedUrl.includes(word) || foldedTitle.includes(word))
-}
+const BULK_DELETE_THRESHOLD = 200
 
 export interface Outbox {
   records: DistributiveOmit<SyncRecord, 'seq'>[]
@@ -87,17 +43,10 @@ export class History {
   /** Pages can still report navigations while the app quits. */
   private closed = false
   private linked = false
-  private ftsReady = false
-  private backfillTimer: ReturnType<typeof setTimeout> | undefined
-  private backfillCursor = ''
+  private searchIndex: HistorySearchIndex
   private visitUrlStmt: StatementSync
   private visitRowStmt: StatementSync
   private setTitleStmt: StatementSync
-  private startingRankStmt: StatementSync
-  private ftsBroadStmt: StatementSync
-  private ftsJoinStmt: StatementSync
-  private ftsJoinLimitStmt: StatementSync
-  private containingRankStmts = new Map<number, StatementSync>()
   onChange: (() => void) | undefined
 
   /** Without a folder (incognito), it lives in memory. */
@@ -114,13 +63,20 @@ export class History {
         url TEXT PRIMARY KEY,
         title TEXT NOT NULL DEFAULT '',
         visit_count INTEGER NOT NULL DEFAULT 0,
-        last_visit INTEGER NOT NULL DEFAULT 0
+        last_visit INTEGER NOT NULL DEFAULT 0,
+        fold_url TEXT,
+        fold_title TEXT
       );
       CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY, url TEXT NOT NULL, time INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS visits_time ON visits(time);
       CREATE INDEX IF NOT EXISTS urls_last ON urls(last_visit);
-      CREATE INDEX IF NOT EXISTS urls_rank ON urls(visit_count DESC, last_visit DESC, url, title);
     `)
+    const urlColumns = this.db.prepare('PRAGMA table_info(urls)').all() as { name: string }[]
+    // Stored only for non-ASCII rows so the rank-ordered fallback folds diacritics identically to FTS5.
+    if (!urlColumns.some((column) => column.name === 'fold_url')) this.db.exec('ALTER TABLE urls ADD COLUMN fold_url TEXT')
+    if (!urlColumns.some((column) => column.name === 'fold_title')) this.db.exec('ALTER TABLE urls ADD COLUMN fold_title TEXT')
+    this.db.exec('CREATE INDEX IF NOT EXISTS urls_rank ON urls(visit_count DESC, last_visit DESC, COALESCE(fold_url, url), COALESCE(fold_title, title))')
+
     const columns = this.db.prepare('PRAGMA table_info(visits)').all() as { name: string }[]
     // synced: 0 = made here and not in the sync folder yet, 1 = in the folder (sent, or received from another device).
     if (!columns.some((column) => column.name === 'synced')) this.db.exec('ALTER TABLE visits ADD COLUMN synced INTEGER NOT NULL DEFAULT 0')
@@ -138,149 +94,19 @@ export class History {
     `)
     this.removeDuplicateVisits()
     this.prune(now)
-    this.initSearchIndex()
+    this.searchIndex = new HistorySearchIndex(
+      this.db,
+      (work) => this.transaction(work),
+      () => this.closed
+    )
     this.visitUrlStmt = this.db.prepare(
-      `INSERT INTO urls (url, title, visit_count, last_visit) VALUES (?, ?, 1, ?)
+      `INSERT INTO urls (url, title, visit_count, last_visit, fold_url, fold_title) VALUES (?, ?, 1, ?, ?, ?)
        ON CONFLICT(url) DO UPDATE SET visit_count = visit_count + 1, last_visit = excluded.last_visit,
-         title = CASE WHEN excluded.title != '' THEN excluded.title ELSE urls.title END`
+         title = CASE WHEN excluded.title != '' THEN excluded.title ELSE urls.title END,
+         fold_title = CASE WHEN excluded.title != '' THEN excluded.fold_title ELSE urls.fold_title END`
     )
     this.visitRowStmt = this.db.prepare('INSERT OR IGNORE INTO visits (url, time) VALUES (?, ?)')
-    this.setTitleStmt = this.db.prepare('UPDATE urls SET title = ? WHERE url = ? AND title != ?')
-    this.startingRankStmt = this.db.prepare(
-      `SELECT url, title, visit_count AS visitCount, last_visit AS lastVisit FROM urls INDEXED BY urls_rank
-       WHERE title LIKE ?1 ESCAPE '\\' OR url LIKE 'http://' || ?1 ESCAPE '\\' OR url LIKE 'https://' || ?1 ESCAPE '\\'
-         OR url LIKE 'http://www.' || ?1 ESCAPE '\\' OR url LIKE 'https://www.' || ?1 ESCAPE '\\'
-       ORDER BY visit_count DESC, last_visit DESC LIMIT 100`
-    )
-    this.ftsBroadStmt = this.db.prepare('SELECT 1 FROM urls_fts WHERE urls_fts MATCH ? LIMIT 1 OFFSET ?')
-    this.ftsJoinStmt = this.db.prepare(
-      `SELECT u.url, u.title, u.visit_count AS visitCount, u.last_visit AS lastVisit
-       FROM urls_fts f JOIN urls u ON u.url = f.url
-       WHERE urls_fts MATCH ?
-       ORDER BY u.visit_count DESC, u.last_visit DESC`
-    )
-    this.ftsJoinLimitStmt = this.db.prepare(
-      `SELECT u.url, u.title, u.visit_count AS visitCount, u.last_visit AS lastVisit
-       FROM urls_fts f JOIN urls u ON u.url = f.url
-       WHERE urls_fts MATCH ?
-       ORDER BY u.visit_count DESC, u.last_visit DESC LIMIT ?`
-    )
-  }
-
-  get searchIndexReady(): boolean {
-    return this.ftsReady
-  }
-
-  private initSearchIndex(): void {
-    // Standalone FTS5 plus an explicit url->rowid map keeps deletes O(log N) and immune to VACUUM rowid shifts.
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS urls_fts_id (url TEXT PRIMARY KEY, id INTEGER NOT NULL);
-      CREATE VIRTUAL TABLE IF NOT EXISTS urls_fts USING fts5(url, title, tokenize='trigram remove_diacritics 1');
-    `)
-    this.createFtsTriggers()
-    const version = (this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
-    if (version >= 2) {
-      this.ftsReady = true
-      return
-    }
-    const unindexed = this.db.prepare('SELECT 1 FROM urls u WHERE NOT EXISTS (SELECT 1 FROM urls_fts_id map WHERE map.url = u.url) LIMIT 1').get()
-    if (!unindexed) {
-      this.db.exec('PRAGMA user_version = 2')
-      this.ftsReady = true
-      return
-    }
-    this.scheduleBackfill()
-  }
-
-  private createFtsTriggers(): void {
-    this.db.exec(`
-      CREATE TRIGGER IF NOT EXISTS urls_fts_insert AFTER INSERT ON urls BEGIN
-        INSERT INTO urls_fts(url, title) VALUES (NEW.url, char(1, 1) || NEW.title);
-        INSERT OR REPLACE INTO urls_fts_id(url, id) VALUES (NEW.url, last_insert_rowid());
-      END;
-      CREATE TRIGGER IF NOT EXISTS urls_fts_delete AFTER DELETE ON urls BEGIN
-        DELETE FROM urls_fts WHERE rowid = (SELECT id FROM urls_fts_id WHERE url = OLD.url);
-        DELETE FROM urls_fts_id WHERE url = OLD.url;
-      END;
-      CREATE TRIGGER IF NOT EXISTS urls_fts_update AFTER UPDATE OF url, title ON urls
-        WHEN OLD.url IS NOT NEW.url OR OLD.title IS NOT NEW.title BEGIN
-        DELETE FROM urls_fts WHERE rowid = (SELECT id FROM urls_fts_id WHERE url = OLD.url);
-        DELETE FROM urls_fts_id WHERE url = OLD.url;
-        INSERT INTO urls_fts(url, title) VALUES (NEW.url, char(1, 1) || NEW.title);
-        INSERT OR REPLACE INTO urls_fts_id(url, id) VALUES (NEW.url, last_insert_rowid());
-      END;
-    `)
-  }
-
-  private dropFtsTriggers(): void {
-    this.db.exec(`
-      DROP TRIGGER IF EXISTS urls_fts_insert;
-      DROP TRIGGER IF EXISTS urls_fts_delete;
-      DROP TRIGGER IF EXISTS urls_fts_update;
-    `)
-  }
-
-  private scheduleBackfill(): void {
-    if (this.closed || this.ftsReady || this.backfillTimer) return
-    this.backfillTimer = setTimeout(() => {
-      this.backfillTimer = undefined
-      this.backfillStep()
-    }, BACKFILL_DELAY_MS)
-    this.backfillTimer.unref()
-  }
-
-  private stopBackfill(): void {
-    if (!this.backfillTimer) return
-    clearTimeout(this.backfillTimer)
-    this.backfillTimer = undefined
-  }
-
-  private backfillStep(): void {
-    if (this.closed || this.ftsReady) return
-    const rows = this.db
-      .prepare(
-        `SELECT u.url, u.title FROM urls u
-         WHERE u.url > ? AND NOT EXISTS (SELECT 1 FROM urls_fts_id map WHERE map.url = u.url)
-         ORDER BY u.url LIMIT ?`
-      )
-      .all(this.backfillCursor, BACKFILL_BATCH) as { url: string; title: string }[]
-    if (!rows.length) {
-      if (this.backfillCursor !== '') {
-        const remaining = this.db.prepare('SELECT 1 FROM urls u WHERE NOT EXISTS (SELECT 1 FROM urls_fts_id map WHERE map.url = u.url) LIMIT 1').get()
-        if (remaining) {
-          this.backfillCursor = ''
-          this.scheduleBackfill()
-          return
-        }
-      }
-      this.db.exec('PRAGMA user_version = 2')
-      this.ftsReady = true
-      this.backfillCursor = ''
-      return
-    }
-    const insertFts = this.db.prepare('INSERT INTO urls_fts(url, title) VALUES (?, ?)')
-    const insertId = this.db.prepare('INSERT OR REPLACE INTO urls_fts_id(url, id) VALUES (?, ?)')
-    this.transaction(() => {
-      for (const row of rows) {
-        const result = insertFts.run(row.url, `${FTS_TITLE_SENTINEL}${row.title}`)
-        insertId.run(row.url, Number(result.lastInsertRowid))
-      }
-    })
-    this.backfillCursor = rows[rows.length - 1].url
-    this.scheduleBackfill()
-  }
-
-  private containingStatement(wordCount: number): StatementSync {
-    const cached = this.containingRankStmts.get(wordCount)
-    if (cached) return cached
-    const everyWord = Array.from({ length: wordCount }, () => `(url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')`).join(' AND ')
-    const stmt = this.db.prepare(
-      `SELECT url, title, visit_count AS visitCount, last_visit AS lastVisit FROM urls INDEXED BY urls_rank
-       WHERE ${everyWord}
-       ORDER BY visit_count DESC, last_visit DESC LIMIT ?`
-    )
-    if (wordCount <= MAX_CACHED_CONTAINING_WORDS) this.containingRankStmts.set(wordCount, stmt)
-    return stmt
+    this.setTitleStmt = this.db.prepare('UPDATE urls SET title = ?, fold_title = ? WHERE url = ? AND title != ?')
   }
 
   /** Once: before visits were unique, importing a browser again added all its history a second time. */
@@ -301,6 +127,23 @@ export class History {
   private prune(now: number): void {
     const before = now - KEEP_FOR
     this.db.prepare('DELETE FROM visits WHERE time < ?').run(before)
+    const expired = (this.db.prepare('SELECT COUNT(*) AS count FROM urls WHERE last_visit < ? AND url NOT IN (SELECT url FROM visits)').get(before) as { count: number }).count
+    if (expired === 0) return
+    if (expired > BULK_DELETE_THRESHOLD) {
+      // Drop the FTS table before large prunes so HistorySearchIndex rebuilds cleanly without per-row trigger churn or leftover trigrams.
+      const version = (this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+      this.transaction(() => {
+        this.db.exec(`
+          DROP TRIGGER IF EXISTS urls_fts_insert;
+          DROP TRIGGER IF EXISTS urls_fts_delete;
+          DROP TRIGGER IF EXISTS urls_fts_update;
+        `)
+        this.db.prepare('DELETE FROM urls WHERE last_visit < ? AND url NOT IN (SELECT url FROM visits)').run(before)
+        this.db.exec('DROP TABLE IF EXISTS urls_fts; DROP TABLE IF EXISTS urls_fts_id;')
+        if (version >= 2) this.db.exec('PRAGMA user_version = 1')
+      })
+      return
+    }
     this.db.prepare('DELETE FROM urls WHERE last_visit < ? AND url NOT IN (SELECT url FROM visits)').run(before)
   }
 
@@ -311,14 +154,14 @@ export class History {
 
   visit(url: string, title: string, time = this.now()): void {
     if (this.closed || !/^https?:/.test(url)) return
-    this.visitUrlStmt.run(url, title, time)
+    this.visitUrlStmt.run(url, title, time, foldedOrNull(url), foldedOrNull(title))
     this.visitRowStmt.run(url, time)
     this.onChange?.()
   }
 
   setTitle(url: string, title: string): void {
     if (!title || this.closed) return
-    const changed = this.setTitleStmt.run(title, url, title).changes > 0
+    const changed = this.setTitleStmt.run(title, foldedOrNull(title), url, title).changes > 0
     if (!changed || !this.linked) return
     this.db.prepare(`DELETE FROM sync_events WHERE kind = 'title' AND url = ?`).run(url)
     this.queue('title', url, title, this.now())
@@ -326,69 +169,12 @@ export class History {
 
   /** Pages starting with the query come first, then the most visited; the caller ranks them. */
   search(query: string, limit = 100): HistoryEntry[] {
-    if (this.closed) return []
-    const trimmed = query.trim()
-    const words = trimmed.split(/\s+/).filter(Boolean)
-    if (!words.length) return []
-    const canUseFts = this.ftsReady && !trimmed.includes('\x01') && !trimmed.includes('\x00')
-    const foldedQuery = foldText(trimmed)
-    const foldedWords = words.map(foldText)
-    const ftsWords = words.filter((word) => ftsCodePointLength(word) >= 3)
-    const probeLimit = Math.max(FTS_PROBE_LIMIT, limit)
-
-    let starting: HistoryEntry[] | undefined
-    let containing: HistoryEntry[] | undefined
-    let ftsContainingExpr: string | undefined
-
-    if (canUseFts && ftsWords.length > 0) {
-      ftsContainingExpr = ftsWords.map(ftsPhrase).join(' ')
-      if (!this.ftsBroadStmt.get(ftsContainingExpr, probeLimit)) {
-        const fetched = this.ftsJoinStmt.all(ftsContainingExpr) as unknown as HistoryEntry[]
-        const matched = ftsWords.length === words.length ? fetched : fetched.filter((entry) => matchesAllWords(entry, foldedWords))
-        starting = matched.filter((entry) => matchesStart(entry, foldedQuery)).slice(0, 100)
-        containing = matched.slice(0, limit)
-      }
-    }
-
-    if (!starting) {
-      let startExpr: string | undefined
-      if (canUseFts && ftsCodePointLength(trimmed) >= 1) {
-        startExpr = [
-          `{title}: ${ftsPhrase(`${FTS_TITLE_SENTINEL}${trimmed}`)}`,
-          `{url}: ${ftsPhrase(`http://${trimmed}`)}`,
-          `{url}: ${ftsPhrase(`https://${trimmed}`)}`,
-          `{url}: ${ftsPhrase(`http://www.${trimmed}`)}`,
-          `{url}: ${ftsPhrase(`https://www.${trimmed}`)}`
-        ].join(' OR ')
-        if (!this.ftsBroadStmt.get(startExpr, probeLimit)) {
-          starting = (this.ftsJoinStmt.all(startExpr) as unknown as HistoryEntry[]).filter((entry) => matchesStart(entry, foldedQuery)).slice(0, 100)
-        }
-      }
-      if (!starting) {
-        starting = this.startingRankStmt.all(`${escapeLike(trimmed)}%`) as unknown as HistoryEntry[]
-        // SQLite LIKE is ASCII-only; if FTS saw >probeLimit matches and LIKE missed them, they matched via diacritic/case folding.
-        if (starting.length < 100 && startExpr) {
-          const folded = (this.ftsJoinStmt.all(startExpr) as unknown as HistoryEntry[]).filter((entry) => matchesStart(entry, foldedQuery)).slice(0, 100)
-          if (folded.length > starting.length) starting = folded
-        }
-      }
-    }
-
-    if (!containing) {
-      containing = this.containingStatement(words.length).all(...words.flatMap((word) => [contains(word), contains(word)]), limit) as unknown as HistoryEntry[]
-      if (containing.length < limit && ftsContainingExpr && ftsWords.length === words.length) {
-        const folded = this.ftsJoinLimitStmt.all(ftsContainingExpr, limit) as unknown as HistoryEntry[]
-        if (folded.length > containing.length) containing = folded
-      }
-    }
-
-    const seen = new Set(starting.map((entry) => entry.url))
-    return [...starting, ...containing.filter((entry) => !seen.has(entry.url))]
+    return this.searchIndex.search(query, limit)
   }
 
   /** `device`: only that device's visits ('' is this computer's); every device's without it. */
   recent(limit = 200, offset = 0, query = '', device?: string): RecentVisit[] {
-    const like = contains(query)
+    const like = containsLike(query)
     const fromDevice = device === undefined ? [] : [device]
     return this.db
       .prepare(
@@ -418,51 +204,30 @@ export class History {
   import(visits: ImportedVisit[]): number {
     const insert = this.db.prepare('INSERT OR IGNORE INTO visits (url, time) VALUES (?, ?)')
     const upsert = this.db.prepare(
-      `INSERT INTO urls (url, title, visit_count, last_visit) VALUES (?, ?, 1, ?)
+      `INSERT INTO urls (url, title, visit_count, last_visit, fold_url, fold_title) VALUES (?, ?, 1, ?, ?, ?)
        ON CONFLICT(url) DO UPDATE SET visit_count = visit_count + 1,
          last_visit = MAX(last_visit, excluded.last_visit),
-         title = CASE WHEN urls.title = '' THEN excluded.title ELSE urls.title END`
+         title = CASE WHEN urls.title = '' THEN excluded.title ELSE urls.title END,
+         fold_title = CASE WHEN urls.title = '' THEN excluded.fold_title ELSE urls.fold_title END`
     )
     const bulk = visits.length > BULK_IMPORT_THRESHOLD
+    const touched = bulk ? new Set<string>() : undefined
     let added = 0
     this.transaction(() => {
-      if (bulk) this.dropFtsTriggers()
+      if (bulk) this.searchIndex.dropTriggers()
       for (const item of visits) {
         if (!/^https?:/.test(item.url) || !insert.run(item.url, item.time).changes) continue
-        upsert.run(item.url, item.title, item.time)
+        upsert.run(item.url, item.title, item.time, foldedOrNull(item.url), foldedOrNull(item.title))
+        touched?.add(item.url)
         added++
       }
       if (bulk) {
-        if (added > 0) this.syncFtsAfterBulkImport()
-        this.createFtsTriggers()
+        if (touched && touched.size > 0) this.searchIndex.syncBulkImport(touched)
+        this.searchIndex.createTriggers()
       }
     })
     if (added) this.onChange?.()
     return added
-  }
-
-  private syncFtsAfterBulkImport(): void {
-    // Drop any indexed entries whose empty title was filled in during import so they are re-indexed below.
-    this.db.exec(`
-      DELETE FROM urls_fts WHERE rowid IN (
-        SELECT map.id FROM urls_fts_id map
-        JOIN urls u ON u.url = map.url
-        JOIN urls_fts f ON f.rowid = map.id
-        WHERE f.title != char(1, 1) || u.title
-      );
-      DELETE FROM urls_fts_id WHERE NOT EXISTS (SELECT 1 FROM urls_fts f WHERE f.rowid = urls_fts_id.id);
-    `)
-    if (!this.ftsReady) {
-      this.backfillCursor = ''
-      return
-    }
-    const lastRowId = (this.db.prepare('SELECT COALESCE(MAX(rowid), 0) AS max FROM urls_fts').get() as { max: number }).max
-    this.db.exec(`
-      INSERT INTO urls_fts(url, title)
-      SELECT u.url, char(1, 1) || u.title FROM urls u
-      WHERE NOT EXISTS (SELECT 1 FROM urls_fts_id map WHERE map.url = u.url)
-    `)
-    this.db.prepare('INSERT OR IGNORE INTO urls_fts_id(url, id) SELECT url, rowid FROM urls_fts WHERE rowid > ?').run(lastRowId)
   }
 
   deleteUrl(url: string): void {
@@ -479,27 +244,23 @@ export class History {
   }
 
   clear(): void {
-    this.stopBackfill()
     this.transaction(() => {
-      this.dropFtsTriggers()
-      this.db.exec('DELETE FROM urls_fts; DELETE FROM urls_fts_id; DELETE FROM visits; DELETE FROM urls;')
-      this.createFtsTriggers()
-      if (!this.ftsReady) this.db.exec('PRAGMA user_version = 2')
+      this.searchIndex.dropTriggers()
+      this.db.exec('DELETE FROM visits; DELETE FROM urls;')
+      this.searchIndex.reset(false)
       if (!this.linked) return
       const time = this.now()
       this.tombstone(CLEAR, time)
       this.db.exec(`DELETE FROM sync_events WHERE kind != 'clear'`)
       this.queue('clear', '', '', time)
     })
-    this.ftsReady = true
-    this.backfillCursor = ''
     this.onChange?.()
   }
 
   close(): void {
     if (this.closed) return
     this.closed = true
-    this.stopBackfill()
+    this.searchIndex.stopBackfill()
     this.db.close()
   }
 
@@ -589,9 +350,10 @@ export class History {
     let cursor = this.cursor(device)
     if (last <= cursor) return
     const upsertUrl = this.db.prepare(
-      `INSERT INTO urls (url, title, visit_count, last_visit) VALUES (?, ?, 1, ?)
+      `INSERT INTO urls (url, title, visit_count, last_visit, fold_url, fold_title) VALUES (?, ?, 1, ?, ?, ?)
        ON CONFLICT(url) DO UPDATE SET visit_count = visit_count + 1,
          title = CASE WHEN excluded.title != '' AND excluded.last_visit >= urls.last_visit THEN excluded.title ELSE urls.title END,
+         fold_title = CASE WHEN excluded.title != '' AND excluded.last_visit >= urls.last_visit THEN excluded.fold_title ELSE urls.fold_title END,
          last_visit = MAX(urls.last_visit, excluded.last_visit)`
     )
     const sameVisit = this.db.prepare('SELECT 1 FROM visits WHERE time = ? AND url = ?')
@@ -612,12 +374,13 @@ export class History {
             const dead = (tombstoneTime.get(record.url, CLEAR) as { time: number | null }).time
             if (dead !== null && dead >= record.time) break
             if (sameVisit.get(record.time, record.url)) break
-            upsertUrl.run(record.url, record.title, record.time)
+            upsertUrl.run(record.url, record.title, record.time, foldedOrNull(record.url), foldedOrNull(record.title))
             insertVisit.run(record.url, record.time, device)
             break
           }
           case 'title':
-            if (record.title) this.db.prepare('UPDATE urls SET title = ? WHERE url = ? AND last_visit <= ?').run(record.title, record.url, record.time)
+            if (record.title)
+              this.db.prepare('UPDATE urls SET title = ?, fold_title = ? WHERE url = ? AND last_visit <= ?').run(record.title, foldedOrNull(record.title), record.url, record.time)
             break
           case 'delete':
             this.tombstone(record.url, removedUntil(record.time))
@@ -668,6 +431,18 @@ export class History {
   }
 
   private refreshAllUrls(): void {
+    const removed = (this.db.prepare('SELECT COUNT(*) AS count FROM urls WHERE url NOT IN (SELECT url FROM visits)').get() as { count: number }).count
+    if (removed > BULK_DELETE_THRESHOLD) {
+      this.searchIndex.dropTriggers()
+      this.db.exec(`
+        DELETE FROM urls WHERE url NOT IN (SELECT url FROM visits);
+        UPDATE urls SET visit_count = (SELECT COUNT(*) FROM visits v WHERE v.url = urls.url),
+          last_visit = (SELECT MAX(time) FROM visits v WHERE v.url = urls.url);
+      `)
+      const hasRemaining = !!this.db.prepare('SELECT 1 FROM urls LIMIT 1').get()
+      this.searchIndex.reset(hasRemaining)
+      return
+    }
     this.db.exec(`
       DELETE FROM urls WHERE url NOT IN (SELECT url FROM visits);
       UPDATE urls SET visit_count = (SELECT COUNT(*) FROM visits v WHERE v.url = urls.url),

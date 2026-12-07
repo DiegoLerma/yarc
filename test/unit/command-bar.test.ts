@@ -161,6 +161,15 @@ describe('the order of the other rows', () => {
       'Medico general'
     ])
   })
+
+  test('keeps symbols like ^, backticks, middle dots, and emoji intact when matching accented titles', () => {
+    assert.deepEqual(typeInBar('x^2', [openTab('x^2 – álgebra', 'https://math.example/squares')]), ['x^2 – álgebra', 'Search "x^2"'])
+    assert.deepEqual(typeInBar('`foldText`', [visited('https://github.com/org/repo/pull/1', 'Fix `foldText` · Pull Request')]), [
+      'Search "`foldText`"',
+      'Fix `foldText` · Pull Request'
+    ])
+    assert.deepEqual(typeInBar('😀', [visited('https://emoji.example/', '😁🨀')]), ['Search "😀"'])
+  })
 })
 
 describe('searches made before', () => {

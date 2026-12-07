@@ -128,16 +128,19 @@ describe('visits from other computers', () => {
   })
 })
 
-async function waitForIndex(history: History, timeoutMs = 5000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (!history.searchIndexReady) {
-    if (Date.now() > deadline) throw new Error('Timed out waiting for history search index backfill')
-    await new Promise((resolve) => setTimeout(resolve, 10))
+function indexedBytes(dir: string): string {
+  const db = new DatabaseSync(join(dir, 'history.sqlite'))
+  try {
+    const data = db.prepare('SELECT block FROM urls_fts_data').all() as { block: Uint8Array }[]
+    const content = db.prepare('SELECT c0, c1 FROM urls_fts_content').all() as { c0: string; c1: string }[]
+    return data.map((row) => Buffer.from(row.block).toString('latin1')).join('') + JSON.stringify(content)
+  } finally {
+    db.close()
   }
 }
 
 describe('searching history', () => {
-  test('finds pages by 1-character, 2-character, 3+-character, and mixed-length queries', () => {
+  test('finds pages by short, long, and mixed-length words', () => {
     const history = new History(undefined, NOW)
     try {
       history.visit('https://alpha.example/article/42', 'Article 42 about sailing', NOW - HOUR)
@@ -153,7 +156,7 @@ describe('searching history', () => {
         history.search('bicycles').map((entry) => entry.url),
         ['https://beta.example/guide']
       )
-      // Mixed >=3-char and 2-char words must still enforce the short word, not return every "article".
+      // Mixed long and short words must still enforce the short word.
       assert.deepEqual(
         history.search('article 42').map((entry) => entry.url),
         ['https://alpha.example/article/42']
@@ -165,7 +168,7 @@ describe('searching history', () => {
     }
   })
 
-  test('matches diacritics and Unicode case across titles and addresses', () => {
+  test('finds pages with accents whether typed with or without them', () => {
     const history = new History(undefined, NOW)
     try {
       history.visit('https://clinica.example/consulta', 'Médico general y árbol', NOW - HOUR)
@@ -197,11 +200,12 @@ describe('searching history', () => {
     }
   })
 
-  test('treats FTS5 syntax, quotes, punctuation, wildcards, and control characters literally', () => {
+  test('treats quotes, symbols, punctuation, and wildcards literally', () => {
     const history = new History(undefined, NOW)
     try {
       history.visit('https://docs.example/cpp', 'Guide to "c++" -x flags (50% off) a_b', NOW - HOUR)
       history.visit('https://docs.example/other', 'Guide to axbc without discount', NOW - 2 * HOUR)
+      history.visit('https://math.example/squares', 'x^2 – álgebra y `código`', NOW - 3 * HOUR)
 
       assert.deepEqual(
         history.search('c++ -x').map((entry) => entry.url),
@@ -219,6 +223,15 @@ describe('searching history', () => {
         history.search('a_b').map((entry) => entry.url),
         ['https://docs.example/cpp']
       )
+      assert.deepEqual(
+        history.search('x^2').map((entry) => entry.url),
+        ['https://math.example/squares']
+      )
+      assert.deepEqual(
+        history.search('`codigo`').map((entry) => entry.url),
+        ['https://math.example/squares']
+      )
+      assert.deepEqual(history.search('\u0301'), [])
       for (const special of ['OR', 'AND', 'NOT', 'NEAR', '{title}:', '()', '"', '""', 'a:b', '\x01test', 'test\x00']) {
         assert.doesNotThrow(() => history.search(special), `query ${JSON.stringify(special)} must not throw`)
       }
@@ -227,7 +240,7 @@ describe('searching history', () => {
     }
   })
 
-  test('keeps www. prefix matches alongside bare-domain prefix matches', () => {
+  test('matches addresses starting with www. as well as bare domains', () => {
     const history = new History(undefined, NOW)
     try {
       history.visit('https://www.example.com/home', 'Home', NOW - HOUR)
@@ -244,78 +257,166 @@ describe('searching history', () => {
     }
   })
 
-  test('keeps the search index in sync across title updates, deletes, bulk imports, remote sync, VACUUM, and clear', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-sync-idx-'))
+  test('updates searchable titles when a page changes title locally or from another computer', () => {
+    const history = new History(undefined, NOW)
+    try {
+      history.visit('https://alpha.example/page', 'Old Alpha Title', NOW - 5 * HOUR)
+      history.visit('https://alpha.example/page', '', NOW - 4 * HOUR)
+      assert.equal(history.search('Old Alpha')[0]?.visitCount, 2)
+
+      history.setTitle('https://alpha.example/page', 'Renamed Alpha Title')
+      assert.deepEqual(history.search('Old Alpha'), [])
+      assert.deepEqual(
+        history.search('Renamed Alpha').map((entry) => entry.url),
+        ['https://alpha.example/page']
+      )
+
+      history.applyRemote('laptop', [{ kind: 'visit', seq: 1, url: 'https://remote.example/doc', title: 'Remote Draft', time: NOW - HOUR }], 1)
+      history.applyRemote('laptop', [{ kind: 'title', seq: 2, url: 'https://remote.example/doc', title: 'Remote Final', time: NOW }], 2)
+      assert.deepEqual(history.search('Remote Draft'), [])
+      assert.deepEqual(
+        history.search('Remote Final').map((entry) => entry.url),
+        ['https://remote.example/doc']
+      )
+    } finally {
+      history.close()
+    }
+  })
+
+  test('makes pages from a large browser import searchable, including previously untitled visits', () => {
+    const history = new History(undefined, NOW)
+    try {
+      history.visit('https://empty.example/target', '', NOW - 10 * HOUR)
+      const imported = [
+        { url: 'https://empty.example/target', title: 'Recovered Bulk Title', time: NOW - 9 * HOUR },
+        ...Array.from({ length: 520 }, (_unused, index) => ({
+          url: `https://bulk.example/item/${index}`,
+          title: `Bulk Entry ${index}`,
+          time: NOW - 8 * HOUR - index
+        }))
+      ]
+      assert.equal(history.import(imported), 521)
+      assert.deepEqual(
+        history.search('Recovered Bulk Title').map((entry) => entry.url),
+        ['https://empty.example/target']
+      )
+      assert.deepEqual(
+        history.search('Bulk Entry 519').map((entry) => entry.url),
+        ['https://bulk.example/item/519']
+      )
+    } finally {
+      history.close()
+    }
+  })
+
+  test('deleting a page removes it from search results and leaves no trace of its title in the database', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-delete-'))
     try {
       const history = new History(dir, NOW)
       try {
-        history.visit('https://alpha.example/page', 'Old Alpha Title', NOW - 5 * HOUR)
-        history.visit('https://alpha.example/page', '', NOW - 4 * HOUR)
-        assert.equal(history.search('Old Alpha')[0]?.visitCount, 2)
-
-        history.setTitle('https://alpha.example/page', 'Renamed Alpha Title')
-        assert.deepEqual(history.search('Old Alpha'), [])
+        history.visit('https://private.example/report', 'Diagnóstico VIH paciente Juan', NOW - HOUR)
+        history.visit('https://public.example/guide', 'Página pública', NOW - 2 * HOUR)
+        history.deleteUrl('https://private.example/report')
+        assert.deepEqual(history.search('paciente'), [])
         assert.deepEqual(
-          history.search('Renamed Alpha').map((entry) => entry.url),
-          ['https://alpha.example/page']
+          history.search('publica').map((entry) => entry.url),
+          ['https://public.example/guide']
         )
-
-        // Bulk import (>500 rows) updates an existing empty title and adds new entries.
-        history.visit('https://empty.example/target', '', NOW - 10 * HOUR)
-        const imported = [
-          { url: 'https://empty.example/target', title: 'Recovered Bulk Title', time: NOW - 9 * HOUR },
-          ...Array.from({ length: 520 }, (_unused, index) => ({
-            url: `https://bulk.example/item/${index}`,
-            title: `Bulk Entry ${index}`,
-            time: NOW - 8 * HOUR - index
-          }))
-        ]
-        assert.equal(history.import(imported), 521)
-        assert.deepEqual(
-          history.search('Recovered Bulk Title').map((entry) => entry.url),
-          ['https://empty.example/target']
-        )
-        assert.deepEqual(
-          history.search('Bulk Entry 519').map((entry) => entry.url),
-          ['https://bulk.example/item/519']
-        )
-
-        history.applyRemote('laptop', [{ kind: 'visit', seq: 1, url: 'https://remote.example/doc', title: 'Remote Draft', time: NOW - HOUR }], 1)
-        assert.deepEqual(
-          history.search('Remote Draft').map((entry) => entry.url),
-          ['https://remote.example/doc']
-        )
-        history.applyRemote('laptop', [{ kind: 'title', seq: 2, url: 'https://remote.example/doc', title: 'Remote Final', time: NOW }], 2)
-        assert.deepEqual(history.search('Remote Draft'), [])
-        assert.deepEqual(
-          history.search('Remote Final').map((entry) => entry.url),
-          ['https://remote.example/doc']
-        )
-
-        history.deleteUrl('https://alpha.example/page')
-        assert.deepEqual(history.search('Renamed Alpha'), [])
       } finally {
         history.close()
       }
 
-      // Run VACUUM externally to confirm rowid shifts never break FTS5 lookups or deletes.
+      const stored = indexedBytes(dir)
+      assert.equal(stored.includes('vih'), false)
+      assert.equal(stored.includes('jua'), false)
+      assert.equal(stored.includes('uan'), false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('clearing history removes all pages from search and leaves no trace of cleared titles in the database', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-clear-'))
+    try {
+      const history = new History(dir, NOW)
+      try {
+        history.visit('https://private.example/report', 'Diagnóstico VIH paciente Juan', NOW - HOUR)
+        history.clear()
+        assert.deepEqual(history.search('paciente'), [])
+      } finally {
+        history.close()
+      }
+
+      const stored = indexedBytes(dir)
+      assert.equal(stored.includes('vih'), false)
+      assert.equal(stored.includes('jua'), false)
+      assert.equal(stored.includes('uan'), false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a remote clear removes older pages without leaving traces while keeping newer visits searchable', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-remote-clear-'))
+    try {
+      const history = new History(dir, NOW)
+      try {
+        history.import([
+          ...Array.from({ length: 250 }, (_unused, index) => ({
+            url: `https://old.example/item/${index}`,
+            title: index === 0 ? 'Diagnóstico VIH confidencial' : `Old Item ${index}`,
+            time: NOW - 5 * HOUR - index
+          })),
+          { url: 'https://kept.example/after', title: 'Médico reciente', time: NOW - HOUR }
+        ])
+        history.applyRemote('laptop', [{ kind: 'clear', seq: 1, time: NOW - 2 * HOUR }], 1)
+        assert.deepEqual(history.search('confidencial'), [])
+        assert.deepEqual(
+          history.search('medico').map((entry) => entry.url),
+          ['https://kept.example/after']
+        )
+        for (let step = 0; step < 5; step++) t.mock.timers.tick(200)
+        assert.deepEqual(
+          history.search('medico').map((entry) => entry.url),
+          ['https://kept.example/after']
+        )
+      } finally {
+        history.close()
+      }
+
+      const stored = indexedBytes(dir)
+      assert.equal(stored.includes('vih'), false)
+      assert.equal(stored.includes('confidencial'), false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('stays searchable and deletable after the database file is compacted externally', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-compact-'))
+    try {
+      const history = new History(dir, NOW)
+      try {
+        history.visit('https://first.example/', 'First Page', NOW - 2 * HOUR)
+        history.visit('https://second.example/', 'Second Page', NOW - HOUR)
+        history.deleteUrl('https://first.example/')
+      } finally {
+        history.close()
+      }
+
       const raw = new DatabaseSync(join(dir, 'history.sqlite'))
       raw.exec('VACUUM')
       raw.close()
 
       const reopened = new History(dir, NOW)
       try {
-        assert.equal(reopened.searchIndexReady, true)
         assert.deepEqual(
-          reopened.search('Remote Final').map((entry) => entry.url),
-          ['https://remote.example/doc']
+          reopened.search('Second Page').map((entry) => entry.url),
+          ['https://second.example/']
         )
-        reopened.deleteUrl('https://remote.example/doc')
-        assert.deepEqual(reopened.search('Remote Final'), [])
-
-        reopened.clear()
-        assert.deepEqual(reopened.search('Bulk Entry'), [])
-        assert.deepEqual(reopened.search('Recovered Bulk'), [])
+        reopened.deleteUrl('https://second.example/')
+        assert.deepEqual(reopened.search('Second Page'), [])
       } finally {
         reopened.close()
       }
@@ -324,8 +425,9 @@ describe('searching history', () => {
     }
   })
 
-  test('backfills a legacy database in the background, falls back until ready, and resumes cleanly after an early close', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-backfill-'))
+  test('upgrades history from an older YARC in the background without losing search before or after an early restart', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-upgrade-'))
     try {
       const legacy = new DatabaseSync(join(dir, 'history.sqlite'))
       legacy.exec(`
@@ -346,19 +448,19 @@ describe('searching history', () => {
       legacy.exec('COMMIT')
       legacy.close()
 
-      // First open: must not block constructor; fallback search still works immediately; early close cancels timer cleanly.
+      // First open: searches work immediately before background indexing finishes, and closing early is safe.
       const firstOpen = new History(dir, NOW)
-      assert.equal(firstOpen.searchIndexReady, false)
       assert.deepEqual(
         firstOpen.search('Legacy Page 420').map((entry) => entry.url),
         ['https://legacy.example/page/420']
       )
+      t.mock.timers.tick(200)
       firstOpen.close()
 
-      // Second open: resumes backfill to completion, persists user_version = 2, and enables diacritic FTS5 search.
+      // Second open: finishes indexing in the background and finds accented titles without accents.
       const secondOpen = new History(dir, NOW)
       try {
-        await waitForIndex(secondOpen)
+        for (let step = 0; step < 10; step++) t.mock.timers.tick(200)
         assert.deepEqual(
           secondOpen.search('medico').map((entry) => entry.url),
           ['https://legacy.example/page/650']
@@ -366,40 +468,29 @@ describe('searching history', () => {
       } finally {
         secondOpen.close()
       }
-
-      const inspect = new DatabaseSync(join(dir, 'history.sqlite'))
-      const version = (inspect.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
-      const ftsCount = (inspect.prepare('SELECT COUNT(*) AS count FROM urls_fts').get() as { count: number }).count
-      const mapCount = (inspect.prepare('SELECT COUNT(*) AS count FROM urls_fts_id').get() as { count: number }).count
-      inspect.close()
-      assert.equal(version, 2)
-      assert.equal(ftsCount, 700)
-      assert.equal(mapCount, 700)
-
-      // Third open: already migrated, ready synchronously on open.
-      const thirdOpen = new History(dir, NOW)
-      try {
-        assert.equal(thirdOpen.searchIndexReady, true)
-      } finally {
-        thirdOpen.close()
-      }
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  test('still finds accented titles when more than the FTS probe limit rows match', () => {
+  test('keeps a heavily visited accented page at the top even among thousands of unaccented matches', () => {
     const history = new History(undefined, NOW)
     try {
       const visits = Array.from({ length: 1600 }, (_unused, index) => ({
-        url: `https://hospital.example/case/${index}`,
-        title: `Médico clínica ${index}`,
+        url: `https://notas.example/item/${index}`,
+        title: `medico notas ${index}`,
         time: NOW - HOUR - index
       }))
       history.import(visits)
-      const found = history.search('medico', 50)
-      assert.ok(found.length >= 50)
-      assert.ok(found.every((entry) => entry.title.startsWith('Médico clínica ')))
+      for (let count = 0; count < 50; count++) history.visit('https://favorito.example/', 'Médico favorito', NOW - count)
+
+      const found = history.search('medico', 100)
+      assert.equal(found[0]?.url, 'https://favorito.example/')
+      assert.equal(found[0]?.visitCount, 50)
+
+      // Mixed long accented word + short word must also find accented titles above 1500 matches.
+      history.visit('https://favorito.example/42', 'Médico expediente 42', NOW)
+      assert.ok(history.search('medico 42', 100).some((entry) => entry.url === 'https://favorito.example/42'))
     } finally {
       history.close()
     }

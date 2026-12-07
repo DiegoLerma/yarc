@@ -1,5 +1,6 @@
+import { foldText } from '../../shared/text.ts'
 import type { SearchResult } from '../../shared/types'
-import { foldText, type HistoryEntry } from '../core/history.ts'
+import type { HistoryEntry } from '../core/history'
 
 export const Match = {
   none: 0,
@@ -45,10 +46,10 @@ function parseQuery(query: string): ParsedQuery {
 
 function hasLettersInOrder(text: string, letters: string): boolean {
   let offset = 0
-  for (let index = 0; index < letters.length; index++) {
-    const found = text.indexOf(letters[index], offset)
+  for (const char of letters) {
+    const found = text.indexOf(char, offset)
     if (found < 0) return false
-    offset = found + 1
+    offset = found + char.length
   }
   return true
 }

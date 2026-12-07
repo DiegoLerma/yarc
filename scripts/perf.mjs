@@ -141,7 +141,7 @@ async function switchTabs(app, ids) {
   }
 }
 
-async function typeSearch(app, typed = 'article about') {
+async function typeSearch(app, typed) {
   await inMain(app, () => globalThis.arcBrowser.dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } }))
   let bar
   while (!(bar = app.windows().find((page) => page.url().includes('overlay.html')))) await sleep(50)
