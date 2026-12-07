@@ -778,3 +778,22 @@ test('an Undo left from an earlier Turn Off Everywhere doesn’t undo a later on
   await dispatch({ type: 'adblockOn', turnedOff: 2 })
   await expect.poll(async () => (await state()).settings.adblock).toBe(true)
 })
+
+test('deleting a space whose profile has no other spaces detaches its ad-block session', async () => {
+  await dispatch({ type: 'createSpace', name: 'Disposable', emoji: '🧪', color: '#3fa7d6', profileId: 'new' })
+  const created = (await state()).spaces.find((space) => space.name === 'Disposable')!
+  await openTab('/disposable-profile')
+  const adblockPreloadCount = () =>
+    app.evaluate(
+      ({ session }, profileId) =>
+        session
+          .fromPartition(`persist:profile-${profileId}`)
+          .getPreloadScripts()
+          .filter((script) => script.filePath.includes('adblock')).length,
+      created.profileId
+    )
+  await expect.poll(adblockPreloadCount).toBe(2)
+
+  await dispatch({ type: 'deleteSpace', id: created.id })
+  await expect.poll(adblockPreloadCount).toBe(0)
+})

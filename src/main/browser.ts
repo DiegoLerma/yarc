@@ -178,7 +178,12 @@ export class Browser implements TabHost {
   constructor(main?: Browser) {
     this.main = main
     this.extensions = new Extensions(this)
-    this.profiles = new Profiles((runtime) => this.onProfileCreated(runtime), !!main, () => this.syncPrompts())
+    this.profiles = new Profiles(
+      (runtime) => this.onProfileCreated(runtime),
+      !!main,
+      () => this.syncPrompts(),
+      (runtime) => this.adblock.detach(runtime.session)
+    )
     if (main) {
       this.store = new Store(undefined, incognitoState(main.state.settings))
       this.adblock = main.adblock

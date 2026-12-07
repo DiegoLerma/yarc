@@ -51,7 +51,8 @@ export class Profiles {
   constructor(
     private onCreated: (rt: ProfileRuntime) => void,
     private incognito = false,
-    onPermissionsChanged: () => void = () => {}
+    onPermissionsChanged: () => void = () => {},
+    private onRemoved: (rt: ProfileRuntime) => void = () => {}
   ) {
     this.permissionQueue = new PermissionQueue((id) => this.decisions(id), onPermissionsChanged)
   }
@@ -168,6 +169,7 @@ export class Profiles {
     this.histories.delete(id)
     const rt = this.runtimes.get(id)
     this.runtimes.delete(id)
+    if (rt) this.onRemoved(rt)
     if (this.incognito) return void (await rt?.session.clearData())
     rmSync(this.permissionsFile(id), { force: true })
     this.keepSessionCookies(id).forget()
