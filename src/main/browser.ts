@@ -185,6 +185,7 @@ export class Browser implements TabHost {
       (runtime) => {
         for (const little of this.openLittles()) if (little.profile.id === runtime.id) little.discard()
         for (const window of this.wins) if (window.peek?.tab.profileId === runtime.id) this.inWin(window, () => this.closePeek())
+        for (const [id, tab] of [...this.live]) if (tab.session === runtime.session) this.dropLive(id)
         this.adblock.detach(runtime.session)
       }
     )
