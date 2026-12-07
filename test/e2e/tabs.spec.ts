@@ -253,3 +253,155 @@ test('a tab whose address can’t be an address says the site can’t be found',
 
   await expect((await sidebar()).getByRole('alert').getByRole('heading')).toHaveText('Can’t find the site')
 })
+
+test('a tab put to sleep wakes with its back history, scroll position, and no duplicate history visit', async () => {
+  const sleeper = await openTab('/tall-first')
+  await (await pageWithUrl('/tall-first')).locator('#next').click()
+  const second = await pageWithUrl('/tall-next')
+  await expect(second.locator('h1')).toHaveText('tall-next')
+  const beforeScrollState = await app.evaluate((_electron, tabId) => {
+    const tab = (globalThis as any).arcBrowser.live.get(tabId)
+    const entries = tab.wc.navigationHistory.getAllEntries()
+    return entries[tab.wc.navigationHistory.getActiveIndex()]?.pageState ?? ''
+  }, sleeper)
+  await second.evaluate(() => window.scrollTo(0, 700))
+  await expect.poll(() => second.evaluate(() => window.scrollY)).toBe(700)
+
+  const visitsBefore = await app.evaluate((_electron, targetUrl) => {
+    const browser = (globalThis as any).arcBrowser
+    const history = browser.profiles.get(browser.space.profileId).history
+    const row = history.search(targetUrl).find((entry: { url: string }) => entry.url === targetUrl)
+    return row?.visitCount ?? 0
+  }, `${base}/tall-next`)
+  expect(visitsBefore).toBe(1)
+
+  // Chromium commits scroll into NavigationEntry.pageState on an interval; wait until it commits before hiding.
+  await expect
+    .poll(
+      () =>
+        app.evaluate(
+          (_electron, [tabId, prior]) => {
+            const tab = (globalThis as any).arcBrowser.live.get(tabId)
+            const entries = tab.wc.navigationHistory.getAllEntries()
+            const current = entries[tab.wc.navigationHistory.getActiveIndex()]?.pageState ?? ''
+            return current.length > 0 && current !== prior
+          },
+          [sleeper, beforeScrollState] as const
+        ),
+      { timeout: 6000 }
+    )
+    .toBe(true)
+
+  await openTab('/stay-awake')
+
+  const slept = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const start = Date.now()
+    browser.tabs.unloadHiddenTabs({ now: start, underPressure: false })
+    return browser.tabs.unloadHiddenTabs({ now: start + 3600_000, underPressure: false })
+  })
+  expect(slept).toEqual([sleeper])
+  expect(await app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.has(tabId), sleeper)).toBe(false)
+
+  await dispatch({ type: 'activate', id: sleeper })
+  const woken = await pageWithUrl('/tall-next')
+  await expect(woken.locator('h1')).toHaveText('tall-next')
+  await expect.poll(() => woken.evaluate(() => window.scrollY)).toBe(700)
+  expect(await app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.get(tabId).wc.navigationHistory.canGoBack(), sleeper)).toBe(true)
+
+  const visitsAfter = await app.evaluate((_electron, targetUrl) => {
+    const browser = (globalThis as any).arcBrowser
+    const history = browser.profiles.get(browser.space.profileId).history
+    const row = history.search(targetUrl).find((entry: { url: string }) => entry.url === targetUrl)
+    return row?.visitCount ?? 0
+  }, `${base}/tall-next`)
+  expect(visitsAfter).toBe(visitsBefore)
+
+  await dispatch({ type: 'back' })
+  await expect((await pageWithUrl('/tall-first')).locator('h1')).toHaveText('tall-first')
+})
+
+test('background sleep protects typed forms, media calls, active downloads, and open DevTools, while still sleeping scrolled tabs', async () => {
+  await downloadsGoToNewFolder()
+
+  const formTab = await openTab('/form-draft')
+  const formPage = await pageWithUrl('/form-draft')
+  const field = formPage.locator('#field')
+  await field.click()
+  await expect(field).toBeFocused()
+  await app.evaluate((_electron, tabId) => {
+    const wc = (globalThis as any).arcBrowser.live.get(tabId).wc
+    for (const char of 'draft') {
+      wc.sendInputEvent({ type: 'keyDown', keyCode: char })
+      wc.sendInputEvent({ type: 'char', keyCode: char })
+      wc.sendInputEvent({ type: 'keyUp', keyCode: char })
+    }
+  }, formTab)
+  await expect(field).toHaveValue('draft')
+  await expect.poll(() => app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.get(tabId).hasTypedInput, formTab)).toBe(true)
+
+  const mediaTab = await openTab('/call-page')
+  await app.evaluate((_electron, origin) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.profiles.decisions(browser.space.profileId).set(origin, 'media:audio', 'allow')
+  }, base)
+  const granted = await (await pageWithUrl('/call-page')).evaluate(() =>
+    navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => stream.getTracks().length > 0)
+  )
+  expect(granted).toBe(true)
+  await expect.poll(() => app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.profiles.hasActiveMediaGrant((globalThis as any).arcBrowser.live.get(tabId).wc.id), mediaTab)).toBe(true)
+
+  const scrolledTab = await openTab('/tall-scroll')
+  await app.evaluate((_electron, tabId) => {
+    const wc = (globalThis as any).arcBrowser.live.get(tabId).wc
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Space' })
+    wc.sendInputEvent({ type: 'char', keyCode: ' ' })
+    wc.sendInputEvent({ type: 'keyUp', keyCode: 'Space' })
+  }, scrolledTab)
+
+  const downloadTab = await openTab('/download-source')
+  await app.evaluate((_electron, [tabId, url]) => (globalThis as any).arcBrowser.live.get(tabId).wc.downloadURL(url), [downloadTab, `${base}/slow-download.bin`] as const)
+  await expect.poll(() => app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.downloads.hasActiveDownload((globalThis as any).arcBrowser.live.get(tabId).wc.id), downloadTab)).toBe(true)
+
+  const devtoolsTab = await openTab('/devtools-tab')
+  await dispatch({ type: 'devtools' })
+  await expect.poll(() => app.evaluate((_electron, tabId) => !!(globalThis as any).arcBrowser.devtools.viewOf((globalThis as any).arcBrowser.live.get(tabId)), devtoolsTab)).toBe(true)
+
+  await openTab('/front')
+
+  const slept = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const start = Date.now()
+    browser.tabs.unloadHiddenTabs({ now: start, underPressure: false })
+    return browser.tabs.unloadHiddenTabs({ now: start + 3600_000, underPressure: false })
+  })
+  expect(slept).toEqual([scrolledTab])
+  expect(await app.evaluate((_electron, ids) => ids.map((id: string) => (globalThis as any).arcBrowser.live.has(id)), [formTab, mediaTab, downloadTab, devtoolsTab])).toEqual([true, true, true, true])
+})
+
+test('under memory pressure Today tabs sleep before Pinned and Favorite tabs, and manual Unload Tab still resets pinned tabs to their saved URL', async () => {
+  const favorite = await openTab('/fav-home')
+  await dispatch({ type: 'addFavorite', id: favorite })
+
+  const pinned = await openTab('/pin-home')
+  await dispatch({ type: 'togglePin', id: pinned })
+  await (await pageWithUrl('/pin-home')).locator('#same').click()
+  await expect.poll(async () => (await state()).live[pinned]?.url).toBe(`${base}/next-pin-home`)
+
+  const todayOld = await openTab('/today-old')
+  const todayNew = await openTab('/today-new')
+  await openTab('/active')
+
+  const slept = await app.evaluate(() => (globalThis as any).arcBrowser.tabs.unloadHiddenTabs({ underPressure: true, maxHidden: 3 }))
+  expect(slept).toEqual([todayOld])
+  expect(await app.evaluate((_electron, ids) => ids.map((id: string) => (globalThis as any).arcBrowser.live.has(id)), [favorite, pinned, todayNew])).toEqual([true, true, true])
+
+  const sleptTighter = await app.evaluate(() => (globalThis as any).arcBrowser.tabs.unloadHiddenTabs({ underPressure: true, maxHidden: 1 }))
+  expect(sleptTighter).toEqual([todayNew, pinned])
+  await dispatch({ type: 'activate', id: pinned })
+  await expect((await pageWithUrl('/next-pin-home')).locator('h1')).toHaveText('next-pin-home')
+
+  await dispatch({ type: 'unload', id: pinned })
+  const pinnedNode = (await space()).pinned.find((node) => node.id === pinned)
+  expect(pinnedNode?.kind === 'tab' && pinnedNode.url).toBe(`${base}/pin-home`)
+})

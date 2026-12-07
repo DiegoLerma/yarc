@@ -43,6 +43,7 @@ export class Profiles {
   readonly permissionQueue: PermissionQueue
   private siteDecisions = new Map<ID, SiteDecisions>()
   private watched = new WeakSet<WebContents>()
+  private activeMediaPages = new Set<number>()
   private sessionCookies = new Map<ID, SessionCookies>()
   private spellChecked = new WeakSet<Session>()
   /** Opened on their own too: history sync reads every profile's history without starting its session. */
@@ -215,6 +216,10 @@ export class Profiles {
     rmSync(file, { force: true })
   }
 
+  hasActiveMediaGrant(wcId: number): boolean {
+    return this.activeMediaPages.has(wcId) || this.permissionQueue.waitingPages().includes(wcId)
+  }
+
   closeAll(): void {
     for (const history of this.histories.values()) history.close()
     for (const kept of this.sessionCookies.values()) kept.save()
@@ -241,7 +246,11 @@ export class Profiles {
       const requested = (details as { mediaTypes?: string[] }).mediaTypes ?? []
       const mediaTypes = requested.filter((t): t is MediaType => t === 'video' || t === 'audio')
       this.cancelRequestsOnLeave(wc)
-      this.permissionQueue.request({ profileId, wcId: wc.id, origin: top, permission, mediaTypes: permission === 'media' ? mediaTypes : undefined }, callback)
+      const done = (allowed: boolean) => {
+        if (allowed && permission === 'media') this.activeMediaPages.add(wc.id)
+        callback(allowed)
+      }
+      this.permissionQueue.request({ profileId, wcId: wc.id, origin: top, permission, mediaTypes: permission === 'media' ? mediaTypes : undefined }, done)
     })
   }
 
@@ -250,9 +259,15 @@ export class Profiles {
     this.watched.add(wc)
     const id = wc.id
     wc.on('did-start-navigation', (details) => {
-      if (details.isMainFrame && !details.isSameDocument) this.permissionQueue.cancel(id)
+      if (details.isMainFrame && !details.isSameDocument) {
+        this.activeMediaPages.delete(id)
+        this.permissionQueue.cancel(id)
+      }
     })
-    wc.once('destroyed', () => this.permissionQueue.cancel(id))
+    wc.once('destroyed', () => {
+      this.activeMediaPages.delete(id)
+      this.permissionQueue.cancel(id)
+    })
   }
 }
 

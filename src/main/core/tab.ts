@@ -5,6 +5,7 @@ import {
   type ContextMenuParams,
   type Event,
   type Input,
+  type NavigationEntry,
   type PostBody,
   type Result,
   type Session,
@@ -15,12 +16,20 @@ import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problem
 import { hostOf, originOf } from '../../shared/url'
 import { openExternalLink } from './external-links'
 import { perf } from './perf'
+import { isTypingInput, type TabInputEvent } from './tab-input'
 import { userAgentFor } from './useragent'
 
 export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window' | 'other'
 
+export interface SleepingSnapshot {
+  entries: NavigationEntry[]
+  index: number
+  url: string
+  profileId: ID
+}
+
 export interface TabHost {
-  onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean }): void
+  onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean; restored?: boolean }): void
   /** The tab got a problem, or its problem went away: its page gives way to the window's card, or comes back. */
   onTabProblem?(tab: LiveTab): void
   onTabInput(tab: LiveTab, event: Event, input: Input): void
@@ -50,6 +59,7 @@ const PAINT_DELAY_MS = 200
 const SLOW_LOAD_MS = 30_000
 /** Chromium's net error for an address that can't be one: trying again won't change it. */
 const INVALID_URL = -300
+const IS_MAC = process.platform === 'darwin'
 
 const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
 
@@ -80,12 +90,21 @@ export class LiveTab {
   crashed = false
   problem?: PageProblem
   playing = false
+  hasTypedInput = false
   private lastClick = 0
   private lastActivation = 0
   private lastUnrequestedPopup = 0
+  private restoring = false
+  private suppressNextHistoryVisit = false
 
   get userActivated(): boolean {
     return Date.now() - this.lastActivation < USER_ACTIVATION_MS
+  }
+
+  get busyForSleep(): boolean {
+    if (this.destroyed) return false
+    const wc = this.wc
+    return this.hasTypedInput || this.playing || wc.isLoadingMainFrame() || wc.isCurrentlyAudible() || wc.isDevToolsOpened() || wc.debugger.isAttached()
   }
 
   constructor(
@@ -94,13 +113,24 @@ export class LiveTab {
     readonly profileId: ID,
     readonly session: Session,
     url?: string,
-    adopt?: WebContentsView
+    adopt?: WebContentsView,
+    restore?: SleepingSnapshot
   ) {
     this.view = adopt ?? createTabView(session)
     this.wc = this.view.webContents
     this.view.setBorderRadius(8)
     this.wire()
-    if (url) void this.load(url)
+    if (restore) void this.restore(restore)
+    else if (url) void this.load(url)
+  }
+
+  captureSnapshot(): SleepingSnapshot | undefined {
+    if (this.destroyed || this.crashed || this.problem) return undefined
+    const entries = this.wc.navigationHistory.getAllEntries()
+    const index = this.wc.navigationHistory.getActiveIndex()
+    const current = index >= 0 && index < entries.length ? entries[index] : undefined
+    if (!current?.url || !/^https?:/i.test(current.url)) return undefined
+    return { entries, index, url: current.url, profileId: this.profileId }
   }
 
   get destroyed(): boolean {
@@ -111,6 +141,7 @@ export class LiveTab {
   private loadAttempts = 0
 
   async load(url: string): Promise<void> {
+    if (url !== this.wantedUrl) this.suppressNextHistoryVisit = false
     this.wantedUrl = url
     try {
       await this.wc.loadURL(url)
@@ -125,6 +156,30 @@ export class LiveTab {
         setTimeout(() => this.loadIfEmpty(), LOAD_RETRY_MS * this.loadAttempts)
       }
     }
+  }
+
+  private async restore(snapshot: SleepingSnapshot): Promise<void> {
+    this.wantedUrl = snapshot.url
+    this.restoring = true
+    this.suppressNextHistoryVisit = true
+    let failed = false
+    try {
+      await this.wc.navigationHistory.restore({ entries: snapshot.entries, index: snapshot.index })
+      this.loadAttempts = 0
+    } catch (err) {
+      failed = true
+      if (!this.wc.isDestroyed()) {
+        const { errno: code, code: name } = err as { errno?: number; code?: string }
+        console.warn('[tab] restore failed, falling back to load', code, name ?? '')
+      }
+    } finally {
+      this.restoring = false
+    }
+    if (failed && !this.wc.isDestroyed() && this.wantedUrl === snapshot.url) {
+      this.setProblem(undefined)
+      await this.load(snapshot.url)
+    }
+    this.suppressNextHistoryVisit = false
   }
 
   /** The page a navigation is on its way to, until it arrives. */
@@ -152,7 +207,7 @@ export class LiveTab {
   }
 
   get neverLoaded(): boolean {
-    return !this.wc.isDestroyed() && this.wc.getURL() === '' && !this.wc.isLoading()
+    return !this.restoring && !this.wc.isDestroyed() && this.wc.getURL() === '' && !this.wc.isLoading()
   }
 
   loadIfEmpty(): void {
@@ -247,10 +302,14 @@ export class LiveTab {
     wc.on('did-navigate', (_e, url) => {
       this.goingTo = undefined
       this.crashed = false
+      this.hasTypedInput = false
       this.setProblem(undefined)
-      this.host.onTabChanged(this, { url, navigated: true })
+      const restored = this.suppressNextHistoryVisit
+      this.suppressNextHistoryVisit = false
+      this.host.onTabChanged(this, { url, navigated: true, restored })
     })
     wc.on('did-fail-load', (_e, errorCode, errorDescription, url, isMainFrame) => {
+      if (this.restoring) return
       const problem = isMainFrame ? problemOfFailedLoad(errorCode, errorDescription, url) : undefined
       if (problem) this.setProblem(problem)
     })
@@ -265,7 +324,10 @@ export class LiveTab {
       this.goingTo = details.url
       this.setPlaying(false)
     })
-    wc.on('before-input-event', (e, input) => this.host.onTabInput(this, e, input))
+    wc.on('before-input-event', (e, input) => {
+      this.host.onTabInput(this, e, input)
+      if (!e.defaultPrevented && isTypingInput(input, IS_MAC)) this.hasTypedInput = true
+    })
     wc.on('focus', () => this.host.onTabFocus(this))
     wc.on('context-menu', (_e, params) => this.host.showContextMenu(this, params))
     wc.on('found-in-page', (_e, result) => this.host.onFoundInPage(this, result))
@@ -287,6 +349,7 @@ export class LiveTab {
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseUp') this.lastClick = Date.now()
       if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'touchEnd') this.lastActivation = Date.now()
+      if (isTypingInput(input as TabInputEvent, IS_MAC)) this.hasTypedInput = true
     })
     wc.on('will-navigate', (e, url) => {
       if (!WEB_SCHEMES.test(url)) {

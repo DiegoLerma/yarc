@@ -6,7 +6,7 @@ import { resolveInput } from '../../shared/url'
 import type { Browser } from '../browser'
 import { MAX_ARCHIVE, newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
-import { HiddenTabs } from './hidden-tabs'
+import { HiddenTabs, isUnderMemoryPressure } from './hidden-tabs'
 import { inAnyView } from './window-state'
 
 interface ClosedTab {
@@ -146,13 +146,35 @@ export class Tabs {
     if (any) this.browser.changed()
   }
 
-  unloadHiddenTabs(): void {
+  private tabInUse(id: ID, tab: LiveTab): boolean {
+    return (
+      inAnyView(this.browser.state.windows, id) ||
+      tab.busyForSleep ||
+      this.browser.media.keepsLoaded(id) ||
+      this.browser.profiles.hasActiveMediaGrant(tab.wc.id) ||
+      this.browser.sharePicker.isSharing(tab.wc.id) ||
+      this.browser.downloads.hasActiveDownload(tab.wc.id) ||
+      !!this.browser.devtools.viewOf(tab) ||
+      !!this.browser.agent?.actedOn(id) ||
+      !!this.browser.agent?.actingIn(tab.wc)
+    )
+  }
+
+  unloadHiddenTabs(options?: { now?: number; underPressure?: boolean; maxHidden?: number }): ID[] {
     this.browser.captureCurrent()
+    const now = options?.now ?? Date.now()
+    const underPressure = options?.underPressure ?? isUnderMemoryPressure(process.getSystemMemoryInfo(), process.platform)
     const loaded = [...this.browser.live]
       .filter(([, tab]) => !tab.destroyed)
-      .map(([id, tab]) => ({ id, inUse: inAnyView(this.browser.state.windows, id) || tab.wc.isCurrentlyAudible() || this.browser.media.keepsLoaded(id) }))
-    for (const id of this.hidden.dueAt(Date.now(), loaded)) this.browser.dropLive(id)
-    this.browser.emitSoon()
+      .map(([id, tab]) => {
+        const found = findItem(this.browser.state, id)
+        return { id, inUse: this.tabInUse(id, tab), priority: found?.loc.kind ?? 'today', lastUsed: found?.item.lastActive }
+      })
+    const due = this.hidden.dueAt(now, loaded, { underPressure, maxHidden: options?.maxHidden })
+    const slept: ID[] = []
+    for (const id of due) if (this.browser.sleepLive(id)) slept.push(id)
+    if (slept.length) this.browser.emitSoon()
+    return slept
   }
 
   clearToday(): void {
@@ -301,6 +323,7 @@ export class Tabs {
   resetToSaved(id: ID): void {
     const item = findItem(this.browser.state, id)?.item
     if (!item?.savedUrl) return
+    this.browser.forgetSleep(id)
     item.url = item.savedUrl
     void this.browser.live.get(id)?.load(item.savedUrl)
     this.browser.activate(id)

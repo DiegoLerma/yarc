@@ -9,9 +9,15 @@ type Reply = (streams: Streams | null) => void
 type PickerMode = Extract<OverlayMode, { kind: 'share-picker' }>
 
 export class SharePicker {
-  private pending: { id: string; sources: Map<string, DesktopCapturerSource>; audio: boolean; reply: Reply } | undefined
+  private pending: { id: string; sources: Map<string, DesktopCapturerSource>; audio: boolean; page: WebContents | undefined; reply: Reply } | undefined
+  private sharingPages = new Set<number>()
+  private watched = new WeakSet<WebContents>()
 
   constructor(private show: (mode: PickerMode, page: WebContents | undefined) => void) {}
+
+  isSharing(wcId: number): boolean {
+    return this.sharingPages.has(wcId)
+  }
 
   answerFor(session: Session): void {
     // Not macOS's own picker (useSystemPicker) until Electron 46: Electron 45 shows it again whenever a page restarts the capture, as Meet does right after the first pick.
@@ -30,7 +36,8 @@ export class SharePicker {
     if (!sources.length) return reply(null)
     if (this.pending) this.answer(this.pending.id)
     const id = newId()
-    this.pending = { id, sources: new Map(sources.map((s) => [s.id, s])), audio: req.audioRequested, reply }
+    const page = req.frame ? webContents.fromFrame(req.frame) : undefined
+    this.pending = { id, sources: new Map(sources.map((s) => [s.id, s])), audio: req.audioRequested, page, reply }
     this.show(
       {
         kind: 'share-picker',
@@ -44,7 +51,7 @@ export class SharePicker {
           thumbnail: s.thumbnail.isEmpty() ? '' : `data:image/jpeg;base64,${s.thumbnail.toJPEG(70).toString('base64')}`
         }))
       },
-      req.frame ? webContents.fromFrame(req.frame) : undefined
+      page
     )
   }
 
@@ -61,9 +68,21 @@ export class SharePicker {
     }
     try {
       pick.reply(streams)
+      if (streams && pick.page && !pick.page.isDestroyed()) this.markSharing(pick.page)
     } catch (err) {
       console.warn('[share] the page is gone', err)
     }
     return true
+  }
+
+  private markSharing(page: WebContents): void {
+    const pageId = page.id
+    this.sharingPages.add(pageId)
+    if (this.watched.has(page)) return
+    this.watched.add(page)
+    page.on('did-start-navigation', (details) => {
+      if (details.isMainFrame && !details.isSameDocument) this.sharingPages.delete(pageId)
+    })
+    page.once('destroyed', () => this.sharingPages.delete(pageId))
   }
 }
