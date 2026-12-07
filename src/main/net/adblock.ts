@@ -19,16 +19,14 @@ const FRAME_TYPES = ['mainFrame', 'subFrame'] as const
 const isFrame = (type: string): boolean => (FRAME_TYPES as readonly string[]).includes(type)
 
 interface SessionHooks {
-  ref: WeakRef<Session>
-  before: 'none' | 'all'
+  before: boolean
   headers: 'none' | 'frames' | 'all'
   preloads: string[]
 }
 
 export class AdBlock {
   private engine: ElectronBlocker | undefined
-  private sessionRefs = new Set<WeakRef<Session>>()
-  private sessionStates = new WeakMap<Session, SessionHooks>()
+  private sessions = new Map<Session, SessionHooks>()
   private blocked = new Map<number, { total: number; hosts: Map<string, number> }>()
   private pendingReloads = new Map<WebContents, NodeJS.Timeout>()
   enabled = true
@@ -82,65 +80,54 @@ export class AdBlock {
   }
 
   attach(session: Session): void {
-    if (this.sessionStates.has(session)) return
+    if (this.sessions.has(session)) return
     const state: SessionHooks = {
-      ref: new WeakRef(session),
-      before: 'none',
+      before: false,
       headers: 'none',
       preloads: [
         session.registerPreloadScript({ type: 'frame', filePath: PRELOAD }),
         session.registerPreloadScript({ type: 'frame', filePath: SCRIPTLETS_PRELOAD })
       ]
     }
-    this.sessionStates.set(session, state)
-    this.sessionRefs.add(state.ref)
+    this.sessions.set(session, state)
     this.refreshSession(session, state)
   }
 
   detach(session: Session): void {
-    const state = this.sessionStates.get(session)
+    const state = this.sessions.get(session)
     if (!state) return
-    this.sessionStates.delete(session)
-    this.sessionRefs.delete(state.ref)
+    this.sessions.delete(session)
     for (const id of state.preloads) session.unregisterPreloadScript(id)
-    if (state.before !== 'none') session.webRequest.onBeforeRequest(null)
+    if (state.before) session.webRequest.onBeforeRequest(null)
     if (state.headers !== 'none') session.webRequest.onHeadersReceived(null)
   }
 
   refresh(session: Session): void {
-    const state = this.sessionStates.get(session)
+    const state = this.sessions.get(session)
     if (state) this.refreshSession(session, state)
   }
 
   private refreshAllSessions(): void {
-    for (const ref of this.sessionRefs) {
-      const session = ref.deref()
-      if (!session) {
-        this.sessionRefs.delete(ref)
-        continue
-      }
-      const state = this.sessionStates.get(session)
-      if (state) this.refreshSession(session, state)
-    }
+    for (const [session, state] of this.sessions) this.refreshSession(session, state)
   }
 
   private refreshSession(session: Session, state: SessionHooks): void {
     const rules = netRulesFor(session)?.ruleState
     const adblockActive = this.enabled && !!this.engine
-    const wantBefore: SessionHooks['before'] = adblockActive || rules?.hasRules ? 'all' : 'none'
+    const wantBefore = adblockActive || !!rules?.hasRules
     // Ghostery's onHeadersReceived only adds CSP directives on frames; widen to all types only while an extension has responseHeaders rules.
     const wantHeaders: SessionHooks['headers'] = rules?.hasResponseHeaders ? 'all' : adblockActive ? 'frames' : 'none'
 
     if (wantBefore !== state.before) {
       state.before = wantBefore
-      if (wantBefore === 'none') {
+      if (!wantBefore) {
         session.webRequest.onBeforeRequest(null)
       } else {
         // Electron keeps one listener per event: extensions' declarativeNetRequest rules go through this one too.
         session.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
           const byExtension = netRulesFor(session)?.beforeRequest(details)
           if (byExtension) return callback(byExtension)
-          if (!this.engine || details.resourceType === 'mainFrame' || !this.activeForRequest(details)) return callback({})
+          if (!this.engine || !this.activeForRequest(details)) return callback({})
           this.engine.onBeforeRequest(details, callback)
         })
       }
@@ -214,6 +201,7 @@ export class AdBlock {
   }
 
   isAllowed(url: string): boolean {
+    if (!this.allowlist.size) return false
     const host = hostOf(url)
     return !!host && this.allowlist.has(host)
   }
@@ -227,7 +215,6 @@ export class AdBlock {
 
   private activeForRequest(details: OnBeforeRequestListenerDetails | OnHeadersReceivedListenerDetails): boolean {
     if (!this.enabled) return false
-    if (!this.allowlist.size) return true
     if (details.resourceType === 'mainFrame') return !this.isAllowed(details.url)
     return this.activeFor(details.webContents, details.referrer)
   }
