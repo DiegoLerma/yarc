@@ -779,10 +779,12 @@ test('an Undo left from an earlier Turn Off Everywhere doesn’t undo a later on
   await expect.poll(async () => (await state()).settings.adblock).toBe(true)
 })
 
-test('deleting a space whose profile has no other spaces detaches its ad-block session', async () => {
+test('deleting a space whose profile has no other spaces closes its Little Windows and detaches its ad-block session', async () => {
   await dispatch({ type: 'createSpace', name: 'Disposable', emoji: '🧪', color: '#3fa7d6', profileId: 'new' })
   const created = (await state()).spaces.find((space) => space.name === 'Disposable')!
   await openTab('/disposable-profile')
+  await app.evaluate((_electron, [url, profileId]) => (globalThis as any).arcBrowser.openLittle(url, profileId), [`${base}/little-disposable`, created.profileId] as const)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.openLittles().length)).toBe(1)
   const adblockPreloadCount = () =>
     app.evaluate(
       ({ session }, profileId) =>
@@ -795,5 +797,6 @@ test('deleting a space whose profile has no other spaces detaches its ad-block s
   await expect.poll(adblockPreloadCount).toBe(2)
 
   await dispatch({ type: 'deleteSpace', id: created.id })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.openLittles().length)).toBe(0)
   await expect.poll(adblockPreloadCount).toBe(0)
 })
