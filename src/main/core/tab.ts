@@ -155,6 +155,7 @@ export class LiveTab {
     try {
       await this.wc.loadURL(url)
       this.loadAttempts = 0
+      if (this.restoredUrl === url) this.restoredUrl = undefined
     } catch (err) {
       const { errno: code, code: name } = err as { errno?: number; code?: string }
       // Never the error's message: Electron puts the whole address in it. The site is named only while measuring (YARC_PERF), an incognito tab's never.
@@ -166,10 +167,13 @@ export class LiveTab {
         const retry = retryOnFailure
           ? () => {
               if (!this.wc.isDestroyed() && !this.wc.isLoading() && this.wantedUrl === url && this.navSeq === seq) void this.load(url, true)
+              else if (this.restoredUrl === url) this.restoredUrl = undefined
             }
           : () => this.loadIfEmpty()
         setTimeout(retry, LOAD_RETRY_MS * this.loadAttempts)
+        return
       }
+      if (this.restoredUrl === url) this.restoredUrl = undefined
     }
   }
 
@@ -195,6 +199,7 @@ export class LiveTab {
     if (failed && !this.wc.isDestroyed() && this.wantedUrl === snapshot.url) {
       this.setProblem(undefined)
       await this.load(snapshot.url, true)
+      return
     }
     if (this.restoredUrl === snapshot.url) this.restoredUrl = undefined
   }

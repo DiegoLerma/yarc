@@ -172,7 +172,13 @@ export class Tabs {
       .filter(([, tab]) => !tab.destroyed)
       .map(([id, tab]) => {
         const found = findItem(this.browser.state, id)
-        return { id, inUse: this.tabInUse(id, tab, now), priority: found?.loc.kind ?? 'today', lastUsed: found?.item.lastActive }
+        return {
+          id,
+          inUse: this.tabInUse(id, tab, now),
+          priority: found?.loc.kind ?? 'today',
+          lastUsed: found?.item.lastActive,
+          canEvictEarly: /^https?:/i.test(tab.wc.getURL())
+        }
       })
     const due = this.hidden.dueAt(now, loaded, { underPressure, maxHidden: options?.maxHidden })
     const slept: ID[] = []

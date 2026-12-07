@@ -86,11 +86,16 @@ describe('unloading tabs left in the background', () => {
         10 * MINUTE,
         [
           { id: 'long-session', inUse: false, priority: 'today', lastUsed: 100 },
-          { id: 'brief-glance', inUse: false, priority: 'today', lastUsed: 4 * MINUTE }
+          { id: 'brief-glance', inUse: false, priority: 'today', lastUsed: 4 * MINUTE },
+          { id: 'local-file', inUse: false, priority: 'today', lastUsed: 50, canEvictEarly: false }
         ],
         { underPressure: true, maxHidden: 1 }
       ),
       ['brief-glance']
+    )
+    assert.deepEqual(
+      hidden.dueAt(70 * MINUTE, [{ id: 'local-file', inUse: false, priority: 'today', lastUsed: 50, canEvictEarly: false }], { underPressure: false }),
+      ['local-file']
     )
   })
 
@@ -128,7 +133,14 @@ describe('detecting typing input for the form sleep veto', () => {
     assert.equal(isTypingInput(key({ key: 'f', alt: true }), false), false)
     assert.equal(isTypingInput(key({ key: '@', control: true, alt: true }), false), true)
     assert.equal(isTypingInput(key({ key: 'Backspace' }), false), true)
+    assert.equal(isTypingInput(key({ key: 'Backspace', control: true }), false), true)
+    assert.equal(isTypingInput(key({ key: 'Backspace', alt: true }), false), false)
+    assert.equal(isTypingInput(key({ key: 'Backspace', alt: true }), true), true)
+    assert.equal(isTypingInput(key({ key: 'Backspace', meta: true }), true), true)
+    assert.equal(isTypingInput(key({ key: 'Backspace', control: true }), true), false)
     assert.equal(isTypingInput(key({ key: 'Delete' }), true), true)
+    assert.equal(isTypingInput(key({ key: 'Delete', control: true }), false), true)
+    assert.equal(isTypingInput(key({ key: 'Delete', alt: true }), true), true)
     assert.equal(isTypingInput(key({ key: 'ArrowDown' }), false), false)
     assert.equal(isTypingInput(key({ key: 'v', control: true }), false), true)
     assert.equal(isTypingInput(key({ key: 'V', control: true, shift: true }), false), true)

@@ -363,6 +363,14 @@ test('a sleeping tab that redirects or briefly loses connection on wake records 
 
   await dispatch({ type: 'activate', id: flakyTab })
   await expect((await pageWithUrl('/down-on-wake')).locator('h1')).toHaveText('down-on-wake')
+  await expect
+    .poll(() =>
+      app.evaluate(
+        (_electron, target) => (globalThis as any).arcBrowser.profiles.history((globalThis as any).arcBrowser.space.profileId).search('down-on-wake').find((row: any) => row.url === target)?.visitCount ?? 0,
+        `${base}/down-on-wake`
+      )
+    )
+    .toBe(1)
 })
 
 test('background sleep protects active work until it ends while still sleeping idle tabs', async () => {
@@ -431,7 +439,8 @@ test('under memory pressure Today tabs sleep before Pinned and Favorite tabs, an
   const pinned = await openTab('/pin-home')
   await dispatch({ type: 'togglePin', id: pinned })
   await (await pageWithUrl('/pin-home')).locator('#same').click()
-  await expect.poll(async () => (await state()).live[pinned]?.url).toBe(`${base}/next-pin-home`)
+  await expect((await pageWithUrl('/next-pin-home')).locator('h1')).toHaveText('next-pin-home')
+  await expect.poll(async () => (await state()).live[pinned]?.loading).toBe(false)
 
   const todayOld = await openTab('/today-old')
   const todayNew = await openTab('/today-new')

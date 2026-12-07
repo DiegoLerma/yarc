@@ -16,6 +16,7 @@ export interface LoadedTabState {
   inUse: boolean
   priority?: TabPriority
   lastUsed?: number
+  canEvictEarly?: boolean
 }
 
 export interface MemorySnapshot {
@@ -64,10 +65,10 @@ export class HiddenTabs {
       }
       if (since === undefined) {
         this.since.set(tab.id, now)
-        eligible.push({ id: tab.id, priority: PRIORITY_RANK[tab.priority ?? 'today'], lastUsed: tab.lastUsed ?? now, since: now })
+        if (tab.canEvictEarly !== false) eligible.push({ id: tab.id, priority: PRIORITY_RANK[tab.priority ?? 'today'], lastUsed: tab.lastUsed ?? now, since: now })
       } else if (now - since >= UNLOAD_HIDDEN_AFTER) {
         due.push(tab.id)
-      } else {
+      } else if (tab.canEvictEarly !== false) {
         eligible.push({ id: tab.id, priority: PRIORITY_RANK[tab.priority ?? 'today'], lastUsed: tab.lastUsed ?? since, since })
       }
     }

@@ -86,9 +86,7 @@ export class SharePicker {
     this.sharingPages.mark(pageId)
     if (this.watched.has(page)) return
     this.watched.add(page)
-    page.on('did-start-navigation', (details) => {
-      if (details.isMainFrame && !details.isSameDocument) this.sharingPages.forget(pageId)
-    })
+    page.on('did-navigate', () => this.sharingPages.forget(pageId))
     page.once('destroyed', () => this.sharingPages.forget(pageId))
   }
 }

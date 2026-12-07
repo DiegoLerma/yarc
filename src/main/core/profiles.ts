@@ -266,10 +266,10 @@ export class Profiles {
     const id = wc.id
     wc.on('did-start-navigation', (details) => {
       if (details.isMainFrame && !details.isSameDocument) {
-        this.activeMediaPages.forget(id)
         this.permissionQueue.cancel(id)
       }
     })
+    wc.on('did-navigate', () => this.activeMediaPages.forget(id))
     wc.once('destroyed', () => {
       this.activeMediaPages.forget(id)
       this.permissionQueue.cancel(id)
