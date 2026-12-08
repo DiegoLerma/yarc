@@ -1,31 +1,37 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from 'react'
 import { appearanceOf } from '../../shared/sea'
 import { createRoot } from 'react-dom/client'
 import { MAX_PANES, paneIds, placePane, previewRect, sideAt, type Side } from '../../shared/split'
 import { TOP_BAR_HEIGHT } from '../../shared/sidebar-geometry'
 import { findItem, tabTitle } from '../../shared/tree'
-import type { AppState, ID, Rect } from '../../shared/types'
+import type { AppState, ID, OverlayMode, Rect } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, useAppState, useOverlayMode, useSpaceTheme } from './api'
 import { Favicon, Icon } from './icons'
-import { AdblockPopover } from './panels/AdblockPopover'
-import { ExtensionsPopover } from './panels/ExtensionsPopover'
-import { UpdateReady, WhatsNew } from './panels/Intro'
-import { TourCard } from './panels/TourCard'
-import { Library } from './panels/Library'
-import { LiveFolderEditor } from './panels/LiveFolderEditor'
-import { Settings } from './panels/Settings'
-import { SharePicker } from './panels/SharePicker'
-import { SpaceEditor } from './panels/SpaceEditor'
-import { Sidebar } from './Sidebar'
-import { BendEditor } from './panels/BendEditor'
-import { BendImport } from './panels/BendImport'
-import { BendReview } from './panels/BendReview'
-import { BendsPopover } from './panels/BendsPopover'
-import { AgentNote } from './panels/AgentNote'
-import { Capture } from './panels/Capture'
 import { CommandBar } from './panels/CommandBar'
-import { Onboarding } from './panels/Onboarding'
+import { Sidebar } from './Sidebar'
 import './styles.css'
+
+function lazyPanel<M, P>(load: () => Promise<M>, pick: (panelModule: M) => ComponentType<P>) {
+  return lazy(() => load().then((panelModule) => ({ default: pick(panelModule) })))
+}
+
+const AdblockPopover = lazyPanel(() => import('./panels/AdblockPopover'), (panelModule) => panelModule.AdblockPopover)
+const ExtensionsPopover = lazyPanel(() => import('./panels/ExtensionsPopover'), (panelModule) => panelModule.ExtensionsPopover)
+const UpdateReady = lazyPanel(() => import('./panels/Intro'), (panelModule) => panelModule.UpdateReady)
+const WhatsNew = lazyPanel(() => import('./panels/Intro'), (panelModule) => panelModule.WhatsNew)
+const TourCard = lazyPanel(() => import('./panels/TourCard'), (panelModule) => panelModule.TourCard)
+const Library = lazyPanel(() => import('./panels/Library'), (panelModule) => panelModule.Library)
+const LiveFolderEditor = lazyPanel(() => import('./panels/LiveFolderEditor'), (panelModule) => panelModule.LiveFolderEditor)
+const Settings = lazyPanel(() => import('./panels/Settings'), (panelModule) => panelModule.Settings)
+const SharePicker = lazyPanel(() => import('./panels/SharePicker'), (panelModule) => panelModule.SharePicker)
+const SpaceEditor = lazyPanel(() => import('./panels/SpaceEditor'), (panelModule) => panelModule.SpaceEditor)
+const BendEditor = lazyPanel(() => import('./panels/BendEditor'), (panelModule) => panelModule.BendEditor)
+const BendImport = lazyPanel(() => import('./panels/BendImport'), (panelModule) => panelModule.BendImport)
+const BendReview = lazyPanel(() => import('./panels/BendReview'), (panelModule) => panelModule.BendReview)
+const BendsPopover = lazyPanel(() => import('./panels/BendsPopover'), (panelModule) => panelModule.BendsPopover)
+const AgentNote = lazyPanel(() => import('./panels/AgentNote'), (panelModule) => panelModule.AgentNote)
+const Capture = lazyPanel(() => import('./panels/Capture'), (panelModule) => panelModule.Capture)
+const Onboarding = lazyPanel(() => import('./panels/Onboarding'), (panelModule) => panelModule.Onboarding)
 
 const close = () => dispatch({ type: 'overlay', mode: { kind: 'none' } })
 const endTour = () => dispatch({ type: 'endTour' })
@@ -39,6 +45,10 @@ function App() {
 
   if (!state || mode.kind === 'none') return null
   const freshOnEachOpen = `${mode.kind}-${opened}`
+  return <Suspense fallback={null}>{renderOverlay(state, mode, freshOnEachOpen)}</Suspense>
+}
+
+function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none' }>, freshOnEachOpen: string) {
   switch (mode.kind) {
     case 'sidebar':
       return (

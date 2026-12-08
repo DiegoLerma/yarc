@@ -218,6 +218,28 @@ test('spaces, pinned tabs and favorites survive a restart', async () => {
   expect(after.profiles[0].favorites.map((favorite) => favorite.url)).toEqual([`${base}/kept-favorite`])
 })
 
+test('a window restored behind the front one opens its panels once you switch to it', async () => {
+  await openTab('/bg-first')
+  await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+
+  await restart()
+
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.map((window: any) => window.main.win.isVisible()))).toEqual([true, true])
+  const overlaysAtLaunch = await app.evaluate(() => (globalThis as any).arcBrowser.wins.map((window: any) => !!window.main.overlay))
+  expect(overlaysAtLaunch).toEqual([false, true])
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.wins[0].main.win.focus())
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).arcBrowser.wins[0].main.overlay)).toBe(true)
+
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => browser.dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } }))
+  })
+  const backgroundOverlay = await pageOfWindow('overlay.html', 'main', 0)
+  await expect(backgroundOverlay.getByRole('tablist', { name: 'Library' })).toBeVisible()
+})
+
 const windowCount = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
 
 test('on macOS, New Tab in the menu bar opens a window again after the last one closed', async () => {
