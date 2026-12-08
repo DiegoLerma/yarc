@@ -1,12 +1,13 @@
-import { readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 const KiB = 1024
 const BUDGETS = {
   surfaces: {
     'index.html': { entryJs: 16 * KiB, js: 320 * KiB, css: 35 * KiB, total: 355 * KiB },
-    'overlay.html': { entryJs: 190 * KiB, js: 521 * KiB, css: 139 * KiB, total: 660 * KiB }
+    'overlay.html': { entryJs: 27 * KiB, js: 331 * KiB, css: 34 * KiB, total: 365 * KiB }
   },
+  rendererAssets: 805 * KiB,
   files: { 'preload/ui.js': 19 * KiB, 'main/index.js': 925 * KiB }
 }
 
@@ -30,6 +31,13 @@ for (const [htmlFile, limits] of Object.entries(BUDGETS.surfaces)) {
   console.log(`${htmlFile}: ${Object.entries(measured).map(([key, bytes]) => `${key} ${format(bytes)} / ${format(limits[key])}`).join(', ')}`)
   for (const [key, bytes] of Object.entries(measured)) if (bytes > limits[key]) failures.push(`${htmlFile} ${key}: ${format(bytes)} exceeds budget ${format(limits[key])}`)
 }
+
+const assetsDir = join(outDir, 'renderer', 'assets')
+const assetBytes = readdirSync(assetsDir, { withFileTypes: true })
+  .filter((file) => file.isFile() && (file.name.endsWith('.js') || file.name.endsWith('.css')))
+  .reduce((total, file) => total + statSync(join(assetsDir, file.name)).size, 0)
+console.log(`renderer/assets (js+css): ${format(assetBytes)} / ${format(BUDGETS.rendererAssets)}`)
+if (assetBytes > BUDGETS.rendererAssets) failures.push(`renderer/assets (js+css): ${format(assetBytes)} exceeds budget ${format(BUDGETS.rendererAssets)}`)
 
 for (const [filePath, limit] of Object.entries(BUDGETS.files)) {
   const bytes = statSync(join(outDir, filePath)).size

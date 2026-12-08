@@ -10,8 +10,8 @@ const SCRIPT = join(import.meta.dirname, '..', '..', 'scripts', 'check-bundle-bu
 
 function makeTempBuild(files: Record<string, string | Buffer>): string {
   const root = mkdtempSync(join(tmpdir(), 'yarc-budget-'))
-  for (const [relPath, content] of Object.entries(files)) {
-    const fullPath = join(root, relPath)
+  for (const [relativePath, content] of Object.entries(files)) {
+    const fullPath = join(root, relativePath)
     mkdirSync(dirname(fullPath), { recursive: true })
     writeFileSync(fullPath, content)
   }
@@ -23,10 +23,11 @@ function baseBuild(overrides: Record<string, string | Buffer> = {}): Record<stri
     'renderer/index.html': '<script type="module" src="./assets/index.js"></script><link rel="modulepreload" href="./assets/shared.js"><link rel="stylesheet" href="./assets/index.css">',
     'renderer/overlay.html': '<script type="module" src="./assets/overlay.js"></script><link rel="modulepreload" href="./assets/shared.js"><link rel="stylesheet" href="./assets/overlay.css">',
     'renderer/assets/index.js': Buffer.alloc(10 * KiB),
-    'renderer/assets/overlay.js': Buffer.alloc(100 * KiB),
+    'renderer/assets/overlay.js': Buffer.alloc(20 * KiB),
     'renderer/assets/shared.js': Buffer.alloc(150 * KiB),
+    'renderer/assets/Settings.js': Buffer.alloc(40 * KiB),
     'renderer/assets/index.css': Buffer.alloc(20 * KiB),
-    'renderer/assets/overlay.css': Buffer.alloc(80 * KiB),
+    'renderer/assets/overlay.css': Buffer.alloc(20 * KiB),
     'preload/ui.js': Buffer.alloc(12 * KiB),
     'main/index.js': Buffer.alloc(700 * KiB),
     ...overrides
@@ -40,15 +41,24 @@ describe('built bundle size budgets', () => {
     const result = spawnSync(process.execPath, [SCRIPT, outDir], { encoding: 'utf8' })
     assert.equal(result.status, 0, result.stderr)
     assert.match(result.stdout, /index\.html:.*entryJs 10\.0 KiB/)
+    assert.match(result.stdout, /renderer\/assets \(js\+css\): 260\.0 KiB/)
     assert.match(result.stdout, /main\/index\.js: 700\.0 KiB/)
   })
 
   test('a build over its ceiling fails', (testContext) => {
-    const outDir = makeTempBuild(baseBuild({ 'renderer/assets/index.js': Buffer.alloc(20 * KiB), 'main/index.js': Buffer.alloc(950 * KiB) }))
+    const outDir = makeTempBuild(
+      baseBuild({
+        'renderer/assets/index.js': Buffer.alloc(20 * KiB),
+        'renderer/assets/lazy-panel.js': Buffer.alloc(650 * KiB),
+        'main/index.js': Buffer.alloc(950 * KiB)
+      })
+    )
     testContext.after(() => rmSync(outDir, { recursive: true, force: true }))
     const result = spawnSync(process.execPath, [SCRIPT, outDir], { encoding: 'utf8' })
     assert.notEqual(result.status, 0)
     assert.match(result.stderr, /index\.html entryJs/)
+    assert.match(result.stderr, /renderer\/assets \(js\+css\)/)
     assert.match(result.stderr, /main\/index\.js/)
+    assert.doesNotMatch(result.stderr, /overlay\.html/)
   })
 })

@@ -92,7 +92,7 @@ node scripts/perf.mjs          # --tabs=100 --archive=1000 --history=20000 --fav
 
 A new thing to time is one line where the work happens: `timed('name', () => work())`, `stopwatch('name')` around a longer stretch, or `perf?.mark('name')` for a step of startup.
 
-`node scripts/check-bundle-budget.mjs` checks the built sidebar, overlay, preload and main bundle sizes after `pnpm build` and runs in CI (`check`). Ceilings leave about 15% headroom; when an intentional change crosses one, raise the limit in `BUDGETS` in the same PR and note why in the PR description.
+`node scripts/check-bundle-budget.mjs` checks the built sidebar, overlay, renderer assets, preload and main bundle sizes after `pnpm build` and runs in CI (`check`). Ceilings leave about 15% headroom; when an intentional change crosses one, raise the limit in `BUDGETS` in the same PR and note why in the PR description.
 
 ## Contributing
 
