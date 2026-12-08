@@ -1,5 +1,6 @@
 import {
   BrowserWindow,
+  nativeTheme,
   WebContentsView,
   type BrowserWindowConstructorOptions,
   type ContextMenuParams,
@@ -17,6 +18,7 @@ import { hostOf, originOf } from '../../shared/url'
 import { openExternalLink } from './external-links'
 import { perf } from './perf'
 import { userAgentFor } from './useragent'
+import { DARK_WINDOW_BG } from './window'
 
 export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window' | 'other'
 
@@ -74,7 +76,13 @@ export function createTabView(session: Session): WebContentsView {
   const view = new WebContentsView({
     webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, scrollBounce: true }
   })
-  view.setBackgroundColor('#ffffff')
+  // Chromium paints the view's background color before first commit, which flashes white in dark mode.
+  if (nativeTheme.shouldUseDarkColors) {
+    view.setBackgroundColor(DARK_WINDOW_BG)
+    view.webContents.once('did-navigate', () => view.setBackgroundColor('#ffffff'))
+  } else {
+    view.setBackgroundColor('#ffffff')
+  }
   view.setBorderRadius(8)
   return view
 }
