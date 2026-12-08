@@ -4,6 +4,7 @@ import type { ZapPick } from './bend-views'
 import type { CanvasFindOp } from './canvas-find'
 import type { CanvasImage, CanvasLoad, CanvasScene, InboxItem, LiveCard } from './canvas'
 import type { AppState, OverlayMode, Rect, SearchResult } from './types'
+import type { IncomingAppState } from './state-sync'
 import type { HistoryDevice, HistoryRow, LittleState } from './ipc-types'
 import type { PermissionPrompt, PromptOp } from './permissions'
 
@@ -160,7 +161,7 @@ export interface ArcApi {
   getState(): Promise<AppState>
   getOverlay(): Promise<OverlayMode>
   /** A toast sent before this screen listened, while it would still show. */
-  onState(cb: (s: AppState) => void): () => void
+  onState(cb: (s: IncomingAppState) => void): () => void
   onOverlay(cb: (m: OverlayMode) => void): () => void
   onToast(cb: (toast: ToastMessage) => void): () => void
   toast(op: ToastOp): Promise<void>

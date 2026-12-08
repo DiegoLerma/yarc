@@ -97,6 +97,7 @@ YARC isn't signed by Apple or Microsoft yet, so the first launch needs one extra
 - **macOS:** drag YARC to Applications and open it once. Then go to **System Settings → Privacy & Security** and click **Open Anyway**.
 - **Windows:** when SmartScreen says *"Windows protected your PC"*, click **More info → Run anyway**. No admin rights needed.
 - **Linux:** `chmod +x` the AppImage and run it. On Ubuntu 24.04+ you may need to allow unprivileged user namespaces for Chromium's sandbox.
+- **Arch Linux, Omarchy:** install it as a package instead, with a launcher entry (needs `base-devel`): `curl -LO https://github.com/yenebeb/yarc/releases/latest/download/PKGBUILD && makepkg -si`. Run `yarc-update` to get a new version.
 
 To make YARC your default browser, run *Make YARC the Default Browser* from the command bar.
 
@@ -107,7 +108,7 @@ YARC checks for a new version at startup and every hour (turn it off in **Settin
 
 - **macOS and Windows** download updates in the background and install them when you quit. A *Restart to Update* pill in the sidebar installs one now. Updates are signed and checked before they install.
 - **macOS** may ask again for camera, microphone or screen recording after an update, because the builds have no Apple Developer ID. If YARC can't write to its own folder, it downloads the new `.dmg` instead.
-- **Linux** shows an *Update Available* pill; download the new AppImage yourself.
+- **Linux** shows an *Update Available* pill; download the new AppImage yourself, or run `yarc-update` if you installed the Arch package.
 
 Coming from **Arc Shell**? It's the same app under a new name, and it updates like any other version.
 

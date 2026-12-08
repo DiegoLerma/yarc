@@ -43,6 +43,12 @@ Installed copies only see published releases: Windows downloads the update via `
 
 The macOS zips and the Windows installers are signed with an Ed25519 key, and the app only installs an update signed with the key whose public half is `UPDATE_PUBLIC_KEY` in [`src/main/update/update-signature.ts`](../src/main/update/update-signature.ts). The private key is the `MAC_UPDATE_SIGNING_KEY` repository secret (named before Windows used it too); without it (or with a key that doesn't match) the macOS and Windows builds fail. To make a new key pair, run `node --experimental-strip-types scripts/sign-update.mts keygen <file>`, put the printed public key in `UPDATE_PUBLIC_KEY`, and the file's contents in the secret. Installed copies only accept updates signed with the key they were built with, so a new key only reaches them through one manual reinstall.
 
+### Arch Linux package
+
+`packaging/aur/PKGBUILD` is the recipe for the Arch package `yarc-bin`: it unpacks the release's AppImage into `/opt/yarc` and adds the `yarc` command, a launcher entry, the icon and `yarc-update`. The release fills in its version and the AppImage's SHA-256 and uploads it as `PKGBUILD`, so `releases/latest/download/PKGBUILD` is always the newest one; `yarc-update` downloads that and runs `makepkg -si`. The copy in the repository keeps the version it was last tried with.
+
+It isn't on the [AUR](https://aur.archlinux.org) yet (it takes no new accounts for now). To publish there: copy a release's `PKGBUILD` into a clone of `ssh://aur@aur.archlinux.org/yarc-bin.git`, run `makepkg --printsrcinfo > .SRCINFO` on Arch, commit both and push to its `master`.
+
 ### Electron security updates
 
 Chromium and V8 security fixes reach YARC only through a newer Electron, so they ship without waiting for anyone:
@@ -82,7 +88,7 @@ pnpm build
 node scripts/perf.mjs          # --tabs=100 --archive=1000 --history=20000 --favicon=700 --launches=3
 ```
 
-[`scripts/perf.mjs`](../scripts/perf.mjs) fills a throwaway profile, starts the built app on it and prints what startup, loading 20 tabs, switching tabs, searching as letters are typed (main's side of it), resizing, saving and loading a 100-asset page cost, with each process's CPU time and memory. The defaults are the size of a profile in daily use. It answers only from its own local server. Run it before and after a change that should make something faster, on the same machine with little else running: the numbers compare runs, they aren't absolute (Playwright starts the app with a debugger attached).
+[`scripts/perf.mjs`](../scripts/perf.mjs) fills a throwaway profile, starts the built app on it and prints what startup, loading 20 tabs, switching tabs, searching as letters are typed (main's side of it), resizing, saving, loading a 100-asset page and switching tabs with Library open cost, with each process's CPU time and memory. The defaults are the size of a profile in daily use. It answers only from its own local server. Run it before and after a change that should make something faster, on the same machine with little else running: the numbers compare runs, they aren't absolute (Playwright starts the app with a debugger attached).
 
 A new thing to time is one line where the work happens: `timed('name', () => work())`, `stopwatch('name')` around a longer stretch, or `perf?.mark('name')` for a step of startup.
 

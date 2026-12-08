@@ -38,6 +38,7 @@ import type {
   TabItem,
   WindowView
 } from '../shared/types'
+import { sameRect } from '../shared/state-sync'
 import { layoutPanes, PANE_BAR, paneIds, splitOf } from '../shared/split'
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
@@ -86,6 +87,7 @@ import { WhatsNew } from './features/whats-new'
 import { Practice } from './features/practice'
 import { Updater } from './update/updater'
 import { MainWindow, PAD, type ViewSlot } from './core/window'
+import { StateTarget } from './features/state-sender'
 import { applyView, captureView, cascade, newView, stateForView, viewFromState } from './features/window-state'
 
 const HOUSEKEEPING_EVERY = 5 * 60_000
@@ -101,6 +103,8 @@ class WindowSession {
   fullscreenTab: LiveTab | undefined
   switcher: { order: ID[]; index: number } | undefined
   layout: AppState['layout'] = { content: { x: 0, y: 0, width: 0, height: 0 }, views: [] }
+  uiTarget = new StateTarget()
+  overlayTarget = new StateTarget()
 
   constructor(
     readonly main: MainWindow,
@@ -545,8 +549,11 @@ export class Browser implements TabHost {
   private saveBounds(window: WindowSession): void {
     const win = window.main.win
     if (win.isDestroyed() || win.isFullScreen()) return
-    window.view.bounds = win.getNormalBounds()
-    window.view.maximized = win.isMaximized()
+    const bounds = win.getNormalBounds()
+    const maximized = win.isMaximized()
+    if (sameRect(window.view.bounds, bounds) && window.view.maximized === maximized) return
+    window.view.bounds = bounds
+    window.view.maximized = maximized
     this.store.save()
   }
 
@@ -574,7 +581,33 @@ export class Browser implements TabHost {
   }
 
   snapshot(window: WindowSession = this.cur, mode = window.main.overlayMode): AppState {
-    return this.withPanelData(window, this.snapshotWith(window, this.liveInfo()), mode)
+    return this.withPanelData(window, this.snapshotWith(window, this.liveInfo(), mode), mode)
+  }
+
+  snapshotFor(sender: WebContents): AppState {
+    const window = this.winFor(sender) ?? this.cur
+    const snap = this.snapshotWith(window, this.liveInfo())
+    if (sender === window.main.overlay?.webContents) {
+      const mode = window.main.overlayMode
+      const { full, archive } = this.overlayState(window, snap, mode)
+      window.overlayTarget.record(full, archive)
+      return full
+    }
+    if (sender === window.main.ui) window.uiTarget.record(snap)
+    return snap
+  }
+
+  private overlayState(window: WindowSession, snap: AppState, mode: OverlayMode): { full: AppState; archive?: AppState['archive'] } {
+    const full = this.withPanelData(window, snap, mode)
+    return { full, archive: mode.kind === 'library' ? this.state.archive : undefined }
+  }
+
+  private sendOverlayFull(window: WindowSession, mode: OverlayMode): void {
+    const snap = this.snapshotWith(window, this.liveInfo(), mode)
+    const { full, archive } = this.overlayState(window, snap, mode)
+    const payload = window.overlayTarget.payloadFor(full, archive)
+    window.main.sendToOverlay(IPC.state, payload)
+    perf?.addSize('overlay snapshot', payload)
   }
 
   private withPanelData(window: WindowSession, snap: AppState, mode: OverlayMode): AppState {
@@ -590,14 +623,14 @@ export class Browser implements TabHost {
     return snap
   }
 
-  private sidebarEntrance(window: WindowSession): AppState['sidebarEntrance'] {
-    if (window.main.overlayMode.kind === 'onboarding') return 'waiting'
+  private sidebarEntrance(window: WindowSession, mode = window.main.overlayMode): AppState['sidebarEntrance'] {
+    if (mode.kind === 'onboarding') return 'waiting'
     return Date.now() < this.sidebarArrivesUntil ? 'arriving' : undefined
   }
 
-  private seaShows(window: WindowSession): boolean {
+  private seaShows(window: WindowSession, mode = window.main.overlayMode): boolean {
     const startSurface = window.layout.views.length === 0
-    return startSurface || window.main.overlayMode.kind === 'onboarding'
+    return startSurface || mode.kind === 'onboarding'
   }
 
   private bendsPanel(window: WindowSession, mode: OverlayMode): BendsPanel | undefined {
@@ -621,10 +654,9 @@ export class Browser implements TabHost {
     return live
   }
 
-  private snapshotWith(window: WindowSession, live: AppState['live']): AppState {
+  private snapshotWith(window: WindowSession, live: AppState['live'], mode = window.main.overlayMode): AppState {
     const win = window.main.win
     const open = !win.isDestroyed()
-    const mode = window.main.overlayMode
     return {
       ...this.withColorPreview(window, window === this.cur ? this.state : stateForView(this.state, window.view)),
       live,
@@ -639,8 +671,8 @@ export class Browser implements TabHost {
       sidebarReveal: window.sidebarReveal,
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
-      seaMoving: open && win.isFocused() && !win.isMinimized() && this.seaShows(window),
-      sidebarEntrance: this.sidebarEntrance(window),
+      seaMoving: open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
+      sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,
       peek: window.peek && !window.peek.tab.destroyed ? window.peek.tab.info() : undefined,
       layout: window.layout,
@@ -673,15 +705,24 @@ export class Browser implements TabHost {
     for (const window of this.wins) {
       if (!window.open) continue
       const snap = this.snapshotWith(window, live)
-      window.main.ui.send(IPC.state, snap)
-      perf?.addSize('sidebar snapshot', snap)
+      const uiPayload = window.uiTarget.payloadIfChanged(snap)
+      if (uiPayload) {
+        window.main.ui.send(IPC.state, uiPayload)
+        perf?.addSize('sidebar snapshot', uiPayload)
+      }
       const { content } = window.layout
       window.main.agentBar?.show((this.main ?? this).agent?.barState(), content)
       const mode = window.main.overlayMode
-      if (mode.kind === 'none') continue
-      const forOverlay = this.withPanelData(window, snap, mode)
-      window.main.sendToOverlay(IPC.state, forOverlay)
-      perf?.addSize('overlay snapshot', forOverlay)
+      if (mode.kind === 'none' || !window.main.overlay) {
+        window.overlayTarget.reset()
+        continue
+      }
+      const { full, archive } = this.overlayState(window, snap, mode)
+      const overlayPayload = window.overlayTarget.payloadIfChanged(full, archive)
+      if (overlayPayload) {
+        window.main.sendToOverlay(IPC.state, overlayPayload)
+        perf?.addSize('overlay snapshot', overlayPayload)
+      }
     }
     this.practice.tell()
     emitted()
@@ -1097,7 +1138,8 @@ export class Browser implements TabHost {
     if (mode.kind !== 'switcher') this.cur.switcher = undefined
     if (mode.kind !== 'space-editor' && this.colorPreview?.window === this.cur) this.colorPreview = undefined
     mode = this.placed(mode)
-    if (mode.kind !== 'none' && mode.kind !== current.kind && this.window.overlay) this.window.sendToOverlay(IPC.state, this.snapshot(this.cur, mode))
+    if (mode.kind === 'none') this.cur.overlayTarget.reset()
+    else if (mode.kind !== current.kind && this.window.overlay) this.sendOverlayFull(this.cur, mode)
     this.window.setOverlay(mode, overlayRect(mode, this.frame(), !!this.cur.tabDrag))
     this.syncTrafficLights()
     if (mode.kind === 'none' && refocus) this.focusWhatIsShown()
