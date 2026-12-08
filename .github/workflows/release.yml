@@ -234,6 +234,13 @@ jobs:
           # No Apple certificate: never pick one up from the keychain; electron-builder.yml
           # sets identity "-" (ad-hoc), which is used regardless of this flag.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # packaging/aur/PKGBUILD for this version: releases/latest/download/PKGBUILD always installs the newest (README, yarc-update).
+      - name: Write the Arch package recipe
+        if: runner.os == 'Linux'
+        run: |
+          checksum=$(sha256sum "release/YARC-$VERSION-x86_64.AppImage" | cut -d' ' -f1)
+          sed -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s/^sha256sums=.*/sha256sums=('$checksum')/" packaging/aur/PKGBUILD > release/PKGBUILD
+          grep -q "^pkgver=$VERSION$" release/PKGBUILD && grep -q "^sha256sums=('$checksum')$" release/PKGBUILD
       # Installed copies read it to tell an update with a new Electron (Chromium security fixes,
       # worth a sooner restart prompt) from a normal one: src/main/update/update-escalation.ts.
       - name: Write release.json
@@ -274,8 +281,8 @@ jobs:
         run: |
           shopt -s nullglob
           # Only patterns: nullglob drops one that matches nothing, but keeps a plain path even when
-          # the file isn't there (release.json and changelog.json are only written on Linux).
-          files=(release/*.exe release/*.dmg release/*.zip release/*.AppImage release/*.blockmap release/latest*.yml release/release*.json release/changelog*.json)
+          # the file isn't there (release.json, changelog.json and PKGBUILD are only written on Linux).
+          files=(release/*.exe release/*.dmg release/*.zip release/*.AppImage release/*.blockmap release/latest*.yml release/release*.json release/changelog*.json release/PKGBUIL[D])
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::No installers in release/"
             exit 1
