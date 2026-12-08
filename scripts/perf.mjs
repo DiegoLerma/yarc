@@ -161,11 +161,10 @@ async function switchTabs(app, ids) {
   }
 }
 
-async function typeSearch(app) {
+async function typeSearch(app, typed) {
   await inMain(app, () => globalThis.arcBrowser.dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } }))
   let bar
   while (!(bar = app.windows().find((page) => page.url().includes('overlay.html')))) await sleep(50)
-  const typed = 'article about'
   for (let length = 1; length <= typed.length; length++) await bar.evaluate((query) => window.arc.search(query), typed.slice(0, length))
   await inMain(app, () => globalThis.arcBrowser.dispatch({ type: 'overlay', mode: { kind: 'none' } }))
 }
@@ -215,7 +214,8 @@ try {
   const scenarios = {
     [`Loading ${TABS_TO_LOAD} tabs`]: async () => (loaded = await loadTabs(app)),
     'Switching tabs 50 times': () => switchTabs(app, loaded),
-    'Searching for each of 13 letters typed (main only, without drawing the results)': () => typeSearch(app),
+    'Searching for each of 13 letters typed (main only, without drawing the results)': () => typeSearch(app, 'article about'),
+    'Searching for a specific page across 12 letters typed (main only, without drawing the results)': () => typeSearch(app, 'article 4242'),
     'Resizing the window 20 times': () => resizeWindow(app),
     'Saving the state once': () => inMain(app, () => globalThis.arcBrowser.store.flush()),
     'Loading a page with 100 assets 5 times': () => loadHeavyPage(app)
