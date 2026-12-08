@@ -35,7 +35,7 @@ export function registerIpc(browsers: Iterable<Browser>): void {
   const historyOf = (browser: Browser) => browser.profiles.get(browser.space.profileId).history
 
   handleUi(IPC.action, (event, action: Action) => browserOf(event).dispatch(action))
-  handleUi(IPC.getState, (event) => browserOf(event).snapshot())
+  handleUi(IPC.getState, (event) => browserOf(event).snapshotFor(event.sender))
   handleUi(IPC.getOverlay, (event) => browserOf(event).window.overlayMode)
   handleUi(IPC.search, (event, query: string) => timed('search', () => search(browserOf(event), String(query))))
   handleUi(IPC.suggest, (event, query: string) => suggest(browserOf(event), String(query)))
