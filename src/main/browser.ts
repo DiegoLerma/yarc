@@ -553,7 +553,10 @@ export class Browser implements TabHost {
   private dispose(): void {
     Browser.all.delete(this)
     for (const little of this.openLittles()) little.discard()
-    for (const runtime of this.profiles.all()) void runtime.session.clearData()
+    for (const runtime of this.profiles.all()) {
+      this.adblock.detach(runtime.session)
+      void runtime.session.clearData()
+    }
     this.profiles.closeAll()
   }
 

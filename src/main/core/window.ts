@@ -10,6 +10,7 @@ import type { ToastView } from './toast-view'
 import { uiView, uiWindow } from './ui-view'
 
 export const PAD = 8
+export const DARK_WINDOW_BG = '#1f1e24'
 
 const mac = process.platform === 'darwin'
 export const TRAFFIC_LIGHTS = { x: 13, y: 16 }
@@ -69,7 +70,7 @@ export class MainWindow {
       options.visualEffectState = 'active'
       options.backgroundColor = '#00000000'
     } else {
-      options.backgroundColor = nativeTheme.shouldUseDarkColors ? '#1f1e24' : '#e9e7f3'
+      options.backgroundColor = nativeTheme.shouldUseDarkColors ? DARK_WINDOW_BG : '#e9e7f3'
       this.captionDark = nativeTheme.shouldUseDarkColors
       options.titleBarOverlay = { color: '#00000000', symbolColor: captionSymbols(this.captionDark), height: CAPTION_H }
     }

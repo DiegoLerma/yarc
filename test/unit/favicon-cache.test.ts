@@ -202,4 +202,28 @@ describe('favicon cache', () => {
     assert.equal(reader.storeDataUrl(PNG_DATA_URL), url)
     assert.deepEqual(readFileSync(join(dir, key)), PNG_BYTES)
   })
+
+  test('stops writing new icon files after the limit until the next prune', () => {
+    const dir = join(tempDir(), 'Favicons')
+    const svgFor = (n: number) => `data:image/svg+xml;base64,${Buffer.from(`<svg><text>${n}</text></svg>`).toString('base64')}`
+    const existingDataUrl = svgFor(0)
+    const existingUrl = new FaviconCache(dir).storeDataUrl(existingDataUrl)
+
+    const cache = new FaviconCache(dir, 2)
+    assert.equal(cache.storeDataUrl(existingDataUrl), existingUrl)
+    const first = cache.storeDataUrl(svgFor(1))
+    const second = cache.storeDataUrl(svgFor(2))
+    assert.ok(first.startsWith(FAVICON_URL_PREFIX))
+    assert.ok(second.startsWith(FAVICON_URL_PREFIX))
+    assert.equal(cache.storeDataUrl(svgFor(1)), first)
+
+    const overLimit = svgFor(3)
+    assert.equal(cache.storeDataUrl(overLimit), overLimit)
+    assert.equal(readdirSync(dir).length, 3)
+
+    cache.prune([existingUrl, first, second])
+    const afterPrune = cache.storeDataUrl(overLimit)
+    assert.ok(afterPrune.startsWith(FAVICON_URL_PREFIX))
+    assert.equal(readdirSync(dir).length, 4)
+  })
 })

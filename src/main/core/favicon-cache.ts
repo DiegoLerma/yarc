@@ -8,6 +8,7 @@ import type { PersistedState } from '../../shared/types.ts'
 export const FAVICON_URL_PREFIX = 'yarc://favicon/'
 export const FAVICON_MAX = 16_000
 export const FAVICON_PRUNE_GRACE_MS = 3600_000
+export const FAVICON_MAX_NEW_PER_PRUNE = 1_000
 
 const MAX_MEMORY_ENTRIES = 512
 const FAVICON_KEY_PATTERN = /^([0-9a-f]{64})\.(png|ico|svg|webp|gif|jpg)$/
@@ -75,11 +76,14 @@ export function parseDataImageUrl(dataUrl: string): { mime: string; ext: string;
 export class FaviconCache {
   private readonly memory = new Map<string, CachedFavicon>()
   private readonly onDisk = new Set<string>()
+  private readonly maxNewPerPrune: number
+  private writtenSincePrune = 0
   private dirReady = false
   readonly dir: string
 
-  constructor(dir: string) {
+  constructor(dir: string, maxNewPerPrune = FAVICON_MAX_NEW_PER_PRUNE) {
     this.dir = dir
+    this.maxNewPerPrune = maxNewPerPrune
   }
 
   storeBuffer(mime: string, body: Buffer): string | undefined {
@@ -143,6 +147,7 @@ export class FaviconCache {
 
   /** Synchronous so a concurrent storeBuffer cannot race an unlink. */
   prune(referencedUrls: Iterable<string>, graceMs = FAVICON_PRUNE_GRACE_MS, now = Date.now()): number {
+    this.writtenSincePrune = 0
     const keep = new Set<string>()
     for (const url of referencedUrls) {
       const key = faviconKeyOf(url)
@@ -184,6 +189,7 @@ export class FaviconCache {
       this.onDisk.add(key)
       return true
     }
+    if (this.writtenSincePrune >= this.maxNewPerPrune) return false
     const tempFile = `${filePath}.tmp`
     try {
       if (!this.dirReady) {
@@ -194,6 +200,7 @@ export class FaviconCache {
       writeFileSync(tempFile, body, { mode: 0o600 })
       renameSync(tempFile, filePath)
       this.onDisk.add(key)
+      this.writtenSincePrune++
       return true
     } catch {
       removeFile(tempFile)
