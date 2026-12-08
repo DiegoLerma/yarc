@@ -19,11 +19,31 @@ const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mil
 // Past the slow emit's one second, so what an action caused is counted with it.
 const settle = () => sleep(1500)
 
+const ASSET_COUNTS = { images: 40, scripts: 30, styles: 15, fetches: 15 }
+const HEAVY_PAGE = (() => {
+  const styles = Array.from({ length: ASSET_COUNTS.styles }, (_unused, index) => `<link rel="stylesheet" href="/asset/css-${index}.css">`).join('')
+  const scripts = Array.from({ length: ASSET_COUNTS.scripts }, (_unused, index) => `<script src="/asset/js-${index}.js"></script>`).join('')
+  const images = Array.from({ length: ASSET_COUNTS.images }, (_unused, index) => `<img src="/asset/img-${index}.svg">`).join('')
+  const fetches = `<script>window.fetchesDone = Promise.all(Array.from({ length: ${ASSET_COUNTS.fetches} }, (_unused, index) => fetch('/asset/api-' + index).then((response) => response.text())))</script>`
+  return `<!doctype html><head><title>Heavy page</title><link rel="icon" href="data:,">${styles}${scripts}</head><body>${images}${fetches}</body>`
+})()
+
 // Every tab's icon travels with the state. A profile in daily use (measured 2026-12-04) keeps one for about half its tabs, 2.5 KB each as
 // saved; `--favicon` is the padding that brings this icon to that size.
 const icon = Buffer.concat([readFileSync(join(ROOT, 'build/icon-small.svg')), Buffer.from(`<!--${'x'.repeat(option('favicon', 700))}-->`)])
 const server = createServer((request, response) => {
   if (request.url === '/icon.svg') return response.setHeader('content-type', 'image/svg+xml').end(icon)
+  if (request.url?.startsWith('/heavy-page')) {
+    response.setHeader('cache-control', 'no-store')
+    return response.setHeader('content-type', 'text/html').end(HEAVY_PAGE)
+  }
+  if (request.url?.startsWith('/asset/')) {
+    response.setHeader('cache-control', 'no-store')
+    if (request.url.startsWith('/asset/img-')) return response.setHeader('content-type', 'image/svg+xml').end('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>')
+    if (request.url.startsWith('/asset/js-')) return response.setHeader('content-type', 'application/javascript').end('/* ok */')
+    if (request.url.startsWith('/asset/css-')) return response.setHeader('content-type', 'text/css').end('body{}')
+    return response.setHeader('content-type', 'application/json').end('{"ok":true}')
+  }
   const name = encodeURIComponent(request.url ?? '')
   response.setHeader('content-type', 'text/html')
   response.end(`<!doctype html><title>Page ${name}</title><link rel="icon" href="/icon.svg"><h1>${name}</h1>${'<p>Some text on the page.</p>'.repeat(200)}`)
@@ -150,6 +170,21 @@ async function typeSearch(app) {
   await inMain(app, () => globalThis.arcBrowser.dispatch({ type: 'overlay', mode: { kind: 'none' } }))
 }
 
+async function loadHeavyPage(app) {
+  const id = await inMain(app, () => globalThis.arcBrowser.space.today[0].id)
+  for (let turn = 0; turn < 5; turn++) {
+    await inMain(
+      app,
+      async ({ tabId, url }) => {
+        const live = globalThis.arcBrowser.live.get(tabId)
+        await live.wc.loadURL(url)
+        await live.wc.executeJavaScript('window.fetchesDone')
+      },
+      { tabId: id, url: `${base}/heavy-page?turn=${turn}` }
+    )
+  }
+}
+
 async function resizeWindow(app) {
   for (let turn = 0; turn < 20; turn++) {
     await inMain(app, (wide) => globalThis.arcBrowser.window.win.setSize(wide ? 1300 : 1100, 800), turn % 2 === 0)
@@ -182,7 +217,8 @@ try {
     'Switching tabs 50 times': () => switchTabs(app, loaded),
     'Searching for each of 13 letters typed (main only, without drawing the results)': () => typeSearch(app),
     'Resizing the window 20 times': () => resizeWindow(app),
-    'Saving the state once': () => inMain(app, () => globalThis.arcBrowser.store.flush())
+    'Saving the state once': () => inMain(app, () => globalThis.arcBrowser.store.flush()),
+    'Loading a page with 100 assets 5 times': () => loadHeavyPage(app)
   }
   for (const [name, work] of Object.entries(scenarios)) {
     const { tallies, cpu } = await measured(app, work)
