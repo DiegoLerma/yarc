@@ -112,7 +112,8 @@ async function floatingPlayerDemo(browser: Browser): Promise<void> {
 /** Chromium drops a view's key-ups after a key-down the browser handled, until its next key-down: send one so releasing Ctrl gets through. */
 function letSwitcherSeeRelease(browser: Browser): void {
   const window = browser.cur
-  const overlay = window.main.overlay.webContents
+  const overlay = window.main.overlay?.webContents
+  if (!overlay) return
   setImmediate(() => {
     if (window.switcher && !overlay.isDestroyed()) overlay.sendInputEvent({ type: 'keyDown', keyCode: 'Control', modifiers: ['control'] })
   })

@@ -78,11 +78,15 @@ test('the shield’s popover lists what was blocked and turns blocking off every
   await expect.poll(async () => (await state()).settings.adblock).toBe(false)
   expect(await overlayKind()).toBe('none')
   await expect((await sidebar()).locator('.urlbar .shield')).toHaveCount(0)
+  await pageLoadsAds()
+  expect((await state()).live[id].blocked).toBe(2)
 
   await (await toasts()).locator('.toast', { hasText: 'Ad blocking is off everywhere' }).getByRole('button', { name: 'Undo' }).click()
 
   await expect.poll(async () => (await state()).settings.adblock).toBe(true)
   await expect((await sidebar()).locator('.urlbar .shield')).toHaveCount(1)
+  await pageLoadsAds()
+  expect((await state()).live[id].blocked).toBe(4)
 })
 
 test('the shield in Peek allows ads on the Peek’s site with one click and leaves Peek open', async () => {
@@ -226,6 +230,69 @@ test('an extension’s request rules block and redirect what a page loads', asyn
 
   const scripts = ['/dnr-static.js', '/dnr-dynamic.js', '/dnr-redirect.js', '/dnr-redirected.js', '/dnr-kept.js']
   expect(scripts.filter((script) => hits.includes(script))).toEqual(['/dnr-redirected.js', '/dnr-kept.js'])
+})
+
+test('ad-block CSP and an extension’s response header rule work together, and each stops when turned off or removed', async () => {
+  await expect.poll(adblockReady).toBe(true)
+  const tabId = await openTab('/adblock-csp')
+  const evalResult = () => inActiveTab('(() => { try { return eval("1 + 1") } catch { return "blocked" } })()')
+  const fetchedHeader = () => inActiveTab(`fetch(${JSON.stringify(`${base}/adblock-csp`)}).then((response) => response.headers.get('x-dnr-test'))`)
+  expect(await evalResult()).toBe('blocked')
+  expect(await fetchedHeader()).toBeNull()
+
+  const addRule = {
+    id: 1,
+    action: { type: 'modifyHeaders', responseHeaders: [{ header: 'X-Dnr-Test', operation: 'set', value: 'active' }] },
+    condition: { urlFilter: '/adblock-csp', resourceTypes: ['xmlhttprequest'] }
+  }
+  const ready = await installAndHear(
+    {
+      'manifest.json': {
+        manifest_version: 3,
+        name: 'dnr response headers',
+        version: '1.0',
+        permissions: ['declarativeNetRequest'],
+        optional_host_permissions: ['<all_urls>'],
+        background: { service_worker: 'bg.js' }
+      },
+      'bg.js': `chrome.permissions.request({ origins: ['<all_urls>'] })
+        .then(() => chrome.declarativeNetRequest.updateDynamicRules({ addRules: [${JSON.stringify(addRule)}] }))
+        .then(() => console.log('dnr-headers ready'))`,
+      'remove.html': '<!doctype html><title>removing</title><script src="remove.js"></script>',
+      'remove.js': `chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1] }).then(() => { document.title = 'removed' })`
+    },
+    'dnr-headers ready'
+  )
+  expect(ready).toBe('dnr-headers ready')
+
+  await dispatch({ type: 'open', url: `${base}/adblock-csp?ext=1`, where: 'current' })
+  await expect.poll(async () => (await state()).live[tabId]?.url).toContain('/adblock-csp?ext=1')
+  await expect.poll(async () => (await state()).live[tabId]?.loading).toBe(false)
+  expect(await evalResult()).toBe('blocked')
+  expect(await fetchedHeader()).toBe('active')
+
+  await dispatch({ type: 'adblockOff' })
+  await expect.poll(async () => (await state()).settings.adblock).toBe(false)
+  expect(await fetchedHeader()).toBe('active')
+  await dispatch({ type: 'open', url: `${base}/adblock-csp?off=1`, where: 'current' })
+  await expect.poll(async () => (await state()).live[tabId]?.url).toContain('/adblock-csp?off=1')
+  await expect.poll(async () => (await state()).live[tabId]?.loading).toBe(false)
+  expect(await evalResult()).toBe(2)
+
+  await dispatch({ type: 'adblockOn', turnedOff: 1 })
+  await expect.poll(async () => (await state()).settings.adblock).toBe(true)
+
+  const profileId = (await space()).profileId
+  const extensionId = (await state()).extensions[profileId].find((extension) => extension.name === 'dnr response headers')!.id
+  await dispatch({ type: 'open', url: `chrome-extension://${extensionId}/remove.html`, where: 'tab' })
+  await expect.poll(() => inActiveTab('document.title')).toBe('removed')
+
+  await dispatch({ type: 'activate', id: tabId })
+  await dispatch({ type: 'open', url: `${base}/adblock-csp?frames=1`, where: 'current' })
+  await expect.poll(async () => (await state()).live[tabId]?.url).toContain('/adblock-csp?frames=1')
+  await expect.poll(async () => (await state()).live[tabId]?.loading).toBe(false)
+  expect(await evalResult()).toBe('blocked')
+  expect(await fetchedHeader()).toBeNull()
 })
 
 test('a profile from before pins starts with every extension it has pinned', async () => {

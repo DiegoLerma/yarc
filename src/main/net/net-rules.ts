@@ -177,6 +177,7 @@ export class RuleIndex {
   readonly size: number
   readonly hasAllowAll: boolean
   readonly hasRequestHeaders: boolean
+  readonly hasResponseHeaders: boolean
   private byToken = new Map<string, CompiledRule[]>()
   private byRequestDomain = new Map<string, CompiledRule[]>()
   private byInitiator = new Map<string, CompiledRule[]>()
@@ -188,6 +189,7 @@ export class RuleIndex {
     let size = 0
     let allowAll = false
     let requestHeaders = false
+    let responseHeaders = false
     const maps = { token: this.byToken, request: this.byRequestDomain, initiator: this.byInitiator }
     for (const rule of rules) {
       if (ruleError(rule)) continue
@@ -199,11 +201,15 @@ export class RuleIndex {
       else for (const k of key.keys) push(maps[key.map], k, compiled)
       size++
       allowAll ||= rule.action.type === 'allowAllRequests'
-      requestHeaders ||= !!rule.action.requestHeaders?.length
+      if (rule.action.type === 'modifyHeaders') {
+        requestHeaders ||= !!rule.action.requestHeaders?.length
+        responseHeaders ||= !!rule.action.responseHeaders?.length
+      }
     }
     this.size = size
     this.hasAllowAll = allowAll
     this.hasRequestHeaders = requestHeaders
+    this.hasResponseHeaders = responseHeaders
   }
 
   match(r: PreparedRequest, out: Match[] = []): Match[] {

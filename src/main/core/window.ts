@@ -10,6 +10,7 @@ import type { ToastView } from './toast-view'
 import { uiView, uiWindow } from './ui-view'
 
 export const PAD = 8
+export const DARK_WINDOW_BG = '#1f1e24'
 
 const mac = process.platform === 'darwin'
 export const TRAFFIC_LIGHTS = { x: 13, y: 16 }
@@ -34,7 +35,8 @@ function onSomeDisplay(r: Rectangle): boolean {
 
 export class MainWindow {
   readonly win: BrowserWindow
-  readonly overlay: WebContentsView
+  private overlayView: WebContentsView | undefined
+  onOverlayCreated: ((wc: WebContents) => void) | undefined
   overlayMode: OverlayMode = { kind: 'none' }
   private shown: View[] = []
   private overlayAttached = false
@@ -69,7 +71,7 @@ export class MainWindow {
       options.visualEffectState = 'active'
       options.backgroundColor = '#00000000'
     } else {
-      options.backgroundColor = nativeTheme.shouldUseDarkColors ? '#1f1e24' : '#e9e7f3'
+      options.backgroundColor = nativeTheme.shouldUseDarkColors ? DARK_WINDOW_BG : '#e9e7f3'
       this.captionDark = nativeTheme.shouldUseDarkColors
       options.titleBarOverlay = { color: '#00000000', symbolColor: captionSymbols(this.captionDark), height: CAPTION_H }
     }
@@ -86,17 +88,30 @@ export class MainWindow {
       else this.win.show()
     })
 
-    this.overlay = uiView('overlay')
-    this.overlay.setBackgroundColor('#00000000')
+    if (background) this.win.once('focus', () => !this.win.isDestroyed() && this.ensureOverlay())
+    else this.ensureOverlay()
     this.win.once('closed', () => {
       // Its pointer listeners sit on tab pages that outlive it in other windows.
       this.watchPointer(undefined)
-      if (!this.overlay.webContents.isDestroyed()) this.overlay.webContents.close()
+      if (this.overlayView && !this.overlayView.webContents.isDestroyed()) this.overlayView.webContents.close()
     })
   }
 
+  get overlay(): WebContentsView | undefined {
+    return this.overlayView
+  }
+
+  ensureOverlay(): WebContentsView {
+    if (this.overlayView) return this.overlayView
+    const view = uiView('overlay')
+    view.setBackgroundColor('#00000000')
+    this.overlayView = view
+    this.onOverlayCreated?.(view.webContents)
+    return view
+  }
+
   sendToOverlay(channel: string, data: unknown): void {
-    if (!this.overlay.webContents.isDestroyed()) this.overlay.webContents.send(channel, data)
+    if (this.overlayView && !this.overlayView.webContents.isDestroyed()) this.overlayView.webContents.send(channel, data)
   }
 
   get ui(): WebContents {
@@ -218,7 +233,7 @@ export class MainWindow {
 
   /** <browser-action-list> measures its anchor inside the view showing the sidebar, not the window. */
   sidebarOrigin(): Point {
-    if (this.overlayMode.kind !== 'sidebar') return { x: 0, y: 0 }
+    if (this.overlayMode.kind !== 'sidebar' || !this.overlay) return { x: 0, y: 0 }
     const { x, y } = this.overlay.getBounds()
     return { x, y }
   }
@@ -229,23 +244,28 @@ export class MainWindow {
 
   setOverlay(mode: OverlayMode, rect: Rectangle | undefined): void {
     this.overlayMode = mode
-    this.sendToOverlay(IPC.overlay, mode)
     if (mode.kind === 'none' || !rect) {
-      if (this.overlayAttached) {
-        this.win.contentView.removeChildView(this.overlay)
-        this.overlayAttached = false
+      if (this.overlay) {
+        this.sendToOverlay(IPC.overlay, mode)
+        if (this.overlayAttached) {
+          this.win.contentView.removeChildView(this.overlay)
+          this.overlayAttached = false
+        }
       }
       return
     }
-    this.overlay.setBounds(rect)
+    const view = this.ensureOverlay()
+    this.sendToOverlay(IPC.overlay, mode)
+    view.setBounds(rect)
     this.overlayAttached = true
     this.raiseOverlay()
     const keepFocus = mode.kind === 'sidebar' || mode.kind === 'notice' || mode.kind === 'peek' || mode.kind === 'split-drop' || mode.kind === 'tour'
     // A question over the panel keeps the keys until it is answered: Esc is its Cancel, not the panel's close.
-    if (!keepFocus && !this.questions?.waiting) this.overlay.webContents.focus()
+    if (!keepFocus && !this.questions?.waiting) view.webContents.focus()
   }
 
   private raiseOverlay(): void {
+    if (!this.overlay) return
     // Re-adding an existing child moves it to the top.
     this.win.contentView.addChildView(this.overlay)
     if (this.top) this.win.contentView.addChildView(this.top)

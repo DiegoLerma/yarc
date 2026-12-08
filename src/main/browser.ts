@@ -336,7 +336,9 @@ export class Browser implements TabHost {
     if (view.maximized) win.maximize()
     this.syncTrafficLights()
     const onInput = this.windowInput(window)
-    for (const wc of [win.webContents, window.main.overlay.webContents]) wc.on('before-input-event', onInput)
+    win.webContents.on('before-input-event', onInput)
+    window.main.onOverlayCreated = (wc) => this.wireOverlay(window, wc, onInput)
+    if (window.main.overlay) this.wireOverlay(window, window.main.overlay.webContents, onInput)
     window.main.agentBar = new AgentBarView(
       win,
       (op) => {
@@ -404,18 +406,7 @@ export class Browser implements TabHost {
       this.emit()
     })
     // A page taking the keyboard doesn't blur the sidebar's focused element (a rename field), so tell it.
-    for (const wc of [win.webContents, window.main.overlay.webContents]) wc.on('blur', () => !wc.isDestroyed() && wc.send(IPC.blur))
-    window.main.overlay.webContents.on('blur', () => {
-      if (!window.open) return
-      const mode = window.main.overlayMode
-      if (mode.kind !== 'command' && mode.kind !== 'switcher') return
-      // Windows blurs the overlay whenever a page finishes loading: hand the keyboard back; only leaving the window closes these panels.
-      setTimeout(() => {
-        if (!window.open || window.main.overlayMode !== mode) return
-        if (win.isFocused()) window.main.overlay.webContents.focus()
-        else this.inWin(window, () => this.setOverlay({ kind: 'none' }, false))
-      }, 50)
-    })
+    win.webContents.on('blur', () => !win.webContents.isDestroyed() && win.webContents.send(IPC.blur))
     win.webContents.on('before-mouse-event', (_event, mouse) => {
       const kind = window.main.overlayMode.kind
       if (mouse.type === 'mouseDown' && (kind === 'command' || kind === 'switcher')) this.inWin(window, () => this.setOverlay({ kind: 'none' }, false))
@@ -543,7 +534,10 @@ export class Browser implements TabHost {
   private dispose(): void {
     Browser.all.delete(this)
     for (const little of this.openLittles()) little.discard()
-    for (const runtime of this.profiles.all()) void runtime.session.clearData()
+    for (const runtime of this.profiles.all()) {
+      this.adblock.detach(runtime.session)
+      void runtime.session.clearData()
+    }
     this.profiles.closeAll()
   }
 
@@ -1095,7 +1089,7 @@ export class Browser implements TabHost {
     if (mode.kind !== 'switcher') this.cur.switcher = undefined
     if (mode.kind !== 'space-editor' && this.colorPreview?.window === this.cur) this.colorPreview = undefined
     mode = this.placed(mode)
-    if (mode.kind !== 'none' && mode.kind !== current.kind) this.window.sendToOverlay(IPC.state, this.snapshot(this.cur, mode))
+    if (mode.kind !== 'none' && mode.kind !== current.kind && this.window.overlay) this.window.sendToOverlay(IPC.state, this.snapshot(this.cur, mode))
     this.window.setOverlay(mode, overlayRect(mode, this.frame(), !!this.cur.tabDrag))
     this.syncTrafficLights()
     if (mode.kind === 'none' && refocus) this.focusWhatIsShown()
@@ -1470,8 +1464,25 @@ export class Browser implements TabHost {
     return this.wins.find((window) => window.open && window.layout.views.some((view) => view.id === id && !view.elsewhere))
   }
 
+  private wireOverlay(window: WindowSession, wc: WebContents, onInput: (event: Event, input: Input) => void): void {
+    const win = window.main.win
+    wc.on('before-input-event', onInput)
+    wc.on('blur', () => {
+      if (!wc.isDestroyed()) wc.send(IPC.blur)
+      if (!window.open) return
+      const mode = window.main.overlayMode
+      if (mode.kind !== 'command' && mode.kind !== 'switcher') return
+      // Windows blurs the overlay whenever a page finishes loading: hand the keyboard back; only leaving the window closes these panels.
+      setTimeout(() => {
+        if (!window.open || window.main.overlayMode !== mode) return
+        if (win.isFocused()) wc.focus()
+        else this.inWin(window, () => this.setOverlay({ kind: 'none' }, false))
+      }, 50)
+    })
+  }
+
   private winFor(wc: WebContents): WindowSession | undefined {
-    return this.wins.find((window) => window.open && (window.main.ui === wc || window.main.overlay.webContents === wc))
+    return this.wins.find((window) => window.open && (window.main.ui === wc || window.main.overlay?.webContents === wc))
   }
 
   windowOf(wc: WebContents): MainWindow | undefined {
