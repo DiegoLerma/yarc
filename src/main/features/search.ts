@@ -1,7 +1,7 @@
 import { GET_STARTED_SECTION, stillToStart } from '../../shared/get-started'
 import { BINDINGS, commandTitle } from '../../shared/keymap'
 import { spaceCanvases, spaceItems, tabTitle } from '../../shared/tree'
-import type { ArchivedTab, SearchResult } from '../../shared/types'
+import type { SearchResult } from '../../shared/types'
 import { SEARCH_ENGINES, toUrl } from '../../shared/url'
 import type { Browser } from '../browser'
 import { searchSuggestions } from '../net/outbound'
@@ -14,11 +14,12 @@ export function search(browser: Browser, raw: string): SearchResult[] {
   const live = browser.live
 
   // Only the active space: other spaces usually run other profiles, so a result never pulls you into one.
+  const favorites = new Set(state.profiles.flatMap((profile) => profile.favorites))
   const tabs: Candidate[] = []
   for (const item of spaceItems(state, active)) {
     const title = tabTitle(item, live.get(item.id)?.wc.getTitle())
     const url = item.url
-    const isFav = state.profiles.some((p) => p.favorites.includes(item))
+    const isFav = favorites.has(item)
     const result: SearchResult = {
       kind: isFav ? 'favorite' : item.savedUrl ? 'pinned' : 'tab',
       id: `tab:${item.id}`,
@@ -65,17 +66,20 @@ export function search(browser: Browser, raw: string): SearchResult[] {
 
   const history = historyCandidates(browser.profiles.get(active.profileId).history.search(query), query)
 
-  const fromHereOrNowhere = (archived: ArchivedTab) => archived.spaceId === active.id || !browser.store.space(archived.spaceId)
-  const archive: Candidate[] = state.archive
-    .filter(fromHereOrNowhere)
-    .map((a): Candidate => ({
+  const openUrls = new Set([typed.url, ...tabs.map((tab) => tab.result.url)])
+  const spaceIds = new Set(state.spaces.map((space) => space.id))
+  const candidates: Candidate[] = [...commands, ...tabs, ...canvases]
+  for (const entry of history) {
+    if (!entry.result.url || !openUrls.has(entry.result.url)) candidates.push(entry)
+  }
+  for (const archived of state.archive) {
+    if ((archived.spaceId !== active.id && spaceIds.has(archived.spaceId)) || (archived.url && openUrls.has(archived.url))) continue
+    candidates.push({
       source: 'archive',
-      result: { kind: 'archive', id: `arch:${a.id}`, title: a.title, subtitle: `Archived · ${a.url}`, url: a.url, favicon: a.favicon, target: a.id }
-    }))
-
-  const openUrls = new Set([typed.url, ...tabs.map((t) => t.result.url)])
-  const elsewhere = [...history, ...archive].filter((c) => !c.result.url || !openUrls.has(c.result.url))
-  return arrange(query, typed, [...commands, ...tabs, ...canvases, ...elsewhere])
+      result: { kind: 'archive', id: `arch:${archived.id}`, title: archived.title, subtitle: `Archived · ${archived.url}`, url: archived.url, favicon: archived.favicon, target: archived.id }
+    })
+  }
+  return arrange(query, typed, candidates)
 }
 
 export async function suggest(browser: Browser, query: string): Promise<string[]> {

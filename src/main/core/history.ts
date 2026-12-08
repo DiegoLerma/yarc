@@ -1,7 +1,9 @@
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import type { SyncRecord } from '../../shared/sync'
+import { foldedOrNull } from '../../shared/text.ts'
+import { containsLike, HistorySearchIndex } from './history-search.ts'
 
 export interface HistoryEntry {
   url: string
@@ -19,11 +21,6 @@ export interface ImportedVisit {
 }
 
 const KEEP_FOR = 365 * 864e5
-
-/** For LIKE … ESCAPE '\\'. */
-function contains(text: string): string {
-  return `%${text.replace(/[\\%_]/g, (m) => `\\${m}`)}%`
-}
 
 export interface Outbox {
   records: DistributiveOmit<SyncRecord, 'seq'>[]
@@ -44,6 +41,10 @@ export class History {
   /** Pages can still report navigations while the app quits. */
   private closed = false
   private linked = false
+  private readonly searchIndex: HistorySearchIndex
+  private readonly visitUrlStmt: StatementSync
+  private readonly visitRowStmt: StatementSync
+  private readonly setTitleStmt: StatementSync
   onChange: (() => void) | undefined
 
   /** Without a folder (incognito), it lives in memory. */
@@ -60,7 +61,9 @@ export class History {
         url TEXT PRIMARY KEY,
         title TEXT NOT NULL DEFAULT '',
         visit_count INTEGER NOT NULL DEFAULT 0,
-        last_visit INTEGER NOT NULL DEFAULT 0
+        last_visit INTEGER NOT NULL DEFAULT 0,
+        fold_url TEXT,
+        fold_title TEXT
       );
       CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY, url TEXT NOT NULL, time INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS visits_time ON visits(time);
@@ -82,7 +85,20 @@ export class History {
       CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `)
     this.removeDuplicateVisits()
+    this.searchIndex = new HistorySearchIndex(
+      this.db,
+      (work) => this.transaction(work),
+      () => this.closed
+    )
     this.prune(now)
+    this.visitUrlStmt = this.db.prepare(
+      `INSERT INTO urls (url, title, visit_count, last_visit, fold_url, fold_title) VALUES (?, ?, 1, ?, ?, ?)
+       ON CONFLICT(url) DO UPDATE SET visit_count = visit_count + 1, last_visit = excluded.last_visit,
+         title = CASE WHEN excluded.title != '' THEN excluded.title ELSE urls.title END,
+         fold_title = CASE WHEN excluded.title != '' THEN excluded.fold_title ELSE urls.fold_title END`
+    )
+    this.visitRowStmt = this.db.prepare('INSERT OR IGNORE INTO visits (url, time) VALUES (?, ?)')
+    this.setTitleStmt = this.db.prepare('UPDATE urls SET title = ?, fold_title = ? WHERE url = ? AND title != ?')
   }
 
   /** Once: before visits were unique, importing a browser again added all its history a second time. */
@@ -113,20 +129,14 @@ export class History {
 
   visit(url: string, title: string, time = this.now()): void {
     if (this.closed || !/^https?:/.test(url)) return
-    this.db
-      .prepare(
-        `INSERT INTO urls (url, title, visit_count, last_visit) VALUES (?, ?, 1, ?)
-         ON CONFLICT(url) DO UPDATE SET visit_count = visit_count + 1, last_visit = excluded.last_visit,
-           title = CASE WHEN excluded.title != '' THEN excluded.title ELSE urls.title END`
-      )
-      .run(url, title, time)
-    this.db.prepare('INSERT OR IGNORE INTO visits (url, time) VALUES (?, ?)').run(url, time)
+    this.visitUrlStmt.run(url, title, time, foldedOrNull(url), foldedOrNull(title))
+    this.visitRowStmt.run(url, time)
     this.onChange?.()
   }
 
   setTitle(url: string, title: string): void {
     if (!title || this.closed) return
-    const changed = this.db.prepare('UPDATE urls SET title = ? WHERE url = ? AND title != ?').run(title, url, title).changes > 0
+    const changed = this.setTitleStmt.run(title, foldedOrNull(title), url, title).changes > 0
     if (!changed || !this.linked) return
     this.db.prepare(`DELETE FROM sync_events WHERE kind = 'title' AND url = ?`).run(url)
     this.queue('title', url, title, this.now())
@@ -134,32 +144,12 @@ export class History {
 
   /** Pages starting with the query come first, then the most visited; the caller ranks them. */
   search(query: string, limit = 100): HistoryEntry[] {
-    const words = query.trim().split(/\s+/).filter(Boolean)
-    if (!words.length) return []
-    const start = `${query.trim().replace(/[\\%_]/g, (m) => `\\${m}`)}%`
-    const starting = this.db
-      .prepare(
-        `SELECT url, title, visit_count AS visitCount, last_visit AS lastVisit FROM urls
-         WHERE title LIKE ?1 ESCAPE '\\' OR url LIKE 'http://' || ?1 ESCAPE '\\' OR url LIKE 'https://' || ?1 ESCAPE '\\'
-           OR url LIKE 'http://www.' || ?1 ESCAPE '\\' OR url LIKE 'https://www.' || ?1 ESCAPE '\\'
-         ORDER BY visit_count DESC, last_visit DESC LIMIT 100`
-      )
-      .all(start) as unknown as HistoryEntry[]
-    const everyWord = words.map(() => `(url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')`).join(' AND ')
-    const containing = this.db
-      .prepare(
-        `SELECT url, title, visit_count AS visitCount, last_visit AS lastVisit FROM urls
-         WHERE ${everyWord}
-         ORDER BY visit_count DESC, last_visit DESC LIMIT ?`
-      )
-      .all(...words.flatMap((w) => [contains(w), contains(w)]), limit) as unknown as HistoryEntry[]
-    const seen = new Set(starting.map((h) => h.url))
-    return [...starting, ...containing.filter((h) => !seen.has(h.url))]
+    return this.searchIndex.search(query, limit)
   }
 
   /** `device`: only that device's visits ('' is this computer's); every device's without it. */
   recent(limit = 200, offset = 0, query = '', device?: string): RecentVisit[] {
-    const like = contains(query)
+    const like = containsLike(query)
     const fromDevice = device === undefined ? [] : [device]
     return this.db
       .prepare(
@@ -189,16 +179,17 @@ export class History {
   import(visits: ImportedVisit[]): number {
     const insert = this.db.prepare('INSERT OR IGNORE INTO visits (url, time) VALUES (?, ?)')
     const upsert = this.db.prepare(
-      `INSERT INTO urls (url, title, visit_count, last_visit) VALUES (?, ?, 1, ?)
+      `INSERT INTO urls (url, title, visit_count, last_visit, fold_url, fold_title) VALUES (?, ?, 1, ?, ?, ?)
        ON CONFLICT(url) DO UPDATE SET visit_count = visit_count + 1,
          last_visit = MAX(last_visit, excluded.last_visit),
-         title = CASE WHEN urls.title = '' THEN excluded.title ELSE urls.title END`
+         title = CASE WHEN urls.title = '' THEN excluded.title ELSE urls.title END,
+         fold_title = CASE WHEN urls.title = '' THEN excluded.fold_title ELSE urls.fold_title END`
     )
     let added = 0
     this.transaction(() => {
-      for (const v of visits) {
-        if (!/^https?:/.test(v.url) || !insert.run(v.url, v.time).changes) continue
-        upsert.run(v.url, v.title, v.time)
+      for (const item of visits) {
+        if (!/^https?:/.test(item.url) || !insert.run(item.url, item.time).changes) continue
+        upsert.run(item.url, item.title, item.time, foldedOrNull(item.url), foldedOrNull(item.title))
         added++
       }
     })
@@ -323,9 +314,10 @@ export class History {
     let cursor = this.cursor(device)
     if (last <= cursor) return
     const upsertUrl = this.db.prepare(
-      `INSERT INTO urls (url, title, visit_count, last_visit) VALUES (?, ?, 1, ?)
+      `INSERT INTO urls (url, title, visit_count, last_visit, fold_url, fold_title) VALUES (?, ?, 1, ?, ?, ?)
        ON CONFLICT(url) DO UPDATE SET visit_count = visit_count + 1,
          title = CASE WHEN excluded.title != '' AND excluded.last_visit >= urls.last_visit THEN excluded.title ELSE urls.title END,
+         fold_title = CASE WHEN excluded.title != '' AND excluded.last_visit >= urls.last_visit THEN excluded.fold_title ELSE urls.fold_title END,
          last_visit = MAX(urls.last_visit, excluded.last_visit)`
     )
     const sameVisit = this.db.prepare('SELECT 1 FROM visits WHERE time = ? AND url = ?')
@@ -346,12 +338,13 @@ export class History {
             const dead = (tombstoneTime.get(record.url, CLEAR) as { time: number | null }).time
             if (dead !== null && dead >= record.time) break
             if (sameVisit.get(record.time, record.url)) break
-            upsertUrl.run(record.url, record.title, record.time)
+            upsertUrl.run(record.url, record.title, record.time, foldedOrNull(record.url), foldedOrNull(record.title))
             insertVisit.run(record.url, record.time, device)
             break
           }
           case 'title':
-            if (record.title) this.db.prepare('UPDATE urls SET title = ? WHERE url = ? AND last_visit <= ?').run(record.title, record.url, record.time)
+            if (record.title)
+              this.db.prepare('UPDATE urls SET title = ?, fold_title = ? WHERE url = ? AND last_visit <= ?').run(record.title, foldedOrNull(record.title), record.url, record.time)
             break
           case 'delete':
             this.tombstone(record.url, removedUntil(record.time))

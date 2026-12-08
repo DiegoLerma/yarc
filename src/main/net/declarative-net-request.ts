@@ -155,12 +155,20 @@ class ExtensionRules {
     return out
   }
 
+  get hasRules(): boolean {
+    return this.indexes.length > 0
+  }
+
   get hasAllowAll(): boolean {
-    return this.indexes.some((i) => i.hasAllowAll)
+    return this.indexes.some((index) => index.hasAllowAll)
   }
 
   get hasRequestHeaders(): boolean {
-    return this.indexes.some((i) => i.hasRequestHeaders)
+    return this.indexes.some((index) => index.hasRequestHeaders)
+  }
+
+  get hasResponseHeaders(): boolean {
+    return this.indexes.some((index) => index.hasResponseHeaders)
   }
 
   hostAccess(url: string): boolean {
@@ -200,12 +208,15 @@ export class NetRules {
   private headerRules = new Map<number, Match[]>()
   private frameAllows = new Map<string, number>()
   private wantedRequestHeaders = false
+  private wantedAnyRules = false
+  private wantedResponseHeaders = false
   private workers = new WeakSet<ServiceWorkerMain>()
 
   constructor(
     session: Session,
     private dir: string,
     private onRequestHeaderRules: (wanted: boolean) => void,
+    private onRulesChanged: () => void,
     private grantedOrigins: (extensionId: string) => string[]
   ) {
     bySession.set(session, this)
@@ -222,8 +233,12 @@ export class NetRules {
     })
   }
 
+  get ruleState(): { hasRules: boolean; hasResponseHeaders: boolean } {
+    return { hasRules: this.wantedAnyRules, hasResponseHeaders: this.wantedResponseHeaders }
+  }
+
   beforeRequest(d: OnBeforeRequestListenerDetails): BlockOrRedirect | undefined {
-    if (!this.order.length || !filterable(d)) return undefined
+    if (!this.wantedAnyRules || !filterable(d)) return undefined
     this.headerRules.delete(d.id)
     const req = new PreparedRequest(requestOf(d))
     let redirect: string | undefined
@@ -270,7 +285,7 @@ export class NetRules {
 
   private keepHeaderRules(id: number, rules: Match[]): void {
     this.headerRules.set(id, rules)
-    // Requests that fail or are blocked later never reach onHeadersReceived to clear theirs.
+    // Requests that fail, are blocked later, or skip onHeadersReceived while no extension rewrites response headers never clear theirs.
     if (this.headerRules.size > 1000) this.headerRules.delete(this.headerRules.keys().next().value!)
   }
 
@@ -319,8 +334,16 @@ export class NetRules {
   private changed(): void {
     this.order = [...this.loaded.values()].reverse()
     this.frameAllows.clear()
-    const wanted = this.order.some((x) => x.hasRequestHeaders)
-    if (wanted !== this.wantedRequestHeaders) this.onRequestHeaderRules((this.wantedRequestHeaders = wanted))
+    const requestHeaders = this.order.some((extension) => extension.hasRequestHeaders)
+    if (requestHeaders !== this.wantedRequestHeaders) this.onRequestHeaderRules((this.wantedRequestHeaders = requestHeaders))
+    const hasRules = this.order.some((extension) => extension.hasRules)
+    const hasResponseHeaders = this.order.some((extension) => extension.hasResponseHeaders)
+    if (!requestHeaders && !hasResponseHeaders) this.headerRules.clear()
+    if (hasRules !== this.wantedAnyRules || hasResponseHeaders !== this.wantedResponseHeaders) {
+      this.wantedAnyRules = hasRules
+      this.wantedResponseHeaders = hasResponseHeaders
+      this.onRulesChanged()
+    }
   }
 
   private file(id: string): string {

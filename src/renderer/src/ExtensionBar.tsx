@@ -51,7 +51,7 @@ export function ExtensionButton({ id, profileId, tab, alignment }: { id: string;
 }
 
 /** Pins that don't fit wrap onto the clipped second line of `row`. */
-function useHiddenPins(row: RefObject<HTMLElement | null>): string[] {
+function useHiddenPins(row: RefObject<HTMLElement | null>, pinKey: string): string[] {
   const [hidden, setHidden] = useState<string[]>([])
   useLayoutEffect(() => {
     const pins = row.current
@@ -65,7 +65,7 @@ function useHiddenPins(row: RefObject<HTMLElement | null>): string[] {
     const observer = new ResizeObserver(measure)
     observer.observe(pins)
     return () => observer.disconnect()
-  })
+  }, [pinKey])
   return hidden
 }
 
@@ -77,16 +77,16 @@ export function ExtensionBar({ state, profileId, tab }: { state: AppState; profi
   const ready = useBrowserActions(partitionOf(profileId), installed.length > 0)
   const profile = state.profiles.find((candidate) => candidate.id === profileId)
   const pinRow = useRef<HTMLSpanElement>(null)
-  const hiddenPins = useHiddenPins(pinRow)
+  const visiblePins = profile ? pinnedOf(profile, installed).filter((extension) => ready.has(extension.id)) : []
+  const pinKey = `${profileId}:${visiblePins.map((extension) => extension.id).join(',')}`
+  const hiddenPins = useHiddenPins(pinRow, pinKey)
   if (!profile || state.incognito) return null
   return (
     <>
       <span className="extension-pins" ref={pinRow}>
-        {pinnedOf(profile, installed)
-          .filter((extension) => ready.has(extension.id))
-          .map((extension) => (
-            <ExtensionButton key={extension.id} id={extension.id} profileId={profileId} tab={tab} alignment={actionAlignment(state)} />
-          ))}
+        {visiblePins.map((extension) => (
+          <ExtensionButton key={extension.id} id={extension.id} profileId={profileId} tab={tab} alignment={actionAlignment(state)} />
+        ))}
       </span>
       <button
         className="icon-btn extensions-button"

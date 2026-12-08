@@ -87,7 +87,7 @@ export class Updater {
         ? 'YARC couldn’t update itself, for example because it can’t write to the folder it’s in.\n\n' +
           'Download the new version, quit YARC, and drag YARC from the disk image into Applications to replace this one. ' +
           'The first time you open it, macOS blocks it once: allow it in System Settings → Privacy & Security → Open Anyway.'
-        : 'Download the new AppImage and use it in place of this one.'
+        : 'Download the new AppImage and use it in place of this one. With the Arch package, run yarc-update in a terminal instead.'
     }
     const response = await this.ask(options)
     if (response === 0) {
