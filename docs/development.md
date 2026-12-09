@@ -39,7 +39,7 @@ Each PR's `## What's New` section is also the app's **What's New**: before the b
 
 The version lives in git tags; `package.json` says `0.0.0-dev` and CI stamps the tag's version into it at build time. To release by hand, run the workflow from the Actions tab: `auto` takes the bump from the unreleased PRs (and releases nothing if none counts), or pick one.
 
-Installed copies only see published releases: Windows downloads the update via `latest.yml` and checks the installer's `.sig`, macOS downloads the `-mac.zip` and checks its `.sig`, and Linux gets a notice that links to the new `.AppImage`.
+Installed copies only see published releases: Windows downloads the update via `latest.yml` and checks the installer's `.sig`, macOS downloads the `-mac.zip` and checks its `.sig`, and Linux gets a notice that links to the new `.AppImage`; apt installs follow the apt repository below.
 
 The macOS zips and the Windows installers are signed with an Ed25519 key, and the app only installs an update signed with the key whose public half is `UPDATE_PUBLIC_KEY` in [`src/main/update/update-signature.ts`](../src/main/update/update-signature.ts). The private key is the `MAC_UPDATE_SIGNING_KEY` repository secret (named before Windows used it too); without it (or with a key that doesn't match) the macOS and Windows builds fail. To make a new key pair, run `node --experimental-strip-types scripts/sign-update.mts keygen <file>`, put the printed public key in `UPDATE_PUBLIC_KEY`, and the file's contents in the secret. Installed copies only accept updates signed with the key they were built with, so a new key only reaches them through one manual reinstall.
 
@@ -48,6 +48,20 @@ The macOS zips and the Windows installers are signed with an Ed25519 key, and th
 `packaging/aur/PKGBUILD` is the recipe for the Arch package `yarc-bin`: it unpacks the release's AppImage into `/opt/yarc` and adds the `yarc` command, a launcher entry, the icon and `yarc-update`. The release fills in its version and the AppImage's SHA-256 and uploads it as `PKGBUILD`, so `releases/latest/download/PKGBUILD` is always the newest one; `yarc-update` downloads that and runs `makepkg -si`. The copy in the repository keeps the version it was last tried with.
 
 It isn't on the [AUR](https://aur.archlinux.org) yet (it takes no new accounts for now). To publish there: copy a release's `PKGBUILD` into a clone of `ssh://aur@aur.archlinux.org/yarc-bin.git`, run `makepkg --printsrcinfo > .SRCINFO` on Arch, commit both and push to its `master`.
+
+### The apt repository
+
+The release's own files are the apt repository, so there is nothing to host: `yarc.sources` points apt at `releases/latest/download/`, where it finds `InRelease` (the signed index) and `Packages`. GitHub answers those with redirects to the newest release, which apt follows; a release is published in one step, so the two always belong together. `Packages` names the `.deb` by its version (`download/v<version>/…`), so an index fetched before a newer release still finds its file. Only the newest version is offered.
+
+The build job writes `Packages` from the `.deb`; the sign job signs it with `scripts/apt-release.sh` and writes `yarc.sources` with the public key inside it (apt 2.4+: Ubuntu 22.04, Debian 12). The key is the `APT_SIGNING_KEY` secret of the `release-signing` environment; without it the release fails, because apt looks for `InRelease` in the latest release and one without it would cut off everyone who added the repository. To make it:
+
+```sh
+export GNUPGHOME=$(mktemp -d)
+gpg --batch --passphrase '' --quick-generate-key 'YARC apt repository' ed25519 sign never
+gpg --export-secret-keys --armor   # the secret's value; keep a copy somewhere safe
+```
+
+Never replace the key: everyone who added the repository would have to download `yarc.sources` again before apt accepts another update.
 
 ### Electron security updates
 

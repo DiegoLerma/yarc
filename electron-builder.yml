@@ -4,7 +4,7 @@
 #   npm run dist:win   -> release/YARC-Setup-<version>-x64.exe and -arm64.exe
 #   npm run dist:mac   -> release/YARC-<version>-arm64.dmg and -x64.dmg, plus the -mac.zip
 #                         self-updates (see src/main/update/mac-update.ts)                (must run on macOS)
-#   npm run dist:linux -> release/YARC-<version>-<arch>.AppImage    (run on Linux)
+#   npm run dist:linux -> release/YARC-<version>-<arch>.AppImage and .deb    (run on Linux)
 # The app was called Arc Shell. The appId stays, so Windows updates it in place and macOS keeps
 # its permissions and default-browser choice.
 appId: org.arcshell.browser
@@ -120,8 +120,11 @@ linux:
   icon: build/icon.png
   category: Network
   synopsis: Open-source web browser
+  maintainer: YARC contributors <yenebeb@users.noreply.github.com> # required by the deb
   target:
     - target: AppImage
+      arch: [x64]
+    - target: deb
       arch: [x64]
   fileAssociations:
     - ext: [html, htm]
@@ -129,6 +132,9 @@ linux:
       mimeType: text/html
 
 appImage:
+  artifactName: YARC-${version}-${arch}.${ext}
+
+deb:
   artifactName: YARC-${version}-${arch}.${ext}
 
 # ---------------------------------------------------------------- Publishing

@@ -12,6 +12,7 @@ import {
   chooseFromCapturedMenu,
   dispatch,
   downloadsGoToNewFolder,
+  inActiveTab,
   openTab,
   overlay,
   overlayKind,
@@ -150,6 +151,11 @@ test('a finished download can be dragged out of the Downloads panel as its file'
       return app.evaluate(() => (globalThis as any).dragged)
     })
     .toEqual({ file, icon: true })
+})
+
+test('a page is not offered the sign-in prompt YARC cannot show, so sign-in buttons open their popup instead', async () => {
+  await openTab('/sign-in')
+  expect(await inActiveTab('typeof IdentityCredential')).toBe('undefined')
 })
 
 test('a page cannot make itself an area that drags the window', async () => {
