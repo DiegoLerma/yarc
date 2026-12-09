@@ -347,8 +347,14 @@ declare const compatHosts: Set<string>
 
 Other requirements for "Sign in with Google" and OAuth popups:
 
-- Allow `window.open` from sites to Google. Electron has no FedCM, so Google Identity Services
-  falls back to a popup that talks back with `window.opener.postMessage`.
+- Allow `window.open` from sites to Google. Without FedCM, Google Identity Services falls back to a
+  popup that talks back with `window.opener.postMessage`.
+- Turn FedCM off (`--disable-blink-features=FedCm`, `src/main/index.ts`) **[tested 2026-12-09,
+  Electron 45]**. Chromium still gives pages `IdentityCredential`, but Electron has no account
+  chooser for it, so `navigator.credentials.get({ identity })` fails at once. Google's libraries
+  (the old `gapi.auth2` too, e.g. paimon.moe's Google Drive sign-in) see the API, ask it, log
+  `Prompt dismissed. API exponential cool down not triggered.` and never open the popup.
+  `--disable-features=FedCm` doesn't hide the API from pages; the Blink switch does.
   `setWindowOpenHandler(() => ({ action: 'allow' }))` creates a real child window that keeps the
   opener and inherits the parent's `webPreferences`, including the session. Don't convert these
   popups into separate tabs with `action: 'deny'` plus `createTab`, because that breaks `opener`.
