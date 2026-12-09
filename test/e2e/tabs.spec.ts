@@ -12,6 +12,7 @@ import {
   chooseFromCapturedMenu,
   dispatch,
   downloadsGoToNewFolder,
+  hits,
   inActiveTab,
   openTab,
   overlay,
@@ -299,9 +300,13 @@ test('a tab’s favicon shows in the sidebar and stays there after a restart', a
   }, cachedUrl)
   expect(pageProbe === 404 || pageProbe === 'blocked').toBe(true)
 
+  await openTab('/other-active')
+  hits.length = 0
   await restart()
 
   await expect.poll(iconDrawn).toBe(true)
+  expect(await app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.has(tabId), id)).toBe(false)
+  expect(hits).not.toContain('/favicon.png')
   expect(readFileSync(join(userData, 'state.json'), 'utf8')).not.toContain('data:image/')
 })
 
