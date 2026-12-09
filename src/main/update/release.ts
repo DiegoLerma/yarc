@@ -46,10 +46,12 @@ export function releasePage(release: GithubRelease): string {
 }
 
 const INSTALLER_EXT: Record<string, string> = { darwin: 'dmg', linux: 'AppImage' }
+const APPIMAGE_ARCH: Record<string, string> = { x64: 'x86_64' }
 
 export function pickDownload(release: GithubRelease, platform: string, arch: string): string {
   const ext = INSTALLER_EXT[platform]
-  const asset = ext ? release.assets.find((a) => a.name.endsWith(`-${arch}.${ext}`) && isReleaseUrl(a.browser_download_url)) : undefined
+  const assetArch = platform === 'linux' ? (APPIMAGE_ARCH[arch] ?? arch) : arch
+  const asset = ext ? release.assets.find((a) => a.name.endsWith(`-${assetArch}.${ext}`) && isReleaseUrl(a.browser_download_url)) : undefined
   return asset ? asset.browser_download_url : releasePage(release)
 }
 
