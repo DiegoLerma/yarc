@@ -139,7 +139,7 @@ jobs:
           git tag -a "v$version" -m "YARC v$version"
           git push origin "v$version"
           gh release create "v$version" --draft --verify-tag --title "YARC v$version" --generate-notes \
-            --notes "Downloads: Windows \`YARC-Setup-*-x64.exe\` (or \`-arm64.exe\`), macOS \`YARC-*-arm64.dmg\` (Apple silicon) or \`-x64.dmg\` (Intel), Linux \`.AppImage\`. Not code-signed: on Windows click More info > Run anyway; on macOS open it once, then System Settings > Privacy & Security > Open Anyway."
+            --notes "Downloads: Windows \`YARC-Setup-*-x64.exe\` (or \`-arm64.exe\`), macOS \`YARC-*-arm64.dmg\` (Apple silicon) or \`-x64.dmg\` (Intel), Linux \`.AppImage\` or \`.deb\`. Not code-signed: on Windows click More info > Run anyway; on macOS open it once, then System Settings > Privacy & Security > Open Anyway."
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # What's New in the app: each PR's "What's New" lines (or its title, for older PRs) per release
       # tag, including the one just made, so an update that skips versions still lists them all. One
@@ -241,6 +241,18 @@ jobs:
           checksum=$(sha256sum "release/YARC-$VERSION-x86_64.AppImage" | cut -d' ' -f1)
           sed -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s/^sha256sums=.*/sha256sums=('$checksum')/" packaging/aur/PKGBUILD > release/PKGBUILD
           grep -q "^pkgver=$VERSION$" release/PKGBUILD && grep -q "^sha256sums=('$checksum')$" release/PKGBUILD
+      # The apt index of this version's .deb; the sign job signs it (scripts/apt-release.sh). The .deb's
+      # address names the version: an index apt fetched before a newer release must still find its file.
+      - name: Write the apt package index
+        if: runner.os == 'Linux'
+        run: |
+          deb="YARC-$VERSION-amd64.deb"
+          {
+            dpkg-deb -f "release/$deb"
+            echo "Filename: download/v$VERSION/$deb"
+            echo "Size: $(stat -c%s "release/$deb")"
+            echo "SHA256: $(sha256sum "release/$deb" | cut -d' ' -f1)"
+          } > release/Packages
       # Installed copies read it to tell an update with a new Electron (Chromium security fixes,
       # worth a sooner restart prompt) from a normal one: src/main/update/update-escalation.ts.
       - name: Write release.json
@@ -281,8 +293,8 @@ jobs:
         run: |
           shopt -s nullglob
           # Only patterns: nullglob drops one that matches nothing, but keeps a plain path even when
-          # the file isn't there (release.json, changelog.json and PKGBUILD are only written on Linux).
-          files=(release/*.exe release/*.dmg release/*.zip release/*.AppImage release/*.blockmap release/latest*.yml release/release*.json release/changelog*.json release/PKGBUIL[D])
+          # the file isn't there (release.json, changelog.json, PKGBUILD and Packages are only written on Linux).
+          files=(release/*.exe release/*.dmg release/*.zip release/*.AppImage release/*.deb release/*.blockmap release/latest*.yml release/release*.json release/changelog*.json release/PKGBUIL[D] release/Package[s])
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::No installers in release/"
             exit 1
@@ -381,10 +393,24 @@ jobs:
             exit 1
           fi
           node --experimental-strip-types scripts/sign-update.mts "${files[@]}"
+      # No release without it: apt looks for InRelease in the latest release, so one without it
+      # would cut off everyone who added the repository.
+      - name: Sign the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "::error::The APT_SIGNING_KEY secret is missing."
+            exit 1
+          fi
+          scripts/apt-release.sh dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signatures
-          path: dist/*.sig
+          path: |
+            dist/*.sig
+            dist/InRelease
+            dist/yarc.sources
           if-no-files-found: error
           retention-days: 3
 
