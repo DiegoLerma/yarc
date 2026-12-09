@@ -276,13 +276,17 @@ test('a tab whose address can’t be an address says the site can’t be found',
   await expect((await sidebar()).getByRole('alert').getByRole('heading')).toHaveText('Can’t find the site')
 })
 
-const sleepHiddenTabs = () =>
-  app.evaluate(() => {
+const sleepHiddenTabs = async () => {
+  const before = app.windows().length
+  const slept = await app.evaluate(() => {
     const browser = (globalThis as any).arcBrowser
     const start = Date.now()
     browser.tabs.unloadHiddenTabs(start)
     return browser.tabs.unloadHiddenTabs(start + 3600_000)
   })
+  if (slept.length) await expect.poll(() => app.windows().length).toBeLessThanOrEqual(before - slept.length)
+  return slept
+}
 
 const visitsTo = (url: string) =>
   app.evaluate((_electron, target) => {
@@ -361,6 +365,18 @@ test('a sleeping tab that briefly loses connection on wake retries and restores'
   await dispatch({ type: 'activate', id: flakyTab })
   await expect((await pageWithUrl('/down-on-wake')).locator('h1')).toHaveText('down-on-wake')
   await expect.poll(() => visitsTo(`${base}/down-on-wake`)).toBe(1)
+})
+
+test('a sleeping tab whose wake response is cut off after starting still reloads cleanly', async () => {
+  const cutTab = await openTab('/truncated-on-wake')
+  await openTab('/front-wake')
+
+  expect(await sleepHiddenTabs()).toEqual([cutTab])
+
+  await dispatch({ type: 'activate', id: cutTab })
+  await expect((await pageWithUrl('/truncated-on-wake')).locator('h1')).toHaveText('truncated-on-wake')
+  await expect((await sidebar()).getByRole('alert')).toHaveCount(0)
+  await expect.poll(() => visitsTo(`${base}/truncated-on-wake`)).toBe(1)
 })
 
 test('manual unload resets a sleeping pinned tab back to its saved address', async () => {

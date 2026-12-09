@@ -59,6 +59,13 @@ async function startServer(): Promise<void> {
       const count = hits.filter((hit) => hit === '/down-on-wake').length
       if (count === 2 || count === 3) return void req.socket.destroy()
     }
+    if (req.url === '/truncated-on-wake') {
+      res.setHeader('cache-control', 'no-store')
+      if (hits.filter((hit) => hit === '/truncated-on-wake').length === 2) {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': '5000' })
+        return void res.write('<!doctype html><title>cut', () => req.socket.destroy())
+      }
+    }
     if (req.url === '/redirect-on-wake') {
       res.setHeader('cache-control', 'no-store')
       if (hits.filter((hit) => hit === '/redirect-on-wake').length > 1) return void res.writeHead(302, { Location: `${base}/wake-redirected` }).end()

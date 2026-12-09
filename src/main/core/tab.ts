@@ -143,6 +143,7 @@ export class LiveTab {
   private navSeq = 0
 
   async load(url: string, retryOnFailure = false): Promise<void> {
+    this.restoring = false
     if (url !== this.restoredUrl) this.restoredUrl = undefined
     this.wantedUrl = url
     try {
@@ -173,15 +174,19 @@ export class LiveTab {
     this.wantedUrl = snapshot.url
     this.restoring = true
     this.restoredUrl = snapshot.url
+    const startSeq = this.navSeq
     try {
       await this.wc.navigationHistory.restore({ entries: snapshot.entries, index: snapshot.index })
       this.loadAttempts = 0
     } catch (err) {
       const { errno: code, code: name } = err as { errno?: number; code?: string }
+      // navigationHistory.restore() starts one main-frame navigation, incrementing navSeq once.
+      const stillOurRestore = this.restoring && this.navSeq <= startSeq + 1
       this.restoring = false
-      if (code !== ABORTED && !this.wc.isDestroyed() && this.restoredUrl === snapshot.url) {
+      if (code !== ABORTED && !this.wc.isDestroyed() && stillOurRestore) {
         console.warn('[tab] restore failed, falling back to load', code, name ?? '')
         this.setProblem(undefined)
+        this.restoredUrl = snapshot.url
         return this.load(snapshot.url, true)
       }
     } finally {
@@ -316,7 +321,7 @@ export class LiveTab {
       this.host.onTabChanged(this, { url, navigated: true, restored })
     })
     wc.on('did-fail-load', (_e, errorCode, errorDescription, url, isMainFrame) => {
-      if (this.restoring && url === this.restoredUrl) return
+      if (this.restoring && url === this.wantedUrl) return
       const problem = isMainFrame ? problemOfFailedLoad(errorCode, errorDescription, url) : undefined
       if (problem) this.setProblem(problem)
     })
