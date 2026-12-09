@@ -1371,7 +1371,11 @@ export class Browser implements TabHost {
     if (space.activeItemId === tab.itemId) return
     const split = splitOf(space.splits, tab.itemId)
     if (split && paneIds(split.root).includes(space.activeItemId ?? '')) {
+      const now = Date.now()
+      this.stampActiveLeft(tab.itemId, now)
       space.activeItemId = tab.itemId
+      const item = findItem(this.state, tab.itemId)?.item
+      if (item) item.lastActive = now
       this.tabs.used(tab.itemId)
       this.relayout()
     }
