@@ -356,6 +356,127 @@ test('a hidden tab with an active microphone grant stays loaded under memory pre
   expect(sleptAfterExpiry).toEqual([callTab])
 })
 
+const sleepHiddenTabs = async () => {
+  const before = app.windows().length
+  const slept = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const start = Date.now()
+    browser.tabs.unloadHiddenTabs({ now: start, underPressure: false })
+    return browser.tabs.unloadHiddenTabs({ now: start + 3600_000, underPressure: false })
+  })
+  if (slept.length) await expect.poll(() => app.windows().length).toBeLessThanOrEqual(before - slept.length)
+  return slept
+}
+
+const visitsTo = (url: string) =>
+  app.evaluate((_electron, target) => {
+    const browser = (globalThis as any).arcBrowser
+    const row = browser.profiles
+      .history(browser.space.profileId)
+      .search(target)
+      .find((entry: { url: string }) => entry.url === target)
+    return row?.visitCount ?? 0
+  }, url)
+
+test('a tab put to sleep wakes with its back history, scroll position, and no duplicate history visit', async () => {
+  const sleeper = await openTab('/tall-first')
+  await (await pageWithUrl('/tall-first')).locator('#next').click()
+  const second = await pageWithUrl('/tall-next')
+  await expect(second.locator('h1')).toHaveText('tall-next')
+  const beforeScrollState = await app.evaluate((_electron, tabId) => {
+    const tab = (globalThis as any).arcBrowser.live.get(tabId)
+    const entries = tab.wc.navigationHistory.getAllEntries()
+    return entries[tab.wc.navigationHistory.getActiveIndex()]?.pageState ?? ''
+  }, sleeper)
+  await second.evaluate(() => window.scrollTo(0, 700))
+  await expect.poll(() => second.evaluate(() => window.scrollY)).toBe(700)
+
+  const visitsBefore = await visitsTo(`${base}/tall-next`)
+  expect(visitsBefore).toBe(1)
+
+  // Chromium commits scroll into NavigationEntry.pageState on an interval; wait until it commits before hiding.
+  await expect
+    .poll(() =>
+      app.evaluate(
+        (_electron, [tabId, prior]) => {
+          const tab = (globalThis as any).arcBrowser.live.get(tabId)
+          const entries = tab.wc.navigationHistory.getAllEntries()
+          const current = entries[tab.wc.navigationHistory.getActiveIndex()]?.pageState ?? ''
+          return current.length > 0 && current !== prior
+        },
+        [sleeper, beforeScrollState] as const
+      )
+    )
+    .toBe(true)
+
+  await openTab('/stay-awake')
+
+  expect(await sleepHiddenTabs()).toEqual([sleeper])
+  expect(await app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.has(tabId), sleeper)).toBe(false)
+
+  await dispatch({ type: 'activate', id: sleeper })
+  const woken = await pageWithUrl('/tall-next')
+  await expect(woken.locator('h1')).toHaveText('tall-next')
+  await expect.poll(() => woken.evaluate(() => window.scrollY)).toBe(700)
+  expect(await app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.get(tabId).wc.navigationHistory.canGoBack(), sleeper)).toBe(true)
+  expect(await visitsTo(`${base}/tall-next`)).toBe(visitsBefore)
+
+  await dispatch({ type: 'back' })
+  await expect((await pageWithUrl('/tall-first')).locator('h1')).toHaveText('tall-first')
+})
+
+test('a sleeping tab that redirects on wake records the new page in history', async () => {
+  const redirectingTab = await openTab('/redirect-on-wake')
+  await openTab('/front-wake')
+
+  expect(await sleepHiddenTabs()).toEqual([redirectingTab])
+
+  await dispatch({ type: 'activate', id: redirectingTab })
+  await expect((await pageWithUrl('/wake-redirected')).locator('h1')).toHaveText('wake-redirected')
+  await expect.poll(() => visitsTo(`${base}/wake-redirected`)).toBe(1)
+})
+
+test('a sleeping tab that briefly loses connection on wake retries and restores', async () => {
+  const flakyTab = await openTab('/down-on-wake')
+  await openTab('/front-wake')
+
+  expect(await sleepHiddenTabs()).toEqual([flakyTab])
+
+  await dispatch({ type: 'activate', id: flakyTab })
+  await expect((await pageWithUrl('/down-on-wake')).locator('h1')).toHaveText('down-on-wake')
+  await expect.poll(() => visitsTo(`${base}/down-on-wake`)).toBe(1)
+})
+
+test('a sleeping tab whose wake response is cut off after starting still reloads cleanly', async () => {
+  const cutTab = await openTab('/truncated-on-wake')
+  await openTab('/front-wake')
+
+  expect(await sleepHiddenTabs()).toEqual([cutTab])
+
+  await dispatch({ type: 'activate', id: cutTab })
+  await expect((await pageWithUrl('/truncated-on-wake')).locator('h1')).toHaveText('truncated-on-wake')
+  await expect((await sidebar()).getByRole('alert')).toHaveCount(0)
+  await expect.poll(() => visitsTo(`${base}/truncated-on-wake`)).toBe(1)
+})
+
+test('manual unload resets a sleeping pinned tab back to its saved address', async () => {
+  const pinned = await openTab('/pin-home')
+  await dispatch({ type: 'togglePin', id: pinned })
+  await (await pageWithUrl('/pin-home')).locator('#same').click()
+  await expect((await pageWithUrl('/next-pin-home')).locator('h1')).toHaveText('next-pin-home')
+  await expect.poll(async () => (await state()).live[pinned]?.loading).toBe(false)
+  await openTab('/front-pin')
+
+  expect(await sleepHiddenTabs()).toEqual([pinned])
+
+  await dispatch({ type: 'unload', id: pinned })
+  const pinnedNode = (await space()).pinned.find((node) => node.id === pinned)
+  expect(pinnedNode?.kind === 'tab' && pinnedNode.url).toBe(`${base}/pin-home`)
+
+  await dispatch({ type: 'activate', id: pinned })
+  await expect((await pageWithUrl('/pin-home')).locator('h1')).toHaveText('pin-home')
+})
+
 test('a tab’s favicon shows in the sidebar and stays there after a restart', async () => {
   const id = await openTab('/with-favicon')
   const iconDrawn = async () => {

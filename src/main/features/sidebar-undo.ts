@@ -63,6 +63,7 @@ export class SidebarUndo {
     const canvasesToMove = canvasProfiles().filter(({ id, profileId }) => (canvasesBefore.get(id) ?? profileId) !== profileId)
     // A page keeps the session it was made in: back in a space of another profile, it would show that space the wrong logins.
     for (const { id, profileId } of profilesBefore) if (profileOf(id) !== profileId) browser.dropLive(id)
+    for (const id of left) browser.forgetSleep(id)
     for (const space of browser.state.spaces) {
       for (const id of left) space.splits = removeFromSplits(space.splits, id)
       if (space.activeItemId && left.includes(space.activeItemId)) space.activeItemId = undefined
