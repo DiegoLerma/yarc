@@ -2,7 +2,7 @@
 // The rules these tests follow are in docs/testing.md.
 import { ElectronBlocker } from '@ghostery/adblocker-electron'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -200,6 +200,11 @@ async function closeEverything(): Promise<void> {
     } catch {}
 }
 
+function appLog(): string {
+  const file = join(userData, 'logs', 'main.log')
+  return existsSync(file) ? readFileSync(file, 'utf8').trim() : ''
+}
+
 /** Gives every test in the calling spec file a new app on a new profile; the file shares one web server. */
 export function useApp(env: Record<string, string> = {}): void {
   test.beforeAll(startServer)
@@ -215,8 +220,10 @@ export function useApp(env: Record<string, string> = {}): void {
   test.afterEach(async ({}, testInfo) => {
     if (testInfo.status !== testInfo.expectedStatus) {
       const where = await whereTheAppIs().catch((error: Error) => `the app didn't answer: ${error.message}`)
+      const logged = appLog()
       // The console report cuts an attachment at 300 characters, and the console is all CI shows.
-      console.error(`\n── ${testInfo.title}: what the app printed ──\n${appOutput.join('\n')}\n── where the app was ──\n${where}\n`)
+      console.error(`\n── ${testInfo.title}: what the app printed ──\n${appOutput.join('\n')}\n── what the app logged ──\n${logged}\n── where the app was ──\n${where}\n`)
+      await testInfo.attach('app log', { body: logged, contentType: 'text/plain' })
       await testInfo.attach('app output', { body: appOutput.join('\n'), contentType: 'text/plain' })
       await testInfo.attach('app state', { body: where, contentType: 'text/plain' })
     }

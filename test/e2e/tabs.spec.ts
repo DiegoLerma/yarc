@@ -187,9 +187,10 @@ test('Whole Page captures the full length of a page, past what is on screen', as
       const png = await copied.getType('image/png')
       return nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer())).getSize()
     })
+  let copied: { width: number; height: number } | undefined
   // macOS can hand back the pasteboard without the picture right after the write.
-  await expect.poll(copiedSize, 'the picture is on the clipboard').toBeDefined()
-  const image = (await copiedSize())!
+  await expect.poll(async () => (copied = await copiedSize()), 'the picture is on the clipboard').toBeDefined()
+  const image = copied!
   const tab = await app.evaluate(() => {
     const active = (globalThis as any).arcBrowser.activeTab()
     return { view: active.view.getBounds(), attached: active.wc.debugger.isAttached() }
