@@ -323,6 +323,12 @@ export const answerSaveDialogWith = (path: string) =>
     dialog.showSaveDialog = (async () => ({ canceled: false, filePath: chosen })) as typeof dialog.showSaveDialog
   }, path)
 
+/** The open dialog answers `path` at once, as if the user picked it. */
+export const answerOpenDialogWith = (path: string) =>
+  app.evaluate(({ dialog }, chosen) => {
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [chosen] })) as typeof dialog.showOpenDialog
+  }, path)
+
 /** The card YARC asks a question with, over the window. */
 export const question = async () => (await pageWithUrl('question.html')).getByRole('alertdialog')
 

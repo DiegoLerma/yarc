@@ -145,7 +145,7 @@ With Reduce Motion on, every page stops animating except the loading spinner, th
 
 80 line icons as inline paths in `src/renderer/src/icons.tsx`: 24 unit grid, `currentColor`, round caps and joins, drawn at 16px with a 1.8 stroke by default. Only media is filled: `play`, `pause` and the small window in `pip`. A site without a favicon gets its first letter on a 16px `--accent` tile.
 
-One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands for spaces, `cloud` for sync, `reload` only reloads a page. The exception on purpose is `minus`, which also closes a pinned tab, because that only unloads it. Two icons that replace each other (`shield` and `shieldCheck`, `lock` and `unlock`) share their outline.
+One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands for spaces, `cloud` for sync, `reload` only reloads: a page, or an unpacked extension from its folder (a 20px round button on its icon's corner in Settings → Extensions). The exception on purpose is `minus`, which also closes a pinned tab, because that only unloads it. Two icons that replace each other (`shield` and `shieldCheck`, `lock` and `unlock`) share their outline.
 
 ## States
 

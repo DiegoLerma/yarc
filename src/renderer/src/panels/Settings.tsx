@@ -3,12 +3,13 @@ import logo from '../../../../build/icon.svg'
 import { cleanMatch } from '../../../shared/link-routes'
 import { permissionLabel, siteName, type SitePermissionRow } from '../../../shared/permissions'
 import { THEMES } from '../../../shared/settings'
-import { SIDEBAR_WIDTH, type AppState, type ExtensionInfo, type Profile, type SearchEngine, type SettingsSection as Section } from '../../../shared/types'
+import { SIDEBAR_WIDTH, type AppState, type Profile, type SearchEngine, type SettingsSection as Section } from '../../../shared/types'
 import { SEARCH_ENGINES } from '../../../shared/url'
 import { activeSpace, dispatch } from '../api'
 import { Icon, type IconName } from '../icons'
 import { Group, HoursSelect, patch, Row, Select, ToggleRow, type HoursOption } from './settings-controls'
 import { AgentSettings } from './AgentSettings'
+import { ExtensionSettings } from './ExtensionSettings'
 import { ShortcutSettings } from './ShortcutSettings'
 import { SyncSettings } from './SyncSettings'
 import './panels.css'
@@ -86,7 +87,7 @@ export function Settings({ state, section: initial = 'general', close }: { state
           {section === 'sync' && <SyncSettings state={state} />}
           {section === 'sites' && <SitePermissions state={state} />}
           {section === 'import' && <Import />}
-          {section === 'extensions' && <Extensions state={state} />}
+          {section === 'extensions' && <ExtensionSettings state={state} />}
           {section === 'shortcuts' && <ShortcutSettings shortcuts={state.settings.shortcuts} />}
           {section === 'agents' && <AgentSettings state={state} />}
           {section === 'about' && <About version={state.appVersion} />}
@@ -409,49 +410,6 @@ function Import() {
             Export Everything…
           </button>
         </Row>
-      </Group>
-    </>
-  )
-}
-
-const nameAndId = (extension: ExtensionInfo) => `${extension.name}\n${extension.id}`
-
-function Extensions({ state }: { state: AppState }) {
-  const space = activeSpace(state)
-  const profile = state.profiles.find((profile) => profile.id === space.profileId)
-  const list = state.extensions[space.profileId] ?? []
-  const remove = (extension: ExtensionInfo) => dispatch({ type: 'removeExtension', profileId: space.profileId, id: extension.id, ask: true })
-  return (
-    <>
-      <Group>
-        <Row title="Chrome Web Store" hint="Install Chrome extensions into this profile.">
-          <button className="btn primary" onClick={() => dispatch({ type: 'extensionsStore' })}>
-            Get extensions
-          </button>
-        </Row>
-      </Group>
-      <p className="set-note">
-        Extensions are installed per profile, so they only show up in spaces that use the same profile. Showing{' '}
-        <strong>{profile?.name ?? 'this profile'}</strong> (used by {space.emoji ? `${space.emoji} ` : ''}
-        {space.name}).
-      </p>
-      <Group title="Installed">
-        {list.length === 0 && <div className="set-empty">No extensions installed in this profile yet.</div>}
-        {list.map((extension) => (
-          <div key={extension.id} className="set-row set-ext">
-            {extension.icon ? <img className="set-ext-icon" src={extension.icon} alt="" /> : <span className="set-ext-icon"><Icon name="puzzle" /></span>}
-            <span className="set-row-title" title={nameAndId(extension)}>{extension.name}</span>
-            <span className="set-ext-id" title={nameAndId(extension)}>{extension.id}</span>
-            {extension.optionsUrl && (
-              <button className="btn" onClick={() => dispatch({ type: 'extensionOptions', profileId: space.profileId, id: extension.id })}>
-                Options
-              </button>
-            )}
-            <button className="btn" onClick={() => remove(extension)}>
-              Remove
-            </button>
-          </div>
-        ))}
       </Group>
     </>
   )

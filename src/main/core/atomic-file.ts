@@ -18,7 +18,7 @@ export function writeFileAtomic(file: string, data: string | Buffer): void {
   const tempFile = `${file}.tmp`
   const fd = openSync(tempFile, 'w', 0o600)
   try {
-    writeSync(fd, typeof data === 'string' ? Buffer.from(data) : data)
+    writeAll(fd, typeof data === 'string' ? Buffer.from(data) : data)
     fsyncSync(fd)
   } catch (err) {
     closeSync(fd)
@@ -31,6 +31,15 @@ export function writeFileAtomic(file: string, data: string | Buffer): void {
   } catch (err) {
     rmSync(tempFile, { force: true })
     throw err
+  }
+}
+
+/** writeSync may write only part of the buffer (a full disk, a file-size limit) without throwing. */
+function writeAll(fd: number, bytes: Buffer): void {
+  for (let written = 0; written < bytes.length; ) {
+    const progress = writeSync(fd, bytes, written)
+    if (progress === 0) throw new Error('the disk took no more bytes')
+    written += progress
   }
 }
 

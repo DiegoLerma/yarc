@@ -518,8 +518,14 @@
 }
 
 .settings .set-ext {
-  min-height: 46px;
+  min-height: 60px;
   gap: 12px;
+}
+
+.settings .set-ext-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 .settings .set-ext .set-row-title,
@@ -530,22 +536,54 @@
   white-space: nowrap;
 }
 
-.settings .set-ext .set-row-title {
-  flex: 0 1 auto;
+.settings .set-ext-name .set-tag {
+  flex: none;
 }
 
 .settings .set-ext-icon {
+  position: relative;
   flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  background: color-mix(in oklab, var(--space) 16%, transparent);
+}
+
+.settings .set-ext-reload {
+  position: absolute;
+  top: -7px;
+  left: -7px;
   width: 20px;
   height: 20px;
   display: grid;
   place-items: center;
-  color: var(--text-3);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--set-input-line);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+
+/* A 20px circle is a small target: the click area reaches 6px past it. */
+.settings .set-ext-reload::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.settings .set-ext-reload:hover {
+  background: color-mix(in oklab, var(--text) 9%, var(--panel));
+}
+
+.settings .set-ext-icon img {
+  width: 20px;
+  height: 20px;
 }
 
 .settings .set-ext-id {
-  flex: 1 1 0;
-  text-align: right;
   font-size: var(--type-xs);
   color: var(--text-3);
   font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;

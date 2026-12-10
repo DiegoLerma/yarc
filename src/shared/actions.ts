@@ -130,6 +130,8 @@ export type Action =
   /** In window coordinates. */
   | { type: 'appMenu'; x: number; y: number }
   | { type: 'extensionsStore' }
+  | { type: 'loadUnpackedExtension'; profileId: ID }
+  | { type: 'reloadExtension'; profileId: ID; id: string }
   | { type: 'removeExtension'; profileId: ID; id: string; ask?: boolean }
   | { type: 'extensionOptions'; profileId: ID; id: string }
   | { type: 'adblockToggleSite'; id?: ID }
