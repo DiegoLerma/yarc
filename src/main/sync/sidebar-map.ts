@@ -143,19 +143,34 @@ function setLook(values: Values, item: TabItem): void {
 }
 
 /** `base` plus this computer's edits since it: every value that differs from base gets a new entry. */
-export function stampChanges(base: SidebarMap, values: Values, device: string, time = nextTime(base)): SidebarMap {
+export function stampChanges(
+  base: SidebarMap,
+  values: Values,
+  device: string,
+  options: { time?: number; faviconData?: (favicon: string) => string | undefined } = {}
+): SidebarMap {
+  const { time = nextTime(base), faviconData } = options
   const out: SidebarMap = { ...base }
-  for (const [key, value] of values) {
+  for (const [key, rawValue] of values) {
     const before = base[key]
     const known = before && !isEmpty(key, before.value)
     if (before && isUnreadableBend(key, before.value)) continue
-    if (known && (sentOnce(key) || same(before.value, value) || sameBend(key, before.value, value))) continue
+    if (known && (sentOnce(key) || same(before.value, rawValue) || sameBend(key, before.value, rawValue))) continue
+    const value = sentOnce(key) && faviconData ? resolveLookFavicon(rawValue, faviconData) : rawValue
     out[key] = { time, device, value }
   }
   // A setting is never deleted, and each kind of computer only has its own shortcuts.
   const deleted = Object.keys(base).filter((key) => !isEmpty(key, base[key].value) && !values.has(key) && !key.startsWith('setting/') && !isUnreadableBend(key, base[key].value))
   for (const key of deleted) out[key] = { time, device, value: isBend(key) ? BEND_GONE : null }
   return out
+}
+
+/** Older YARC versions cannot resolve yarc://favicon/, so new look/ records carry data: URLs. */
+function resolveLookFavicon(rawValue: unknown, faviconData: (favicon: string) => string | undefined): unknown {
+  if (!rawValue || typeof rawValue !== 'object' || !('favicon' in rawValue)) return rawValue
+  const look = rawValue as LookValue
+  if (!look.favicon) return rawValue
+  return { ...look, favicon: faviconData(look.favicon) ?? null }
 }
 
 // A newer version's record may hold fields this one doesn't know: it stays theirs while the Bend is unchanged here.

@@ -7,7 +7,10 @@ Arc shuts down on 22 December 2026. YARC keeps its vertical-tab sidebar, Spaces,
 runs your Chrome extensions, and brings your Arc tabs along in one step.</p>
 
 <p align="center">
-<a href="https://github.com/yenebeb/yarc/releases/latest"><b>Download for macOS, Windows or Linux</b></a><br>
+<a href="https://yenebeb.github.io/yarc/download/?for=mac"><img src="docs/site/download/mac.svg" height="72" alt="Download for macOS, Apple silicon"></a>
+<a href="https://yenebeb.github.io/yarc/download/?for=windows"><img src="docs/site/download/windows.svg" height="72" alt="Download for Windows"></a>
+<a href="https://yenebeb.github.io/yarc/download/?for=linux"><img src="docs/site/download/linux.svg" height="72" alt="Download for Linux"></a><br>
+<sub>Also for <a href="https://yenebeb.github.io/yarc/download/?for=mac-intel">Intel Macs</a>, <a href="https://yenebeb.github.io/yarc/download/?for=windows-arm">Windows on Arm</a> and <a href="https://yenebeb.github.io/yarc/download/?for=deb">Debian and Ubuntu (.deb)</a> · <a href="https://github.com/yenebeb/yarc/releases/latest">All files</a></sub><br><br>
 <a href="https://yenebeb.nl/yarc">Website</a> · <a href="#moving-from-arc">Moving from Arc</a> · <a href="#features">Features</a> · <a href="#how-yarc-is-built">How it's built</a> · <a href="#contributing">Contributing</a>
 </p>
 
@@ -83,7 +86,7 @@ Leave a tab while its video plays and it keeps going in a small player in front 
 
 ## Install
 
-Download from the **[Releases page](https://github.com/yenebeb/yarc/releases/latest)**:
+Download from the **[Releases page](https://github.com/yenebeb/yarc/releases/latest)**, whose Download table links the file for your computer:
 
 | Platform | File |
 | --- | --- |

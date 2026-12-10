@@ -45,8 +45,10 @@ jobs:
       # --ignore-scripts: the Electron binary (postinstall) is not needed to typecheck, test or build.
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm typecheck
+      - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+      - run: node scripts/check-bundle-budget.mjs
 
   # YARC's own security invariants (.github/security/semgrep.yml): IPC only through handleUi/onUi,
   # no weakened web preferences, no code built from strings. General analysis is CodeQL's job

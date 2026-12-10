@@ -16,6 +16,7 @@ import type { ID, LiveInfo } from '../../shared/types'
 import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problems'
 import { hostOf, originOf } from '../../shared/url'
 import { openExternalLink } from './external-links'
+import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { perf } from './perf'
 import { userAgentFor } from './useragent'
 import { DARK_WINDOW_BG } from './window'
@@ -31,6 +32,7 @@ export interface SleepingSnapshot {
 
 export interface TabHost {
   onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean; restored?: boolean }): void
+  storeFavicon(dataUrl: string): string
   /** The tab got a problem, or its problem went away: its page gives way to the window's card, or comes back. */
   onTabProblem?(tab: LiveTab): void
   onTabInput(tab: LiveTab, event: Event, input: Input): void
@@ -297,7 +299,8 @@ export class LiveTab {
       void faviconData(this.session, icons[0]).then((data) => {
         if (asked !== this.latestFaviconRequest || wc.isDestroyed()) return
         // Not for incognito: the sidebar would fetch the URL through the default, persistent session.
-        const favicon = data ?? (this.session.isPersistent() && /^https:/i.test(icons[0] ?? '') ? icons[0] : undefined)
+        const cached = data && this.session.isPersistent() ? this.host.storeFavicon(data) : data
+        const favicon = cached ?? (this.session.isPersistent() && /^https:/i.test(icons[0] ?? '') ? icons[0] : undefined)
         this.favicon = favicon
         this.host.onTabChanged(this, { favicon })
       })
@@ -442,10 +445,6 @@ function wirePopup(win: BrowserWindow, session: Session): void {
   show()
 }
 
-/** Each data: URL is stored with its tab and sent to the UI with every update. */
-export const FAVICON_MAX = 16_000
-const IMAGE_TYPES: Record<string, string> = { ico: 'image/x-icon', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' }
-
 /** With the tab's own session (in memory for incognito), so YARC's UI never loads anything from the network itself. */
 export async function faviconData(session: Session, url: string | undefined): Promise<string | undefined> {
   if (!url) return undefined
@@ -456,7 +455,7 @@ export async function faviconData(session: Session, url: string | undefined): Pr
     if (!res.ok) return undefined
     let type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
     // Servers often send .ico files as text/plain or application/octet-stream.
-    if (!type.startsWith('image/')) type = IMAGE_TYPES[/\.(\w+)$/.exec(new URL(url).pathname)?.[1]?.toLowerCase() ?? ''] ?? ''
+    if (!type.startsWith('image/')) type = FAVICON_EXT_TO_MIME[/\.(\w+)$/.exec(new URL(url).pathname)?.[1]?.toLowerCase() ?? ''] ?? ''
     if (!type) return undefined
     const body = Buffer.from(await res.arrayBuffer())
     if (!body.length || body.length > FAVICON_MAX) return undefined

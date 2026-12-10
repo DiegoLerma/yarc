@@ -234,7 +234,7 @@ export class Canvases {
 
   /** Read before the first await: once the capture is ready the tab may be closed, and another window the current one. */
   private originOf(tab: LiveTab): CaptureOrigin {
-    return { space: this.browser.space, source: { url: tab.wc.getURL(), title: tab.wc.getTitle(), favicon: tab.favicon } }
+    return { space: this.browser.space, source: { url: tab.wc.getURL(), title: tab.wc.getTitle(), favicon: this.browser.faviconAsData(tab.favicon) } }
   }
 
   /** `rect` is in device-independent pixels of the tab's view; `whole` captures the full length of the page instead. */

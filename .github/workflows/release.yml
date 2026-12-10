@@ -138,8 +138,25 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "v$version" -m "YARC v$version"
           git push origin "v$version"
-          gh release create "v$version" --draft --verify-tag --title "YARC v$version" --generate-notes \
-            --notes "Downloads: Windows \`YARC-Setup-*-x64.exe\` (or \`-arm64.exe\`), macOS \`YARC-*-arm64.dmg\` (Apple silicon) or \`-x64.dmg\` (Intel), Linux \`.AppImage\` or \`.deb\`. Not code-signed: on Windows click More info > Run anyway; on macOS open it once, then System Settings > Privacy & Security > Open Anyway."
+          # GitHub lists a release's files alphabetically, update files among them: the notes say which one to take.
+          download="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version"
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          ## Download
+
+          | Your computer | File |
+          | --- | --- |
+          | **Mac** with Apple silicon (M1 or newer) | [YARC-$version-arm64.dmg]($download/YARC-$version-arm64.dmg) |
+          | **Mac** with Intel | [YARC-$version-x64.dmg]($download/YARC-$version-x64.dmg) |
+          | **Windows** 10 or 11 | [YARC-Setup-$version-x64.exe]($download/YARC-Setup-$version-x64.exe) |
+          | **Windows** on Arm | [YARC-Setup-$version-arm64.exe]($download/YARC-Setup-$version-arm64.exe) |
+          | **Linux** | [YARC-$version-x86_64.AppImage]($download/YARC-$version-x86_64.AppImage), or [YARC-$version-amd64.deb]($download/YARC-$version-amd64.deb) for Debian and Ubuntu |
+
+          Which Mac? Apple menu > About This Mac: *Chip* means Apple silicon, *Processor* means Intel.
+          YARC isn't signed by Apple or Microsoft yet: on macOS open it once, then System Settings > Privacy & Security > Open Anyway; on Windows click More info > Run anyway.
+          The other files are for automatic updates and package managers ([apt, Arch](https://github.com/$GITHUB_REPOSITORY#install)): you don't need them.
+
+          NOTES
+          gh release create "v$version" --draft --verify-tag --title "YARC v$version" --generate-notes --notes-file "$RUNNER_TEMP/notes.md"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # What's New in the app: each PR's "What's New" lines (or its title, for older PRs) per release
       # tag, including the one just made, so an update that skips versions still lists them all. One
@@ -294,7 +311,10 @@ jobs:
           shopt -s nullglob
           # Only patterns: nullglob drops one that matches nothing, but keeps a plain path even when
           # the file isn't there (release.json, changelog.json, PKGBUILD and Packages are only written on Linux).
-          files=(release/*.exe release/*.dmg release/*.zip release/*.AppImage release/*.deb release/*.blockmap release/latest*.yml release/release*.json release/changelog*.json release/PKGBUIL[D] release/Package[s])
+          # Only what people or installed copies download. Windows updates read latest.yml and the .exe
+          # blockmaps (a smaller download); macOS updates go through the API, so no latest-mac.yml or zip
+          # and DMG blockmaps. No app reads latest-linux.yml: scripts/usage.mjs counts the bots that do.
+          files=(release/*.exe release/*.dmg release/*.zip release/*.AppImage release/*.deb release/*.exe.blockmap release/lates[t].yml release/latest-linu[x].yml release/release*.json release/changelog*.json release/PKGBUIL[D] release/Package[s])
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::No installers in release/"
             exit 1

@@ -9,18 +9,18 @@
   position: absolute;
   inset: 0;
   overflow-y: auto;
-  padding-bottom: 24px;
+  padding-bottom: var(--spacing-4xl);
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: var(--spacing-5xl);
 }
 
 .start-search {
   height: 64px;
-  padding: 0 18px;
+  padding: 0 var(--spacing-2xl);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--spacing-lg);
   border-radius: var(--radius-2xl);
   background: var(--panel);
   box-shadow: var(--shadow-lg);
@@ -40,12 +40,12 @@
 .start-good-parts {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--spacing-md);
 }
 
 .start-good-parts h2 {
   margin: 0;
-  padding: 0 4px;
+  padding: 0 var(--spacing-2xs);
   font-size: var(--type-sm);
   font-weight: 600;
   color: var(--sea-ink);
@@ -54,15 +54,15 @@
 .start-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 10px;
+  gap: var(--spacing-md);
 }
 
 .start-card {
   min-height: 140px;
-  padding: 16px;
+  padding: var(--spacing-2xl);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--spacing-sm);
   border-radius: var(--radius-xl);
   background: var(--panel);
   box-shadow: var(--shadow-lg);
@@ -97,8 +97,8 @@
 .start-links {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 0 4px;
+  gap: var(--spacing-2xl);
+  padding: 0 var(--spacing-2xs);
   font-size: var(--type-sm);
   font-weight: 600;
   color: var(--white);

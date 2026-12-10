@@ -5,7 +5,7 @@ Open-source Arc-browser replacement (Electron 45 / Chromium 156, React 19, TypeS
 ## Commands
 
 - `pnpm install` (postinstall downloads the Electron binary) · `pnpm dev` · `pnpm build`
-- `pnpm typecheck` · `pnpm test` (unit, `node --test`) · `pnpm test:e2e` (builds, then Playwright drives the real app)
+- `pnpm typecheck` · `pnpm lint` (stylesheets use the design tokens) · `pnpm test` (unit, `node --test`) · `pnpm test:e2e` (builds, then Playwright drives the real app)
 - Icons: edit `build/icon.svg` (and `icon-small.svg` for 16–32px), then `pnpm exec electron scripts/render-icons.mjs` and commit the PNG/ICO it writes.
 - What's New boards: `pnpm build`, `node scripts/board-preview.mjs <spotlight id> [--save-sizes] [--wait=<ms>]` draws one in the real app and prints where its picture is (`--wait=9300` for the end of a picture's loop).
 - Speed: `pnpm build`, `node scripts/perf.mjs` prints what startup and everyday actions cost on a heavy throwaway profile; run it before and after a change meant to make something faster. The app only measures when started with `YARC_PERF=<file>` (`src/main/core/perf.ts`, docs/development.md "Measuring speed"), never by itself.
@@ -44,9 +44,9 @@ Open-source Arc-browser replacement (Electron 45 / Chromium 156, React 19, TypeS
 - A file over 500 lines is a smell: check that it hasn't taken on more than one job.
 - Keep the main process cheap: high-frequency sources (blocked requests, download progress) use `emitSlowly()`, not `emitSoon()`; data only a panel shows (archive, site permissions) reaches the overlay only while that panel is open (`withPanelData`); UI webContents are created on first use, and a child view's webContents is closed with its window (Electron doesn't).
 - The theme is the tokens in `src/renderer/src/tokens.css` (`docs/design.md`):
-  - Colour, radius, type size, motion and shadow come from a token, never a literal.
+  - Colour, radius, type size, motion, shadow and spacing come from a token, never a literal; a length that is geometry is a custom property named for what it is.
   - None fits: reuse the nearest; a really new value becomes a token there and a line in `docs/design.md`.
-  - `test/unit/design-tokens.test.ts` fails on a hex colour; don't add exceptions to it.
+  - `pnpm lint` (Stylelint, `stylelint.config.mjs`, in CI's `check`) fails on a hex, `rgb()` or named colour and on a radius, type size, duration, padding, margin or gap written out in a unit. An exception is a `stylelint-disable` comment with `-- why` beside it; don't add one for a value a token could carry.
   - Own values only in `panels/spotlights.css` and for what is drawn on a canvas (`canvas.css`).
 - Tests follow `docs/testing.md`: names in plain words, every test stands alone (each e2e test gets a new app and profile), no fixed waits, no cleanup code, no retries, no internet.
 - Unit tests run under `node --experimental-strip-types`: no parameter properties, enums or namespaces in anything they import.

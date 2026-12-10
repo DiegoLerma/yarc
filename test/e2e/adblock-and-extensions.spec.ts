@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  answerOpenDialogWith,
   answerQuestion,
   app,
   base,
@@ -793,6 +794,42 @@ test('Remove in Settings uninstalls an extension once the question is confirmed,
   await expect(actionButton(ui, id)).toHaveCount(0)
 })
 
+test('Load unpacked in Settings loads a folder’s extension, Reload picks up its edits, it loads again after a restart, and Remove leaves the folder', async () => {
+  const folder = extensionDir({ 'manifest.json': { manifest_version: 3, name: 'my own extension', version: '1.0' } })
+  const openSettings = async () => {
+    await profileInFront()
+    await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'extensions' } })
+    return (await overlay()).locator('.set-ext', { hasText: 'my own extension' })
+  }
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'extensions' } })
+  await answerOpenDialogWith(folder)
+  await (await overlay()).getByRole('button', { name: 'Load unpacked…' }).click()
+  await expect((await toasts()).locator('.toast', { hasText: 'Loaded my own extension' })).toBeVisible()
+  await expect((await openSettings()).locator('.set-tag')).toHaveText('Unpacked')
+
+  writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'my own extension, edited', version: '1.1' }))
+  await (await openSettings()).getByRole('button', { name: 'Reload' }).click()
+  await expect((await toasts()).locator('.toast', { hasText: 'Reloaded my own extension, edited' })).toBeVisible()
+  await expect((await openSettings()).locator('.set-row-title')).toHaveText('my own extension, edited')
+
+  await restart()
+  const row = await openSettings()
+  await expect(row).toHaveCount(1)
+  await row.getByRole('button', { name: 'Remove' }).click()
+  await expect(await question()).toContainText('Its folder stays where it is.')
+  await answerQuestion('Remove')
+  await expect(row).toHaveCount(0)
+  expect(existsSync(join(folder, 'manifest.json'))).toBe(true)
+  const savedFolders = readFileSync(join(userData, 'Profiles', (await space()).profileId, 'unpacked-extensions.json'), 'utf8')
+  expect(JSON.parse(savedFolders)).toEqual([])
+})
+
+test('Load unpacked says why a folder without a manifest can’t be loaded', async () => {
+  await answerOpenDialogWith(extensionDir({ 'readme.txt': 'not an extension' }))
+  await dispatch({ type: 'loadUnpackedExtension', profileId: (await space()).profileId })
+  await expect((await toasts()).locator('.toast', { hasText: 'Couldn’t load it: the folder has no manifest.json' })).toBeVisible()
+})
+
 test('Options in Settings opens an extension’s options page in a tab, beside its whole name with the id in its tooltip, and an extension without one has no such button', async () => {
   const id = await installExtension({ 'manifest.json': { manifest_version: 3, name: 'configurable download manager', version: '1.0', options_ui: { page: 'options.html' } }, 'options.html': 'its options' })
   await installExtension({ 'manifest.json': { manifest_version: 3, name: 'plain', version: '1.0' } })
@@ -800,6 +837,7 @@ test('Options in Settings opens an extension’s options page in a tab, beside i
   const settings = await overlay()
   await expect(settings.locator('.set-ext', { hasText: 'plain' }).getByRole('button', { name: 'Remove' })).toBeVisible()
   await expect(settings.locator('.set-ext', { hasText: 'plain' }).getByRole('button', { name: 'Options' })).toHaveCount(0)
+  await expect(settings.locator('.set-ext', { hasText: 'plain' }).getByRole('button', { name: 'Reload' })).toHaveCount(0)
 
   const configurable = settings.locator('.set-ext', { hasText: 'configurable' })
   expect(await configurable.locator('.set-row-title').evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(true)

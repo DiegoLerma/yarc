@@ -5,10 +5,11 @@ import { MAX_PANES, paneIds, placePane, previewRect, sideAt, type Side } from '.
 import { TOP_BAR_HEIGHT } from '../../shared/sidebar-geometry'
 import { findItem, tabTitle } from '../../shared/tree'
 import type { AppState, ID, OverlayMode, Rect } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, useAppState, useOverlayMode, useSpaceTheme } from './api'
+import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsToolbar, useAppState, useOverlayMode, useSpaceTheme } from './api'
 import { Favicon, Icon } from './icons'
 import { CommandBar } from './panels/CommandBar'
 import { Sidebar } from './Sidebar'
+import { TitleBar } from './title-bar'
 import './styles.css'
 
 function lazyPanel<M, P>(load: () => Promise<M>, pick: (panelModule: M) => ComponentType<P>) {
@@ -54,10 +55,12 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
       return (
         <div className={cx(isMac ? 'mac' : 'win', state.fullscreen && 'fullscreen', state.settings.sidebarRight && 'sidebar-right')} style={{ height: '100%' }}>
           {/* Zones first so the sidebar stays on top: only over the page does a drag make a split. */}
-          {state.tabDrag ? <SplitDropZones state={state} overlayInWindow={{ x: 0, y: isMac ? 0 : TOP_BAR_HEIGHT }} /> : null}
+          {state.tabDrag ? <SplitDropZones state={state} overlayInWindow={{ x: 0, y: showsToolbar(state) ? TOP_BAR_HEIGHT : 0 }} /> : null}
           <Sidebar state={state} floating />
         </div>
       )
+    case 'title-bar':
+      return <TitleBar state={state} />
     case 'find':
       return <FindBar key={freshOnEachOpen} />
     case 'notice':

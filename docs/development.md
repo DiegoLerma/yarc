@@ -4,7 +4,7 @@ How to build YARC, how releases and updates work, and how the code is laid out. 
 
 ## Building from source
 
-You need **Node.js 22.12+** (24 recommended), Git and **pnpm** (`corepack enable` picks up the version pinned in `package.json`).
+You need **Node.js 22.22.2+, 24.15+ or 26+** (24 recommended; Stylelint needs these), Git and **pnpm** (`corepack enable` picks up the version pinned in `package.json`).
 
 ```bash
 git clone https://github.com/yenebeb/yarc.git
@@ -30,7 +30,7 @@ pnpm dev             # start with hot reload
 Releases are automatic, once a day: at 04:17 UTC, `main` is released if anything merged since the last release changes the app, so users get at most one update a day. Label a PR `release:now` to release it as soon as it merges (an urgent fix); Electron bumps are released at once too (below).
 
 1. The [release workflow](../.github/workflows/release.yml) tags `main`'s newest commit with the next version: the biggest bump the unreleased PRs ask for, a patch by default (`v0.1.2` → `v0.1.3`), or a minor or major with the PR label `release:minor` or `release:major`. A PR labeled `release:skip` (or with `[skip release]` in its commit message), or one that only changes workflows, docs, tests or top-level Markdown, doesn't count towards a release and ships with the next one.
-2. It builds Windows, macOS and Linux from that tag and uploads them to the release, with a `release.json` that names the Electron version, so installed copies can tell a security update from a normal one.
+2. It builds Windows, macOS and Linux from that tag and uploads them to the release, with a `release.json` that names the Electron version, so installed copies can tell a security update from a normal one. The release notes start with a Download table that links each installer, since GitHub lists the update files alongside them; files nothing downloads (`latest-mac.yml`, the DMG and zip blockmaps) aren't uploaded. The README's download buttons go to `docs/site/download/` on the Pages site, which asks GitHub's API for the newest release and starts the download of the matching file, since every file's name has its version.
 3. Once all three builds succeed, the release is published. If one fails, the release stays a draft.
 
 So a release can't break unnoticed after a merge, every pull request runs the same workflow as a dry run: the three builds, tests and packaging, without a tag, a draft, the signing secrets or an upload. CI's required `check` job also lints every workflow file with [actionlint](https://github.com/rhysd/actionlint), because GitHub only reads a workflow file when it runs.
@@ -99,12 +99,14 @@ YARC measures nothing by itself. Started with `YARC_PERF=<file>`, it times its o
 
 ```sh
 pnpm build
-node scripts/perf.mjs          # --tabs=100 --archive=1000 --history=20000 --favicon=700 --launches=3
+node scripts/perf.mjs          # --tabs=100 --archive=1000 --history=20000 --favicon=700 --launches=3 --json
 ```
 
 [`scripts/perf.mjs`](../scripts/perf.mjs) fills a throwaway profile, starts the built app on it and prints what startup, loading 20 tabs, switching tabs, searching as letters are typed (main's side of it), resizing, saving, loading a 100-asset page and switching tabs with Library open cost, with each process's CPU time and memory. The defaults are the size of a profile in daily use. It answers only from its own local server. Run it before and after a change that should make something faster, on the same machine with little else running: the numbers compare runs, they aren't absolute (Playwright starts the app with a debugger attached).
 
 A new thing to time is one line where the work happens: `timed('name', () => work())`, `stopwatch('name')` around a longer stretch, or `perf?.mark('name')` for a step of startup.
+
+`node scripts/check-bundle-budget.mjs` checks the built sidebar, overlay, renderer assets, preload and main bundle sizes after `pnpm build` and runs in CI (`check`). Ceilings leave about 15% headroom; when an intentional change crosses one, raise the limit in `BUDGETS` in the same PR and note why in the PR description.
 
 ## Contributing
 

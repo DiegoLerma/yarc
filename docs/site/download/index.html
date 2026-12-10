@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download YARC</title>
+<meta name="description" content="Download the newest YARC for macOS, Windows or Linux.">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body class="sea">
+<nav><a href="../">YARC</a><a href="https://github.com/yenebeb/yarc">GitHub</a></nav>
+<main class="home">
+  <img src="../icon.svg" alt="YARC's icon">
+  <h1 id="title">Download YARC</h1>
+  <p id="status">Pick the file for your computer.</p>
+  <a class="download" id="file" hidden>Download</a>
+  <ul class="files">
+    <li><a href="?for=mac">macOS, Apple silicon (M1 or newer)</a></li>
+    <li><a href="?for=mac-intel">macOS, Intel</a></li>
+    <li><a href="?for=windows">Windows 10 or 11</a></li>
+    <li><a href="?for=windows-arm">Windows on Arm</a></li>
+    <li><a href="?for=linux">Linux, AppImage</a></li>
+    <li><a href="?for=deb">Linux, .deb for Debian and Ubuntu</a></li>
+  </ul>
+  <p>Which Mac? Apple menu → About This Mac: <i>Chip</i> means Apple silicon, <i>Processor</i> means Intel.<br>
+  <a href="https://github.com/yenebeb/yarc#install">How to install</a> · <a href="https://github.com/yenebeb/yarc/releases/latest">All files of the newest release</a></p>
+</main>
+<footer>
+  <a href="../privacy.html">Privacy</a> · <a href="../terms.html">Terms</a> · GPL-3.0-or-later<br>
+  An independent project, not affiliated with The Browser Company.
+</footer>
+<script>
+// Release files are named for their version, so the newest one's address comes from GitHub's API.
+const FILES = {
+  mac: ['-arm64.dmg', 'macOS, Apple silicon'],
+  'mac-intel': ['-x64.dmg', 'macOS, Intel'],
+  windows: ['-x64.exe', 'Windows'],
+  'windows-arm': ['-arm64.exe', 'Windows on Arm'],
+  linux: ['-x86_64.AppImage', 'Linux'],
+  deb: ['-amd64.deb', 'Debian and Ubuntu']
+}
+const RELEASES = 'https://github.com/yenebeb/yarc/releases'
+const wanted = FILES[new URLSearchParams(location.search).get('for')]
+
+async function newestFile(suffix) {
+  const release = await (await fetch('https://api.github.com/repos/yenebeb/yarc/releases/latest')).json()
+  const asset = release.assets?.find((file) => file.name.endsWith(suffix) && file.browser_download_url.startsWith(`${RELEASES}/download/`))
+  return asset && { name: asset.name, url: asset.browser_download_url, version: release.tag_name }
+}
+
+async function startDownload([suffix, platform]) {
+  const status = document.getElementById('status')
+  const link = document.getElementById('file')
+  document.getElementById('title').textContent = `YARC for ${platform}`
+  status.textContent = 'Looking up the newest version…'
+  const file = await newestFile(suffix).catch(() => undefined)
+  link.hidden = false
+  if (!file) {
+    status.textContent = 'GitHub didn’t answer. The newest release lists every file:'
+    link.href = `${RELEASES}/latest`
+    link.textContent = 'Open the newest release'
+    return
+  }
+  status.textContent = `Your download of ${file.version} starts by itself. If it doesn’t:`
+  link.href = file.url
+  link.textContent = `Download ${file.name}`
+  location.replace(file.url)
+}
+
+if (wanted) startDownload(wanted)
+</script>
+</body>
+</html>

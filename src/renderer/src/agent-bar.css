@@ -10,8 +10,8 @@ body.page-agent-bar #root {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  margin: 12px;
+  gap: var(--spacing-sm);
+  margin: var(--spacing-lg);
   font-size: var(--type-md);
 }
 
@@ -30,8 +30,8 @@ body.page-agent-bar #root {
   box-shadow: var(--active-shadow);
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 4px 4px 12px;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-2xs) var(--spacing-2xs) var(--spacing-2xs) var(--spacing-lg);
   border-radius: var(--radius-pill);
   white-space: nowrap;
 }
@@ -39,7 +39,7 @@ body.page-agent-bar #root {
 .agent-bar-label {
   min-width: 0;
   max-width: 300px;
-  margin-right: 6px;
+  margin-right: var(--spacing-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 600;
@@ -48,9 +48,9 @@ body.page-agent-bar #root {
 .agent-bar button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-2xs);
   height: 26px;
-  padding: 0 10px;
+  padding: 0 var(--spacing-md);
   border-radius: var(--radius-pill);
   background: var(--tile);
   color: var(--float-text);
@@ -73,9 +73,9 @@ body.page-agent-bar #root {
 .agent-bar-ask {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--spacing-md);
   max-width: 100%;
-  padding: 12px 14px;
+  padding: var(--spacing-lg) var(--spacing-xl);
   border-radius: var(--radius-xl);
 }
 
@@ -86,7 +86,7 @@ body.page-agent-bar #root {
 .agent-bar-answers {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--spacing-xs);
 }
 
 .agent-bar.asking {
@@ -95,7 +95,7 @@ body.page-agent-bar #root {
   width: auto;
   max-width: none;
   margin: 0;
-  padding-top: 12px;
+  padding-top: var(--spacing-lg);
   justify-content: flex-start;
   background: var(--scrim);
   animation: agent-bar-dim var(--duration-fade) var(--ease);
@@ -104,9 +104,9 @@ body.page-agent-bar #root {
 .agent-bar.asking .agent-bar-ask {
   margin: auto 0;
   align-items: center;
-  gap: 12px;
+  gap: var(--spacing-lg);
   max-width: 560px;
-  padding: 22px 24px;
+  padding: var(--spacing-3xl) var(--spacing-4xl);
   border: 2px solid var(--accent);
   text-align: center;
   font-size: var(--type-lg);
