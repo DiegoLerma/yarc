@@ -323,6 +323,16 @@ test('an incognito window leaves no favicons on disk', async () => {
   expect(existsSync(cacheDir) ? readdirSync(cacheDir) : []).toEqual([])
 })
 
+test('a page that fails to load leaves only its site in the log, in an incognito window too', async () => {
+  const log = () => readFileSync(join(userData, 'logs', 'main.log'), 'utf8')
+  // Chromium refuses port 1 at once, so the load fails without a server.
+  await dispatch({ type: 'open', url: 'http://127.0.0.1:1/account(b)?token=from-a-tab', where: 'tab' })
+  await app.evaluate((_electron, url) => (globalThis as any).arcBrowser.openIncognito(url), "http://127.0.0.1:1/it's-private?q=from-incognito")
+
+  await expect.poll(() => log().match(/Failed to load URL: http:\/\/127\.0\.0\.1:1 with/g)?.length ?? 0).toBe(2)
+  expect(log()).not.toMatch(/account|from-a-tab|private|from-incognito/)
+})
+
 test('with Library open, after the page takes the keyboard and the window is laid out again, typing goes to Library', async () => {
   const tabId = await openTab('/lib-focus')
   await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } })
