@@ -7,14 +7,14 @@
 .live-folder-editor .body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--spacing-xl);
 }
 
 .space-editor .field,
 .live-folder-editor .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--spacing-xs);
 }
 
 .space-editor .field > span,
@@ -26,17 +26,17 @@
 
 .space-editor .name-input {
   font-size: var(--type-xl);
-  padding: 9px 12px;
+  padding: var(--spacing-sm) var(--spacing-lg);
 }
 
 .preview-chip {
   width: 30px;
   height: 30px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   display: grid;
   place-items: center;
   background: color-mix(in oklab, var(--space) 30%, var(--field));
-  font-size: 17px;
+  font-size: var(--type-2xl);
   flex: none;
 }
 
@@ -50,13 +50,13 @@
 .emoji-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(32px, 1fr));
-  gap: 2px;
+  gap: var(--spacing-3xs);
 }
 
 .emoji-grid button {
   height: 32px;
   border-radius: var(--radius-md);
-  font-size: 17px;
+  font-size: var(--type-2xl);
   display: grid;
   place-items: center;
 }
@@ -78,8 +78,8 @@
 .emoji-custom {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 6px;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-xs);
   color: var(--text-3);
   font-size: var(--type-sm);
 }
@@ -88,13 +88,13 @@
   width: 64px;
   text-align: center;
   font-size: var(--type-xl);
-  padding: 4px 6px;
+  padding: var(--spacing-2xs) var(--spacing-xs);
 }
 
 .color-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-sm);
   flex-wrap: wrap;
 }
 
@@ -102,8 +102,8 @@
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
-  transition: transform 0.1s;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  transition: transform var(--duration-fade);
 }
 
 .color-row .sw:hover {
@@ -123,8 +123,8 @@
 .segmented {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
-  padding: 3px;
+  gap: var(--spacing-3xs);
+  padding: var(--spacing-3xs);
   border-radius: var(--radius-lg);
   background: var(--field);
   border: 1px solid var(--panel-line);
@@ -135,8 +135,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 1px;
-  padding: 7px 11px;
+  gap: var(--spacing-4xs);
+  padding: var(--spacing-xs) var(--spacing-md);
   border-radius: var(--radius-sm);
   text-align: left;
   color: var(--text-2);
@@ -175,7 +175,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 6px;
+  margin-top: var(--spacing-xs);
   font-size: var(--type-sm);
   color: var(--text-2);
 }
@@ -184,6 +184,6 @@
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin-top: 4px;
+  gap: var(--spacing-2xs);
+  margin-top: var(--spacing-2xs);
 }

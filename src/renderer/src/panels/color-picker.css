@@ -7,6 +7,7 @@
 }
 
 .color-row .custom-sw:not(.on) {
+  /* stylelint-disable-next-line color-no-hex -- the hue wheel shows every colour */
   background: conic-gradient(#f25f5c, #f2a541, #e8d44d, #3dbb8a, #3fa7d6, #7c6cf2, #c06cf2, #f25f5c);
 }
 
@@ -16,12 +17,12 @@
   top: anchor(bottom);
   left: anchor(left);
   position-try-fallbacks: flip-block, flip-inline;
-  margin: 8px 0;
+  margin: var(--spacing-sm) 0;
   width: 232px;
-  padding: 10px;
+  padding: var(--spacing-md);
   display: none;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--spacing-md);
   color: var(--text);
   background: var(--panel);
   border: 1px solid var(--panel-line);
@@ -47,12 +48,13 @@
 
 .cp-thumb {
   position: absolute;
-  width: 14px;
-  height: 14px;
-  margin: -7px 0 0 -7px;
+  --thumb: 14px;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin: calc(var(--thumb) / -2) 0 0 calc(var(--thumb) / -2);
   border-radius: 50%;
   border: 2px solid var(--white);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3), 0 1px 3px rgb(0 0 0 / 0.3);
+  box-shadow: 0 0 0 1px var(--edge-strong), var(--shadow-knob);
   pointer-events: none;
 }
 
@@ -62,6 +64,7 @@
   height: 12px;
   margin: 0;
   border-radius: var(--radius-pill);
+  /* stylelint-disable-next-line color-no-hex -- the hue slider shows every colour */
   background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
 }
 
@@ -71,13 +74,13 @@
   height: 14px;
   border-radius: 50%;
   border: 2px solid var(--white);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3), 0 1px 3px rgb(0 0 0 / 0.3);
+  box-shadow: 0 0 0 1px var(--edge-strong), var(--shadow-knob);
 }
 
 .cp-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-sm);
 }
 
 .cp-preview {
@@ -85,12 +88,12 @@
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 
 .cp-hex {
   flex: 1;
   min-width: 0;
-  padding: 5px 8px;
+  padding: var(--spacing-2xs) var(--spacing-sm);
   font-variant-numeric: tabular-nums;
 }

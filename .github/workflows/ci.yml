@@ -45,6 +45,7 @@ jobs:
       # --ignore-scripts: the Electron binary (postinstall) is not needed to typecheck, test or build.
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm typecheck
+      - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
       - run: node scripts/check-bundle-budget.mjs

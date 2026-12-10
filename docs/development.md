@@ -4,7 +4,7 @@ How to build YARC, how releases and updates work, and how the code is laid out. 
 
 ## Building from source
 
-You need **Node.js 22.12+** (24 recommended), Git and **pnpm** (`corepack enable` picks up the version pinned in `package.json`).
+You need **Node.js 22.22.2+, 24.15+ or 26+** (24 recommended; Stylelint needs these), Git and **pnpm** (`corepack enable` picks up the version pinned in `package.json`).
 
 ```bash
 git clone https://github.com/yenebeb/yarc.git
