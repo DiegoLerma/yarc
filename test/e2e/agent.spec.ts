@@ -108,15 +108,13 @@ async function sleepingTab(path: string): Promise<string> {
 
 const agentBar = () => pageWithUrl('agent-bar.html')
 const question = async () => (await agentBar()).getByRole('alertdialog')
-const askedNow = () => app.evaluate(() => (globalThis as any).arcBrowser.agent.approvals.current?.id as string | undefined)
-
-/** Clicks `label` on the app's question once it can be clicked, and waits until YARC has taken the answer. */
+/** Clicks `label` on the app's question once it can be clicked, and waits until the bar no longer shows it: a next question with the same words must not be answered on this one's buttons. */
 async function answer(label: string): Promise<void> {
-  const button = (await question()).getByRole('button', { name: label, exact: true })
+  const asking = await question()
+  const button = asking.getByRole('button', { name: label, exact: true })
   await expect(button).toBeEnabled()
-  const asked = await askedNow()
   await button.click()
-  await expect.poll(askedNow).not.toBe(asked)
+  await expect(asking).toBeHidden()
 }
 
 const setPaused = (paused: boolean) => app.evaluate((_electron, value) => (globalThis as any).arcBrowser.agent.setPaused(value), paused)

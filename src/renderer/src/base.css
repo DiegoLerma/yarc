@@ -28,7 +28,7 @@ body,
 
 body.page-index {
   background: linear-gradient(160deg, var(--bg) 0%, var(--bg-2) 100%);
-  transition: background 0.35s ease;
+  transition: background var(--duration-space) ease;
   isolation: isolate;
 }
 
@@ -95,7 +95,7 @@ input {
 .fav-img {
   width: 16px;
   height: 16px;
-  border-radius: 3px;
+  border-radius: var(--radius-2xs);
   flex: none;
   object-fit: contain;
   filter: var(--favicon-edge);
@@ -104,7 +104,7 @@ input {
 .letter {
   display: grid;
   place-items: center;
-  font-size: 10px;
+  font-size: var(--type-2xs);
   font-weight: 700;
   color: var(--on-accent);
   background: var(--accent);
@@ -124,8 +124,8 @@ input {
   *:not(.spinner, .progress.indeterminate > div, .onboarding.leaving),
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
+    animation-duration: var(--duration-instant) !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: var(--duration-instant) !important;
   }
 }

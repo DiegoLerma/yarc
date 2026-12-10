@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { AGENT_DEFAULT_PORT } from '../../shared/agent'
-import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors'
-import { writeFileAtomic } from './atomic-file'
-import { perf, timed } from './perf'
-import { upgradeSplit } from '../../shared/split'
-import type { PersistedState, Profile, Settings, Space } from '../../shared/types'
+import { AGENT_DEFAULT_PORT } from '../../shared/agent.ts'
+import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors.ts'
+import { writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
+import type { FaviconCache } from './favicon-cache.ts'
+import { perf, timed } from './perf.ts'
+import { upgradeSplit } from '../../shared/split.ts'
+import type { PersistedState, Profile, Settings, Space } from '../../shared/types.ts'
 
 export const newId = (): string => randomUUID()
 export const MAX_ARCHIVE = 1000
@@ -20,6 +21,8 @@ export const DEFAULT_SETTINGS: Settings = {
   devtoolsHeight: 320,
   devtoolsBottom: false,
   sidebarRight: false,
+  addressInSidebar: false,
+  titleBarLocked: false,
   archiveAfterHours: 12,
   searchEngine: 'google',
   littleArcForExternalLinks: true,
@@ -101,20 +104,24 @@ export function incognitoState(settings: Settings): PersistedState {
 export class Store {
   state: PersistedState
   readonly firstRun: boolean
+  private readonly file: string | undefined
+  private readonly favicons: FaviconCache | undefined
   private timer: NodeJS.Timeout | undefined
+  private writeSequence = 0
   beforeWrite: (() => void) | undefined
 
   /** Without a file (incognito), it lives in memory only. */
-  constructor(
-    private file: string | undefined,
-    initial?: PersistedState
-  ) {
+  constructor(file: string | undefined, initial?: PersistedState, favicons?: FaviconCache) {
+    this.file = file
+    this.favicons = favicons
     this.firstRun = !!file && !existsSync(file)
     this.state = initial ?? this.load()
+    if (this.file && this.favicons?.externalizeState(this.state)) this.save()
   }
 
   private load(): PersistedState {
     if (!this.file) return defaultState()
+    pruneAbandonedTemps(this.file)
     try {
       if (existsSync(this.file)) return normalize(JSON.parse(readFileSync(this.file, 'utf8')))
     } catch (err) {
@@ -128,25 +135,48 @@ export class Store {
   }
 
   save(): void {
-    this.timer ??= setTimeout(() => this.flush(), 2000)
+    this.timer ??= setTimeout(() => void this.flushAsync(), 2000)
   }
 
+  private serializeForWrite(): string {
+    this.beforeWrite?.()
+    const json = JSON.stringify(this.state)
+    perf?.add('state.json bytes', Buffer.byteLength(json))
+    return json
+  }
+
+  /** Synchronous: runs at quit. */
   flush(): void {
     clearTimeout(this.timer)
     this.timer = undefined
+    this.writeSequence++
     if (!this.file) return
-    this.beforeWrite?.()
     const file = this.file
-    mkdirSync(dirname(file), { recursive: true })
     timed('save state', () => {
-      const json = JSON.stringify(this.state)
-      perf?.add('state.json bytes', Buffer.byteLength(json))
+      const json = this.serializeForWrite()
+      mkdirSync(dirname(file), { recursive: true })
       writeFileAtomic(file, json)
     })
   }
 
+  async flushAsync(): Promise<void> {
+    clearTimeout(this.timer)
+    this.timer = undefined
+    if (!this.file) return
+    const file = this.file
+    const sequence = ++this.writeSequence
+    const json = timed('save state', () => this.serializeForWrite())
+    try {
+      await writeFileAtomicAsync(file, json)
+    } catch (err) {
+      console.error('[store] could not save state', err)
+      if (sequence === this.writeSequence) this.save()
+    }
+  }
+
   replace(next: PersistedState): void {
     this.state = normalize(next)
+    this.favicons?.externalizeState(this.state)
     this.save()
   }
 
@@ -171,4 +201,18 @@ function pruneBackups(file: string): void {
     .filter((name) => name.startsWith(prefix))
     .sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)))
   for (const old of backups.slice(3)) rmSync(join(dir, old), { force: true })
+}
+
+/** An abrupt exit during an async save leaves `state.json.<pid>.<n>.tmp` behind. */
+function pruneAbandonedTemps(file: string): void {
+  const dir = dirname(file)
+  if (!existsSync(dir)) return
+  const prefix = `${basename(file)}.`
+  try {
+    for (const name of readdirSync(dir)) {
+      if (name.startsWith(prefix) && name.endsWith('.tmp')) rmSync(join(dir, name), { force: true })
+    }
+  } catch (err) {
+    console.warn('[store] could not remove old temp file', err)
+  }
 }

@@ -1,4 +1,4 @@
-import { arrangementOf, sameArrangement, takeBack, type SidebarArrangement, type SidebarStep } from '../../shared/sidebar-undo'
+import { arrangementOf, faviconsIn, sameArrangement, takeBack, type SidebarArrangement, type SidebarStep } from '../../shared/sidebar-undo'
 import type { ID } from '../../shared/types'
 import { removeFromSplits } from '../../shared/split'
 import { findItem, profileOfItem, spaceCanvases } from '../../shared/tree'
@@ -45,6 +45,10 @@ export class SidebarUndo {
   undoStep(id: number): void {
     if (this.steps.at(-1)?.id === id) return this.takeBackLast()
     if (this.steps.some((step) => step.id === id)) this.browser.toast('Other changes came after this one: undo those first')
+  }
+
+  referencedFavicons(): string[] {
+    return this.steps.flatMap((step) => [...faviconsIn(step.before), ...faviconsIn(step.after)])
   }
 
   private takeBackLast(): void {

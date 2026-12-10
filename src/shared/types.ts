@@ -130,6 +130,10 @@ export interface Settings {
   devtoolsHeight: number
   devtoolsBottom: boolean
   sidebarRight: boolean
+  /** Windows, Linux: the address and the nav buttons sit atop the sidebar as on the Mac, with no strip across the top; YARC draws the window's buttons, shown when the pointer reaches the top-right corner. */
+  addressInSidebar: boolean
+  /** With `addressInSidebar`: the title bar stays shown and the page starts below it, instead of dropping down when the pointer reaches the top. */
+  titleBarLocked: boolean
   /** 0 = never. */
   archiveAfterHours: number
   searchEngine: SearchEngine
@@ -274,8 +278,8 @@ export interface DownloadItemInfo {
 export interface ExtensionInfo {
   id: string
   name: string
-  icon?: string
   optionsUrl?: string
+  unpacked?: boolean
 }
 
 export interface AppState extends PersistedState {
@@ -392,6 +396,8 @@ export type OverlayMode =
   /** No `folderId` = a new one. */
   | { kind: 'live-folder'; folderId?: ID }
   | { kind: 'sidebar' }
+  /** For `Settings.addressInSidebar`: a title bar that drops down over the top of the page, to drag the window, with minimize, maximize and close. */
+  | { kind: 'title-bar' }
   /** `anchor`: the puzzle button, in window coordinates. */
   | { kind: 'extensions'; profileId: ID; anchor: Rect; hiddenPins: string[] }
   | { kind: 'adblock'; itemId: ID; anchor: Rect }

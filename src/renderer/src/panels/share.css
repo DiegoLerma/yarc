@@ -16,22 +16,22 @@
 }
 
 .share-picker header {
-  padding: 20px 24px 8px;
+  padding: var(--spacing-3xl) var(--spacing-4xl) var(--spacing-sm);
 }
 
 .share-picker h2 {
-  margin: 0 0 14px;
+  margin: 0 0 var(--spacing-xl);
   font-size: var(--type-2xl);
   font-weight: 600;
 }
 
 .share-tabs {
   display: flex;
-  gap: 6px;
+  gap: var(--spacing-xs);
 }
 
 .share-tabs button {
-  padding: 3px 11px;
+  padding: var(--spacing-3xs) var(--spacing-md);
   border: 1px solid var(--panel-line);
   border-radius: var(--radius-pill);
   background: transparent;
@@ -56,16 +56,16 @@
 .share-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 12px;
-  padding: 12px 24px;
+  gap: var(--spacing-lg);
+  padding: var(--spacing-lg) var(--spacing-4xl);
   overflow-y: auto;
 }
 
 .share-source {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-sm);
   border: 2px solid transparent;
   border-radius: var(--radius-lg);
   background: transparent;
@@ -102,6 +102,6 @@
 .share-audio {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-xs);
   font-size: var(--type-md);
 }

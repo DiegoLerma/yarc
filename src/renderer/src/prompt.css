@@ -3,6 +3,7 @@ body.page-prompt #root {
   background: transparent;
 }
 
+/* stylelint-disable color-no-hex, function-disallowed-list -- the permission prompt's neutral --perm-* greys ignore the space */
 .page-prompt {
   --perm-bg: #f4f3f6;
   --perm-edge: rgb(0 0 0 / 0.14);
@@ -30,14 +31,15 @@ body.page-prompt #root {
   --perm-primary-edge: rgb(255 255 255 / 0.1);
   --perm-shadow: 0 6px 16px rgb(0 0 0 / 0.4), 0 0 0 0.5px rgb(0 0 0 / 0.6);
 }
+/* stylelint-enable color-no-hex, function-disallowed-list */
 
 .perm {
   position: absolute;
   top: 16px;
   left: 16px;
   width: 236px;
-  padding: 12px 9px 10px;
-  border-radius: 15px;
+  padding: var(--spacing-lg) var(--spacing-sm) var(--spacing-md);
+  border-radius: var(--radius-2xl);
   background: var(--perm-bg);
   box-shadow: inset 0 0 0 0.5px var(--perm-edge), var(--perm-shadow);
   color: var(--perm-text);
@@ -71,8 +73,8 @@ body.page-prompt #root {
 .perm-body {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding-right: 12px;
+  gap: var(--spacing-sm);
+  padding-right: var(--spacing-lg);
 }
 
 .perm-icon {
@@ -88,7 +90,7 @@ body.page-prompt #root {
 
 .perm-text {
   margin: 0;
-  padding-top: 1px;
+  padding-top: var(--spacing-4xs);
   font-size: var(--type-xl);
   line-height: 17px;
   font-weight: 400;
@@ -99,8 +101,8 @@ body.page-prompt #root {
 .perm-buttons {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 16px;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-2xl);
 }
 
 .perm-buttons button {

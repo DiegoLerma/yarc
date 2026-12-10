@@ -2,8 +2,8 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin: 6px 8px 2px;
+  gap: var(--spacing-2xs);
+  margin: var(--spacing-xs) var(--spacing-sm) var(--spacing-3xs);
   flex: none;
 }
 
@@ -15,10 +15,10 @@
   right: 6px;
   top: -5px;
   height: 12px;
-  border-radius: 9px 9px 0 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
   background: var(--panel);
   opacity: 0.6;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+  box-shadow: var(--shadow-sm);
   display: none;
 }
 
@@ -39,15 +39,15 @@
   position: relative;
   border-radius: var(--radius-lg);
   background: var(--panel);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
-  padding: 2px 4px;
+  box-shadow: var(--shadow-sm);
+  padding: var(--spacing-3xs) var(--spacing-2xs);
 }
 
 .media-card-title {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px 0 0 6px;
+  gap: var(--spacing-3xs);
+  padding: var(--spacing-3xs) 0 0 var(--spacing-xs);
   font-size: var(--type-sm);
   font-weight: 500;
   color: var(--text);

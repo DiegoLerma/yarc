@@ -64,6 +64,8 @@ function sampleAppState(): AppState {
       devtoolsHeight: 320,
       devtoolsBottom: false,
       sidebarRight: false,
+      addressInSidebar: false,
+      titleBarLocked: false,
       archiveAfterHours: 12,
       searchEngine: 'google',
       littleArcForExternalLinks: true,

@@ -37,6 +37,12 @@ function* nodesIn(arrangement: SidebarArrangement): Generator<PinnedNode | TabIt
 
 const idsIn = (arrangement: SidebarArrangement): Set<ID> => new Set([...nodesIn(arrangement)].map((node) => node.id))
 
+export function faviconsIn(arrangement: SidebarArrangement): string[] {
+  const urls: string[] = []
+  for (const node of nodesIn(arrangement)) if ('favicon' in node && node.favicon) urls.push(node.favicon)
+  return urls
+}
+
 function arrangementNow(state: PersistedState): SidebarArrangement {
   return { spaces: state.spaces, favorites: state.profiles.map((profile) => ({ profileId: profile.id, items: profile.favorites })) }
 }

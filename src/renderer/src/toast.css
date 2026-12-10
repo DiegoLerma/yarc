@@ -14,8 +14,8 @@ body.page-toast #root {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 16px;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-2xl);
 }
 
 .toasts:empty {
@@ -24,7 +24,7 @@ body.page-toast #root {
 
 .toast {
   max-width: 100%;
-  padding: 8px 12px;
+  padding: var(--spacing-sm) var(--spacing-lg);
   border-radius: var(--radius-lg);
   background: var(--panel);
   box-shadow: var(--shadow-toast);
@@ -41,7 +41,7 @@ body.page-toast #root {
 }
 
 .toast-undo {
-  margin-left: 12px;
+  margin-left: var(--spacing-lg);
   color: var(--accent);
   font-weight: 600;
 }

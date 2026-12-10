@@ -4,6 +4,7 @@ export type CommandId =
   | 'newTab'
   | 'editUrl'
   | 'toggleSidebar'
+  | 'lockTitleBar'
   | 'copyUrl'
   | 'copyUrlMarkdown'
   | 'littleArc'
@@ -94,6 +95,8 @@ export const BINDINGS: Binding[] = [
   { id: 'newTab', title: 'New Tab', ...both('Mod+T'), palette: false },
   { id: 'editUrl', title: 'Edit URL', mac: ['Cmd+L'], other: ['Ctrl+L', 'Alt+D'] },
   { id: 'toggleSidebar', title: 'Toggle Sidebar', ...both('Mod+S'), palette: true },
+  /** Windows, Linux with the address in the sidebar (Settings.titleBarLocked). */
+  { id: 'lockTitleBar', title: 'Lock Title Bar', mac: [], other: ['Ctrl+Shift+S'], palette: true },
   { id: 'copyUrl', title: 'Copy URL', ...both('Mod+Shift+C'), palette: true },
   { id: 'copyUrlMarkdown', title: 'Copy URL as Markdown', ...both('Mod+Shift+Alt+C'), palette: true },
   { id: 'littleArc', title: 'New Little Window', ...both('Mod+Alt+N'), palette: true },

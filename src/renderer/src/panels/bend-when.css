@@ -1,12 +1,12 @@
 .bend-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--spacing-xs);
 }
 
 .bend-pills button {
   height: 26px;
-  padding: 0 12px;
+  padding: 0 var(--spacing-lg);
   border-radius: var(--radius-pill);
   border: 1px solid var(--panel-line);
   font-size: var(--type-sm);
@@ -23,7 +23,7 @@
 
 .bend-order {
   background: none;
-  padding-right: 10px;
+  padding-right: var(--spacing-md);
   cursor: grab;
 }
 

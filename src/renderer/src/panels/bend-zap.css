@@ -4,7 +4,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--spacing-sm);
   border-radius: var(--radius-md);
   border: 1px solid var(--panel-line);
   background: var(--field);
@@ -18,7 +18,7 @@
 }
 
 .bend-pick-button + .bend-sub {
-  margin-top: -8px;
+  margin-top: calc(-1 * var(--spacing-sm));
 }
 
 .bend-zaps {
@@ -27,14 +27,14 @@
 }
 
 .bend-zaps .bend-label {
-  padding-bottom: 8px;
+  padding-bottom: var(--spacing-sm);
 }
 
 .bend-zap {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 0;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm) 0;
   border-top: 1px solid var(--panel-line);
 }
 
@@ -68,8 +68,8 @@
 
 .bend-picked {
   position: absolute;
-  margin: -4px;
-  padding: 4px;
+  margin: calc(-1 * var(--spacing-2xs));
+  padding: var(--spacing-2xs);
   box-sizing: content-box;
   border: 2px solid var(--space);
   border-radius: var(--radius-2xl);
@@ -81,8 +81,8 @@
   position: absolute;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
+  gap: var(--spacing-2xs);
+  padding: var(--spacing-2xs);
   border-radius: var(--radius-lg);
   background: var(--float);
   color: var(--float-text);
@@ -94,7 +94,7 @@
 
 .bend-pick-chip button {
   height: 26px;
-  padding: 0 10px;
+  padding: 0 var(--spacing-md);
   border-radius: var(--radius-sm);
   font-weight: 500;
 }
@@ -117,7 +117,7 @@
 
 .bend-pick-chip code {
   max-width: 220px;
-  padding: 0 8px;
+  padding: 0 var(--spacing-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: var(--type-xs);

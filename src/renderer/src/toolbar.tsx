@@ -68,7 +68,7 @@ export function SidebarToggle() {
   )
 }
 
-function MenuButton() {
+export function MenuButton() {
   return (
     <button
       className="icon-btn"

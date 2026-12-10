@@ -2,7 +2,7 @@
 // The rules these tests follow are in docs/testing.md.
 import { ElectronBlocker } from '@ghostery/adblocker-electron'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -46,6 +46,8 @@ try { const audio = new AudioContext(); const tone = audio.createOscillator(); c
 const video = document.getElementById('v'); video.srcObject = new MediaStream(tracks); video.play()
 </script>`
 
+const TINY_PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex')
+
 /** How long /slow-redirect-elsewhere waits before it redirects: longer than the agent's own wait for a page. */
 export const SLOW_REDIRECT_MS = 11_000
 
@@ -67,11 +69,16 @@ async function startServer(): Promise<void> {
       res.setHeader('content-disposition', `attachment; filename="${req.url!.slice(1)}"`)
       return res.end(offered)
     }
+    if (req.url === '/favicon.png') {
+      res.setHeader('content-type', 'image/png')
+      return res.end(TINY_PNG)
+    }
     if (req.url === '/report.txt') {
       res.setHeader('content-disposition', 'attachment; filename="report.txt"')
       return res.end('quarterly numbers')
     }
     res.setHeader('content-type', 'text/html')
+    if (req.url === '/with-favicon') return res.end('<!doctype html><title>With favicon</title><link rel="icon" href="/favicon.png"><h1>with-favicon</h1>')
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${otherSite()}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
     if (req.url === '/agent-new-tab')
       return res.end(
@@ -193,6 +200,11 @@ async function closeEverything(): Promise<void> {
     } catch {}
 }
 
+function appLog(): string {
+  const file = join(userData, 'logs', 'main.log')
+  return existsSync(file) ? readFileSync(file, 'utf8').trim() : ''
+}
+
 /** Gives every test in the calling spec file a new app on a new profile; the file shares one web server. */
 export function useApp(env: Record<string, string> = {}): void {
   test.beforeAll(startServer)
@@ -208,8 +220,10 @@ export function useApp(env: Record<string, string> = {}): void {
   test.afterEach(async ({}, testInfo) => {
     if (testInfo.status !== testInfo.expectedStatus) {
       const where = await whereTheAppIs().catch((error: Error) => `the app didn't answer: ${error.message}`)
+      const logged = appLog()
       // The console report cuts an attachment at 300 characters, and the console is all CI shows.
-      console.error(`\n── ${testInfo.title}: what the app printed ──\n${appOutput.join('\n')}\n── where the app was ──\n${where}\n`)
+      console.error(`\n── ${testInfo.title}: what the app printed ──\n${appOutput.join('\n')}\n── what the app logged ──\n${logged}\n── where the app was ──\n${where}\n`)
+      await testInfo.attach('app log', { body: logged, contentType: 'text/plain' })
       await testInfo.attach('app output', { body: appOutput.join('\n'), contentType: 'text/plain' })
       await testInfo.attach('app state', { body: where, contentType: 'text/plain' })
     }
@@ -307,6 +321,12 @@ export const chooseFromCapturedMenu = (name: string, label: string) =>
 export const answerSaveDialogWith = (path: string) =>
   app.evaluate(({ dialog }, chosen) => {
     dialog.showSaveDialog = (async () => ({ canceled: false, filePath: chosen })) as typeof dialog.showSaveDialog
+  }, path)
+
+/** The open dialog answers `path` at once, as if the user picked it. */
+export const answerOpenDialogWith = (path: string) =>
+  app.evaluate(({ dialog }, chosen) => {
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [chosen] })) as typeof dialog.showOpenDialog
   }, path)
 
 /** The card YARC asks a question with, over the window. */

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PinnedFolder } from '../../src/shared/types'
 import {
@@ -12,6 +12,7 @@ import {
   chooseFromCapturedMenu,
   dispatch,
   downloadsGoToNewFolder,
+  hits,
   inActiveTab,
   openTab,
   overlay,
@@ -24,7 +25,8 @@ import {
   space,
   state,
   toasts,
-  useApp
+  useApp,
+  userData
 } from './app'
 
 useApp()
@@ -185,9 +187,10 @@ test('Whole Page captures the full length of a page, past what is on screen', as
       const png = await copied.getType('image/png')
       return nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer())).getSize()
     })
+  let copied: { width: number; height: number } | undefined
   // macOS can hand back the pasteboard without the picture right after the write.
-  await expect.poll(copiedSize, 'the picture is on the clipboard').toBeDefined()
-  const image = (await copiedSize())!
+  await expect.poll(async () => (copied = await copiedSize()), 'the picture is on the clipboard').toBeDefined()
+  const image = copied!
   const tab = await app.evaluate(() => {
     const active = (globalThis as any).arcBrowser.activeTab()
     return { view: active.view.getBounds(), attached: active.wc.debugger.isAttached() }
@@ -351,6 +354,60 @@ test('a hidden tab with an active microphone grant stays loaded under memory pre
 
   const sleptAfterExpiry = await app.evaluate(() => (globalThis as any).arcBrowser.tabs.unloadHiddenTabs({ now: Date.now() + 65 * 60_000, underPressure: false }))
   expect(sleptAfterExpiry).toEqual([callTab])
+})
+
+test('a tab’s favicon shows in the sidebar and stays there after a restart', async () => {
+  const id = await openTab('/with-favicon')
+  const iconDrawn = async () => {
+    const image = (await sidebar()).locator('.row', { hasText: 'With favicon' }).locator('img.fav-img')
+    if ((await image.count()) === 0) return false
+    return image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)
+  }
+
+  await expect.poll(iconDrawn).toBe(true)
+  const cachedUrl = (await state()).live[id]?.favicon ?? ''
+  expect(cachedUrl).toMatch(/^yarc:\/\/favicon\/[0-9a-f]{64}\.png$/)
+
+  // A web page in a profile session cannot read cached icons.
+  const pageProbe = await (await pageWithUrl('/with-favicon')).evaluate(async (url) => {
+    try {
+      return (await fetch(url)).status
+    } catch {
+      return 'blocked'
+    }
+  }, cachedUrl)
+  expect(pageProbe === 404 || pageProbe === 'blocked').toBe(true)
+
+  await openTab('/other-active')
+  hits.length = 0
+  await restart()
+
+  await expect.poll(iconDrawn).toBe(true)
+  expect(await app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.has(tabId), id)).toBe(false)
+  expect(hits).not.toContain('/favicon.png')
+  expect(readFileSync(join(userData, 'state.json'), 'utf8')).not.toContain('data:image/')
+})
+
+test('an incognito window leaves no favicons on disk', async () => {
+  const cacheDir = join(userData, 'Favicons')
+  await app.evaluate((_electron, targetUrl) => {
+    ;(globalThis as any).incognitoTestBrowser = (globalThis as any).arcBrowser.openIncognito(targetUrl)
+  }, `${base}/with-favicon`)
+
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as any).incognitoTestBrowser.space.today[0]?.favicon ?? ''))
+    .toMatch(/^data:image\/png;base64,/)
+  expect(existsSync(cacheDir) ? readdirSync(cacheDir) : []).toEqual([])
+})
+
+test('a page that fails to load leaves only its site in the log, in an incognito window too', async () => {
+  const log = () => readFileSync(join(userData, 'logs', 'main.log'), 'utf8')
+  // Chromium refuses port 1 at once, so the load fails without a server.
+  await dispatch({ type: 'open', url: 'http://127.0.0.1:1/account(b)?token=from-a-tab', where: 'tab' })
+  await app.evaluate((_electron, url) => (globalThis as any).arcBrowser.openIncognito(url), "http://127.0.0.1:1/it's-private?q=from-incognito")
+
+  await expect.poll(() => log().match(/Failed to load URL: http:\/\/127\.0\.0\.1:1 with/g)?.length ?? 0).toBe(2)
+  expect(log()).not.toMatch(/account|from-a-tab|private|from-incognito/)
 })
 
 test('with Library open, after the page takes the keyboard and the window is laid out again, typing goes to Library', async () => {
