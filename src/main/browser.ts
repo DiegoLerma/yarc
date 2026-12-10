@@ -77,7 +77,7 @@ import { SharePicker } from './core/share-picker'
 import { setSwipeStage } from './core/swipe-nav'
 import { incognitoState, newId, Store } from './core/store'
 import { HistorySync } from './sync'
-import { adoptedTabView, LiveTab, type OpenDisposition, type TabHost } from './core/tab'
+import { adoptedTabView, LiveTab, type OpenDisposition, type SleepingSnapshot, type TabHost } from './core/tab'
 import { becomeDefaultBrowser, defaultBrowserState } from './core/default-browser'
 import { registerIpc } from './ipc'
 import { dispatch, handleDevtoolsInput, handleInput, runCommand } from './features/commands'
@@ -142,6 +142,7 @@ export class Browser implements TabHost {
   cur!: WindowSession
   private reportedLost: WindowSession | undefined
   readonly live = new Map<ID, LiveTab>()
+  private readonly sleeping = new Map<ID, SleepingSnapshot>()
   readonly canvases = new Canvases(this)
   readonly devtools = new DockedDevtools(
     (tab) => this.inWin(this.winOf(tab), () => this.relayout()),
@@ -867,11 +868,37 @@ export class Browser implements TabHost {
     existing?.destroy()
     const profileId = profileOfItem(this.state, item.id) ?? this.space.profileId
     const runtime = this.profiles.get(profileId)
-    const tab = new LiveTab(this, item.id, profileId, runtime.session, item.url)
+    const snapshot = this.takeSleepSnapshot(item, profileId)
+    const tab = new LiveTab(this, item.id, profileId, runtime.session, snapshot ? undefined : item.url, undefined, snapshot)
     tab.favicon = item.favicon
     this.live.set(item.id, tab)
     this.extensions.addTab(tab, this.window.win)
     return tab
+  }
+
+  private takeSleepSnapshot(item: TabItem, profileId: ID): SleepingSnapshot | undefined {
+    const snapshot = this.sleeping.get(item.id)
+    if (!snapshot) return undefined
+    this.sleeping.delete(item.id)
+    return snapshot.url === item.url && snapshot.profileId === profileId ? snapshot : undefined
+  }
+
+  forgetSleep(id: ID): void {
+    this.sleeping.delete(id)
+  }
+
+  pruneSleeping(): void {
+    for (const id of this.sleeping.keys()) if (!findItem(this.state, id)) this.sleeping.delete(id)
+  }
+
+  sleepLive(id: ID): boolean {
+    const tab = this.live.get(id)
+    if (!tab || tab.destroyed) return false
+    const snapshot = tab.captureSnapshot()
+    this.destroyLive(id)
+    if (snapshot) this.sleeping.set(id, snapshot)
+    else this.sleeping.delete(id)
+    return true
   }
 
   itemIdFor(wc: WebContents): ID | undefined {
@@ -888,6 +915,11 @@ export class Browser implements TabHost {
   }
 
   dropLive(id: ID): void {
+    this.sleeping.delete(id)
+    this.destroyLive(id)
+  }
+
+  private destroyLive(id: ID): void {
     const tab = this.live.get(id)
     if (!tab) return
     this.media.gone(id)
@@ -1355,7 +1387,7 @@ export class Browser implements TabHost {
     this.favicons.prune(referenced)
   }
 
-  onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean }): void {
+  onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean; restored?: boolean }): void {
     if (tab.wc.isLoading()) this.practice.forget(tab.itemId)
     const item = findItem(this.state, tab.itemId)?.item
     if (!item) return
@@ -1374,7 +1406,7 @@ export class Browser implements TabHost {
       persist = true
     }
     if (change.navigated && change.url) {
-      this.recordHistory(tab, (history) => history.visit(change.url!, tab.wc.getTitle()))
+      if (!change.restored) this.recordHistory(tab, (history) => history.visit(change.url!, tab.wc.getTitle()))
       this.adblock.resetCount(tab.wc)
     }
     if (persist) this.store.save()

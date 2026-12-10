@@ -6,6 +6,7 @@ import {
   type ContextMenuParams,
   type Event,
   type Input,
+  type NavigationEntry,
   type PostBody,
   type Result,
   type Session,
@@ -22,8 +23,15 @@ import { DARK_WINDOW_BG } from './window'
 
 export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window' | 'other'
 
+export interface SleepingSnapshot {
+  entries: NavigationEntry[]
+  index: number
+  url: string
+  profileId: ID
+}
+
 export interface TabHost {
-  onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean }): void
+  onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean; restored?: boolean }): void
   storeFavicon(dataUrl: string): string
   /** The tab got a problem, or its problem went away: its page gives way to the window's card, or comes back. */
   onTabProblem?(tab: LiveTab): void
@@ -54,6 +62,8 @@ const PAINT_DELAY_MS = 200
 const SLOW_LOAD_MS = 30_000
 /** Chromium's net error for an address that can't be one: trying again won't change it. */
 const INVALID_URL = -300
+/** Chromium's net::ERR_ABORTED when the user stops or navigates away during a load. */
+const ABORTED = -3
 
 const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
 
@@ -93,6 +103,8 @@ export class LiveTab {
   private lastClick = 0
   private lastActivation = 0
   private lastUnrequestedPopup = 0
+  private restoring = false
+  private restoredUrl: string | undefined
 
   get userActivated(): boolean {
     return Date.now() - this.lastActivation < USER_ACTIVATION_MS
@@ -104,13 +116,24 @@ export class LiveTab {
     readonly profileId: ID,
     readonly session: Session,
     url?: string,
-    adopt?: WebContentsView
+    adopt?: WebContentsView,
+    restore?: SleepingSnapshot
   ) {
     this.view = adopt ?? createTabView(session)
     this.wc = this.view.webContents
     this.view.setBorderRadius(8)
     this.wire()
-    if (url) void this.load(url)
+    if (restore) void this.restore(restore)
+    else if (url) void this.load(url)
+  }
+
+  captureSnapshot(): SleepingSnapshot | undefined {
+    if (this.destroyed || this.crashed || this.problem) return undefined
+    const entries = this.wc.navigationHistory.getAllEntries()
+    const index = this.wc.navigationHistory.getActiveIndex()
+    const current = index >= 0 && index < entries.length ? entries[index] : undefined
+    if (!current?.url || !/^https?:/i.test(current.url)) return undefined
+    return { entries, index, url: current.url, profileId: this.profileId }
   }
 
   get destroyed(): boolean {
@@ -119,22 +142,59 @@ export class LiveTab {
 
   private wantedUrl?: string
   private loadAttempts = 0
+  private navSeq = 0
 
-  async load(url: string): Promise<void> {
+  async load(url: string, retryOnFailure = false): Promise<void> {
+    this.restoring = false
+    if (url !== this.restoredUrl) this.restoredUrl = undefined
     this.wantedUrl = url
     try {
       await this.wc.loadURL(url)
       this.loadAttempts = 0
+      if (this.restoredUrl === url) this.restoredUrl = undefined
     } catch (err) {
       const { errno: code, code: name } = err as { errno?: number; code?: string }
       // Never the error's message: Electron puts the whole address in it. The site is named only while measuring (YARC_PERF), an incognito tab's never.
       console.warn('[tab] load failed', code, name ?? '', perf && this.session.isPersistent() ? originOf(url) : '')
       // Right after waking or unlocking, the Mac's network is often still coming back and the first load fails.
-      if (code !== INVALID_URL && this.neverLoaded && this.loadAttempts++ < LOAD_RETRIES) {
+      if (code !== INVALID_URL && code !== ABORTED && (this.neverLoaded || retryOnFailure) && this.loadAttempts++ < LOAD_RETRIES) {
         this.setProblem(undefined)
-        setTimeout(() => this.loadIfEmpty(), LOAD_RETRY_MS * this.loadAttempts)
+        const seq = this.navSeq
+        setTimeout(() => (retryOnFailure ? this.retryLoad(url, seq) : this.loadIfEmpty()), LOAD_RETRY_MS * this.loadAttempts)
+        return
       }
+      if (this.restoredUrl === url) this.restoredUrl = undefined
     }
+  }
+
+  private retryLoad(url: string, seq: number): void {
+    if (!this.wc.isDestroyed() && !this.wc.isLoading() && this.wantedUrl === url && this.navSeq === seq) void this.load(url, true)
+    else if (this.restoredUrl === url) this.restoredUrl = undefined
+  }
+
+  private async restore(snapshot: SleepingSnapshot): Promise<void> {
+    this.wantedUrl = snapshot.url
+    this.restoring = true
+    this.restoredUrl = snapshot.url
+    const startSeq = this.navSeq
+    try {
+      await this.wc.navigationHistory.restore({ entries: snapshot.entries, index: snapshot.index })
+      this.loadAttempts = 0
+    } catch (err) {
+      const { errno: code, code: name } = err as { errno?: number; code?: string }
+      // navigationHistory.restore() starts one main-frame navigation, incrementing navSeq once.
+      const stillOurRestore = this.restoring && this.navSeq <= startSeq + 1
+      this.restoring = false
+      if (code !== ABORTED && !this.wc.isDestroyed() && stillOurRestore) {
+        console.warn('[tab] restore failed, falling back to load', code, name ?? '')
+        this.setProblem(undefined)
+        this.restoredUrl = snapshot.url
+        return this.load(snapshot.url, true)
+      }
+    } finally {
+      this.restoring = false
+    }
+    if (this.restoredUrl === snapshot.url) this.restoredUrl = undefined
   }
 
   /** The page a navigation is on its way to, until it arrives. */
@@ -162,7 +222,7 @@ export class LiveTab {
   }
 
   get neverLoaded(): boolean {
-    return !this.wc.isDestroyed() && this.wc.getURL() === '' && !this.wc.isLoading()
+    return !this.restoring && !this.wc.isDestroyed() && this.wc.getURL() === '' && !this.wc.isLoading()
   }
 
   loadIfEmpty(): void {
@@ -259,9 +319,12 @@ export class LiveTab {
       this.goingTo = undefined
       this.crashed = false
       this.setProblem(undefined)
-      this.host.onTabChanged(this, { url, navigated: true })
+      const restored = this.restoredUrl !== undefined && url === this.restoredUrl
+      this.restoredUrl = undefined
+      this.host.onTabChanged(this, { url, navigated: true, restored })
     })
     wc.on('did-fail-load', (_e, errorCode, errorDescription, url, isMainFrame) => {
+      if (this.restoring && url === this.wantedUrl) return
       const problem = isMainFrame ? problemOfFailedLoad(errorCode, errorDescription, url) : undefined
       if (problem) this.setProblem(problem)
     })
@@ -273,6 +336,7 @@ export class LiveTab {
     wc.on('media-paused', () => this.setPlaying(false))
     wc.on('did-start-navigation', (details) => {
       if (!details.isMainFrame || details.isSameDocument) return
+      this.navSeq++
       this.goingTo = details.url
       this.setPlaying(false)
     })

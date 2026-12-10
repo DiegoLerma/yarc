@@ -146,13 +146,16 @@ export class Tabs {
     if (any) this.browser.changed()
   }
 
-  unloadHiddenTabs(): void {
+  unloadHiddenTabs(now = Date.now()): ID[] {
     this.browser.captureCurrent()
     const loaded = [...this.browser.live]
       .filter(([, tab]) => !tab.destroyed)
       .map(([id, tab]) => ({ id, inUse: inAnyView(this.browser.state.windows, id) || tab.wc.isCurrentlyAudible() || this.browser.media.keepsLoaded(id) }))
-    for (const id of this.hidden.dueAt(Date.now(), loaded)) this.browser.dropLive(id)
-    this.browser.emitSoon()
+    const slept: ID[] = []
+    for (const id of this.hidden.dueAt(now, loaded)) if (this.browser.sleepLive(id)) slept.push(id)
+    this.browser.pruneSleeping()
+    if (slept.length) this.browser.emitSoon()
+    return slept
   }
 
   clearToday(): void {
@@ -301,6 +304,7 @@ export class Tabs {
   resetToSaved(id: ID): void {
     const item = findItem(this.browser.state, id)?.item
     if (!item?.savedUrl) return
+    this.browser.forgetSleep(id)
     item.url = item.savedUrl
     void this.browser.live.get(id)?.load(item.savedUrl)
     this.browser.activate(id)

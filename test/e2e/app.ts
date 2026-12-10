@@ -56,6 +56,22 @@ async function startServer(): Promise<void> {
     hits.push(req.url ?? '')
     if (req.url === '/never-loads') return
     if (req.url === '/down-once' && hits.filter((hit) => hit === '/down-once').length === 1) return void req.socket.destroy()
+    if (req.url === '/down-on-wake') {
+      res.setHeader('cache-control', 'no-store')
+      const count = hits.filter((hit) => hit === '/down-on-wake').length
+      if (count === 2 || count === 3) return void req.socket.destroy()
+    }
+    if (req.url === '/truncated-on-wake') {
+      res.setHeader('cache-control', 'no-store')
+      if (hits.filter((hit) => hit === '/truncated-on-wake').length === 2) {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': '5000' })
+        return void res.write('<!doctype html><title>cut', () => req.socket.destroy())
+      }
+    }
+    if (req.url === '/redirect-on-wake') {
+      res.setHeader('cache-control', 'no-store')
+      if (hits.filter((hit) => hit === '/redirect-on-wake').length > 1) return void res.writeHead(302, { Location: `${base}/wake-redirected` }).end()
+    }
     const redirectElsewhere = () => res.writeHead(302, { Location: `${otherSite()}/agent-redirected` }).end()
     if (req.url === '/agent-slow-page') return void setTimeout(() => res.end('<!doctype html><title>slow</title><p>agent-slow-page'), 3000)
     if (req.url === '/redirect-elsewhere') return redirectElsewhere()
@@ -78,6 +94,10 @@ async function startServer(): Promise<void> {
       return res.end('quarterly numbers')
     }
     res.setHeader('content-type', 'text/html')
+    if (req.url?.startsWith('/tall-')) {
+      const name = req.url.slice(1)
+      return res.end(`<!doctype html><title>Page ${name}</title><body style="height:4000px"><h1>${name}</h1><a id="next" href="/tall-next">next</a><div style="margin-top:2400px">bottom</div></body>`)
+    }
     if (req.url === '/with-favicon') return res.end('<!doctype html><title>With favicon</title><link rel="icon" href="/favicon.png"><h1>with-favicon</h1>')
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${otherSite()}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
     if (req.url === '/agent-new-tab')
