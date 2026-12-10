@@ -83,7 +83,7 @@ Leave a tab while its video plays and it keeps going in a small player in front 
 
 ## Install
 
-Download from the **[Releases page](https://github.com/yenebeb/yarc/releases/latest)**:
+Download from the **[Releases page](https://github.com/yenebeb/yarc/releases/latest)**, whose Download table links the file for your computer:
 
 | Platform | File |
 | --- | --- |
