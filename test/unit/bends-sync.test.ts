@@ -16,10 +16,10 @@ interface Computer {
 const computer = (name: string, bends: Bend[] = []): Computer => ({ name, bends, known: {} })
 
 function sync(here: Computer, others: SidebarMap[], time: number): SidebarMap {
-  const merged = mergeMaps(stampChanges(here.known, sidebarValues(NOTHING_ELSE, true, here.bends), here.name, time), ...others)
+  const merged = mergeMaps(stampChanges(here.known, sidebarValues(NOTHING_ELSE, true, here.bends), here.name, { time }), ...others)
   const { bends, deleted } = syncedBends(merged)
   here.bends = [...here.bends.filter((bend) => !deleted.includes(bend.id) && !bends.some((synced) => synced.id === bend.id)), ...bends]
-  here.known = stampChanges(merged, sidebarValues(NOTHING_ELSE, true, here.bends), here.name, time + 0.5)
+  here.known = stampChanges(merged, sidebarValues(NOTHING_ELSE, true, here.bends), here.name, { time: time + 0.5 })
   return here.known
 }
 

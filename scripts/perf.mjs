@@ -1,5 +1,5 @@
 // Measures the built app on a heavy profile, on this computer only (docs/development.md, "Measuring speed").
-// `pnpm build`, then `node scripts/perf.mjs [--tabs=100] [--archive=1000] [--history=20000] [--favicon=700] [--launches=3]`.
+// `pnpm build`, then `node scripts/perf.mjs [--tabs=100] [--archive=1000] [--history=20000] [--favicon=700] [--launches=3] [--json]`.
 // It fills a throwaway profile, starts the app with YARC_PERF (src/main/core/perf.ts) and prints what startup and a few everyday actions cost.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -12,6 +12,7 @@ const ROOT = join(import.meta.dirname, '..')
 const option = (name, fallback) => Number(process.argv.find((argument) => argument.startsWith(`--${name}=`))?.split('=')[1] ?? fallback)
 const sizes = { tabs: option('tabs', 100), archive: option('archive', 1000), history: option('history', 20_000) }
 const launches = option('launches', 3)
+const jsonOutput = process.argv.includes('--json')
 const TABS_TO_LOAD = 20
 // Only this script's server answers, so nothing from the internet changes the numbers.
 const OFFLINE = '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'
@@ -28,8 +29,8 @@ const HEAVY_PAGE = (() => {
   return `<!doctype html><head><title>Heavy page</title><link rel="icon" href="data:,">${styles}${scripts}</head><body>${images}${fetches}</body>`
 })()
 
-// Every tab's icon travels with the state. A profile in daily use (measured 2026-12-04) keeps one for about half its tabs, 2.5 KB each as
-// saved; `--favicon` is the padding that brings this icon to that size.
+// A profile in daily use (measured 2026-12-04) keeps a favicon for about half its tabs, ~2.5 KB each as
+// originally stored; `--favicon` is the padding that brings this icon to that size.
 const icon = Buffer.concat([readFileSync(join(ROOT, 'build/icon-small.svg')), Buffer.from(`<!--${'x'.repeat(option('favicon', 700))}-->`)])
 const server = createServer((request, response) => {
   if (request.url === '/icon.svg') return response.setHeader('content-type', 'image/svg+xml').end(icon)
@@ -141,8 +142,8 @@ async function measured(app, work) {
   await work()
   await settle()
   const after = await processCosts(app)
-  const cpu = Object.entries(after).map(([name, cost]) => `${name} ${Math.round((cost.cpuSeconds - (before[name]?.cpuSeconds ?? 0)) * 1000)}`)
-  return { tallies: (await report(app)).tallies, cpu: cpu.join(', ') }
+  const cpu = Object.fromEntries(Object.entries(after).map(([name, cost]) => [name, Math.round((cost.cpuSeconds - (before[name]?.cpuSeconds ?? 0)) * 1000)]))
+  return { tallies: (await report(app)).tallies, cpu }
 }
 
 async function loadTabs(app) {
@@ -215,10 +216,16 @@ try {
     app = start.app
     startups.push(start.marks)
   }
-  console.log(`\nProfile: ${sizes.tabs} tabs, ${sizes.archive} archived tabs, ${sizes.history} history entries. Startup is the median of ${launches} launches.`)
-  console.log('\nStartup (ms since the process started)')
-  const medians = Object.keys(startups[0]).map((mark) => [mark, median(startups.map((marks) => marks[mark]))])
-  console.table(Object.fromEntries(medians.toSorted(([, earlier], [, later]) => earlier - later)))
+  const medians = Object.fromEntries(
+    Object.keys(startups[0])
+      .map((mark) => [mark, median(startups.map((marks) => marks[mark]))])
+      .toSorted(([, earlier], [, later]) => earlier - later)
+  )
+  if (!jsonOutput) {
+    console.log(`\nProfile: ${sizes.tabs} tabs, ${sizes.archive} archived tabs, ${sizes.history} history entries. Startup is the median of ${launches} launches.`)
+    console.log('\nStartup (ms since the process started)')
+    console.table(medians)
+  }
 
   let loaded = []
   const scenarios = {
@@ -227,17 +234,33 @@ try {
     'Searching for each of 13 letters typed (main only, without drawing the results)': () => typeSearch(app, 'article about'),
     'Searching for a specific page across 12 letters typed (main only, without drawing the results)': () => typeSearch(app, 'article 4242'),
     'Resizing the window 20 times': () => resizeWindow(app),
-    'Saving the state once': () => inMain(app, () => globalThis.arcBrowser.store.flush()),
+    'Saving the state once (async, main thread)': () => inMain(app, () => globalThis.arcBrowser.store.flushAsync()),
+    'Saving the state once (sync flush)': () => inMain(app, () => globalThis.arcBrowser.store.flush()),
     'Loading a page with 100 assets 5 times': () => loadHeavyPage(app),
     'Switching tabs 10 times with Library open': () => switchTabsWithLibraryOpen(app, loaded)
   }
+  const scenarioResults = {}
   for (const [name, work] of Object.entries(scenarios)) {
     const { tallies, cpu } = await measured(app, work)
-    console.log(`\n${name}\nCPU ms: ${cpu}`)
-    console.table(tallyTable(tallies))
+    const table = tallyTable(tallies)
+    scenarioResults[name] = { cpuMs: cpu, tallies: table }
+    if (!jsonOutput) {
+      const cpuText = Object.entries(cpu)
+        .map(([processName, milliseconds]) => `${processName} ${milliseconds}`)
+        .join(', ')
+      console.log(`\n${name}\nCPU ms: ${cpuText}`)
+      console.table(table)
+    }
   }
-  const memory = Object.entries(await processCosts(app)).map(([name, cost]) => `${name} ${Math.round(cost.megabytes)}`)
-  console.log(`\nMemory with ${TABS_TO_LOAD} tabs loaded (MB): ${memory.join(', ')}`)
+  const memory = Object.fromEntries(Object.entries(await processCosts(app)).map(([name, cost]) => [name, Math.round(cost.megabytes)]))
+  if (jsonOutput) {
+    console.log(JSON.stringify({ profile: { ...sizes, launches, tabsLoaded: TABS_TO_LOAD }, startupMs: medians, scenarios: scenarioResults, memoryMb: memory }, null, 2))
+  } else {
+    const memoryText = Object.entries(memory)
+      .map(([processName, megabytes]) => `${processName} ${megabytes}`)
+      .join(', ')
+    console.log(`\nMemory with ${TABS_TO_LOAD} tabs loaded (MB): ${memoryText}`)
+  }
 } finally {
   await app?.close()
   server.close()
