@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Browser } from './browser'
 import { askForClientCertificates } from './core/client-certificates'
+import { FaviconCache } from './core/favicon-cache'
 import { Extensions } from './net/extensions'
 import { urlArg } from './core/launch-args'
 import { startLog } from './core/log'
@@ -19,6 +20,9 @@ if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe'].some((s
   console.error('YARC does not allow remote debugging')
   process.exit(1)
 }
+
+// Chromium offers pages FedCM, but Electron has no sign-in prompt for it: Google's library asks it, gets "dismissed" and never opens its popup.
+app.commandLine.appendSwitch('disable-blink-features', 'FedCm')
 
 if (process.env.YARC_USER_DATA) app.setPath('userData', process.env.YARC_USER_DATA)
 else app.setPath('userData', profileDir(app.getPath('appData'), app.isPackaged ? 'YARC' : 'YARC (dev)'))
@@ -129,9 +133,10 @@ if (!app.requestSingleInstanceLock()) {
     perf?.mark('app ready')
     perf?.watchStalls()
     Profiles.purgeDeleted()
-    serveUi()
+    const favicons = new FaviconCache(join(app.getPath('userData'), 'Favicons'))
+    serveUi(favicons)
     Extensions.prepareUiSession()
-    const b = new Browser()
+    const b = new Browser(undefined, favicons)
     perf?.mark('state read')
     await b.restoreSessions()
     perf?.mark('cookies restored')

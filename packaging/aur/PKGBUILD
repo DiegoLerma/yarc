@@ -1,0 +1,43 @@
+# Maintainer: yenebeb <https://github.com/yenebeb>
+pkgname=yarc-bin
+pkgver=0.4.10
+pkgrel=1
+pkgdesc='Open-source browser for people who liked Arc: vertical sidebar, spaces with separate profiles, command bar, split view'
+arch=('x86_64')
+url='https://github.com/yenebeb/yarc'
+license=('GPL-3.0-or-later')
+depends=('alsa-lib' 'at-spi2-core' 'gtk3' 'libcups' 'libdrm' 'libxkbcommon' 'mesa' 'nss' 'xdg-utils')
+optdepends=('gnome-keyring: encrypt cookies with a key from the keyring')
+provides=('yarc')
+conflicts=('yarc')
+options=('!strip' '!debug')
+_appimage="YARC-$pkgver-x86_64.AppImage"
+source=("$url/releases/download/v$pkgver/$_appimage")
+sha256sums=('bcf309a13ebdbbd8de6d76592a094fdb054da41645d19de9d531dce6eb025f01')
+
+prepare() {
+  chmod +x "$_appimage"
+  "./$_appimage" --appimage-extract >/dev/null
+}
+
+package() {
+  install -d "$pkgdir/opt/yarc" "$pkgdir/usr/bin"
+  cp -a squashfs-root/. "$pkgdir/opt/yarc/"
+  rm -r "$pkgdir/opt/yarc/"{AppRun,usr,yarc.desktop,yarc.png,.DirIcon}
+  chmod -R u=rwX,go=rX "$pkgdir/opt/yarc"
+  # Chromium's sandbox works without user namespaces only when its helper is setuid root.
+  chmod 4755 "$pkgdir/opt/yarc/chrome-sandbox"
+  ln -s /opt/yarc/yarc "$pkgdir/usr/bin/yarc"
+
+  install -Dm644 squashfs-root/usr/share/icons/hicolor/1024x1024/apps/yarc.png \
+    -t "$pkgdir/usr/share/icons/hicolor/1024x1024/apps"
+  sed -e 's|^Exec=.*|Exec=yarc %U|' -e '/^X-AppImage/d' squashfs-root/yarc.desktop |
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/yarc.desktop"
+
+  install -Dm755 /dev/stdin "$pkgdir/usr/bin/yarc-update" <<'UPDATE'
+#!/bin/sh -e
+cd "$(mktemp -d)"
+curl -fLO https://github.com/yenebeb/yarc/releases/latest/download/PKGBUILD
+makepkg -si
+UPDATE
+}

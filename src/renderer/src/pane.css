@@ -8,9 +8,10 @@
   position: absolute;
   display: flex;
   align-items: center;
-  padding: 0 7px;
+  padding: 0 var(--spacing-xs);
   border-radius: var(--radius-md) var(--radius-md) 0 0;
   background: var(--panel);
+  /* stylelint-disable function-disallowed-list -- the pane bar's own --pane-* tokens, light on a page's colour or dark */
   --pane-text: rgb(0 0 0 / 0.6);
   --pane-icon: rgb(0 0 0 / 0.38);
   --pane-edge: rgb(0 0 0 / 0.1);
@@ -25,6 +26,7 @@
   --pane-text: rgb(255 255 255 / 0.72);
   --pane-icon: rgb(255 255 255 / 0.45);
   --pane-edge: rgb(255 255 255 / 0.12);
+  /* stylelint-enable function-disallowed-list */
 }
 
 .pane-bar .icon-btn {
@@ -44,7 +46,7 @@
 }
 
 .pane-nav {
-  gap: 9px;
+  gap: var(--spacing-sm);
 }
 
 .pane-host {
@@ -70,7 +72,7 @@
 
 .pane-end {
   position: relative;
-  gap: 2px;
+  gap: var(--spacing-3xs);
   justify-content: flex-end;
 }
 
@@ -111,7 +113,7 @@
 
 .devtools-title {
   flex: 1;
-  padding-left: 5px;
+  padding-left: var(--spacing-2xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

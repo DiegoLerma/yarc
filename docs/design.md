@@ -10,7 +10,7 @@ YARC's look is designed here. It is not measured or traced from another app.
 2. **The page is a card.** Web content sits 8px in from the window edge with 8px corners (`PAD` in `src/main/core/window.ts`, `setBorderRadius(8)` in `src/main/core/tab.ts`).
 3. **The sidebar is the browser.** No tab strip, no toolbar above the page.
 4. **Panels float, then leave.** They are drawn in a transparent overlay view that is attached only while something is open.
-5. **macOS first.** Vibrancy and inset traffic lights on the Mac; a 32px caption strip and a solid gradient on Windows and Linux.
+5. **macOS first.** Vibrancy and inset traffic lights on the Mac; a solid gradient on Windows and Linux, where the 32px strip Windows' own buttons sit in is the toolbar (`toolbar.tsx`): the menu and sidebar toggle over the sidebar, back, forward, reload and Start Page where the page starts (beside the toggle when the sidebar is hidden), and the address centred over the page. The sidebar there starts below it, with favorites. The setting "Address in the sidebar" drops the strip for the Mac's layout: the top bar (with the menu) and the address atop the sidebar, and a title bar YARC draws, which drops down over the top of the page once the pointer reaches the window's top edge there: it drags the window and has the page's title, a lock and minimize, maximize and close (`title-bar.tsx`, in the `title-bar` overlay). Locked, it stays in the window and the page starts below it.
 
 ## Colour
 
@@ -38,7 +38,7 @@ Tokens are CSS custom properties in `src/renderer/src/tokens.css`: light on `:ro
 
 The window background is `linear-gradient(160deg, --bg, --bg-2)`. On macOS it is `linear-gradient(170deg, --vibrant-1, --vibrant-2)` over native vibrancy. Both carry a noise layer at 22%.
 
-The same in light and dark: `--danger` `#d33`, `--warning` `#d97706`, `--success` `#30a46c`, `--disabled-opacity` 0.4, `--float` / `--float-hover` / `--float-text` for dark round controls (Peek buttons, the notice), and `--white` / `--black` for text on a coloured fill, knobs and mixing.
+The same in light and dark: `--danger` `#d33`, `--warning` `#d97706`, `--success` `#30a46c`, `--disabled-opacity` 0.4, `--float` / `--float-hover` / `--float-text` for dark round controls (Peek buttons, the notice), `--on-dark` / `-2` / `-3` (white at 85 / 55 / 42%), `--on-dark-line`, `--on-dark-hover`, `--on-dark-fill` and `--on-dark-press` for what sits on an always-dark bar (the Little Window, the selected command bar result, the floating player), `--little-bar` `#0d0b18` for the Little Window's bar, `--extension-tile` (grey) and `--shadow-badge` for an extension with no icon and its badge, `--ink-on-white` for an icon on a white tile in either appearance, and `--white` / `--black` for text on a coloured fill, knobs and mixing.
 
 The palette offered for a space is `SPACE_COLORS` in `src/shared/colors.ts`: `#7c6cf2` (default), `#e0607e`, `#3fa7d6`, `#3dbb8a`, `#f2a541`, `#c06cf2`, `#5b7bd6`, `#8a8a8a`, plus any colour from the HSV picker.
 
@@ -61,13 +61,16 @@ One font is shipped: Space Grotesk 700, Latin only (`src/renderer/src/fonts/`, S
 | `--type-5xl` | 60 / 700, `--font-display` | "Changing ships?" |
 | `--type-wordmark` | 44 / 700, `--font-display` | The "Y·RC" wordmark |
 | `--type-4xl` | 26 / 700 | About title, a page that didn't load (`--font-display`) |
+| `--type-title` | 22 | Welcome and What's New card titles |
 | `--type-3xl` | 20 | Command bar input, Settings section title |
-| `--type-2xl` | 16 / 600 | Sheet header |
+| `--type-2xl` | 16 / 600 | Sheet header, Settings rail title, emoji in the space editor |
 | `--type-xl` | 15 / 500 | Command bar result, permission prompt |
 | `--type-lg` | 14 | Sidebar tab row |
 | `--type-md` | 13 | Base: space name, pane bar, notices |
 | `--type-sm` | 12 | Secondary lines, pills, small buttons |
 | `--type-xs` | 11 / 600 | Eyebrows, key caps, result hints |
+| `--type-2xs` | 10 | Letter tile |
+| `--type-3xs` | 9 | Extension badge, the seconds on a floating player's skip button |
 
 Sizes are whole pixels and weights are 400, 500, 600 or 700, which every system font has.
 
@@ -79,7 +82,7 @@ On a canvas: title 36/700, heading 24/600, body 16/400, line height 1.25.
 |---|---|
 | Sidebar width | 200–480, 260 by default |
 | Sidebar padding | 8 top and bottom, 10 outer side, 6 inner side; 6 between sections (`src/shared/sidebar-geometry.ts`, read by both the CSS and the main process) |
-| Top bar, pane bar, Windows caption | 32 |
+| Top bar, pane bar, Windows toolbar | 32 |
 | Address field | 36, radius 10 |
 | Tab row | 40, radius 10, 2 between rows |
 | Favorite tile | 48 tall, at least 64 wide, radius 10 |
@@ -93,17 +96,22 @@ On a canvas: title 36/700, heading 24/600, body 16/400, line height 1.25.
 
 | Token | Radius | Used for |
 |---|---|---|
-| `--radius-xs` | 4 | Letter tile, key cap |
+| `--radius-3xs` | 2 | Badges, progress bars, drop lines, split handle |
+| `--radius-2xs` | 3 | Favicon, tour dot |
+| `--radius-xs` | 4 | Letter tile, key cap, rename field, small code |
 | `--radius-sm` | 7 | Icon button |
 | `--radius-md` | 8 | Page card, buttons, fields |
 | `--radius-lg` | 10 | Rows and tiles |
 | `--radius-xl` | 12 | Popovers |
-| `--radius-2xl` | 14 | Panel |
+| `--radius-2xl` | 14 | Panel, permission prompt |
+| `--radius-3xl` | 16 | Settings and Library sheet, welcome card, tour card |
 | `--radius-pill` | 999 | Pills |
 
-Without a token: 3 favicon, 16 Settings and Library sheet and the tour card.
+Settings and Library cards use `--radius-xl`; a switch and the notice are pills.
 
-Shadows: `--active-shadow` for a selected row or tab, `--shadow-lg` for every floating panel, `--agent-edge` for the ring around a page an AI app works in, `--shadow-toast` for a toast, `0 1px 3px rgb(0 0 0 / 0.12)` for pills and media cards.
+Spacing (padding, margin, gap) is `--spacing-4xs` to `--spacing-9xl`: 1, 2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 64. A value between two steps takes the smaller. A length that is geometry rather than spacing gets a custom property named for what it is, beside its use: `--traffic-lights-room` (70, the Little Window 83), `--grip` and `--thumb` (a negative margin is `calc(var(--thumb) / -2)`), `--empty-drop`, `--welcome-top`, `--lift-above-middle` (8vh of bottom padding on the question's backdrop, so the centred card sits 4vh above the middle). A negative step is `calc(-1 * var(--spacing-xs))`.
+
+Shadows: `--active-shadow` for a selected row or tab, `--shadow-lg` for every floating panel, `--agent-edge` for the ring around a page an AI app works in, `--shadow-toast` for a toast, `--shadow-sm` for pills and media cards, `--shadow-md` for things lifted off the page (Peek buttons, split drop zones, the boards button), `--shadow-knob` for a switch or slider knob, `--shadow-art` (a `filter`) for an illustration, `--text-shadow` for text on a picture. `--edge` / `--edge-strong` are the thin dark rings around a swatch or knob.
 
 ## The Sea
 
@@ -137,7 +145,7 @@ Show Me Around, Take the YARC Tour and See it → on the start surface open a pr
 
 ## Motion
 
-Short and eased out (`--ease`): `--duration-fade` 0.12s fades, `--duration-pop` 0.14s panel pop, `--duration-slide` 0.16s floating sidebar, `--duration-toast` 0.18s toast. `--duration-sink` 0.6s for the waves sinking when the welcome ends, `--duration-twinkle` 4s for stars. Without a token: 0.2s tour card, 0.35s space colour cross-fade. A toast stays 2.2s (`TOAST_MS`), longer while the pointer is over it. Toasts are cards (`--panel`) stacked at the bottom centre of the page, at most 3, newest at the bottom; more wait their turn, and the same text again restarts its card's time. A change that can be taken back says so with Undo in `--accent` on its toast (a closed tab, a cleared Today, ad blocking turned off), not by pointing to Settings.
+Short and eased out (`--ease`): `--duration-fade` 0.12s fades, `--duration-pop` 0.14s panel pop, `--duration-slide` 0.16s floating sidebar, `--duration-toast` 0.18s toast. `--duration-sink` 0.6s for the waves sinking when the welcome ends, `--duration-twinkle` 4s for stars. `--duration-rise` 0.2s for the tour and welcome cards rising (the welcome's with `--ease-spring`, which overshoots a little) and a progress bar, `--duration-space` 0.35s for the space colour cross-fade, `--duration-spin` 0.7s a spinner's turn, `--duration-indeterminate` 1.1s an unknown-length progress bar, and `--duration-instant` for Reduce Motion. A toast stays 2.2s (`TOAST_MS`), longer while the pointer is over it. Toasts are cards (`--panel`) stacked at the bottom centre of the page, at most 3, newest at the bottom; more wait their turn, and the same text again restarts its card's time. A change that can be taken back says so with Undo in `--accent` on its toast (a closed tab, a cleared Today, ad blocking turned off), not by pointing to Settings.
 
 With Reduce Motion on, every page stops animating except the loading spinner, the progress bar and the welcome's fade.
 
@@ -145,7 +153,7 @@ With Reduce Motion on, every page stops animating except the loading spinner, th
 
 80 line icons as inline paths in `src/renderer/src/icons.tsx`: 24 unit grid, `currentColor`, round caps and joins, drawn at 16px with a 1.8 stroke by default. Only media is filled: `play`, `pause` and the small window in `pip`. A site without a favicon gets its first letter on a 16px `--accent` tile.
 
-One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands for spaces, `cloud` for sync, `reload` only reloads a page. The exception on purpose is `minus`, which also closes a pinned tab, because that only unloads it. Two icons that replace each other (`shield` and `shieldCheck`, `lock` and `unlock`) share their outline.
+One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands for spaces, `cloud` for sync, `reload` only reloads: a page, or an unpacked extension from its folder (a 20px round button on its icon's corner in Settings → Extensions). The exception on purpose is `minus`, which also closes a pinned tab, because that only unloads it. Two icons that replace each other (`shield` and `shieldCheck`, `lock` and `unlock`) share their outline.
 
 ## States
 
@@ -194,7 +202,7 @@ Native views, bottom to top: the window's UI (sidebar, pane bars), tab pages, th
 ## Rules these values follow
 
 - A colour used for a state (danger, warning, success, disabled, scrim) is a token in `tokens.css`, not a literal.
-- No hex colour outside `tokens.css`, `canvas.css` and `panels/spotlights.css`; `test/unit/design-tokens.test.ts` fails on one and names the few exceptions.
+- No hex, `rgb()` or named colour outside `tokens.css`, `canvas.css` and `panels/spotlights.css`, and no radius, type size, duration or spacing written out in a unit: `pnpm lint` (Stylelint, `stylelint.config.mjs`) fails on one, in the editor and in CI. The few exceptions (a surface's own tokens, the hue wheel) carry a `stylelint-disable` comment saying why. A one-off tint is a token mixed with `transparent` (`color-mix(in srgb, var(--black) 32%, transparent)`).
 - A radius, type size or duration that is on a scale uses its token. Spotlight pictures and what is drawn on a canvas keep their own values.
 - A size the main process also needs lives in `src/shared/` and reaches the CSS as a custom property (`SIDEBAR_CSS_LENGTHS`, set in `src/renderer/src/api.ts`).
 - The canvas's tokens are prefixed `--canvas-`; a spotlight picture placed on a board gets `--accent`, `--line` and `--hover` mapped from them.

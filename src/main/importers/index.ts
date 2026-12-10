@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { Browser } from '../browser'
 import { MAX_ARCHIVE, newId, SPACE_COLORS } from '../core/store'
 import { FIRST_SPACE } from '../../shared/colors'
-import { FAVICON_MAX } from '../core/tab'
+import { FAVICON_MAX } from '../core/favicon-cache'
 import { SIDEBAR_WIDTH, type ArchivedTab, type ImportChoice, type PersistedState, type PinnedNode, type Profile, type Space, type TabItem } from '../../shared/types'
 import { readArcBoosts } from './arc-boosts'
 import { parseArcSidebar, readArcJson } from './arc-sidebar'
@@ -320,6 +320,7 @@ function addSpaces(browser: Browser, from: string, profiles: SourceProfile[], sp
 
 function settle(browser: Browser, added: AddedSpaces, active?: string): void {
   if (added.replace) browser.state.activeSpaceId = active || added.spaces[0].id
+  browser.externalizeFavicons()
   browser.store.save()
   browser.emit()
   if (added.replacedActive) browser.spaces.switchSpace(browser.state.activeSpaceId)

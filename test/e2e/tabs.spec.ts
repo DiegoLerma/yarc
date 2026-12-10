@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PinnedFolder } from '../../src/shared/types'
 import {
+  activeTabId,
   answerSaveDialogWith,
   app,
   base,
@@ -11,8 +12,11 @@ import {
   chooseFromCapturedMenu,
   dispatch,
   downloadsGoToNewFolder,
+  hits,
+  inActiveTab,
   openTab,
   overlay,
+  overlayKind,
   pageWithUrl,
   restart,
   scratchFolder,
@@ -20,7 +24,9 @@ import {
   sidebar,
   space,
   state,
-  useApp
+  toasts,
+  useApp,
+  userData
 } from './app'
 
 useApp()
@@ -148,6 +154,11 @@ test('a finished download can be dragged out of the Downloads panel as its file'
     .toEqual({ file, icon: true })
 })
 
+test('a page is not offered the sign-in prompt YARC cannot show, so sign-in buttons open their popup instead', async () => {
+  await openTab('/sign-in')
+  expect(await inActiveTab('typeof IdentityCredential')).toBe('undefined')
+})
+
 test('a page cannot make itself an area that drags the window', async () => {
   // Like Linear's web app: a page-sized `-webkit-app-region: drag` would otherwise swallow
   // every click over the page, including on the overlay panels above it.
@@ -162,18 +173,32 @@ test('a page cannot make itself an area that drags the window', async () => {
 test('Whole Page captures the full length of a page, past what is on screen', async () => {
   await openTab(`data:text/html,${encodeURIComponent('<!doctype html><title>Long page</title><body style="margin:0"><div style="height:3000px;background:linear-gradient(red,blue)"></div>')}`)
 
-  const size = await app.evaluate(async ({ clipboard, nativeImage }) => {
+  await app.evaluate(({ clipboard }) => {
     const browser = (globalThis as any).arcBrowser
-    const tab = browser.activeTab()
     clipboard.clear()
-    await browser.canvases.capture(tab, { x: 0, y: 0, width: 10, height: 10 }, 'copy', true)
-    const png = await (await clipboard.read())[0].getType('image/png')
-    return { image: nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer())).getSize(), view: tab.view.getBounds(), attached: tab.wc.debugger.isAttached() }
+    return browser.canvases.capture(browser.activeTab(), { x: 0, y: 0, width: 10, height: 10 }, 'copy', true)
+  })
+  await expect((await toasts()).locator('.toast').last()).toContainText('Copied')
+
+  const copiedSize = () =>
+    app.evaluate(async ({ clipboard, nativeImage }) => {
+      const [copied] = await clipboard.read()
+      if (!copied?.types.includes('image/png')) return undefined
+      const png = await copied.getType('image/png')
+      return nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer())).getSize()
+    })
+  let copied: { width: number; height: number } | undefined
+  // macOS can hand back the pasteboard without the picture right after the write.
+  await expect.poll(async () => (copied = await copiedSize()), 'the picture is on the clipboard').toBeDefined()
+  const image = copied!
+  const tab = await app.evaluate(() => {
+    const active = (globalThis as any).arcBrowser.activeTab()
+    return { view: active.view.getBounds(), attached: active.wc.debugger.isAttached() }
   })
 
-  expect(size.image.height).toBeGreaterThan(size.view.height)
-  expect(size.image.height / size.image.width).toBeGreaterThan(2)
-  expect(size.attached, 'the debugger it borrows is let go').toBe(false)
+  expect(image.height).toBeGreaterThan(tab.view.height)
+  expect(image.height / image.width).toBeGreaterThan(2)
+  expect(tab.attached, 'the debugger it borrows is let go').toBe(false)
 })
 
 test('the menu of a page offers to print it, saves it to a file and shows its source in a new tab, which it still shows after a restart', async () => {
@@ -252,4 +277,164 @@ test('a tab whose address can’t be an address says the site can’t be found',
   await app.evaluate(() => void (globalThis as any).arcBrowser.tabs.newTab('https://['))
 
   await expect((await sidebar()).getByRole('alert').getByRole('heading')).toHaveText('Can’t find the site')
+})
+
+test('a tab’s favicon shows in the sidebar and stays there after a restart', async () => {
+  const id = await openTab('/with-favicon')
+  const iconDrawn = async () => {
+    const image = (await sidebar()).locator('.row', { hasText: 'With favicon' }).locator('img.fav-img')
+    if ((await image.count()) === 0) return false
+    return image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)
+  }
+
+  await expect.poll(iconDrawn).toBe(true)
+  const cachedUrl = (await state()).live[id]?.favicon ?? ''
+  expect(cachedUrl).toMatch(/^yarc:\/\/favicon\/[0-9a-f]{64}\.png$/)
+
+  // A web page in a profile session cannot read cached icons.
+  const pageProbe = await (await pageWithUrl('/with-favicon')).evaluate(async (url) => {
+    try {
+      return (await fetch(url)).status
+    } catch {
+      return 'blocked'
+    }
+  }, cachedUrl)
+  expect(pageProbe === 404 || pageProbe === 'blocked').toBe(true)
+
+  await openTab('/other-active')
+  hits.length = 0
+  await restart()
+
+  await expect.poll(iconDrawn).toBe(true)
+  expect(await app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.has(tabId), id)).toBe(false)
+  expect(hits).not.toContain('/favicon.png')
+  expect(readFileSync(join(userData, 'state.json'), 'utf8')).not.toContain('data:image/')
+})
+
+test('an incognito window leaves no favicons on disk', async () => {
+  const cacheDir = join(userData, 'Favicons')
+  await app.evaluate((_electron, targetUrl) => {
+    ;(globalThis as any).incognitoTestBrowser = (globalThis as any).arcBrowser.openIncognito(targetUrl)
+  }, `${base}/with-favicon`)
+
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as any).incognitoTestBrowser.space.today[0]?.favicon ?? ''))
+    .toMatch(/^data:image\/png;base64,/)
+  expect(existsSync(cacheDir) ? readdirSync(cacheDir) : []).toEqual([])
+})
+
+test('a page that fails to load leaves only its site in the log, in an incognito window too', async () => {
+  const log = () => readFileSync(join(userData, 'logs', 'main.log'), 'utf8')
+  // Chromium refuses port 1 at once, so the load fails without a server.
+  await dispatch({ type: 'open', url: 'http://127.0.0.1:1/account(b)?token=from-a-tab', where: 'tab' })
+  await app.evaluate((_electron, url) => (globalThis as any).arcBrowser.openIncognito(url), "http://127.0.0.1:1/it's-private?q=from-incognito")
+
+  await expect.poll(() => log().match(/Failed to load URL: http:\/\/127\.0\.0\.1:1 with/g)?.length ?? 0).toBe(2)
+  expect(log()).not.toMatch(/account|from-a-tab|private|from-incognito/)
+})
+
+test('with Library open, after the page takes the keyboard and the window is laid out again, typing goes to Library', async () => {
+  const tabId = await openTab('/lib-focus')
+  await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } })
+  const panel = await overlay()
+  const search = panel.getByPlaceholder('Search archived tabs')
+  await expect(search).toBeVisible()
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.webContents.isFocused())).toBe(true)
+
+  await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id).wc.focus(), tabId)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.webContents.isFocused())).toBe(false)
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.layout())
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.webContents.isFocused())).toBe(true)
+
+  await app.evaluate(({ webContents }) => {
+    const focused = webContents.getFocusedWebContents()
+    for (const ch of 'abc') {
+      focused?.sendInputEvent({ type: 'keyDown', keyCode: ch })
+      focused?.sendInputEvent({ type: 'char', keyCode: ch })
+      focused?.sendInputEvent({ type: 'keyUp', keyCode: ch })
+    }
+  })
+  await expect(search).toHaveValue('abc')
+})
+
+test('Library keeps archived tabs across background updates and updates when tabs are closed or restored', async () => {
+  const first = await openTab('/lib-one')
+  const second = await openTab('/lib-two')
+  await dispatch({ type: 'close', id: first })
+  await dispatch({ type: 'close', id: second })
+  const liveOne = await openTab('/lib-live-one')
+  const liveTwo = await openTab('/lib-live-two')
+
+  await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } })
+  const panel = await overlay()
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-one' })).toBeVisible()
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-two' })).toBeVisible()
+
+  await panel.evaluate(() => {
+    const win = window as any
+    win.__overlayUpdate = undefined
+    win.arc.onState((incoming: any) => {
+      win.__overlayUpdate = { activeItemId: incoming.spaces[0]?.activeItemId, hasArchive: incoming.archive !== undefined }
+    })
+  })
+  await dispatch({ type: 'activate', id: liveOne })
+  await expect.poll(() => panel.evaluate(() => (window as any).__overlayUpdate)).toEqual({ activeItemId: liveOne, hasArchive: false })
+  await panel.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-one' })).toBeVisible()
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-two' })).toBeVisible()
+
+  await dispatch({ type: 'close', id: liveTwo })
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-live-two' })).toBeVisible()
+
+  await panel.locator('.lib-row', { hasText: 'Page lib-one' }).click()
+  await expect.poll(overlayKind).toBe('none')
+
+  await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } })
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-one' })).toHaveCount(0)
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-two' })).toBeVisible()
+  await expect(panel.locator('.lib-row', { hasText: 'Page lib-live-two' })).toBeVisible()
+})
+
+const pageColorAt = (tabId: string) => () =>
+  app.evaluate(async (_electron, targetId) => {
+    const tab = (globalThis as any).arcBrowser.live.get(targetId)
+    if (!tab) return 'no tab'
+    try {
+      const image = await tab.wc.capturePage({ x: 250, y: 250, width: 4, height: 4 })
+      const bitmap = image.toBitmap()
+      return [bitmap[2], bitmap[1], bitmap[0]]
+    } catch (error) {
+      return String(error)
+    }
+  }, tabId)
+
+test('in dark mode, a page with no background of its own still paints white', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  const id = await openTab('/dark-plain')
+  await expect.poll(pageColorAt(id)).toEqual([255, 255, 255])
+})
+
+test('in dark mode, a site-opened blank popup written with document.write paints white', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  const openerId = await openTab('/dark-opener')
+  const page = await pageWithUrl('/dark-opener')
+  await page.evaluate(() => {
+    const popup = window.open('')
+    if (!popup) throw new Error('popup blocked')
+    popup.document.write('<body>written</body>')
+    popup.document.close()
+  })
+  await expect.poll(activeTabId).not.toBe(openerId)
+  const popupId = await activeTabId()
+  await expect.poll(pageColorAt(popupId)).toEqual([255, 255, 255])
+})
+
+test('in dark mode, an unstyled page that is still loading already shows white', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  await dispatch({ type: 'open', url: `${base}/streaming-unstyled`, where: 'tab' })
+  const id = await activeTabId()
+  await expect.poll(async () => (await state()).live[id]?.title).toBe('Streaming')
+  await expect.poll(pageColorAt(id)).toEqual([255, 255, 255])
+  expect((await state()).live[id]?.loading).toBe(true)
 })

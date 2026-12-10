@@ -3,6 +3,7 @@ import type { Action } from '../../shared/actions'
 import type { ArcApi } from '../../shared/ipc'
 import { SIDEBAR_CSS_LENGTHS } from '../../shared/sidebar-geometry'
 import { bindingLabel, type CommandId, type Shortcuts } from '../../shared/keymap'
+import { reconcileState, type IncomingAppState } from '../../shared/state-sync'
 import type { AppState, OverlayMode, Space } from '../../shared/types'
 
 declare global {
@@ -13,6 +14,8 @@ declare global {
 
 export const arc = window.arc
 export const isMac = arc.platform === 'darwin'
+/** Windows, Linux: the strip across the top with the address, unless the setting moved it to the sidebar. */
+export const showsToolbar = (state: AppState): boolean => !isMac && !state.settings.addressInSidebar
 document.documentElement.dataset.platform = arc.platform
 for (const [name, pixels] of Object.entries(SIDEBAR_CSS_LENGTHS)) document.documentElement.style.setProperty(name, `${pixels}px`)
 export const dispatch = (a: Action) => void arc.dispatch(a)
@@ -33,9 +36,9 @@ export function useAppState(): AppState | undefined {
   const [state, setState] = useState<AppState>()
   useEffect(() => {
     let alive = true
-    const take = (s: AppState) => {
-      shortcuts = s.settings.shortcuts
-      setState(s)
+    const take = (incoming: IncomingAppState) => {
+      shortcuts = incoming.settings.shortcuts
+      setState((prev) => reconcileState(prev, incoming))
     }
     void arc.getState().then((s) => alive && take(s))
     const off = arc.onState(take)

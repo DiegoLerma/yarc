@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 72" width="240" height="72" role="img" aria-label="Download YARC for macOS, Apple silicon">
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+.bob{transform-box:fill-box;transform-origin:50% 100%;animation:bob 3.2s ease-in-out -0.6s infinite alternate}
+@keyframes bob{from{transform:rotate(-2deg)}to{transform:rotate(2deg)}}
+@media (prefers-reduced-motion:reduce){.bob{animation:none}}
+</style>
+<defs>
+<linearGradient id="deep" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2a4a"/><stop offset="1" stop-color="#0f1a33"/></linearGradient>
+<clipPath id="card"><rect width="240" height="72" rx="12"/></clipPath>
+</defs>
+<g clip-path="url(#card)">
+<rect width="240" height="72" fill="url(#deep)"/>
+<path d="M0 64 Q8 60 16 64 Q24 60 32 64 Q40 60 48 64 Q56 60 64 64 Q72 60 80 64 Q88 60 96 64 Q104 60 112 64 Q120 60 128 64 Q136 60 144 64 Q152 60 160 64 Q168 60 176 64 Q184 60 192 64 Q200 60 208 64 Q216 60 224 64 Q232 60 240 64" fill="none" stroke="#f5c451" stroke-opacity=".45" stroke-width="1.2"/>
+</g>
+<rect x=".5" y=".5" width="239" height="71" rx="11.5" fill="none" stroke="#f5c451" stroke-opacity=".35"/>
+<g transform="translate(3.2 4.5) scale(.9)"><g class="bob">
+<path d="M10 51 Q32 47 54 51 L45 60 Q32 63 19 60 Z" fill="#2d2014"/><path d="M10 51 Q32 47 54 51" stroke="#f5c451" stroke-width="1.6" fill="none"/>
+<line x1="32" y1="50" x2="32" y2="6" stroke="#e8dcc0" stroke-width="1.6"/>
+<path d="M17 13 Q32 10 47 13 Q51 27 47 41 Q32 44 17 41 Q13 27 17 13Z" fill="#f5c451"/>
+<line x1="15" y1="12" x2="49" y2="12" stroke="#e8dcc0" stroke-width="1.4"/><line x1="15" y1="42" x2="49" y2="42" stroke="#e8dcc0" stroke-width="1.4"/>
+<g transform="translate(32 27) scale(.82)"><path d="M0-4C-3-6.5-9-6-9 1C-9 6-5.5 10.5-3 10.5C-1.5 10.5-1 9.6 0 9.6S1.5 10.5 3 10.5C5.5 10.5 9 6 9 1C9-6 3-6.5 0-4Z" fill="#1e1b3a"/><path d="M.6-5.6C.6-8.6 2.6-10.6 5.2-10.6C5.2-7.6 3.2-5.6.6-5.6Z" fill="#1e1b3a"/></g>
+<rect x="32.5" y="2" width="11" height="7" fill="#0b0d17" stroke="#f5c451" stroke-width=".8"/><circle cx="38" cy="5" r="1.3" fill="#f4f3f8"/>
+</g></g>
+<text x="66" y="31" font-size="17" font-weight="700" fill="#f4f3f8">macOS</text>
+<text x="66" y="47" font-size="12" fill="#a6a3b8">.dmg · Apple silicon</text>
+<circle cx="210" cy="34" r="15" fill="#f5c451"/><circle cx="210" cy="34" r="11.5" fill="none" stroke="#b8862a" stroke-width="1.2"/>
+<path d="M210 27V40M204.8 35.2L210 40.4L215.2 35.2" fill="none" stroke="#0b0d17" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

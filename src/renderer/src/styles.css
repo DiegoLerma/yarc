@@ -16,6 +16,10 @@ body.sea-space .sidebar:not(.floating) {
   background: var(--sea-frost);
 }
 
+body.sea-space .toolbar {
+  background: linear-gradient(to right, transparent var(--sidebar-column-start, 0), var(--sea-frost) var(--sidebar-column-start, 0) var(--sidebar-column-end, 0), transparent var(--sidebar-column-end, 0));
+}
+
 body.sea-space .sidebar.floating {
   background: linear-gradient(var(--sea-frost), var(--sea-frost)), var(--panel);
 }
@@ -38,7 +42,7 @@ body.sea-space .sidebar.floating {
   border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--panel);
-  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.06);
+  box-shadow: var(--active-shadow);
   cursor: default;
 }
 
@@ -55,8 +59,8 @@ body.sea-space .sidebar.floating {
 .kbd {
   font-family: var(--font);
   font-size: var(--type-xs);
-  padding: 1px 6px;
-  border-radius: 5px;
+  padding: var(--spacing-4xs) var(--spacing-xs);
+  border-radius: var(--radius-xs);
   background: var(--field);
   border: 1px solid var(--line);
   color: var(--text-2);
@@ -78,12 +82,13 @@ body.sea-space .sidebar.floating {
   left: 2px;
   right: 2px;
   top: 50%;
-  height: 36px;
-  margin-top: -18px;
-  border-radius: 2px;
+  --grip: 36px;
+  height: var(--grip);
+  margin-top: calc(var(--grip) / -2);
+  border-radius: var(--radius-3xs);
   background: var(--text-3);
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity var(--duration-fade);
 }
 
 .split-handle.column::after {
@@ -91,9 +96,9 @@ body.sea-space .sidebar.floating {
   right: auto;
   top: 2px;
   bottom: 2px;
-  width: 36px;
+  width: var(--grip);
   height: auto;
-  margin: 0 0 0 -18px;
+  margin: 0 0 0 calc(var(--grip) / -2);
 }
 
 .split-handle:hover::after {
@@ -187,7 +192,7 @@ body.sea-space .sidebar.floating {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-md);
   animation: fade var(--duration-fade) var(--ease);
 }
 
@@ -200,7 +205,7 @@ body.sea-space .sidebar.floating {
   border-radius: 50%;
   background: var(--float);
   color: var(--float-text);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  box-shadow: var(--shadow-md);
   cursor: pointer;
 }
 
@@ -214,10 +219,10 @@ body.sea-space .sidebar.floating {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 16px;
+  padding: 0 var(--spacing-2xl);
   background: var(--float);
   color: var(--float-text);
-  border-radius: 22px;
+  border-radius: var(--radius-pill);
   font-size: var(--type-md);
   white-space: nowrap;
   overflow: hidden;
@@ -230,8 +235,8 @@ body.sea-space .sidebar.floating {
   inset: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px 0 12px;
+  gap: var(--spacing-xs);
+  padding: 0 var(--spacing-sm) 0 var(--spacing-lg);
   background: var(--panel);
   border-radius: var(--radius-xl);
   border: 1px solid var(--panel-line);
@@ -255,9 +260,9 @@ body.sea-space .sidebar.floating {
 .switcher {
   top: 50%;
   transform: translate(-50%, -50%);
-  padding: 10px;
+  padding: var(--spacing-md);
   display: flex;
-  gap: 8px;
+  gap: var(--spacing-sm);
   max-width: calc(100vw - 48px);
   animation: none;
 }
@@ -271,8 +276,8 @@ body.sea-space .sidebar.floating {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 10px;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md);
   border: 2px solid transparent;
 }
 
@@ -308,8 +313,8 @@ body.sea-space .sidebar.floating {
 .sheet header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 14px 16px 10px 20px;
+  gap: var(--spacing-md);
+  padding: var(--spacing-xl) var(--spacing-2xl) var(--spacing-md) var(--spacing-3xl);
   font-size: var(--type-2xl);
   font-weight: 600;
 }
@@ -320,7 +325,7 @@ body.sea-space .sidebar.floating {
 
 .sheet .body {
   overflow-y: auto;
-  padding: 0 20px 20px;
+  padding: 0 var(--spacing-3xl) var(--spacing-3xl);
 }
 
 .text-input,
@@ -330,7 +335,7 @@ select {
   background: var(--field);
   border: 1px solid var(--panel-line);
   border-radius: var(--radius-md);
-  padding: 6px 10px;
+  padding: var(--spacing-xs) var(--spacing-md);
   outline: none;
 }
 
@@ -346,8 +351,8 @@ select:focus {
 }
 
 :root:not([data-platform='darwin']) select::picker(select) {
-  margin-block: 4px;
-  padding: 4px;
+  margin-block: var(--spacing-2xs);
+  padding: var(--spacing-2xs);
   color: var(--text);
   background: var(--panel);
   border: 1px solid var(--panel-line);
@@ -356,7 +361,7 @@ select:focus {
 }
 
 :root:not([data-platform='darwin']) select option {
-  padding: 6px 10px;
+  padding: var(--spacing-xs) var(--spacing-md);
   border-radius: var(--radius-sm);
 }
 
@@ -367,7 +372,7 @@ select:focus {
 }
 
 .btn {
-  padding: 7px 14px;
+  padding: var(--spacing-xs) var(--spacing-xl);
   border-radius: var(--radius-md);
   background: var(--field);
   border: 1px solid var(--panel-line);
@@ -389,8 +394,8 @@ select:focus {
 
 /* Overrides .icon-btn:hover, so it stays after it here: little.css loads before this shared stylesheet. */
 .little-url .icon-btn:hover {
-  background: rgb(255 255 255 / 0.1);
-  color: rgb(255 255 255 / 0.85);
+  background: var(--on-dark-fill);
+  color: var(--on-dark);
 }
 
 .split-drop {
@@ -402,30 +407,30 @@ select:focus {
   display: grid;
   place-items: center;
   border-radius: var(--radius-md);
-  background: color-mix(in oklab, var(--accent) 22%, rgb(255 255 255 / 0.35));
+  background: color-mix(in oklab, var(--accent) 22%, color-mix(in srgb, var(--white) 35%, transparent));
   border: 2px solid color-mix(in oklab, var(--accent) 70%, transparent);
-  box-shadow: 0 8px 30px rgb(0 0 0 / 0.18);
+  box-shadow: var(--shadow-md);
   backdrop-filter: blur(8px);
   pointer-events: none;
   transition:
-    left 0.12s ease-out,
-    top 0.12s ease-out,
-    width 0.12s ease-out,
-    height 0.12s ease-out;
+    left var(--duration-fade) var(--ease),
+    top var(--duration-fade) var(--ease),
+    width var(--duration-fade) var(--ease),
+    height var(--duration-fade) var(--ease);
 }
 
 .split-drop-tab,
 .split-drop-full {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-sm);
   max-width: 80%;
-  padding: 8px 14px;
+  padding: var(--spacing-sm) var(--spacing-xl);
   border-radius: var(--radius-lg);
   font-size: var(--type-md);
   background: var(--panel);
   color: var(--text);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
+  box-shadow: var(--shadow-md);
 }
 
 .split-drop-tab span {

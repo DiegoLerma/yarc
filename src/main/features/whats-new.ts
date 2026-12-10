@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { recentSpotlights, spotlight, SPOTLIGHTS, unseenSpotlights } from '../../shared/spotlights'
+import { recentSpotlights, spotlight, SPOTLIGHTS, spotlightsFor, unseenSpotlights } from '../../shared/spotlights'
 import type { AppState, ReleaseNotes } from '../../shared/types'
 import type { Browser } from '../browser'
 import { changesSince, newestVersion, parseChangelog, RECENT_VERSIONS, recentChanges } from './changelog'
@@ -28,7 +28,7 @@ export class WhatsNew {
     if (this.browser.store.firstRun || !seen) this.markWhatsNewSeen()
     else {
       state.whatsNewSeenVersion = seen
-      this.waitingNews = { since: seen, releases: changesSince(CHANGELOG, seen, current), spotlights: unseenSpotlights(SPOTLIGHTS, state.seenSpotlights) }
+      this.waitingNews = { since: seen, releases: changesSince(CHANGELOG, seen, current), spotlights: unseenSpotlights(spotlightsFor(process.platform), state.seenSpotlights) }
     }
     state.lastSeenVersion = app.getVersion()
     this.browser.changed()
@@ -59,7 +59,7 @@ export class WhatsNew {
   }
 
   spotlightsToShow(): string[] {
-    return this.newsWaits() ? this.waitingNews.spotlights : recentSpotlights(SPOTLIGHTS)
+    return this.newsWaits() ? this.waitingNews.spotlights : recentSpotlights(spotlightsFor(process.platform))
   }
 
   boardsToOffer(): string[] {

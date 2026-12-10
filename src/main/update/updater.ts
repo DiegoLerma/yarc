@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, net, shell, type MessageBoxOptions } from '
 import type { NsisUpdater } from 'electron-updater'
 import type { ReleaseNotes, UpdateStatus, WaitingUpdate } from '../../shared/types'
 import type { Browser } from '../browser'
-import { cleanUpStaging, installStaged, stageUpdate, updatableBundle, UpdateRejected } from './mac-update'
+import { cleanUpStaging, discardStaged, installStaged, stageUpdate, updatableBundle, UpdateRejected, type StagedUpdate } from './mac-update'
 import { installAppMenu } from '../features/menus'
 import { parseChangelog, pendingReleases } from '../features/changelog'
 import { isNewer, LATEST_RELEASE_API, pickDownload, pickMacUpdate, releaseAssetUrl, releasePage, type GithubRelease, type MacUpdate } from './release'
@@ -20,7 +20,7 @@ export class Updater {
   private securityUpdate = false
   private checking = false
   private macRejectedVersion = ''
-  private macRelaunchPath = ''
+  private macStaged: StagedUpdate | undefined
   private macCleanup = process.platform === 'darwin' ? cleanUpStaging().catch((err) => console.error('[updater]', err)) : Promise.resolve()
 
   constructor(private browser: Browser) {}
@@ -40,9 +40,10 @@ export class Updater {
       return
     }
     if (this.status.state === 'ready') {
-      if (manual) this.browser.toast(`YARC ${this.status.version} is ready. Restart to update.`)
-      else this.offerRelaunch()
-      return
+      if (manual) return this.browser.toast(`YARC ${this.status.version} is ready. Restart to update.`)
+      this.offerRelaunch()
+      // electron-updater installs the file it downloaded last, checked by YARC or not, so on Windows a waiting update isn't replaced.
+      if (process.platform !== 'darwin') return
     }
     if (this.status.state === 'downloading') {
       if (manual) this.browser.toast(`Downloading YARC ${this.status.version}…`)
@@ -66,12 +67,12 @@ export class Updater {
   /** `notesRead`: relaunched from the card, which already listed the changes, so skip What's New after. */
   async apply(notesRead = false): Promise<void> {
     if (this.status.state === 'ready') {
-      if (notesRead) {
+      if (notesRead && this.status.notes?.length) {
         this.browser.state.lastSeenVersion = this.status.version
         this.browser.store.save()
       }
       if (this.nsis) return this.nsis.quitAndInstall(true, true)
-      app.relaunch({ execPath: this.macRelaunchPath })
+      app.relaunch({ execPath: this.macStaged?.executable })
       return app.quit()
     }
     if (this.status.state !== 'available') return this.check(true)
@@ -86,7 +87,7 @@ export class Updater {
         ? 'YARC couldn’t update itself, for example because it can’t write to the folder it’s in.\n\n' +
           'Download the new version, quit YARC, and drag YARC from the disk image into Applications to replace this one. ' +
           'The first time you open it, macOS blocks it once: allow it in System Settings → Privacy & Security → Open Anyway.'
-        : 'Download the new AppImage and use it in place of this one.'
+        : 'Download the new AppImage and use it in place of this one, or get the new .deb from the release notes. With YARC’s apt repository, run sudo apt update && sudo apt upgrade in a terminal instead; with the Arch package, yarc-update.'
     }
     const response = await this.ask(options)
     if (response === 0) {
@@ -103,11 +104,14 @@ export class Updater {
   }
 
   async ready(version: string): Promise<void> {
-    const [notes, security] = await Promise.all([this.notesUpTo(version), this.isSecurity(version)])
-    this.securityUpdate = security
-    this.set({ state: 'ready', version, notes })
+    this.set({ state: 'ready', version })
     const waiting = startWaiting(this.browser.state.waitingUpdate, app.getVersion(), Date.now())
     if (waiting !== this.browser.state.waitingUpdate) this.saveWaiting(waiting)
+    const [notes, security] = await Promise.all([this.notesUpTo(version), this.isSecurity(version)])
+    const replacedMeanwhile = this.status.state !== 'ready' || this.status.version !== version
+    if (replacedMeanwhile) return
+    this.securityUpdate = security
+    this.set({ state: 'ready', version, notes })
     this.offerRelaunch()
   }
 
@@ -207,7 +211,7 @@ export class Updater {
     if (!res.ok) throw new Error(`GitHub answered ${res.status}`)
     const release = (await res.json()) as GithubRelease
     const version = release.tag_name.replace(/^v/i, '')
-    if (!isNewer(version, app.getVersion())) return false
+    if (!isNewer(version, this.status.state === 'ready' ? this.status.version : app.getVersion())) return false
     this.notifyOnlyDownload = { installer: pickDownload(release, process.platform, process.arch), page: releasePage(release) }
     if (process.platform === 'darwin') {
       const bundle = updatableBundle()
@@ -219,32 +223,38 @@ export class Updater {
           console.warn('[updater] no signed macOS update in release', version)
           return false
         }
-        void this.updateMac(update, version, bundle)
+        await this.updateMac(update, version, bundle)
         return true
       }
     }
+    const stagedUpdateWaits = this.status.state === 'ready'
+    if (stagedUpdateWaits) return false
     if (this.status.state !== 'available' || this.status.version !== version) this.set({ state: 'available', version })
     return true
   }
 
   private async updateMac(update: MacUpdate, version: string, bundle: string): Promise<void> {
-    this.set({ state: 'downloading', version })
+    if (this.status.state !== 'ready') this.set({ state: 'downloading', version })
     try {
       await this.macCleanup
       const staged = await stageUpdate(update, version, bundle)
-      this.macRelaunchPath = staged.executable
-      app.once('will-quit', () => {
-        try {
-          installStaged(staged, bundle)
-        } catch (err) {
-          console.error('[updater] installing the update failed', err)
-        }
-      })
+      const replaced = this.macStaged
+      this.macStaged = staged
+      if (!replaced) app.once('will-quit', () => this.installMac(bundle))
       void this.ready(version)
+      if (replaced) await discardStaged(replaced)
     } catch (err) {
       console.error('[updater] macOS update failed', err)
       if (err instanceof UpdateRejected) this.macRejectedVersion = version
-      this.set({ state: 'none' })
+      if (!this.macStaged) this.set({ state: 'none' })
+    }
+  }
+
+  private installMac(bundle: string): void {
+    try {
+      if (this.macStaged) installStaged(this.macStaged, bundle)
+    } catch (err) {
+      console.error('[updater] installing the update failed', err)
     }
   }
 }

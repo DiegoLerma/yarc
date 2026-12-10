@@ -1,5 +1,5 @@
 import type { Point, Rectangle } from 'electron'
-import { FLOATING_SIDEBAR_INSET, SIDEBAR_GAP, SIDEBAR_PAD, TOP_BAR_HEIGHT, URL_FIELD_HEIGHT } from '../../shared/sidebar-geometry'
+import { FLOATING_SIDEBAR_INSET, SIDEBAR_GAP, SIDEBAR_PAD, TOP_BAR_HEIGHT, URL_FIELD_HEIGHT, titleBarStart } from '../../shared/sidebar-geometry'
 import type { OverlayMode, Rect, Settings } from '../../shared/types'
 import { PROMPT_WIDTH, type PromptAnchor } from '../core/prompt-view'
 import { PAD, TRAFFIC_LIGHTS, TRAFFIC_LIGHTS_WIDTH } from '../core/window'
@@ -10,7 +10,10 @@ export interface WindowFrame {
   peekArea: Rect
   settings: Pick<Settings, 'sidebarVisible' | 'sidebarWidth' | 'sidebarRight'>
   sidebarRevealed: boolean
+  /** The toolbar's strip, which holds the address. */
   captionHeight: number
+  /** Above the page: the toolbar's strip or the locked title bar. */
+  topBarHeight: number
 }
 
 export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: boolean): Rectangle | undefined {
@@ -22,9 +25,14 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
     case 'none':
       return undefined
     case 'sidebar': {
-      if (tabDrag) return whole
+      const top = frame.topBarHeight
+      if (tabDrag) return { x: 0, y: top, width, height: height - top }
       const sidebarWidth = settings.sidebarWidth + PAD
-      return { x: settings.sidebarRight ? width - sidebarWidth : 0, y: 0, width: sidebarWidth, height }
+      return { x: settings.sidebarRight ? width - sidebarWidth : 0, y: top, width: sidebarWidth, height: height - top }
+    }
+    case 'title-bar': {
+      const start = titleBarStart(settings, content)
+      return { x: start, y: 0, width: width - start, height: TOP_BAR_HEIGHT }
     }
     case 'extensions':
     case 'adblock':
@@ -72,24 +80,15 @@ export function trafficLightsAt(frame: WindowFrame): Point {
 
 export function promptAnchor(frame: WindowFrame, fullscreenPage: boolean): PromptAnchor {
   const { settings, content, sidebarRevealed } = frame
+  if (frame.captionHeight && !fullscreenPage) return { arrow: true, x: Math.round(content.x + content.width / 2), y: frame.captionHeight - 2 }
   if ((settings.sidebarVisible || sidebarRevealed) && !fullscreenPage) {
     const inset = sidebarRevealed ? FLOATING_SIDEBAR_INSET : 0
     const fieldRight = settings.sidebarRight ? frame.size.width - 10 : inset + settings.sidebarWidth - 6
-    const fieldBottom = topBarY(frame, inset) + TOP_BAR_HEIGHT + SIDEBAR_GAP + URL_FIELD_HEIGHT
+    const fieldBottom = inset + (sidebarRevealed ? frame.topBarHeight : 0) + SIDEBAR_PAD + TOP_BAR_HEIGHT + SIDEBAR_GAP + URL_FIELD_HEIGHT
     return { arrow: true, x: fieldRight - 22, y: fieldBottom + 2 }
   }
   const x = settings.sidebarRight ? content.x + content.width - PROMPT_WIDTH - 12 : content.x + 12
   return { arrow: false, x, y: content.y + 12 }
-}
-
-function topBarY(frame: WindowFrame, inset: number): number {
-  const caption = frame.captionHeight
-  const revealed = frame.sidebarRevealed
-  const right = frame.settings.sidebarRight
-  // Windows' caption buttons sit top right: a left sidebar's top bar shares their strip, a right one's goes below.
-  if (!caption || (revealed && !right)) return inset + SIDEBAR_PAD
-  if (right) return caption + (revealed ? SIDEBAR_PAD : 0)
-  return 0
 }
 
 export function peekRects(content: Rect): { card: Rectangle; local: Rect } {

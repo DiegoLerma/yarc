@@ -30,9 +30,9 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-xs);
-  background: #757575;
-  color: white;
-  font-size: 0.7rem;
+  background: var(--extension-tile);
+  color: var(--white);
+  font-size: var(--type-xs);
   text-transform: uppercase;
 }
 
@@ -42,11 +42,11 @@
   bottom: 1px;
   max-width: 100%;
   height: 12px;
-  padding: 0 2px;
+  padding: 0 var(--spacing-3xs);
   box-sizing: border-box;
-  border-radius: 2px;
-  box-shadow: 0 0 1px 1px #444;
-  font-size: 9px;
+  border-radius: var(--radius-3xs);
+  box-shadow: var(--shadow-badge);
+  font-size: var(--type-3xs);
   line-height: 1.5;
   white-space: nowrap;
   overflow: hidden;
@@ -62,7 +62,7 @@
   flex: 0 1000 auto;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 2px;
+  gap: var(--spacing-3xs);
   min-width: 0;
   height: 28px;
   overflow: hidden;
@@ -77,15 +77,15 @@
 .extension-pins::before {
   content: '';
   height: 100%;
-  margin-right: -2px;
+  margin-right: calc(-1 * var(--spacing-3xs));
 }
 
 .extensions-button:has(.hidden-pins) {
   width: auto;
-  padding: 0 5px;
+  padding: 0 var(--spacing-2xs);
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--spacing-3xs);
 }
 
 .extensions-button .hidden-pins {

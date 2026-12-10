@@ -44,7 +44,6 @@ const release: GithubRelease = {
     'YARC-0.1.3-arm64-mac.zip.sig',
     'YARC-0.1.3-x64-mac.zip',
     'YARC-0.1.3-x86_64.AppImage',
-    'YARC-0.1.3-x64.AppImage',
     'YARC-Setup-0.1.3-x64.exe',
     'latest-mac.yml'
   ].map((name) => ({ name, browser_download_url: `https://github.com/yenebeb/yarc/releases/download/v0.1.3/${name}` }))
@@ -57,7 +56,7 @@ test('a Mac downloads the disk image for its own CPU', () => {
 })
 
 test('Linux downloads the AppImage', () => {
-  assert.equal(pickDownload(release, 'linux', 'x64'), url('YARC-0.1.3-x64.AppImage'))
+  assert.equal(pickDownload(release, 'linux', 'x64'), url('YARC-0.1.3-x86_64.AppImage'))
 })
 
 test('with no installer for this computer, the update links to the release page', () => {

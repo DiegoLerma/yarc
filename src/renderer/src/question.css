@@ -9,15 +9,15 @@ body.page-question #root {
   inset: 0;
   display: grid;
   place-items: center;
-  /* A little above the middle, where a card reads as centred. */
-  padding-bottom: 8vh;
+  --lift-above-middle: 8vh;
+  padding-bottom: var(--lift-above-middle);
   background: color-mix(in oklab, var(--space-strong) 46%, var(--scrim));
   animation: question-dim var(--duration-fade) var(--ease);
 }
 
 .question {
   width: min(420px, calc(100vw - 48px));
-  padding: 24px 24px 18px;
+  padding: var(--spacing-4xl) var(--spacing-4xl) var(--spacing-2xl);
   border: 1px solid var(--panel-line);
   border-radius: var(--radius-2xl);
   background: var(--panel);
@@ -37,7 +37,7 @@ body.page-question #root {
 }
 
 .question p {
-  margin: 10px 0 0;
+  margin: var(--spacing-md) 0 0;
   font-size: var(--type-lg);
   line-height: 1.5;
   color: var(--text-2);
@@ -47,16 +47,16 @@ body.page-question #root {
 .question-buttons {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 22px;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-3xl);
 }
 
 .question-buttons button {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-sm);
   height: 34px;
-  padding: 0 14px;
+  padding: 0 var(--spacing-xl);
   border-radius: var(--radius-md);
   font-size: var(--type-md);
   font-weight: 600;

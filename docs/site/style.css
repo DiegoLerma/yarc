@@ -130,3 +130,32 @@ body.sea {
   font-size: 14px;
   font-weight: 600;
 }
+
+.home .files {
+  list-style: none;
+  padding: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.home .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 24px 0 0;
+}
+
+.home .buttons img {
+  display: block;
+  width: auto;
+  height: 68px;
+}
+
+.home .more {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--muted);
+}

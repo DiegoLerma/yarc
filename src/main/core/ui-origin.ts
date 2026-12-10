@@ -2,6 +2,7 @@
 import { app, ipcMain, protocol, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebContents } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { extname, join, normalize, sep } from 'node:path'
+import type { FaviconCache } from './favicon-cache'
 import { logError } from './log'
 
 const SCHEME = 'yarc'
@@ -12,7 +13,7 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: crx: https:",
+  "img-src 'self' yarc://favicon data: blob: crx: https:",
   "connect-src 'self'",
   "object-src 'none'",
   "frame-src 'none'",
@@ -71,10 +72,23 @@ async function fileResponse(file: string): Promise<Response> {
 }
 
 /** In the default session, the one UI views use; tabs' profile sessions don't have it. */
-export function serveUi(): void {
+export function serveUi(favicons?: FaviconCache): void {
   const root = rendererRoot()
   protocol.handle(SCHEME, async (req) => {
     const url = new URL(req.url)
+    if (url.host === 'favicon') {
+      if (!favicons || url.search || url.hash) return notFound()
+      const hit = await favicons.read(url.pathname.slice(1))
+      if (!hit) return notFound()
+      return new Response(new Uint8Array(hit.body), {
+        headers: {
+          'Content-Type': hit.mime,
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "sandbox; default-src 'none'",
+          'Cache-Control': 'public, max-age=31536000, immutable'
+        }
+      })
+    }
     const file = normalize(join(root, decodeURIComponent(url.pathname)))
     if (url.host !== 'ui' || !file.startsWith(root + sep)) return notFound()
     return fileResponse(file)

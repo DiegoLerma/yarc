@@ -1,5 +1,4 @@
 body.page-little {
-  --little-bar: #0d0b18;
   background: var(--little-bar);
 }
 
@@ -15,21 +14,23 @@ body.page-little::before {
 
 .little-bar {
   height: 47px;
-  color: rgb(255 255 255 / 0.85);
+  color: var(--on-dark);
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 7px 0 8px;
+  gap: var(--spacing-sm);
+  padding: 0 var(--spacing-xs) 0 var(--spacing-sm);
   -webkit-app-region: drag;
 }
 
 .mac .little-bar {
-  padding-left: 83px;
+  --traffic-lights-room: 83px;
+  padding-left: var(--traffic-lights-room);
 }
 
 /* Windows, Linux: room for the native caption buttons on the right (titleBarOverlay, little.ts). */
 .win .little-bar {
-  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 7px);
+  --caption-buttons: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+  padding-right: calc(var(--caption-buttons) + var(--spacing-xs));
 }
 
 .little-bar button {
@@ -43,10 +44,10 @@ body.page-little::before {
   height: 31px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 4px;
+  gap: var(--spacing-2xs);
+  padding: 0 var(--spacing-2xs);
   border-radius: var(--radius-sm);
-  background: rgb(255 255 255 / 0.1);
+  background: var(--on-dark-fill);
 }
 
 .little-profile {
@@ -55,10 +56,10 @@ body.page-little::before {
   height: 23px;
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 8px 0 5px;
-  border-radius: 5px;
-  background: rgb(0 0 0 / 0.18);
+  gap: var(--spacing-2xs);
+  padding: 0 var(--spacing-sm) 0 var(--spacing-2xs);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--black) 18%, transparent);
   font-size: var(--type-md);
   font-weight: 600;
   white-space: nowrap;
@@ -73,7 +74,7 @@ body.page-little::before {
 }
 
 .little-profile:hover {
-  background: rgb(255 255 255 / 0.08);
+  background: var(--on-dark-hover);
 }
 
 .little-host {
@@ -94,7 +95,7 @@ body.page-little::before {
   margin-left: auto;
   width: 26px;
   height: 26px;
-  color: rgb(255 255 255 / 0.42);
+  color: var(--on-dark-3);
 }
 
 .little-open {
@@ -102,20 +103,20 @@ body.page-little::before {
   display: flex;
   align-items: stretch;
   border-radius: var(--radius-sm);
-  border: 1px solid rgb(255 255 255 / 0.12);
+  border: 1px solid var(--on-dark-line);
   background: color-mix(in oklab, var(--little-bar) 55%, var(--black));
   overflow: hidden;
 }
 
 .little-open button:hover {
-  background: rgb(255 255 255 / 0.07);
+  background: var(--on-dark-hover);
 }
 
 .little-open-main {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 6px 0 11px;
+  gap: var(--spacing-2xs);
+  padding: 0 var(--spacing-xs) 0 var(--spacing-md);
   font-size: var(--type-md);
   font-weight: 600;
   color: var(--white);
@@ -123,24 +124,24 @@ body.page-little::before {
 }
 
 .little-open-main .dim {
-  color: rgb(255 255 255 / 0.55);
+  color: var(--on-dark-2);
 }
 
 .little-open-main kbd {
-  margin-left: 4px;
-  padding: 1px 5px;
+  margin-left: var(--spacing-2xs);
+  padding: var(--spacing-4xs) var(--spacing-2xs);
   border-radius: var(--radius-xs);
-  background: rgb(255 255 255 / 0.1);
+  background: var(--on-dark-fill);
   font: inherit;
   font-size: var(--type-sm);
   font-weight: 600;
-  color: rgb(255 255 255 / 0.5);
+  color: var(--on-dark-2);
 }
 
 .little-open-more {
   width: 28px;
   display: grid;
   place-items: center;
-  border-left: 1px solid rgb(255 255 255 / 0.12);
-  color: rgb(255 255 255 / 0.55);
+  border-left: 1px solid var(--on-dark-line);
+  color: var(--on-dark-2);
 }

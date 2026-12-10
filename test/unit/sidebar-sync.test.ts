@@ -15,6 +15,8 @@ const SETTINGS = {
   devtoolsHeight: 320,
   devtoolsBottom: false,
   sidebarRight: false,
+  addressInSidebar: false,
+  titleBarLocked: false,
   archiveAfterHours: 12,
   searchEngine: 'google',
   littleArcForExternalLinks: true,
@@ -63,15 +65,15 @@ function computer(spaces: Space[], profileKey = 'aaaaaaaaaaaaaaaa1111'): Persist
 
 /** One device's pass: take in what the others wrote, then add its own edits. */
 function pass(state: PersistedState, base: SidebarMap, others: SidebarMap[], device: string, time: number, mac = true): SidebarMap {
-  const merged = mergeMaps(stampChanges(base, sidebarValues(state, mac), device, time), ...others)
+  const merged = mergeMaps(stampChanges(base, sidebarValues(state, mac), device, { time }), ...others)
   applySidebar(state, merged, mac, newId)
-  return stampChanges(merged, sidebarValues(state, mac), device, time + 0.5)
+  return stampChanges(merged, sidebarValues(state, mac), device, { time: time + 0.5 })
 }
 
 /** A computer joining: the synced sidebar and settings first, then whatever it has of its own. */
 function join(state: PersistedState, synced: SidebarMap, device: string, time: number, mac = true): SidebarMap {
   applySidebar(state, synced, mac, newId)
-  return stampChanges(synced, sidebarValues(state, mac), device, time)
+  return stampChanges(synced, sidebarValues(state, mac), device, { time })
 }
 
 const urls = (nodes: PinnedNode[]): string[] => nodes.map((node) => (node.kind === 'tab' ? node.savedUrl! : node.kind === 'folder' ? `[${node.name}: ${urls(node.children).join(', ')}]` : node.name))

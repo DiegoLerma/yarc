@@ -391,7 +391,14 @@ export function buildSidebarMenu(browser: Browser): Menu {
     },
     { type: 'separator' },
     { label: 'Sidebar on the Left', type: 'radio', checked: !settings.sidebarRight, click: () => patch({ sidebarRight: false }) },
-    { label: 'Sidebar on the Right', type: 'radio', checked: settings.sidebarRight, click: () => patch({ sidebarRight: true }) }
+    { label: 'Sidebar on the Right', type: 'radio', checked: settings.sidebarRight, click: () => patch({ sidebarRight: true }) },
+    ...(process.platform === 'darwin'
+      ? []
+      : [
+          { type: 'separator' as const },
+          { label: 'Address in the Sidebar', type: 'checkbox' as const, checked: settings.addressInSidebar, click: () => patch({ addressInSidebar: !settings.addressInSidebar }) },
+          { label: 'Lock the Title Bar', type: 'checkbox' as const, visible: settings.addressInSidebar, checked: settings.titleBarLocked, click: () => patch({ titleBarLocked: !settings.titleBarLocked }) }
+        ])
   ])
 }
 

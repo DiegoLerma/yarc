@@ -1,4 +1,4 @@
-import { MenuItem, session, type BaseWindow, type ContextMenuParams, type Menu, type Point, type Rectangle, type Session, type WebContents } from 'electron'
+import { MenuItem, session, type BaseWindow, type ContextMenuParams, type Extension, type Menu, type Point, type Rectangle, type Session, type WebContents } from 'electron'
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { installChromeWebStore, uninstallExtension, updateExtensions } from 'electron-chrome-web-store'
 import { readdirSync } from 'node:fs'
@@ -7,6 +7,7 @@ import type { ID } from '../../shared/types'
 import type { Browser } from '../browser'
 import { NetRules } from './declarative-net-request'
 import { ExtensionGrants, type Grant } from './extension-grants'
+import { isInside, UnpackedFolders, unpackedProblem } from './unpacked-extensions'
 import { logInfo } from '../core/log'
 import { perf } from '../core/perf'
 import { listenBeforeSendHeaders, type ProfileRuntime } from '../core/profiles'
@@ -27,6 +28,7 @@ interface ProfileExtensions {
   folder: string
   grants: ExtensionGrants
   rules: NetRules
+  unpacked: UnpackedFolders
 }
 
 export class Extensions {
@@ -50,10 +52,12 @@ export class Extensions {
       b.store.save()
     }
     const grants = new ExtensionGrants(join(b.profiles.dir(rt.id), 'extension-permissions.json'))
+    const unpacked = new UnpackedFolders(join(b.profiles.dir(rt.id), 'unpacked-extensions.json'))
     const rules = new NetRules(
       rt.session,
       join(b.profiles.dir(rt.id), 'Extension Rules'),
       (wanted) => listenBeforeSendHeaders(rt.session, wanted ? (details, headers) => rules.requestHeaders(details, headers) : undefined),
+      () => b.adblock.refresh(rt.session),
       (id) => grants.get(id)?.origins ?? []
     )
     // Before the library's preload, which freezes `chrome`.
@@ -106,7 +110,7 @@ export class Extensions {
       const origin = b.sidebarOrigin(clickedWindow.win) ?? { x: 0, y: 0 }
       menu.popup({ window: clickedWindow.win, x: Math.floor(anchorRect.x + origin.x), y: Math.floor(anchorRect.y + anchorRect.height + origin.y) })
     })
-    this.byProfile.set(rt.id, { library: ext, session: rt.session, folder, grants, rules })
+    this.byProfile.set(rt.id, { library: ext, session: rt.session, folder, grants, rules, unpacked })
     // After the library's preload (registered above), so `chrome` already has its APIs to copy.
     const filePath = join(__dirname, '../preload/extension-browser.js')
     rt.session.registerPreloadScript({ id: 'yarc-browser-namespace', type: 'frame', filePath })
@@ -116,7 +120,7 @@ export class Extensions {
       b.extensionList[rt.id] = rt.session.extensions
         .getAllExtensions()
         .filter((extension) => extension.id !== unloadedId)
-        .map((extension) => ({ id: extension.id, name: extension.name }))
+        .map((extension) => ({ id: extension.id, name: extension.name, optionsUrl: optionsUrl(extension), unpacked: unpacked.has(extension.path) || undefined }))
       b.emitSoon()
     }
     rt.session.extensions.on('extension-loaded', () => refresh())
@@ -132,6 +136,7 @@ export class Extensions {
     } catch (err) {
       console.error('[extensions] web store setup failed', err)
     }
+    await this.loadSavedUnpacked(rt.session, unpacked)
     refresh()
     if (perf) setTimeout(() => void this.reportBackgrounds(rt.session), BACKGROUNDS_SETTLED_AFTER)
     const update = () => updateExtensions(rt.session).catch((err: unknown) => console.warn('[extensions] update failed', err))
@@ -152,10 +157,53 @@ export class Extensions {
     }
   }
 
+  private async loadSavedUnpacked(profileSession: Session, unpacked: UnpackedFolders): Promise<void> {
+    for (const unpackedFolder of [...unpacked.list()]) {
+      // Its manifest may have changed since it was loaded from Settings.
+      const problem = await unpackedProblem(unpackedFolder)
+      // Settings may have loaded or removed it while the manifest was read.
+      if (!unpacked.has(unpackedFolder) || profileSession.extensions.getAllExtensions().some((extension) => extension.path === unpackedFolder)) continue
+      if (problem) console.warn(`[extensions] an unpacked extension isn’t loaded: ${problem}`)
+      else await profileSession.extensions.loadExtension(unpackedFolder).catch((err: unknown) => console.warn('[extensions] could not load an unpacked extension', err))
+    }
+  }
+
+  async loadUnpacked(profileId: ID, folder: string): Promise<string> {
+    // A profile starts, and sets its extensions up, with its first page.
+    if (!this.browser.incognito) this.browser.profiles.get(profileId)
+    const profile = this.byProfile.get(profileId)
+    if (!profile) throw new Error('this profile has no extensions')
+    if (isInside(profile.folder, folder)) throw new Error('it’s already installed from the Chrome Web Store')
+    const problem = await unpackedProblem(folder)
+    if (problem) throw new Error(problem)
+    const savedBefore = profile.unpacked.has(folder)
+    profile.unpacked.add(folder)
+    const loadedBefore = profile.session.extensions.getAllExtensions().find((extension) => extension.path === folder)
+    if (loadedBefore) profile.session.extensions.removeExtension(loadedBefore.id)
+    try {
+      return (await profile.session.extensions.loadExtension(folder)).name
+    } catch (err) {
+      if (!savedBefore) profile.unpacked.forget(folder)
+      throw err
+    }
+  }
+
+  async reload(profileId: ID, extensionId: string): Promise<string> {
+    const profile = this.byProfile.get(profileId)
+    const folder = profile?.session.extensions.getExtension(extensionId)?.path
+    if (!folder || !profile?.unpacked.has(folder)) throw new Error('only an unpacked extension can be reloaded')
+    return this.loadUnpacked(profileId, folder)
+  }
+
   async remove(profileId: ID, extensionId: string): Promise<void> {
     const profile = this.byProfile.get(profileId)
     if (!profile) return
-    await uninstallExtension(extensionId, { session: profile.session, extensionsPath: profile.folder })
+    const loadedFrom = profile.session.extensions.getExtension(extensionId)?.path
+    // An unpacked extension's folder is the user's own: only YARC's record of it goes.
+    if (loadedFrom && profile.unpacked.has(loadedFrom)) {
+      profile.unpacked.forget(loadedFrom)
+      profile.session.extensions.removeExtension(extensionId)
+    } else await uninstallExtension(extensionId, { session: profile.session, extensionsPath: profile.folder })
     this.browser.setExtensionPin(profileId, extensionId, false)
     profile.grants.forget(extensionId)
     await profile.rules.forget(extensionId)
@@ -194,6 +242,11 @@ export class Extensions {
   contextMenuItems(tab: LiveTab, params: ContextMenuParams): MenuItem[] {
     return this.byProfile.get(tab.profileId)?.library.getContextMenuItems(tab.wc, params) ?? []
   }
+}
+
+function optionsUrl(extension: Extension): string | undefined {
+  const page = extension.manifest.options_ui?.page || extension.manifest.options_page
+  return typeof page === 'string' && URL.canParse(page, extension.url) ? new URL(page, extension.url).href : undefined
 }
 
 /** The ids in a profile's Extensions folder (`<id>/<version>/`), read without loading any. */

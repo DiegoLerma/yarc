@@ -76,6 +76,9 @@ export type Action =
   | { type: 'tabDrag'; id?: ID }
   | { type: 'toggleSidebar' }
   | { type: 'sidebarReveal'; show: boolean }
+  | { type: 'showTitleBar' }
+  | { type: 'lockTitleBar' }
+  | { type: 'windowButton'; button: 'minimize' | 'maximize' | 'close' }
   | { type: 'overlay'; mode: OverlayMode }
   /** After the welcome's waves sank. `tour`: Show Me Around. */
   | { type: 'finishOnboarding'; tour: boolean }
@@ -130,7 +133,10 @@ export type Action =
   /** In window coordinates. */
   | { type: 'appMenu'; x: number; y: number }
   | { type: 'extensionsStore' }
+  | { type: 'loadUnpackedExtension'; profileId: ID }
+  | { type: 'reloadExtension'; profileId: ID; id: string }
   | { type: 'removeExtension'; profileId: ID; id: string; ask?: boolean }
+  | { type: 'extensionOptions'; profileId: ID; id: string }
   | { type: 'adblockToggleSite'; id?: ID }
   /** `anchor`: the shield, in the coordinates of the view that sent it. */
   | { type: 'adblockPopover'; anchor: Rect }

@@ -2,16 +2,19 @@ import { useEffect, useRef, useState } from 'react'
 import { appearanceOf } from '../../shared/sea'
 import { createRoot } from 'react-dom/client'
 import { devtoolsHeightWithin, devtoolsWidthWithin } from '../../shared/devtools-layout'
+import { titleBarStart } from '../../shared/sidebar-geometry'
 import { dividers, dragBorder, SPLIT_GAP, type Divider } from '../../shared/split'
 import { findItem } from '../../shared/tree'
 import type { SwipeHint } from '../../shared/ipc'
 import type { AppState, Rect } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, useAppState, useSpaceTheme } from './api'
+import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsToolbar, useAppState, useSpaceTheme } from './api'
 import { Icon } from './icons'
 import { Sea } from './sea/Sea'
 import { Sidebar } from './Sidebar'
+import { TitleBar } from './title-bar'
 import { PageProblems } from './PageProblems'
 import { StartSurface } from './StartSurface'
+import { Toolbar } from './toolbar'
 import './styles.css'
 
 if (isMac) document.body.classList.add('vibrant')
@@ -40,12 +43,13 @@ function App() {
   const s = state.settings
   const hidden = !s.sidebarVisible
   const fullscreenPage = state.layout.views.length === 1 && state.layout.content.x === 0 && state.layout.content.y === 0
+  const toolbar = showsToolbar(state)
 
   return (
-    <div className={cx(isMac ? 'mac' : 'win', hidden && 'sidebar-hidden', s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%' }}>
+    <div className={cx(isMac ? 'mac' : 'win', toolbar && 'with-toolbar', hidden && 'sidebar-hidden', s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%' }}>
       {space.background === 'sea' ? <Sea time="sunrise" moving={state.seaMoving} water={space.color} sky={space.color2} /> : null}
       {!hidden && !fullscreenPage ? <Sidebar state={state} /> : null}
-      {!isMac && !state.fullscreen && !fullscreenPage ? <CaptionStrip state={state} /> : null}
+      {toolbar && !fullscreenPage ? <Toolbar state={state} /> : null}
       {hidden ? (
         <>
           {isMac ? <div className="drag-strip" /> : null}
@@ -55,6 +59,15 @@ function App() {
             onMouseEnter={() => dispatch({ type: 'sidebarReveal', show: true })}
           />
         </>
+      ) : null}
+      {!isMac && !toolbar && !fullscreenPage ? (
+        s.titleBarLocked ? (
+          <div className="title-bar-place" style={{ left: titleBarStart(s, state.layout.content) }}>
+            <TitleBar state={state} />
+          </div>
+        ) : state.fullscreen ? null : (
+          <div className="title-bar-edge" style={{ left: titleBarStart(s, state.layout.content) }} onMouseEnter={() => dispatch({ type: 'showTitleBar' })} />
+        )
       ) : null}
       <ContentDecor state={state} />
       <DevtoolsBars state={state} />
@@ -95,13 +108,6 @@ function SwipeArrow() {
       </div>
     </div>
   )
-}
-
-function CaptionStrip({ state }: { state: AppState }) {
-  const { content } = state.layout
-  const s = state.settings
-  const left = s.sidebarVisible && !s.sidebarRight ? content.x : 0
-  return <div className="caption-strip" style={{ left, right: 0, height: content.y }} />
 }
 
 function useStills(): Record<string, string> {

@@ -1,5 +1,5 @@
 .library .set-head h2 small {
-  margin-left: 10px;
+  margin-left: var(--spacing-md);
   font-size: var(--type-md);
   font-weight: 400;
   letter-spacing: 0;
@@ -16,7 +16,7 @@
 
 .library .lib-count {
   margin-left: auto;
-  padding-right: 4px;
+  padding-right: var(--spacing-2xs);
   font-size: var(--type-sm);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -26,8 +26,8 @@
 .library .lib-head {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 0 28px 12px;
+  gap: var(--spacing-md);
+  padding: 0 var(--spacing-5xl) var(--spacing-lg);
 }
 
 .library .lib-search {
@@ -46,7 +46,7 @@
 .library .lib-search input {
   flex: 1;
   min-width: 0;
-  padding: 7px 11px 7px 34px;
+  padding: var(--spacing-xs) var(--spacing-md) var(--spacing-xs) var(--spacing-6xl);
   border-radius: var(--radius-md);
   background: var(--set-input);
   border: 1px solid var(--set-input-line);
@@ -62,15 +62,15 @@
 .library .lib-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--spacing-xs);
 }
 
 .library .lib-pills button {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-2xs);
   max-width: 190px;
-  padding: 3px 11px;
+  padding: var(--spacing-3xs) var(--spacing-md);
   border-radius: var(--radius-pill);
   border: 1px solid var(--set-input-line);
   font-size: var(--type-sm);
@@ -101,28 +101,28 @@
   top: 0;
   z-index: 1;
   margin: 0;
-  padding: 6px 4px 7px;
+  padding: var(--spacing-xs) var(--spacing-2xs) var(--spacing-xs);
   background: var(--set-bg);
 }
 
 .library .set-group + .set-group {
-  margin-top: 12px;
+  margin-top: var(--spacing-lg);
 }
 
 .library .lib-row {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-md);
   min-height: 40px;
-  padding: 0 8px 0 14px;
+  padding: 0 var(--spacing-sm) 0 var(--spacing-xl);
   outline: none;
 }
 
 .library .lib-row.tall {
-  gap: 12px;
+  gap: var(--spacing-lg);
   min-height: 56px;
-  padding-right: 12px;
+  padding-right: var(--spacing-lg);
 }
 
 .library .lib-row + .lib-row::before {
@@ -147,15 +147,15 @@
 }
 
 .library .lib-row:first-child {
-  border-radius: 11px 11px 0 0;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
 }
 
 .library .lib-row:last-child {
-  border-radius: 0 0 11px 11px;
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
 }
 
 .library .lib-row:only-child {
-  border-radius: 11px;
+  border-radius: var(--radius-xl);
 }
 
 .library .lib-row time {
@@ -176,7 +176,7 @@
 }
 
 .library .lib-title small {
-  margin-left: 8px;
+  margin-left: var(--spacing-sm);
   font-size: var(--type-sm);
   font-weight: 400;
   color: var(--text-3);
@@ -187,7 +187,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--spacing-3xs);
 }
 
 .library .lib-text .lib-title {
@@ -207,9 +207,9 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-2xs);
   max-width: 150px;
-  padding: 2px 9px;
+  padding: var(--spacing-3xs) var(--spacing-sm);
   border-radius: var(--radius-pill);
   background: var(--set-input);
   border: 1px solid var(--set-input-line);
@@ -271,10 +271,11 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-xs);
   max-width: 320px;
   margin: 0 auto;
-  padding: 96px 0 0;
+  --empty-drop: 96px;
+  padding: var(--empty-drop) 0 0;
   text-align: center;
   line-height: 1.5;
   color: var(--text-3);
@@ -289,7 +290,7 @@
 .library .lib-empty-icon {
   width: 48px;
   height: 48px;
-  margin-bottom: 8px;
+  margin-bottom: var(--spacing-sm);
   border-radius: var(--radius-2xl);
   display: grid;
   place-items: center;
@@ -303,7 +304,7 @@
 
 .library .progress {
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-3xs);
   background: var(--line);
   overflow: hidden;
 }
@@ -311,14 +312,14 @@
 .library .progress > span {
   display: block;
   height: 100%;
-  border-radius: 2px;
+  border-radius: var(--radius-3xs);
   background: var(--accent);
-  transition: width 0.2s;
+  transition: width var(--duration-rise);
 }
 
 .library .progress.indeterminate > span {
   width: 30%;
-  animation: indeterminate 1.1s ease-in-out infinite;
+  animation: indeterminate var(--duration-indeterminate) ease-in-out infinite;
 }
 
 @keyframes indeterminate {

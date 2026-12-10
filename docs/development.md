@@ -4,7 +4,7 @@ How to build YARC, how releases and updates work, and how the code is laid out. 
 
 ## Building from source
 
-You need **Node.js 22.12+** (24 recommended), Git and **pnpm** (`corepack enable` picks up the version pinned in `package.json`).
+You need **Node.js 22.22.2+, 24.15+ or 26+** (24 recommended; Stylelint needs these), Git and **pnpm** (`corepack enable` picks up the version pinned in `package.json`).
 
 ```bash
 git clone https://github.com/yenebeb/yarc.git
@@ -30,7 +30,7 @@ pnpm dev             # start with hot reload
 Releases are automatic, once a day: at 04:17 UTC, `main` is released if anything merged since the last release changes the app, so users get at most one update a day. Label a PR `release:now` to release it as soon as it merges (an urgent fix); Electron bumps are released at once too (below).
 
 1. The [release workflow](../.github/workflows/release.yml) tags `main`'s newest commit with the next version: the biggest bump the unreleased PRs ask for, a patch by default (`v0.1.2` → `v0.1.3`), or a minor or major with the PR label `release:minor` or `release:major`. A PR labeled `release:skip` (or with `[skip release]` in its commit message), or one that only changes workflows, docs, tests or top-level Markdown, doesn't count towards a release and ships with the next one.
-2. It builds Windows, macOS and Linux from that tag and uploads them to the release, with a `release.json` that names the Electron version, so installed copies can tell a security update from a normal one.
+2. It builds Windows, macOS and Linux from that tag and uploads them to the release, with a `release.json` that names the Electron version, so installed copies can tell a security update from a normal one. The release notes start with a Download table that links each installer, since GitHub lists the update files alongside them; files nothing downloads (`latest-mac.yml`, the DMG and zip blockmaps) aren't uploaded. The README's download buttons go to `docs/site/download/` on the Pages site, which asks GitHub's API for the newest release and starts the download of the matching file, since every file's name has its version.
 3. Once all three builds succeed, the release is published. If one fails, the release stays a draft.
 
 So a release can't break unnoticed after a merge, every pull request runs the same workflow as a dry run: the three builds, tests and packaging, without a tag, a draft, the signing secrets or an upload. CI's required `check` job also lints every workflow file with [actionlint](https://github.com/rhysd/actionlint), because GitHub only reads a workflow file when it runs.
@@ -39,9 +39,29 @@ Each PR's `## What's New` section is also the app's **What's New**: before the b
 
 The version lives in git tags; `package.json` says `0.0.0-dev` and CI stamps the tag's version into it at build time. To release by hand, run the workflow from the Actions tab: `auto` takes the bump from the unreleased PRs (and releases nothing if none counts), or pick one.
 
-Installed copies only see published releases: Windows downloads the update via `latest.yml` and checks the installer's `.sig`, macOS downloads the `-mac.zip` and checks its `.sig`, and Linux gets a notice that links to the new `.AppImage`.
+Installed copies only see published releases: Windows downloads the update via `latest.yml` and checks the installer's `.sig`, macOS downloads the `-mac.zip` and checks its `.sig`, and Linux gets a notice that links to the new `.AppImage`; apt installs follow the apt repository below.
 
 The macOS zips and the Windows installers are signed with an Ed25519 key, and the app only installs an update signed with the key whose public half is `UPDATE_PUBLIC_KEY` in [`src/main/update/update-signature.ts`](../src/main/update/update-signature.ts). The private key is the `MAC_UPDATE_SIGNING_KEY` repository secret (named before Windows used it too); without it (or with a key that doesn't match) the macOS and Windows builds fail. To make a new key pair, run `node --experimental-strip-types scripts/sign-update.mts keygen <file>`, put the printed public key in `UPDATE_PUBLIC_KEY`, and the file's contents in the secret. Installed copies only accept updates signed with the key they were built with, so a new key only reaches them through one manual reinstall.
+
+### Arch Linux package
+
+`packaging/aur/PKGBUILD` is the recipe for the Arch package `yarc-bin`: it unpacks the release's AppImage into `/opt/yarc` and adds the `yarc` command, a launcher entry, the icon and `yarc-update`. The release fills in its version and the AppImage's SHA-256 and uploads it as `PKGBUILD`, so `releases/latest/download/PKGBUILD` is always the newest one; `yarc-update` downloads that and runs `makepkg -si`. The copy in the repository keeps the version it was last tried with.
+
+It isn't on the [AUR](https://aur.archlinux.org) yet (it takes no new accounts for now). To publish there: copy a release's `PKGBUILD` into a clone of `ssh://aur@aur.archlinux.org/yarc-bin.git`, run `makepkg --printsrcinfo > .SRCINFO` on Arch, commit both and push to its `master`.
+
+### The apt repository
+
+The release's own files are the apt repository, so there is nothing to host: `yarc.sources` points apt at `releases/latest/download/`, where it finds `InRelease` (the signed index) and `Packages`. GitHub answers those with redirects to the newest release, which apt follows; a release is published in one step, so the two always belong together. `Packages` names the `.deb` by its version (`download/v<version>/…`), so an index fetched before a newer release still finds its file. Only the newest version is offered.
+
+The build job writes `Packages` from the `.deb`; the sign job signs it with `scripts/apt-release.sh` and writes `yarc.sources` with the public key inside it (apt 2.4+: Ubuntu 22.04, Debian 12). The key is the `APT_SIGNING_KEY` secret of the `release-signing` environment; without it the release fails, because apt looks for `InRelease` in the latest release and one without it would cut off everyone who added the repository. To make it:
+
+```sh
+export GNUPGHOME=$(mktemp -d)
+gpg --batch --passphrase '' --quick-generate-key 'YARC apt repository' ed25519 sign never
+gpg --export-secret-keys --armor   # the secret's value; keep a copy somewhere safe
+```
+
+Never replace the key: everyone who added the repository would have to download `yarc.sources` again before apt accepts another update.
 
 ### Electron security updates
 
@@ -79,12 +99,14 @@ YARC measures nothing by itself. Started with `YARC_PERF=<file>`, it times its o
 
 ```sh
 pnpm build
-node scripts/perf.mjs          # --tabs=100 --archive=1000 --history=20000 --favicon=700 --launches=3
+node scripts/perf.mjs          # --tabs=100 --archive=1000 --history=20000 --favicon=700 --launches=3 --json
 ```
 
-[`scripts/perf.mjs`](../scripts/perf.mjs) fills a throwaway profile, starts the built app on it and prints what startup, loading 20 tabs, switching tabs, searching as letters are typed (main's side of it), resizing and saving cost, with each process's CPU time and memory. The defaults are the size of a profile in daily use. It answers only from its own local server. Run it before and after a change that should make something faster, on the same machine with little else running: the numbers compare runs, they aren't absolute (Playwright starts the app with a debugger attached).
+[`scripts/perf.mjs`](../scripts/perf.mjs) fills a throwaway profile, starts the built app on it and prints what startup, loading 20 tabs, switching tabs, searching as letters are typed (main's side of it), resizing, saving, loading a 100-asset page and switching tabs with Library open cost, with each process's CPU time and memory. The defaults are the size of a profile in daily use. It answers only from its own local server. Run it before and after a change that should make something faster, on the same machine with little else running: the numbers compare runs, they aren't absolute (Playwright starts the app with a debugger attached).
 
 A new thing to time is one line where the work happens: `timed('name', () => work())`, `stopwatch('name')` around a longer stretch, or `perf?.mark('name')` for a step of startup.
+
+`node scripts/check-bundle-budget.mjs` checks the built sidebar, overlay, renderer assets, preload and main bundle sizes after `pnpm build` and runs in CI (`check`). Ceilings leave about 15% headroom; when an intentional change crosses one, raise the limit in `BUDGETS` in the same PR and note why in the PR description.
 
 ## Contributing
 

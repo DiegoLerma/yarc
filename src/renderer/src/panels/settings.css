@@ -1,3 +1,4 @@
+/* stylelint-disable color-no-hex, function-disallowed-list -- Settings has its own surfaces, the --set-* tokens (docs/design.md) */
 .panel.sheet.settings {
   --set-nav: color-mix(in oklab, var(--space) 10%, #f1f0f5);
   --set-bg: color-mix(in oklab, var(--space) 4%, #f7f6fa);
@@ -16,7 +17,7 @@
   height: min(620px, 84vh);
   max-height: none;
   background: var(--set-bg);
-  border-radius: 16px;
+  border-radius: var(--radius-3xl);
   font-size: var(--type-md);
 }
 
@@ -31,21 +32,22 @@
   --set-off: rgb(255 255 255 / 0.18);
   --set-fill: color-mix(in oklab, var(--space) 78%, #000);
 }
+/* stylelint-enable color-no-hex, function-disallowed-list */
 
 .settings .set-nav {
   flex: none;
   width: 212px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 18px 10px;
+  gap: var(--spacing-3xs);
+  padding: var(--spacing-2xl) var(--spacing-md);
   background: var(--set-nav);
   border-right: 1px solid var(--panel-line);
 }
 
 .settings .set-nav-title {
-  padding: 2px 10px 14px;
-  font-size: 17px;
+  padding: var(--spacing-3xs) var(--spacing-md) var(--spacing-xl);
+  font-size: var(--type-2xl);
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -53,9 +55,9 @@
 .settings .set-nav-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
-  border-radius: 9px;
+  gap: var(--spacing-md);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-radius: var(--radius-md);
   color: var(--text-2);
   text-align: left;
   outline: none;
@@ -107,8 +109,8 @@
 }
 
 .sheet.settings header.set-head {
-  padding: 16px 14px 10px 28px;
-  gap: 10px;
+  padding: var(--spacing-2xl) var(--spacing-xl) var(--spacing-md) var(--spacing-5xl);
+  gap: var(--spacing-md);
 }
 
 .settings .set-head h2 {
@@ -124,7 +126,7 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  padding: 6px 18px 28px 28px;
+  padding: var(--spacing-xs) var(--spacing-2xl) var(--spacing-5xl) var(--spacing-5xl);
 }
 
 /* Thin, arrowless scrollbar (Windows draws the classic one otherwise). */
@@ -134,7 +136,7 @@
 
 .settings .set-body::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background: color-mix(in oklab, var(--text) 20%, transparent) content-box;
 }
 
@@ -145,11 +147,11 @@
 .settings .set-group + .set-group,
 .settings .set-note + .set-group,
 .settings .set-group + .set-note {
-  margin-top: 22px;
+  margin-top: var(--spacing-3xl);
 }
 
 .settings .set-group h3 {
-  margin: 0 0 7px 4px;
+  margin: 0 0 var(--spacing-xs) var(--spacing-2xs);
   font-size: var(--type-sm);
   font-weight: 600;
   color: var(--text-2);
@@ -163,7 +165,7 @@
 }
 
 .settings .set-note {
-  margin: 0 4px 14px;
+  margin: 0 var(--spacing-2xs) var(--spacing-xl);
   color: var(--text-2);
   font-size: var(--type-md);
   line-height: 1.55;
@@ -171,8 +173,8 @@
 
 .settings .set-note code {
   font-size: var(--type-sm);
-  padding: 1px 5px;
-  border-radius: 5px;
+  padding: var(--spacing-4xs) var(--spacing-2xs);
+  border-radius: var(--radius-xs);
   background: var(--set-input);
 }
 
@@ -184,9 +186,9 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--spacing-2xl);
   min-height: 54px;
-  padding: 10px 16px;
+  padding: var(--spacing-md) var(--spacing-2xl);
 }
 
 .settings .set-row + .set-row::before {
@@ -204,15 +206,15 @@
 }
 
 .settings .set-card > .set-row:first-child {
-  border-radius: 11px 11px 0 0;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
 }
 
 .settings .set-card > .set-row:last-child {
-  border-radius: 0 0 11px 11px;
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
 }
 
 .settings .set-card > .set-row:only-child {
-  border-radius: 11px;
+  border-radius: var(--radius-xl);
 }
 
 .settings .set-row-text {
@@ -220,7 +222,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--spacing-3xs);
 }
 
 .settings .set-row-title {
@@ -238,11 +240,11 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-md);
 }
 
 .settings .btn {
-  padding: 6px 13px;
+  padding: var(--spacing-xs) var(--spacing-lg);
   font-size: var(--type-md);
   font-weight: 500;
   border-radius: var(--radius-md);
@@ -277,7 +279,7 @@
   appearance: none;
   min-width: 180px;
   max-width: 260px;
-  padding: 6px 30px 6px 11px;
+  padding: var(--spacing-xs) var(--spacing-5xl) var(--spacing-xs) var(--spacing-md);
   font-size: var(--type-md);
   border-radius: var(--radius-md);
   background: var(--set-input);
@@ -312,16 +314,16 @@
 
 .settings .set-seg {
   display: inline-flex;
-  padding: 2px;
-  gap: 2px;
-  border-radius: 9px;
+  padding: var(--spacing-3xs);
+  gap: var(--spacing-3xs);
+  border-radius: var(--radius-md);
   background: var(--set-input);
   border: 1px solid var(--set-input-line);
 }
 
 .settings .set-seg button {
   min-width: 64px;
-  padding: 4px 12px;
+  padding: var(--spacing-2xs) var(--spacing-lg);
   border-radius: var(--radius-sm);
   font-size: var(--type-md);
   color: var(--text-2);
@@ -330,8 +332,8 @@
 
 .settings .set-command {
   display: block;
-  margin: 0 16px 12px;
-  padding: 8px 10px;
+  margin: 0 var(--spacing-2xl) var(--spacing-lg);
+  padding: var(--spacing-sm) var(--spacing-md);
   border-radius: var(--radius-md);
   background: var(--set-input);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -348,7 +350,7 @@
   background: var(--set-seg-on);
   color: var(--text);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.06);
+  box-shadow: var(--active-shadow);
 }
 
 .settings .set-seg button:focus-visible {
@@ -356,6 +358,7 @@
 }
 
 .settings .set-range {
+  --track: 4px;
   appearance: none;
   width: 180px;
   height: 20px;
@@ -365,29 +368,30 @@
 }
 
 .settings .set-range::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
+  height: var(--track);
+  border-radius: var(--radius-3xs);
   background: linear-gradient(to right, var(--accent) var(--pct), var(--set-off) var(--pct));
 }
 
 .settings .set-range::-webkit-slider-thumb {
   appearance: none;
-  width: 18px;
-  height: 18px;
-  margin-top: -7px;
+  --thumb: 18px;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc((var(--track) - var(--thumb)) / 2);
   border-radius: 50%;
   background: var(--white);
-  border: 0.5px solid rgb(0 0 0 / 0.12);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  border: 0.5px solid var(--edge);
+  box-shadow: var(--shadow-knob);
 }
 
 .settings .set-range:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 35%, transparent), 0 1px 3px rgb(0 0 0 / 0.3);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 35%, transparent), var(--shadow-knob);
 }
 
 .settings .set-value {
   min-width: 54px;
-  padding: 3px 0;
+  padding: var(--spacing-3xs) 0;
   border-radius: var(--radius-sm);
   text-align: center;
   font-size: var(--type-sm);
@@ -403,7 +407,7 @@
   width: 38px;
   height: 22px;
   margin: 0;
-  border-radius: 11px;
+  border-radius: var(--radius-pill);
   background: var(--set-off);
   outline: none;
   transition: background var(--duration-slide);
@@ -418,8 +422,8 @@
   height: 18px;
   border-radius: 50%;
   background: var(--white);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.28);
-  transition: transform var(--duration-slide) cubic-bezier(0.3, 0.7, 0.4, 1);
+  box-shadow: var(--shadow-knob);
+  transition: transform var(--duration-slide) var(--ease);
 }
 
 .settings .switch:checked {
@@ -436,7 +440,7 @@
 }
 
 .settings .set-profile {
-  gap: 12px;
+  gap: var(--spacing-lg);
 }
 
 .settings .set-avatar {
@@ -451,14 +455,14 @@
   font-weight: 700;
   color: var(--white);
   background: linear-gradient(145deg, color-mix(in oklab, var(--avatar) 80%, var(--white)), color-mix(in oklab, var(--avatar) 85%, var(--black)));
-  text-shadow: 0 1px 1px rgb(0 0 0 / 0.2);
+  text-shadow: var(--text-shadow);
 }
 
 .settings .set-name {
   flex: none;
   width: 200px;
-  padding: 5px 8px;
-  margin-left: -4px;
+  padding: var(--spacing-2xs) var(--spacing-sm);
+  margin-left: calc(-1 * var(--spacing-2xs));
   font: inherit;
   font-weight: 600;
   color: var(--text);
@@ -481,7 +485,7 @@
 .settings .set-input {
   flex: 1;
   min-width: 0;
-  padding: 6px 9px;
+  padding: var(--spacing-xs) var(--spacing-sm);
   font: inherit;
   color: var(--text);
   background: var(--set-input);
@@ -501,15 +505,15 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 5px;
+  gap: var(--spacing-2xs);
   color: var(--text-2);
 }
 
 .settings .chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
+  gap: var(--spacing-2xs);
+  padding: var(--spacing-3xs) var(--spacing-sm);
   border-radius: var(--radius-pill);
   background: var(--set-input);
   border: 1px solid var(--set-input-line);
@@ -518,25 +522,69 @@
 }
 
 .settings .set-ext {
-  min-height: 46px;
-  gap: 12px;
+  min-height: 60px;
+  gap: var(--spacing-lg);
 }
 
-.settings .set-ext .set-row-title {
-  flex: 1;
+.settings .set-ext-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.settings .set-ext .set-row-title,
+.settings .set-ext-id {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.settings .set-ext-icon {
+.settings .set-ext-name .set-tag {
   flex: none;
+}
+
+.settings .set-ext-icon {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  background: color-mix(in oklab, var(--space) 16%, transparent);
+}
+
+.settings .set-ext-reload {
+  position: absolute;
+  top: -7px;
+  left: -7px;
   width: 20px;
   height: 20px;
   display: grid;
   place-items: center;
-  color: var(--text-3);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--set-input-line);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+/* A 20px circle is a small target: the click area reaches 6px past it. */
+.settings .set-ext-reload::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.settings .set-ext-reload:hover {
+  background: color-mix(in oklab, var(--text) 9%, var(--panel));
+}
+
+.settings .set-ext-icon img {
+  width: 20px;
+  height: 20px;
 }
 
 .settings .set-ext-id {
@@ -546,16 +594,16 @@
 }
 
 .settings .set-empty {
-  padding: 30px 16px;
+  padding: var(--spacing-5xl) var(--spacing-2xl);
   text-align: center;
   color: var(--text-3);
 }
 
 .settings .set-shortcut {
   min-height: 40px;
-  padding-block: 7px;
+  padding-block: var(--spacing-xs);
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--spacing-sm);
 }
 
 .settings .set-shortcut .set-row-title {
@@ -573,7 +621,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  padding: 2px 6px;
+  padding: var(--spacing-3xs) var(--spacing-xs);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
 }
@@ -596,7 +644,7 @@
   flex-basis: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-sm);
   font-size: var(--type-md);
   color: var(--text-2);
 }
@@ -606,17 +654,17 @@
 }
 
 .settings .set-shortcut-reset-all {
-  margin-left: 10px;
+  margin-left: var(--spacing-md);
 }
 
 .settings .set-keys {
   display: inline-flex;
-  gap: 3px;
+  gap: var(--spacing-3xs);
 }
 
 .settings .set-keys kbd {
   min-width: 22px;
-  padding: 2px 6px;
+  padding: var(--spacing-3xs) var(--spacing-xs);
   font-family: var(--font);
   font-size: var(--type-sm);
   text-align: center;
@@ -628,8 +676,8 @@
 }
 
 .settings .set-about {
-  margin-top: 4px;
-  padding: 40px 32px 36px;
+  margin-top: var(--spacing-2xs);
+  padding: var(--spacing-7xl) var(--spacing-6xl) var(--spacing-6xl);
   text-align: center;
   border-radius: var(--radius-2xl);
   border: 1px solid var(--panel-line);
@@ -642,25 +690,25 @@
   display: block;
   width: 84px;
   height: 84px;
-  margin: 0 auto 14px;
-  filter: drop-shadow(0 8px 18px rgb(20 10 40 / 0.25));
+  margin: 0 auto var(--spacing-xl);
+  filter: var(--shadow-art);
 }
 
 .settings .set-about h2 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--spacing-xs);
   font-size: var(--type-4xl);
   font-weight: 700;
   letter-spacing: -0.02em;
 }
 
 .settings .set-about .set-about-version {
-  margin-bottom: 10px;
+  margin-bottom: var(--spacing-md);
   font-size: var(--type-sm);
   color: var(--text-3);
 }
 
 .settings .set-about .set-about-log {
-  margin-top: 18px;
+  margin-top: var(--spacing-2xl);
   font-size: var(--type-sm);
 }
 
@@ -683,8 +731,8 @@
 }
 
 .settings .set-note ul {
-  margin: 6px 0;
-  padding-left: 20px;
+  margin: var(--spacing-xs) 0;
+  padding-left: var(--spacing-3xl);
 }
 
 .settings .set-sync-folder {
@@ -701,14 +749,14 @@
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 8px;
-  margin: 12px 4px 0;
+  gap: var(--spacing-sm);
+  margin: var(--spacing-lg) var(--spacing-2xs) 0;
 }
 
 .settings .set-sync > * + .set-group,
 .settings .set-sync > * + form,
 .settings .set-sync form > * + .set-group {
-  margin-top: 22px;
+  margin-top: var(--spacing-3xl);
 }
 
 .settings .set-sync .set-row-text small {
@@ -722,8 +770,8 @@
 .settings .set-steps {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 4px;
+  gap: var(--spacing-sm);
+  margin: 0 var(--spacing-2xs);
   padding: 0;
   list-style: none;
   font-size: var(--type-md);
@@ -731,13 +779,13 @@
 }
 
 .settings .set-sync > .set-steps + * {
-  margin-top: 18px;
+  margin-top: var(--spacing-2xl);
 }
 
 .settings .set-steps li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-sm);
   white-space: nowrap;
 }
 
@@ -780,8 +828,8 @@
 .settings .set-ask {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-inline: 4px;
+  gap: var(--spacing-lg);
+  margin-inline: var(--spacing-2xs);
   font-weight: 500;
 }
 
@@ -791,7 +839,7 @@
 
 .settings .set-place {
   width: 100%;
-  gap: 14px;
+  gap: var(--spacing-xl);
   text-align: left;
   outline: none;
 }
@@ -810,7 +858,7 @@
   height: 32px;
   display: grid;
   place-items: center;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: color-mix(in oklab, var(--space) 14%, transparent);
   color: var(--accent);
 }
@@ -822,8 +870,8 @@
 }
 
 .settings .set-tag {
-  margin-left: 8px;
-  padding: 1px 7px;
+  margin-left: var(--spacing-sm);
+  padding: var(--spacing-4xs) var(--spacing-xs);
   border-radius: var(--radius-pill);
   background: color-mix(in oklab, var(--text) 7%, transparent);
   color: var(--text-2);
@@ -862,8 +910,8 @@
 }
 
 .settings .set-pair .set-place {
-  gap: 12px;
-  padding-inline: 14px;
+  gap: var(--spacing-lg);
+  padding-inline: var(--spacing-xl);
 }
 
 .settings .set-place .set-row-title {
@@ -871,11 +919,11 @@
 }
 
 .settings .set-pair > .set-row:first-child {
-  border-radius: 11px 0 0 11px;
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
 }
 
 .settings .set-pair > .set-row:last-child {
-  border-radius: 0 11px 11px 0;
+  border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
 }
 
 .settings .set-pair .set-row + .set-row::before {
@@ -889,7 +937,7 @@
 
 .settings .set-picked,
 .settings .set-status .set-row {
-  gap: 14px;
+  gap: var(--spacing-xl);
 }
 
 .settings .set-kept-in {
@@ -899,20 +947,20 @@
 
 .settings .set-choice {
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--spacing-lg);
   min-height: 0;
-  padding-block: 12px;
+  padding-block: var(--spacing-lg);
 }
 
 .settings .set-choice input {
   flex: none;
-  margin: 2px 0 0;
+  margin: var(--spacing-3xs) 0 0;
   accent-color: var(--accent);
 }
 
 .settings .set-choice-detail {
   min-height: 0;
-  padding: 0 16px 12px 41px;
+  padding: 0 var(--spacing-2xl) var(--spacing-lg) var(--spacing-7xl);
   color: var(--text-2);
 }
 
@@ -931,7 +979,7 @@
 
 .settings .set-link {
   margin-right: auto;
-  padding: 6px 0;
+  padding: var(--spacing-xs) 0;
   font-size: var(--type-md);
   color: var(--text-2);
   text-decoration: underline;
@@ -993,8 +1041,8 @@
 .settings .set-link-head {
   display: grid;
   grid-template-columns: 1fr 15px 1fr;
-  gap: 12px;
-  margin: 0 16px 6px;
+  gap: var(--spacing-lg);
+  margin: 0 var(--spacing-2xl) var(--spacing-xs);
   font-size: var(--type-xs);
   font-weight: 600;
   text-transform: uppercase;
@@ -1009,7 +1057,7 @@
 .settings .set-link-row {
   display: grid;
   grid-template-columns: 1fr 15px 1fr;
-  gap: 12px;
+  gap: var(--spacing-lg);
   color: var(--text-3);
 }
 
@@ -1025,7 +1073,7 @@
 .settings .set-link-space {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-md);
   min-width: 0;
   color: var(--text);
 }
@@ -1044,11 +1092,11 @@
 .settings .set-link-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--spacing-sm);
 }
 
 .settings .set-link-chips .set-link-space {
-  padding: 7px 14px 7px 8px;
+  padding: var(--spacing-xs) var(--spacing-xl) var(--spacing-xs) var(--spacing-sm);
   border: 1px solid var(--panel-line);
   border-radius: var(--radius-xl);
   background: var(--set-card);
@@ -1073,8 +1121,8 @@
 }
 
 .settings .set-risks {
-  margin: 0 0 18px;
-  padding: 12px 14px;
+  margin: 0 0 var(--spacing-2xl);
+  padding: var(--spacing-lg) var(--spacing-xl);
   border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent);
   border-radius: var(--radius-lg);
   background: color-mix(in oklab, var(--warning) 9%, transparent);
@@ -1085,15 +1133,15 @@
 .settings .set-risks strong {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-xs);
   color: var(--warning);
 }
 
 .settings .set-risks ul {
-  margin: 6px 0 0;
-  padding-left: 20px;
+  margin: var(--spacing-xs) 0 0;
+  padding-left: var(--spacing-3xl);
 }
 
 .settings .set-risks li + li {
-  margin-top: 4px;
+  margin-top: var(--spacing-2xs);
 }

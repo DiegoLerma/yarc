@@ -27,11 +27,16 @@ export function updatableBundle(): string | undefined {
 }
 
 /** With rm, not fs.rm: Electron's fs treats app.asar as a folder and leaves it behind. */
-export async function cleanUpStaging(): Promise<void> {
-  await run('/bin/rm', ['-rf', stagingDir()])
+async function removeFolder(folder: string): Promise<void> {
+  await run('/bin/rm', ['-rf', folder])
 }
 
+export const cleanUpStaging = (): Promise<void> => removeFolder(stagingDir())
+
+export const discardStaged = (staged: StagedUpdate): Promise<void> => removeFolder(staged.folder)
+
 export interface StagedUpdate {
+  folder: string
   app: string
   /** installStaged checks the app against it again, since it then waited (possibly for days) in the profile folder. */
   requirement: string
@@ -55,9 +60,17 @@ export async function stageUpdate(update: MacUpdate, version: string, bundle: st
 }
 
 async function unpack(update: MacUpdate, zip: Buffer, version: string, bundle: string): Promise<StagedUpdate> {
-  const dir = stagingDir()
-  await cleanUpStaging()
-  await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
+  await fs.promises.mkdir(stagingDir(), { recursive: true, mode: 0o700 })
+  const dir = await fs.promises.mkdtemp(path.join(stagingDir(), 'staged-'))
+  try {
+    return await unpackInto(dir, update, zip, version, bundle)
+  } catch (err) {
+    await removeFolder(dir)
+    throw err
+  }
+}
+
+async function unpackInto(dir: string, update: MacUpdate, zip: Buffer, version: string, bundle: string): Promise<StagedUpdate> {
   const zipPath = path.join(dir, update.name)
   await fs.promises.writeFile(zipPath, zip)
   const unpacked = path.join(dir, 'new')
@@ -68,6 +81,7 @@ async function unpack(update: MacUpdate, zip: Buffer, version: string, bundle: s
   const staged = path.join(unpacked, apps[0])
   await checkBundle(staged, bundle, version)
   return {
+    folder: dir,
     app: staged,
     requirement: await designatedRequirement(staged),
     executable: path.join(bundle, 'Contents', 'MacOS', await plistValue(staged, 'CFBundleExecutable'))
@@ -107,6 +121,7 @@ async function plistValue(bundle: string, key: string): Promise<string> {
 export function installStaged(staged: StagedUpdate, bundle: string): void {
   execFileSync('/usr/bin/codesign', ['--verify', '--strict', `-R=${staged.requirement}`, staged.app], { timeout: 30_000, stdio: 'ignore' })
   const replaced = path.join(stagingDir(), 'replaced.app')
+  execFileSync('/bin/rm', ['-rf', replaced], { timeout: 30_000 })
   fs.renameSync(bundle, replaced)
   try {
     fs.renameSync(staged.app, bundle)

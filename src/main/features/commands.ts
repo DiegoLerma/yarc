@@ -1,5 +1,5 @@
 // What every shortcut, command and UI action does.
-import { app, dialog, nativeTheme, type Event, type Input } from 'electron'
+import { app, dialog, nativeTheme, type BrowserWindow, type Event, type Input } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -44,6 +44,7 @@ const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
   newSpace: { type: 'overlay', mode: { kind: 'space-editor' } },
   tour: { type: 'startTour' },
   toggleSidebar: { type: 'toggleSidebar' },
+  lockTitleBar: { type: 'lockTitleBar' },
   copyUrl: { type: 'copyUrl' },
   copyUrlMarkdown: { type: 'copyUrl', markdown: true },
   littleArc: { type: 'littleArc' },
@@ -112,7 +113,8 @@ async function floatingPlayerDemo(browser: Browser): Promise<void> {
 /** Chromium drops a view's key-ups after a key-down the browser handled, until its next key-down: send one so releasing Ctrl gets through. */
 function letSwitcherSeeRelease(browser: Browser): void {
   const window = browser.cur
-  const overlay = window.main.overlay.webContents
+  const overlay = window.main.overlay?.webContents
+  if (!overlay) return
   setImmediate(() => {
     if (window.switcher && !overlay.isDestroyed()) overlay.sendInputEvent({ type: 'keyDown', keyCode: 'Control', modifiers: ['control'] })
   })
@@ -428,6 +430,14 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       browser.cur.sidebarReveal = action.show
       return browser.setOverlay(action.show ? { kind: 'sidebar' } : { kind: 'none' }, false)
     }
+    case 'showTitleBar':
+      if (!browser.window.ownButtons || browser.state.settings.titleBarLocked || !browser.pageInFront() || browser.window.win.isFullScreen()) return
+      return browser.setOverlay({ kind: 'title-bar' }, false)
+    case 'lockTitleBar':
+      if (!browser.window.ownButtons) return
+      return changeSettings(browser, { titleBarLocked: !browser.state.settings.titleBarLocked })
+    case 'windowButton':
+      return pressWindowButton(browser.window.win, action.button)
     case 'overlay':
       return browser.setOverlay(action.mode)
     case 'previewSpaceColors':
@@ -549,6 +559,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       if (action.turnedOff !== adblockTurnedOff) return browser.toast('Ad blocking was turned off again since. Turn it on in Settings.')
       return setAdblockEverywhere(browser, true)
     case 'extensionsPopover': {
+      if (browser.cur.peek) browser.expandPeek()
       const origin = browser.sidebarOrigin(browser.window.win) ?? { x: 0, y: 0 }
       return browser.setOverlay({ kind: 'extensions', profileId: action.profileId, hiddenPins: action.hiddenPins, anchor: { ...action.anchor, x: action.anchor.x + origin.x, y: action.anchor.y + origin.y } })
     }
@@ -558,8 +569,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return buildFolderMenu(browser, action.id)?.popup({ window: browser.window.win })
     case 'canvasMenu':
       return buildCanvasMenu(browser, action.id)?.popup({ window: browser.window.win })
-    case 'appMenu':
-      return buildAppMenu(browser).popup({ window: browser.window.win, x: Math.round(Number(action.x)), y: Math.round(Number(action.y)) })
+    case 'appMenu': {
+      const origin = browser.sidebarOrigin(browser.window.win) ?? { x: 0, y: 0 }
+      return buildAppMenu(browser).popup({ window: browser.window.win, x: Math.round(Number(action.x) + origin.x), y: Math.round(Number(action.y) + origin.y) })
+    }
     case 'renameCanvas':
       browser.canvases.rename(action.id, String(action.name))
       return browser.changed()
@@ -590,11 +603,37 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       browser.setOverlay({ kind: 'none' }, false)
       browser.tabs.newTab('https://chromewebstore.google.com/category/extensions')
       return
+    case 'loadUnpackedExtension':
+      return loadUnpackedExtension(browser, action.profileId)
+    case 'reloadExtension':
+      return toastWhenLoaded(browser, browser.cur, browser.extensions.reload(action.profileId, action.id), 'Reloaded')
+    case 'extensionOptions': {
+      const optionsUrl = browser.extensionList[action.profileId]?.find((extension) => extension.id === action.id)?.optionsUrl
+      if (!optionsUrl) return
+      browser.setOverlay({ kind: 'none' }, false)
+      browser.tabs.newTab(optionsUrl)
+      return
+    }
     case 'removeExtension':
       return afterYes(browser, action.ask ? removingExtension(browser, action.profileId, action.id) : undefined, () => browser.extensions.remove(action.profileId, action.id))
     case 'bend':
       return browser.bends.run(browser, action)
   }
+}
+
+async function loadUnpackedExtension(browser: Browser, profileId: ID): Promise<void> {
+  const window = browser.cur
+  const { canceled, filePaths } = await dialog.showOpenDialog(browser.window.win, { title: 'Load an unpacked extension', buttonLabel: 'Load', properties: ['openDirectory'] })
+  if (canceled || !filePaths[0]) return
+  await toastWhenLoaded(browser, window, browser.extensions.loadUnpacked(profileId, filePaths[0]), 'Loaded')
+}
+
+async function toastWhenLoaded(browser: Browser, window: Browser['cur'], loading: Promise<string>, done: string): Promise<void> {
+  const toastText = await loading.then(
+    (name) => `${done} ${name}`,
+    (error: Error) => `Couldn’t load it: ${error.message}`
+  )
+  browser.resumeIn(window, () => browser.toast(toastText))
 }
 
 function toggleSidebar(browser: Browser): void {
@@ -605,6 +644,13 @@ function toggleSidebar(browser: Browser): void {
   browser.relayout()
   if (browser.tour && browser.window.overlayMode.kind === 'none') browser.setOverlay({ kind: 'tour' }, false)
   browser.tourEvent('toggleSidebar')
+}
+
+function pressWindowButton(win: BrowserWindow, button: Extract<Action, { type: 'windowButton' }>['button']): void {
+  if (button === 'minimize') return win.minimize()
+  if (button === 'close') return win.close()
+  if (win.isMaximized()) win.unmaximize()
+  else win.maximize()
 }
 
 let adblockTurnedOff = 0
@@ -622,8 +668,10 @@ function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settin
   if (patch.autoUpdate !== undefined) browser.updater.sync()
   if (patch.agentControl !== undefined || patch.agentPort !== undefined) void browser.agent?.sync()
   if (patch.syncSpaces !== undefined) browser.historySync?.spacesSwitched()
-  if (patch.sidebarRight !== undefined) for (const other of browser.wins) if (other !== browser.cur) browser.inWin(other, () => browser.layout())
+  if (patch.titleBarLocked && browser.window.overlayMode.kind === 'title-bar') browser.setOverlay({ kind: 'none' }, false)
+  if (patch.sidebarRight !== undefined || patch.titleBarLocked !== undefined) for (const other of browser.wins) if (other !== browser.cur) browser.inWin(other, () => browser.layout())
   browser.relayout()
+  if (patch.addressInSidebar !== undefined) browser.reopenWindows()
 }
 
 async function openTabInChrome(browser: Browser, tab: LiveTab | undefined, id?: ID): Promise<void> {

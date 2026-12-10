@@ -436,6 +436,7 @@ export class Bends implements BendHost {
       case 'menu':
         return bend ? this.screens.menu(browser, bend) : undefined
       case 'popover': {
+        if (browser.cur.peek) browser.expandPeek()
         const origin = browser.sidebarOrigin(browser.window.win) ?? { x: 0, y: 0 }
         const { x, y, width, height } = op.anchor
         return browser.setOverlay({ kind: 'bends', anchor: { x: Number(x) + origin.x, y: Number(y) + origin.y, width: Number(width), height: Number(height) } })

@@ -497,7 +497,29 @@ function BendsFromArc() {
   )
 }
 
+function AddressInSidebar() {
+  return (
+    <div className="ais-scene">
+      <MiniWindow active={2}>
+        <div className="ais-title-bar">
+          <Icon name="pin" size={9} stroke={2} />
+          <Icon name="minimize" size={9} stroke={2} />
+          <Icon name="maximize" size={9} stroke={2} />
+          <Icon name="x" size={9} stroke={2} />
+        </div>
+        <div className="ais-page">
+          <i />
+          <i />
+          <i />
+        </div>
+      </MiniWindow>
+      <span className="ais-pointer" />
+    </div>
+  )
+}
+
 const PICTURES: Record<string, () => ReactNode> = {
+  'address-in-sidebar': AddressInSidebar,
   sea: SeaPicture,
   'sea-turn-it-on': SeaTurnItOn,
   'sea-start-page': SeaStartPage,

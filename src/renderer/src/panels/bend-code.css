@@ -15,7 +15,7 @@
 }
 
 .bend-code-lines {
-  padding: 12px 10px 12px 0;
+  padding: var(--spacing-lg) var(--spacing-md) var(--spacing-lg) 0;
   text-align: right;
   white-space: pre;
   color: var(--text-3);
@@ -25,7 +25,7 @@
 
 .bend-code textarea {
   min-width: 0;
-  padding: 12px 12px 12px 0;
+  padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-lg) 0;
   border: 0;
   outline: 0;
   resize: none;
@@ -45,7 +45,7 @@
 }
 
 .bend-code-tools .bend-seg button {
-  padding: 0 12px;
+  padding: 0 var(--spacing-lg);
 }
 
 .bend-fact > span:first-child {
@@ -63,7 +63,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--spacing-3xs);
 }
 
 .bend-fact strong {
@@ -73,8 +73,8 @@
 .bend-console {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
+  gap: var(--spacing-2xs);
+  padding: var(--spacing-md) var(--spacing-lg);
   border-radius: var(--radius-md);
   background: color-mix(in oklab, var(--text) 5%, transparent);
   font-size: var(--type-sm);
@@ -83,7 +83,7 @@
 .bend-console-status {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-xs);
   font-family: var(--font);
   font-size: var(--type-md);
   font-weight: 500;
@@ -119,10 +119,10 @@
 .bend-network {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--spacing-xs);
 }
 
 .bend-network .bend-site .btn {
   flex: none;
-  margin-right: 4px;
+  margin-right: var(--spacing-2xs);
 }

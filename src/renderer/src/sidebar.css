@@ -4,12 +4,12 @@
   bottom: 0;
   display: flex;
   flex-direction: column;
-  padding: var(--sidebar-pad) 6px var(--sidebar-pad) 10px;
+  padding: var(--sidebar-pad) var(--spacing-xs) var(--sidebar-pad) var(--spacing-md);
   gap: var(--sidebar-gap);
 }
 
 .sidebar.right {
-  padding: var(--sidebar-pad) 10px var(--sidebar-pad) 6px;
+  padding: var(--sidebar-pad) var(--spacing-md) var(--sidebar-pad) var(--spacing-xs);
 }
 
 .sidebar-resize {
@@ -30,7 +30,7 @@
   border-radius: var(--radius-xl);
   background: linear-gradient(160deg, var(--bg) 0%, var(--bg-2) 100%);
   box-shadow: var(--shadow-lg);
-  padding-left: 8px;
+  padding-left: var(--spacing-sm);
   animation: slide-in var(--duration-slide) var(--ease);
 }
 
@@ -65,7 +65,7 @@
 .topbar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-xs);
   height: var(--top-bar-height);
   -webkit-app-region: drag;
   flex: none;
@@ -81,18 +81,18 @@
 }
 
 .mac .topbar {
-  padding-left: 70px;
+  padding-left: var(--traffic-lights-room);
 }
 
 .mac.sidebar-hidden .topbar {
-  padding-left: 70px;
+  padding-left: var(--traffic-lights-room);
 }
 
 /* A right sidebar has the traffic lights at the top bar's right end (trafficLightsAt, browser.ts); native fullscreen hides them. */
 .mac:not(.fullscreen) .sidebar.right .topbar,
 .mac.sidebar-right:not(.fullscreen) .sidebar.floating .topbar {
   padding-left: 0;
-  padding-right: 70px;
+  padding-right: var(--traffic-lights-room);
 }
 
 /* Native fullscreen hides the traffic lights. */
@@ -100,23 +100,134 @@
   padding-left: 0;
 }
 
-/* Windows, Linux: the top bar shares the native caption buttons' 32px strip (CAPTION_H, window.ts). */
-.win:not(.fullscreen) .sidebar:not(.floating):not(.right) {
-  padding-top: 0;
+/* Windows, Linux: the sidebar starts below the toolbar, the strip Windows' own buttons sit in (CAPTION_H, window.ts). */
+.with-toolbar .sidebar:not(.floating) {
+  top: var(--top-bar-height);
 }
 
-.win:not(.fullscreen) .sidebar.right:not(.floating) {
-  padding-top: 32px;
+.topbar-lead {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3xs);
 }
 
-.win.sidebar-right:not(.fullscreen) .sidebar.floating {
-  top: 32px;
-}
-
-.caption-strip {
+/* Windows, Linux without the toolbar: the window's top edge over the page brings down the title bar YARC draws (Settings.addressInSidebar). */
+.title-bar-edge {
   position: absolute;
   top: 0;
+  right: 0;
+  height: var(--sidebar-pad);
+  -webkit-app-region: no-drag;
+}
+
+.title-bar-place {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: var(--top-bar-height);
+}
+
+.title-bar.locked {
+  background: none;
+  border-bottom: none;
+  animation: none;
+}
+
+.title-bar button.lock {
+  color: var(--text-3);
+}
+
+.title-bar button.lock.on {
+  color: var(--accent);
+}
+
+.title-bar {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  box-sizing: border-box;
   -webkit-app-region: drag;
+  animation: drop-down var(--duration-slide) var(--ease);
+}
+
+@keyframes drop-down {
+  from {
+    transform: translateY(-100%);
+  }
+}
+
+.title-bar-title {
+  flex: 1;
+  align-self: center;
+  padding: 0 var(--spacing-lg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+.title-bar button {
+  width: 46px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  -webkit-app-region: no-drag;
+}
+
+.title-bar button:hover {
+  background: var(--hover);
+}
+
+.title-bar button.close:hover {
+  background: var(--danger);
+  color: var(--on-accent);
+}
+
+.toolbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--top-bar-height);
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3xs);
+  -webkit-app-region: drag;
+}
+
+.toolbar-lead {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3xs);
+  box-sizing: border-box;
+  padding-left: var(--spacing-md);
+  flex: none;
+}
+
+.toolbar-lead .nav-buttons {
+  margin-left: var(--spacing-sm);
+}
+
+.nav-buttons {
+  display: flex;
+  gap: var(--spacing-3xs);
+}
+
+.toolbar .urlbar {
+  position: absolute;
+  top: 4px;
+  height: calc(var(--top-bar-height) - 8px);
+  border-radius: var(--radius-md);
+  transform: translateX(-50%);
+  -webkit-app-region: no-drag;
+}
+
+.toolbar .urlbar .host {
+  text-align: center;
 }
 
 .urlbar {
@@ -125,8 +236,8 @@
   background: var(--urlfield);
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 0 6px 0 10px;
+  gap: var(--spacing-3xs);
+  padding: 0 var(--spacing-xs) 0 var(--spacing-md);
   flex: none;
   color: var(--text-2);
   cursor: text;
@@ -138,7 +249,7 @@
 
 .urlbar .host {
   flex: 1 1 72px;
-  margin: 0 6px;
+  margin: 0 var(--spacing-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -162,8 +273,8 @@
 .urlbar .shield {
   width: auto;
   min-width: 28px;
-  padding: 0 5px;
-  gap: 3px;
+  padding: 0 var(--spacing-2xs);
+  gap: var(--spacing-3xs);
   display: inline-flex;
   align-items: center;
   color: var(--accent);
@@ -202,7 +313,7 @@
 .bottombar {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--spacing-3xs);
   height: 34px;
   flex: none;
 }
@@ -211,10 +322,10 @@
   display: flex;
   align-items: center;
   align-self: center;
-  margin: 4px 0 2px;
+  margin: var(--spacing-2xs) 0 var(--spacing-3xs);
   border-radius: var(--radius-pill);
   background: var(--panel);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+  box-shadow: var(--shadow-sm);
   font-size: var(--type-sm);
   font-weight: 500;
   flex: none;
@@ -223,8 +334,8 @@
 .update-pill-main {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 4px 5px 11px;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-2xs) var(--spacing-2xs) var(--spacing-2xs) var(--spacing-md);
   color: var(--text);
 }
 
@@ -243,11 +354,11 @@
   right: 0;
   display: none;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px;
+  gap: var(--spacing-3xs);
+  padding: var(--spacing-xs);
   border-radius: var(--radius-xl);
   background: var(--panel);
-  box-shadow: 0 2px 10px rgb(0 0 0 / 0.16);
+  box-shadow: var(--shadow-md);
   font-size: var(--type-sm);
   z-index: 5;
 }
@@ -258,7 +369,7 @@
 }
 
 .whats-new-boards-title {
-  padding: 2px 6px 4px;
+  padding: var(--spacing-3xs) var(--spacing-xs) var(--spacing-2xs);
   color: var(--text-2);
   font-weight: 500;
 }
@@ -266,8 +377,8 @@
 .whats-new-board {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 6px;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-2xs) var(--spacing-xs);
   border-radius: var(--radius-sm);
   color: var(--text);
   text-align: left;
@@ -286,7 +397,7 @@
 .update-pill-close {
   width: 22px;
   height: 22px;
-  margin-right: 3px;
+  margin-right: var(--spacing-3xs);
   border-radius: var(--radius-pill);
   opacity: 0;
 }
@@ -300,7 +411,7 @@
   flex: 1;
   display: flex;
   justify-content: center;
-  gap: 2px;
+  gap: var(--spacing-3xs);
   overflow: hidden;
 }
 
@@ -351,9 +462,9 @@
   font-size: var(--type-md);
   font-weight: 500;
   color: var(--text-2);
-  padding: 2px 10px;
+  padding: var(--spacing-3xs) var(--spacing-md);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-xs);
   flex: none;
 }
