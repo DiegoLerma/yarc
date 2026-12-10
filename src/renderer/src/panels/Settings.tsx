@@ -5,7 +5,7 @@ import { permissionLabel, siteName, type SitePermissionRow } from '../../../shar
 import { THEMES } from '../../../shared/settings'
 import { SIDEBAR_WIDTH, type AppState, type Profile, type SearchEngine, type SettingsSection as Section } from '../../../shared/types'
 import { SEARCH_ENGINES } from '../../../shared/url'
-import { activeSpace, dispatch } from '../api'
+import { activeSpace, dispatch, isMac } from '../api'
 import { Icon, type IconName } from '../icons'
 import { Group, HoursSelect, patch, Row, Select, ToggleRow, type HoursOption } from './settings-controls'
 import { AgentSettings } from './AgentSettings'
@@ -155,6 +155,22 @@ function General({ state }: { state: AppState }) {
           <span className="set-value">{width}px</span>
         </Row>
         <ToggleRow title="Sidebar on the right" hint="Put the sidebar on the other side of the window." checked={settings.sidebarRight} onChange={(on) => patch({ sidebarRight: on })} />
+        {isMac ? null : (
+          <ToggleRow
+            title="Address in the sidebar"
+            hint="The address and buttons sit atop the sidebar. The bar across the top, to move the window and minimize, maximize or close it, drops down when the pointer reaches the top."
+            checked={settings.addressInSidebar}
+            onChange={(on) => patch({ addressInSidebar: on })}
+          />
+        )}
+        {!isMac && settings.addressInSidebar ? (
+          <ToggleRow
+            title="Lock the title bar"
+            hint="Keep the bar with the window’s buttons shown above the page, instead of dropping it down when the pointer reaches the top."
+            checked={settings.titleBarLocked}
+            onChange={(on) => patch({ titleBarLocked: on })}
+          />
+        ) : null}
       </Group>
       <Group title="Little Window and Peek">
         <ToggleRow

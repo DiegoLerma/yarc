@@ -37,6 +37,14 @@ const paths: Record<string, ReactNode> = {
   ),
   plus: <path d="M12 5v14M5 12h14" />,
   x: <path d="M6 6l12 12M18 6L6 18" />,
+  minimize: <path d="M6 12h12" />,
+  maximize: <rect x="6" y="6" width="12" height="12" rx="1" />,
+  restore: (
+    <>
+      <rect x="6" y="9" width="9" height="9" rx="1" />
+      <path d="M9 9V7a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-2" />
+    </>
+  ),
   chevron: <path d="M9 6l6 6-6 6" />,
   folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
   liveFolder: (

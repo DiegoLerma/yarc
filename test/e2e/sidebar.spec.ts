@@ -42,6 +42,9 @@ async function moveWindowOffThePointer(): Promise<void> {
   await expect.poll(async () => (await state()).layout.content.height, { message: 'the window has moved' }).toBeLessThan(height)
 }
 
+const onlyNewWindowLeft = async () =>
+  (await state()).windows.length === 1 && (await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)) === 1 && app.windows().filter((page) => page.url().includes('index.html')).length === 1
+
 async function revealHiddenSidebar(): Promise<void> {
   await dispatch({ type: 'settings', patch: { sidebarVisible: false } })
   await dispatch({ type: 'sidebarReveal', show: true })
@@ -122,6 +125,61 @@ test('on Windows and Linux, a toolbar shares the strip with the native window bu
   await chooseFromCapturedMenu('appMenu', 'Settings…')
 
   await expect.poll(overlayKind).toBe('settings')
+})
+
+test('on Windows and Linux, the address can move to the sidebar: the strip across the top goes, the page keeps its tab, and a title bar YARC draws drops down from the top edge, or stays when locked', async () => {
+  test.skip(process.platform === 'darwin', 'Windows and Linux only: on macOS the address is always in the sidebar')
+  const tab = await openTab('/address-in-sidebar')
+
+  await dispatch({ type: 'settings', patch: { addressInSidebar: true } })
+  await expect.poll(async () => (await state()).layout.content.y, 'the page reaches up to the top').toBe(8)
+  await expect.poll(onlyNewWindowLeft, 'the window was opened again in its place, not beside it').toBe(true)
+  expect(await activeTabId()).toBe(tab)
+  const ui = await sidebar()
+  await expect.poll(() => ui.evaluate(() => (navigator as any).windowControlsOverlay?.visible ?? false), 'no native window buttons').toBe(false)
+  await expect(ui.locator('.toolbar')).toHaveCount(0)
+  await expect(ui.locator('.sidebar .urlbar')).toBeVisible()
+  await expect(ui.locator('.sidebar .topbar')).toHaveCSS('-webkit-app-region', 'drag')
+  await expect(ui.locator('.sidebar .topbar').getByRole('button', { name: 'Menu', exact: true })).toBeVisible()
+
+  await moveWindowOffThePointer()
+  await ui.locator('.title-bar-edge').hover()
+  await expect.poll(overlayKind, 'the top edge brings down the title bar').toBe('title-bar')
+  await expect((await overlay()).locator('.title-bar')).toHaveCSS('-webkit-app-region', 'drag')
+  await expect((await overlay()).locator('.title-bar')).toContainText((await state()).live[tab].title)
+  // Linux CI's Xvfb has no window manager to maximize or minimize a window, so the window's own calls are recorded instead.
+  await app.evaluate(() => {
+    const win = (globalThis as any).arcBrowser.window.win
+    const pressed: string[] = ((globalThis as any).pressedWindowButtons = [])
+    for (const call of ['minimize', 'maximize', 'unmaximize', 'close']) win[call] = () => pressed.push(call)
+  })
+  const bar = await overlay()
+  await bar.getByRole('button', { name: 'Maximize', exact: true }).click()
+  await bar.getByRole('button', { name: 'Minimize', exact: true }).click()
+  await bar.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect.poll(() => app.evaluate(() => (globalThis as any).pressedWindowButtons)).toEqual(['maximize', 'minimize', 'close'])
+  await app.evaluate(() => {
+    const win = (globalThis as any).arcBrowser.window.win
+    for (const call of ['minimize', 'maximize', 'unmaximize', 'close']) delete win[call]
+  })
+
+  await ui.locator('.title-bar-edge').hover()
+  await expect.poll(overlayKind).toBe('title-bar')
+  await (await overlay()).getByRole('button', { name: 'Keep the title bar shown' }).click()
+  await expect.poll(async () => (await state()).layout.content.y, 'locked, the title bar has its own place above the page').toBe(32)
+  await expect.poll(overlayKind).toBe('none')
+  await expect(ui.locator('.title-bar.locked')).toHaveCSS('-webkit-app-region', 'drag')
+  await ui.getByRole('button', { name: 'Hide the title bar until the pointer reaches the top' }).click()
+  await expect.poll(async () => (await state()).layout.content.y, 'unlocked, the page reaches up to the top again').toBe(8)
+  await pressInActiveTab('S', ['control', 'shift'])
+  await expect.poll(async () => (await state()).layout.content.y, 'Ctrl+Shift+S locks it').toBe(32)
+  await pressInActiveTab('S', ['control', 'shift'])
+  await expect.poll(async () => (await state()).layout.content.y, 'and unlocks it').toBe(8)
+
+  await dispatch({ type: 'settings', patch: { addressInSidebar: false } })
+  await expect.poll(async () => (await state()).layout.content.y, 'the strip is back').toBe(32)
+  await expect.poll(onlyNewWindowLeft).toBe(true)
+  await expect.poll(async () => (await sidebar()).evaluate(() => (navigator as any).windowControlsOverlay?.visible), 'the native buttons are back').toBe(true)
 })
 
 test('on macOS, pages start just below the top of the window, with no Windows-style window buttons and no menu button, as the menu bar has the menus', async () => {
@@ -275,7 +333,7 @@ test('a peeking sidebar stays out while the pointer is near it, slides back once
   await moveIn('page', 10)
   // Main sees a mouse move before the page does.
   await expect.poll(() => inActiveTab('moves')).toBeGreaterThan(0)
-  expect(await app.evaluate(() => (globalThis as any).arcBrowser.cur.sidebarRevealHide)).toBeUndefined()
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.cur.hideOnLeave)).toBeUndefined()
   expect(await overlayKind()).toBe('sidebar')
 
   await moveIn('page', 600)

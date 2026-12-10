@@ -3,10 +3,10 @@ import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
 import { locationName, type HistorySyncStatus } from '../../shared/sync'
 import { SIDEBAR_WIDTH, type AppState, type ID, type FeatureBoard, type UpdateStatus } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, isMac, openMenu, withShortcut } from './api'
+import { activeSpace, arc, cx, dispatch, isMac, openMenu, showsToolbar, withShortcut } from './api'
 import { Icon } from './icons'
 import { MediaCards } from './media-cards'
-import { AddressField, NavButtons, SidebarToggle } from './toolbar'
+import { AddressField, MenuButton, NavButtons, SidebarToggle } from './toolbar'
 import { FavoriteTile, findTab, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
 
 const SWIPE_MIN_HORIZONTAL_RATIO = 1.5
@@ -80,9 +80,12 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       }}
     >
       <ResizeHandle width={state.settings.sidebarWidth} right={right} />
-      {isMac ? <TopBar state={state} /> : null}
-
-      {isMac ? <AddressField state={state} /> : null}
+      {showsToolbar(state) ? null : (
+        <>
+          <TopBar state={state} />
+          <AddressField state={state} />
+        </>
+      )}
 
       {favorites.length > 0 ? (
         <div className="favorites" onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDrop(event, { section: 'favorites', index: favorites.length })}>
@@ -254,17 +257,23 @@ function ResizeHandle({ width, right }: { width: number; right: boolean }) {
 }
 
 function TopBar({ state }: { state: AppState }) {
+  const lead = (
+    <span className="topbar-lead">
+      {isMac ? null : <MenuButton />}
+      <SidebarToggle />
+    </span>
+  )
   return (
     <div className="topbar">
       {state.settings.sidebarRight ? (
         <>
           <NavButtons state={state} />
           <div className="spacer" />
-          <SidebarToggle />
+          {lead}
         </>
       ) : (
         <>
-          <SidebarToggle />
+          {lead}
           <div className="spacer" />
           <NavButtons state={state} />
         </>

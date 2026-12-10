@@ -101,8 +101,90 @@
 }
 
 /* Windows, Linux: the sidebar starts below the toolbar, the strip Windows' own buttons sit in (CAPTION_H, window.ts). */
-.win .sidebar:not(.floating) {
+.with-toolbar .sidebar:not(.floating) {
   top: var(--top-bar-height);
+}
+
+.topbar-lead {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Windows, Linux without the toolbar: the window's top edge over the page brings down the title bar YARC draws (Settings.addressInSidebar). */
+.title-bar-edge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: var(--sidebar-pad);
+  -webkit-app-region: no-drag;
+}
+
+.title-bar-place {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: var(--top-bar-height);
+}
+
+.title-bar.locked {
+  background: none;
+  border-bottom: none;
+  animation: none;
+}
+
+.title-bar button.lock {
+  color: var(--text-3);
+}
+
+.title-bar button.lock.on {
+  color: var(--accent);
+}
+
+.title-bar {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  box-sizing: border-box;
+  -webkit-app-region: drag;
+  animation: drop-down var(--duration-slide) var(--ease);
+}
+
+@keyframes drop-down {
+  from {
+    transform: translateY(-100%);
+  }
+}
+
+.title-bar-title {
+  flex: 1;
+  align-self: center;
+  padding: 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+.title-bar button {
+  width: 46px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  -webkit-app-region: no-drag;
+}
+
+.title-bar button:hover {
+  background: var(--hover);
+}
+
+.title-bar button.close:hover {
+  background: var(--danger);
+  color: var(--on-accent);
 }
 
 .toolbar {

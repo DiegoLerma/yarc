@@ -14,6 +14,8 @@ declare global {
 
 export const arc = window.arc
 export const isMac = arc.platform === 'darwin'
+/** Windows, Linux: the strip across the top with the address, unless the setting moved it to the sidebar. */
+export const showsToolbar = (state: AppState): boolean => !isMac && !state.settings.addressInSidebar
 document.documentElement.dataset.platform = arc.platform
 for (const [name, pixels] of Object.entries(SIDEBAR_CSS_LENGTHS)) document.documentElement.style.setProperty(name, `${pixels}px`)
 export const dispatch = (a: Action) => void arc.dispatch(a)

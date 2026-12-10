@@ -21,6 +21,8 @@ export const DEFAULT_SETTINGS: Settings = {
   devtoolsHeight: 320,
   devtoolsBottom: false,
   sidebarRight: false,
+  addressInSidebar: false,
+  titleBarLocked: false,
   archiveAfterHours: 12,
   searchEngine: 'google',
   littleArcForExternalLinks: true,
