@@ -132,8 +132,13 @@ export interface AskedQuestion {
 /** 'ready' asks for a question put before the card listened. */
 export type QuestionOp = { kind: 'ready' } | { kind: 'answer'; id: number; yes: boolean }
 
-/** What pressing a toast does: Undo is a button on it for the change it tells of (a sidebar step, ad blocking or AI hints turned off); a download's toast is pressed as a whole. */
-export type ToastPress = { kind: 'undo'; step: number } | { kind: 'adblockOn'; turnedOff: number } | { kind: 'aiHintsOn'; turnedOff: number } | { kind: 'download'; id: string }
+/** What pressing a toast does: Undo or Open is a button on it; a download's toast is pressed as a whole. */
+export type ToastPress =
+  | { kind: 'undo'; step: number }
+  | { kind: 'adblockOn'; turnedOff: number }
+  | { kind: 'aiHintsOn'; turnedOff: number }
+  | { kind: 'download'; id: string }
+  | { kind: 'openPopup'; tabId: string }
 
 /** `key`: a later toast with the same key takes this one's place, as "Downloaded" does of "Downloading". */
 export interface ToastMessage {

@@ -12,6 +12,7 @@ import {
   type Session,
   type WebContents
 } from 'electron'
+import { commandForInput, type Shortcuts } from '../../shared/keymap'
 import type { ID, LiveInfo } from '../../shared/types'
 import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problems'
 import { hostOf, originOf } from '../../shared/url'
@@ -50,7 +51,8 @@ export interface TabHost {
   interceptLink?(tab: LiveTab, url: string): boolean
   /** A link the user shift-clicked; return true if it opened in Peek instead of a new window. */
   peekLink?(tab: LiveTab, url: string): boolean
-  onPopupBlocked?(tab: LiveTab, url: string): void
+  onPopupBlocked?(tab: LiveTab, url: string, fromUrl?: string): void
+  shortcuts?(): Shortcuts
 }
 
 const USER_ACTIVATION_MS = 5000
@@ -296,6 +298,15 @@ export class LiveTab {
     if (!this.wc.isDestroyed()) this.wc.close()
   }
 
+  allowUnrequestedPopup(url: string, fromUrl?: string): boolean {
+    if (Date.now() - this.lastUnrequestedPopup < UNREQUESTED_POPUP_MS) {
+      if (!this.destroyed) this.host.onPopupBlocked?.(this, url, fromUrl)
+      return false
+    }
+    this.lastUnrequestedPopup = Date.now()
+    return true
+  }
+
   private wire(): void {
     const wc = this.wc
     wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
@@ -383,13 +394,7 @@ export class LiveTab {
         void openExternalLink(wc, url, this.userActivated)
         return { action: 'deny' }
       }
-      if (!this.userActivated) {
-        if (Date.now() - this.lastUnrequestedPopup < UNREQUESTED_POPUP_MS) {
-          this.host.onPopupBlocked?.(this, url)
-          return { action: 'deny' }
-        }
-        this.lastUnrequestedPopup = Date.now()
-      }
+      if (!this.userActivated && !this.allowUnrequestedPopup(url)) return { action: 'deny' }
       if (this.host.openedByApp?.(this, url, postBody)) return { action: 'deny' }
       // Input events from a real mouse carry no modifiers; a featureless new window right after a click is a shift-click.
       const shiftClicked = disposition === 'new-window' && !features && Date.now() - this.lastClick < LINK_CLICK_MS
@@ -409,7 +414,7 @@ export class LiveTab {
         createWindow: (options) => this.host.adoptOpenedPage(this, options, disposition as OpenDisposition, url)
       }
     })
-    wc.on('did-create-window', (win) => wirePopup(win, this.session))
+    wc.on('did-create-window', (win) => wirePopup(win, this))
   }
 }
 
@@ -425,29 +430,77 @@ export function popupTitle(url: string): string {
   return url.length > 80 ? `${url.slice(0, 80)}…` : url
 }
 
-function wirePopup(win: BrowserWindow, session: Session): void {
+function wirePopup(win: BrowserWindow, opener: LiveTab): void {
   const wc = win.webContents
+  let lastActivation = 0
+  let statusTitle: string | undefined
+  const userActivated = () => Date.now() - lastActivation < USER_ACTIVATION_MS
   const show = () => {
-    if (!win.isDestroyed()) win.setTitle(popupTitle(wc.getURL()))
+    if (!win.isDestroyed()) win.setTitle(statusTitle ?? popupTitle(wc.getURL()))
   }
+  wc.on('input-event', (_e, input) => {
+    if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'touchEnd') {
+      lastActivation = Date.now()
+    }
+  })
+  wc.on('before-input-event', (event, input) => {
+    const command = commandForInput(input, process.platform === 'darwin', opener.host.shortcuts?.())
+    if (command === 'reload') {
+      event.preventDefault()
+      wc.reload()
+    } else if (command === 'hardReload') {
+      event.preventDefault()
+      wc.reloadIgnoringCache()
+    } else if (command === 'closeTab') {
+      event.preventDefault()
+      if (!win.isDestroyed()) win.close()
+    }
+  })
   wc.on('page-title-updated', (e) => {
     e.preventDefault()
     show()
   })
-  wc.on('did-navigate', show)
-  wc.on('did-navigate-in-page', show)
+  wc.on('did-start-navigation', (details) => {
+    if (!details.isMainFrame || details.isSameDocument || !WEB_SCHEMES.test(details.url)) return
+    statusTitle = undefined
+    show()
+  })
+  wc.on('did-navigate', () => {
+    statusTitle = undefined
+    show()
+  })
+  wc.on('did-navigate-in-page', (_e, _url, isMainFrame) => {
+    if (!isMainFrame) return
+    statusTitle = undefined
+    show()
+  })
+  wc.on('did-fail-load', (_e, errorCode, _errorDescription, url, isMainFrame) => {
+    if (!isMainFrame || errorCode === ABORTED || win.isDestroyed()) return
+    const site = hostOf(url) || hostOf(wc.getURL())
+    statusTitle = site ? `Couldn’t load – ${site}` : 'Couldn’t load'
+    show()
+  })
+  wc.on('render-process-gone', (_e, details) => {
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return
+    const site = hostOf(wc.getURL())
+    statusTitle = site ? `Page stopped working – ${site}` : 'Page stopped working'
+    show()
+  })
   wc.on('will-navigate', (e, url) => {
     if (WEB_SCHEMES.test(url)) return
     e.preventDefault()
-    void openExternalLink(wc, url)
+    void openExternalLink(wc, url, userActivated())
   })
   wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
   wc.setWindowOpenHandler(({ url }) => {
-    if (WEB_SCHEMES.test(url)) return { action: 'allow', overrideBrowserWindowOptions: popupOptions(session) }
-    void openExternalLink(wc, url)
-    return { action: 'deny' }
+    if (!WEB_SCHEMES.test(url)) {
+      void openExternalLink(wc, url, userActivated())
+      return { action: 'deny' }
+    }
+    if (!userActivated() && !opener.allowUnrequestedPopup(url, wc.getURL())) return { action: 'deny' }
+    return { action: 'allow', overrideBrowserWindowOptions: popupOptions(opener.session) }
   })
-  wc.on('did-create-window', (child) => wirePopup(child, session))
+  wc.on('did-create-window', (child) => wirePopup(child, opener))
   show()
 }
 

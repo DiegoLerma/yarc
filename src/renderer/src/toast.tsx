@@ -41,13 +41,15 @@ function Card({ toast, paused, onDone }: { toast: Toast; paused: boolean; onDone
         </button>
       </div>
     )
+  const actionLabel =
+    press?.kind === 'openPopup' ? 'Open' : press?.kind === 'undo' || press?.kind === 'adblockOn' || press?.kind === 'aiHintsOn' ? 'Undo' : undefined
   return (
     <div className="toast" role="status" onMouseDown={onDone}>
       {toast.text}
       {/* Its mouse-down stays with it: the card closes on one, and would be gone before the click. */}
-      {press?.kind === 'undo' || press?.kind === 'adblockOn' || press?.kind === 'aiHintsOn' ? (
-        <button type="button" className="toast-undo" onMouseDown={(event) => event.stopPropagation()} onClick={pressed}>
-          Undo
+      {actionLabel ? (
+        <button type="button" className="toast-action" onMouseDown={(event) => event.stopPropagation()} onClick={pressed}>
+          {actionLabel}
         </button>
       ) : null}
     </div>

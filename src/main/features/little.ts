@@ -226,6 +226,7 @@ export class LittleWindow implements TabHost {
   storeFavicon = (dataUrl: string) => this.browser.storeFavicon(dataUrl)
   adoptOpenedPage = (opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string) =>
     this.browser.adoptOpenedPage(opener, options, disposition, url)
+  shortcuts = () => this.browser.shortcuts()
 
   onTabInput(_tab: LiveTab | undefined, e: Event, input: Input): void {
     if (input.type !== 'keyDown') return

@@ -40,7 +40,7 @@ body.page-toast #root {
   }
 }
 
-.toast-undo {
+.toast-action {
   margin-left: var(--spacing-lg);
   color: var(--accent);
   font-weight: 600;

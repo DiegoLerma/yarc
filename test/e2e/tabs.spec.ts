@@ -15,6 +15,7 @@ import {
   hits,
   inActiveTab,
   openTab,
+  otherSite,
   overlay,
   overlayKind,
   pageWithUrl,
@@ -573,4 +574,168 @@ test('in dark mode, an unstyled page that is still loading already shows white',
   await expect.poll(async () => (await state()).live[id]?.title).toBe('Streaming')
   await expect.poll(pageColorAt(id)).toEqual([255, 255, 255])
   expect((await state()).live[id]?.loading).toBe(true)
+})
+
+const pressInPopup = (keyCode: string, modifiers: string[]) =>
+  app.evaluate(
+    ({ BrowserWindow }, [key, held]) => {
+      const main = (globalThis as any).arcBrowser.window.win
+      const win = BrowserWindow.getAllWindows().find((candidate) => candidate !== main)!
+      win.webContents.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: held as any })
+      win.webContents.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers: held as any })
+    },
+    [keyCode, modifiers] as const
+  )
+
+test('a sized popup window respects reload and close shortcuts, including custom ones', async () => {
+  await openTab('/popup-keys-opener')
+  const opener = await pageWithUrl('/popup-keys-opener')
+  await opener.evaluate(() => {
+    if (!window.open('/popup-keys-target', '_blank', 'width=420,height=520')) throw new Error('popup blocked')
+  })
+  await expect.poll(() => hits.filter((hit) => hit === '/popup-keys-target').length).toBe(1)
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(2)
+
+  const mod = process.platform === 'darwin' ? 'meta' : 'control'
+  await pressInPopup('R', [mod])
+  await expect.poll(() => hits.filter((hit) => hit === '/popup-keys-target').length).toBe(2)
+
+  await pressInPopup('R', [mod, 'shift'])
+  await expect.poll(() => hits.filter((hit) => hit === '/popup-keys-target').length).toBe(3)
+
+  const customReload = process.platform === 'darwin' ? 'Cmd+Shift+U' : 'Ctrl+Shift+U'
+  await dispatch({ type: 'settings', patch: { shortcuts: { reload: [customReload] } } })
+  await pressInPopup('U', [mod, 'shift'])
+  await expect.poll(() => hits.filter((hit) => hit === '/popup-keys-target').length).toBe(4)
+
+  await pressInPopup('T', [mod])
+  await pressInPopup('W', [mod])
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+  expect(await overlayKind()).toBe('none')
+})
+
+test('a popup window whose page fails to load says so in its title and recovers on reload', async () => {
+  await openTab('/popup-fail-opener')
+  const opener = await pageWithUrl('/popup-fail-opener')
+  const target = `${otherSite()}/down-once`
+  await opener.evaluate((url) => {
+    if (!window.open(url, '_blank', 'width=420,height=520')) throw new Error('popup blocked')
+  }, target)
+  const popupTitleNow = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const main = (globalThis as any).arcBrowser.window.win
+      return BrowserWindow.getAllWindows().find((win) => win !== main)?.getTitle()
+    })
+  await expect.poll(popupTitleNow).toBe('Couldn’t load – localhost')
+
+  const mod = process.platform === 'darwin' ? 'meta' : 'control'
+  await pressInPopup('R', [mod])
+  await expect.poll(() => hits.filter((hit) => hit === '/down-once').length).toBe(2)
+  await expect.poll(popupTitleNow).toBe(`Not Secure – ${new URL(target).host}`)
+})
+
+test('chained unrequested popups share the opener tab’s limit across nested popup windows', async () => {
+  await openTab('/popup-chain-opener')
+  const opener = await pageWithUrl('/popup-chain-opener')
+  await opener.evaluate(() => {
+    const button = document.createElement('button')
+    button.id = 'open-a'
+    button.textContent = 'Open A'
+    button.addEventListener('click', () => {
+      window.open('/popup-chain-a', '_blank', 'width=420,height=520')
+    })
+    document.body.prepend(button)
+  })
+  await opener.locator('#open-a').click()
+  const popupA = await pageWithUrl('/popup-chain-a')
+
+  const openedB = await popupA.evaluate(() => Boolean(window.open('/popup-chain-b', '_blank', 'width=400,height=400')))
+  expect(openedB).toBe(true)
+  const popupB = await pageWithUrl('/popup-chain-b')
+
+  const openedC = await popupB.evaluate(() => Boolean(window.open('/popup-chain-c', '_blank', 'width=400,height=400')))
+  expect(openedC).toBe(false)
+  await expect((await toasts()).locator('.toasts .toast', { hasText: 'Blocked a pop-up' })).toBeVisible()
+  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(3)
+  expect(hits.filter((hit) => hit === '/popup-chain-c')).toHaveLength(0)
+})
+
+test('a blocked popup toast coalesces per tab and its Open button opens the page in the opener’s profile', async () => {
+  await dispatch({ type: 'createSpace', name: 'Work', emoji: '🧪', color: '#3fa7d6', profileId: 'new' })
+  const workSpace = await space()
+  const openerId = await openTab('/popup-block-opener')
+  const opener = await pageWithUrl('/popup-block-opener')
+  const secondHost = otherSite()
+
+  await opener.evaluate((other) => {
+    window.open('/popup-allowed-first', '_blank', 'width=400,height=400')
+    window.open('/popup-blocked-first', '_blank', 'width=400,height=400')
+    window.open(`${other}/popup-blocked-latest`, '_blank', 'width=400,height=400')
+  }, secondHost)
+
+  const toastPage = await toasts()
+  const cards = toastPage.locator('.toasts .toast')
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first()).toContainText('Blocked a pop-up')
+  await expect(cards.first()).toContainText('localhost')
+  const openButton = cards.first().getByRole('button', { name: 'Open' })
+  await expect(openButton).toBeVisible()
+
+  await openButton.click()
+  await expect.poll(activeTabId).not.toBe(openerId)
+  const openedId = await activeTabId()
+  await expect.poll(async () => (await state()).live[openedId]?.url).toBe(`${secondHost}/popup-blocked-latest`)
+  const openedProfileId = await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id)?.profileId as string | undefined, openedId)
+  expect(openedProfileId).toBe(workSpace.profileId)
+  expect((await space()).id).toBe(workSpace.id)
+})
+
+test('a blocked non-web popup shows no Open button', async () => {
+  await openTab('/popup-nonweb-opener')
+  const opener = await pageWithUrl('/popup-nonweb-opener')
+  await opener.evaluate(() => {
+    window.open('/popup-nonweb-first', '_blank', 'width=400,height=400')
+    window.open('data:text/html,<p>nope</p>', '_blank')
+  })
+
+  const cards = (await toasts()).locator('.toasts .toast')
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first()).toContainText('Blocked a pop-up')
+  await expect(cards.first().getByRole('button', { name: 'Open' })).toHaveCount(0)
+})
+
+test('a blocked popup Open button does nothing after the opener navigates to another site', async () => {
+  const openerId = await openTab('/popup-stale-opener')
+  const opener = await pageWithUrl('/popup-stale-opener')
+  const secondHost = otherSite()
+  await opener.evaluate(() => {
+    window.open('/popup-stale-allowed', '_blank', 'width=400,height=400')
+    window.open('/popup-stale-blocked', '_blank', 'width=400,height=400')
+  })
+
+  const cards = (await toasts()).locator('.toasts .toast')
+  const openButton = cards.first().getByRole('button', { name: 'Open' })
+  await expect(openButton).toBeVisible()
+  await cards.first().hover()
+
+  await opener.evaluate((other) => {
+    location.href = `${other}/moved-elsewhere`
+  }, secondHost)
+  await expect.poll(async () => (await state()).live[openerId]?.url).toBe(`${secondHost}/moved-elsewhere`)
+
+  const tabsBefore = (await space()).today.length
+  await openButton.click()
+
+  const moved = await pageWithUrl('/moved-elsewhere')
+  await moved.evaluate(() => {
+    window.open('/popup-fresh-blocked', '_blank', 'width=400,height=400')
+  })
+  await expect(cards.first().getByRole('button', { name: 'Open' })).toBeVisible()
+  await cards.first().getByRole('button', { name: 'Open' }).click()
+
+  await expect.poll(activeTabId).not.toBe(openerId)
+  const openedId = await activeTabId()
+  await expect.poll(async () => (await state()).live[openedId]?.url).toBe(`${secondHost}/popup-fresh-blocked`)
+  expect((await space()).today.length).toBe(tabsBefore + 1)
+  expect(hits.filter((hit) => hit === '/popup-stale-blocked')).toHaveLength(0)
 })
