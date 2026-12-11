@@ -3,6 +3,7 @@ import { rmSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Browser } from './browser'
+import { refuseCertificateErrors } from './core/certificate-exceptions'
 import { askForClientCertificates } from './core/client-certificates'
 import { FaviconCache } from './core/favicon-cache'
 import { Extensions } from './net/extensions'
@@ -45,6 +46,7 @@ if (process.env.YARC_CRASH_DUMPS) {
 app.userAgentFallback = browserUserAgent(app.userAgentFallback)
 registerUiScheme()
 askForClientCertificates()
+refuseCertificateErrors()
 app.setAboutPanelOptions({
   applicationName: 'YARC',
   applicationVersion: app.getVersion(),

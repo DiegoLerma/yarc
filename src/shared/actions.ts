@@ -37,6 +37,7 @@ export type Action =
   | { type: 'forward'; id?: ID }
   | { type: 'reload'; hard?: boolean; id?: ID }
   | { type: 'stop'; id?: ID }
+  | { type: 'openDespiteCertificate'; id: ID; refusedCertificate: string }
   | { type: 'copyUrl'; markdown?: boolean; id?: ID }
   | { type: 'zoom'; delta: 1 | -1 | 0 }
   | { type: 'devtools'; id?: ID }

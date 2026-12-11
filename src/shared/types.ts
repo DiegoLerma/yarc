@@ -262,6 +262,8 @@ export interface LiveInfo {
   agent?: boolean
   /** The page isn't showing: the window says why, where the page would be. */
   problem?: PageProblem
+  /** The site's certificate couldn't be checked: the page was refused, or opened anyway. */
+  unverified?: boolean
 }
 
 export interface DownloadItemInfo {

@@ -163,7 +163,7 @@ In this order; until step 4 the gate only informs.
 ## Other checks
 
 - **CodeQL** (default setup, in settings): general static analysis of TypeScript and of the workflows. Default setup so a pull request can't edit it.
-- **Semgrep** (`ci.yml`, rules in `.github/security/semgrep.yml`): YARC's own invariants only: IPC through `handleUi`/`onUi`, no weakened web preferences or Chromium switches, no code built from strings, no accepted certificate errors, cookies only in session code.
+- **Semgrep** (`ci.yml`, rules in `.github/security/semgrep.yml`): YARC's own invariants only: IPC through `handleUi`/`onUi`, no weakened web preferences or Chromium switches, no code built from strings, certificate errors accepted only in `core/certificate-exceptions.ts` (the person's own Open Anyway, for that site and certificate, until quit), cookies only in session code.
 - **Dependency review** (`ci.yml`): fails a pull request that adds a dependency with a known high-severity vulnerability.
 - **OpenSSF Scorecard** (`scorecard.yml`): weekly, results under Security > Code scanning.
 - **Build provenance:** each release file gets an attestation and the release lists `SHA256SUMS.txt`. Check one with `gh attestation verify <file> -R yenebeb/yarc`.

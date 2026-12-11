@@ -20,6 +20,7 @@ import {
   pageWithUrl,
   restart,
   scratchFolder,
+  selfSignedSite,
   serveFeed,
   sidebar,
   space,
@@ -241,6 +242,20 @@ test('a page that can’t be reached says so where the page would be, and Try Ag
 
   await expect((await pageWithUrl('/down-once')).locator('h1')).toHaveText('down-once')
   await expect(problem).toHaveCount(0)
+})
+
+test('a site whose certificate can’t be checked says it isn’t safe, and Open Anyway shows the page, marked not secure', async () => {
+  await openTab(`${selfSignedSite}/nas`)
+  const problem = (await sidebar()).getByRole('alert')
+  await expect(problem.getByRole('heading')).toHaveText('127.0.0.1 isn’t safe to open')
+  const addressField = (await sidebar()).getByTitle(`Not secure: ${selfSignedSite}/nas`)
+  await expect(addressField).toBeVisible()
+
+  await problem.getByRole('button', { name: 'Open Anyway' }).click()
+
+  await expect((await pageWithUrl('/nas')).locator('h1')).toHaveText('nas')
+  await expect(problem).toHaveCount(0)
+  await expect(addressField).toBeVisible()
 })
 
 test('a site that can’t be found says so, and going to a page that works shows that page', async () => {

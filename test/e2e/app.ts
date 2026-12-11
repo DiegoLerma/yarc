@@ -3,7 +3,8 @@
 import { ElectronBlocker } from '@ghostery/adblocker-electron'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,10 +14,13 @@ import { screenOfThisWorker } from './screen'
 
 export let app: ElectronApplication
 export let base = ''
+/** The same pages as `base` over https, with a certificate no browser trusts. */
+export let selfSignedSite = ''
 export let userData = ''
 /** Every path the server was asked for during this test, in order. */
 export const hits: string[] = []
 let server: Server
+let secureServer: Server
 let feedPosts: string[] = []
 const downloads = new Map<string, string>()
 const launchedApps: ElectronApplication[] = []
@@ -52,7 +56,15 @@ const TINY_PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108
 export const SLOW_REDIRECT_MS = 11_000
 
 async function startServer(): Promise<void> {
-  server = createServer((req, res) => {
+  const selfSigned = (part: string) => readFileSync(join('test', 'e2e', `self-signed-site.${part}.pem`))
+  server = createServer(answer)
+  secureServer = createSecureServer({ key: selfSigned('key'), cert: selfSigned('cert') }, answer)
+  await Promise.all([server, secureServer].map((listener) => new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve))))
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  selfSignedSite = `https://127.0.0.1:${(secureServer.address() as AddressInfo).port}`
+}
+
+function answer(req: IncomingMessage, res: ServerResponse): unknown {
     hits.push(req.url ?? '')
     if (req.url === '/never-loads') return
     if (req.url === '/down-once' && hits.filter((hit) => hit === '/down-once').length === 1) return void req.socket.destroy()
@@ -113,9 +125,6 @@ async function startServer(): Promise<void> {
     if (req.url === '/still-loading') return res.end('<!doctype html><title>Still loading</title><script>window.seenByPage = window.scriptlets ?? 0</script><img src="/never-loads">')
     if (req.url === '/dnr-page') return res.end('<!doctype html><title>dnr</title><script src="/dnr-static.js"></script><script src="/dnr-dynamic.js"></script><script src="/dnr-redirect.js"></script><script src="/dnr-kept.js"></script>')
     res.end(req.url === '/video-page' ? VIDEO_PAGE : page((req.url ?? '/').slice(1) || 'home'))
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 }
 
 function newUserData(): string {
@@ -250,8 +259,10 @@ export function useApp(env: Record<string, string> = {}): void {
     await closeEverything()
   })
   test.afterAll(() => {
-    server?.closeAllConnections()
-    server?.close()
+    for (const listener of [server, secureServer]) {
+      listener?.closeAllConnections()
+      listener?.close()
+    }
   })
 }
 
