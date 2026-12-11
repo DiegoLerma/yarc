@@ -156,7 +156,7 @@ device that wrote it (`null` = deleted, kept as a tombstone):
 | `favorite/<id>`, `favorites/<sync key>` | a profile's favorites, and their order |
 | `look/<id>` | a tab's page title and icon, sent once, not each time they change |
 | `bend/<id>` | one whole Bend (`docs/bends.md`): its sites, conditions, look, zaps, styles and script. Its Spaces are space ids, which are the same on every computer once spaces are linked. Never whether its script runs on a computer: that switch, version history and zap counts stay on each one |
-| `setting/<name>` | search engine, archive time, Little Window and Peek, theme, ad blocking and its allowlist, floating videos, Traffic Control rules; `setting/shortcuts/mac` and `/other` keep shortcuts per kind of computer (Cmd vs Ctrl) |
+| `setting/<name>` | search engine, archive time, Little Window and Peek, theme, ad blocking and its allowlist, AI hints and the sites they are off on, floating videos, Traffic Control rules; `setting/shortcuts/mac` and `/other` keep shortcuts per kind of computer (Cmd vs Ctrl) |
 
 **A pass:** compare what the sidebar says now with the map it was last made from
 (`<userData>/Sync/sidebar.json`); every value that changed gets a new entry stamped with this

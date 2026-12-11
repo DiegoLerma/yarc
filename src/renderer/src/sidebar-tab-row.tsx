@@ -195,6 +195,19 @@ export const TabRow = memo(function TabRow({
     >
       <span className={cx('favicon-wrap', away && 'away')}>
         <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
+        {live?.aiListed ? (
+          <button
+            className="ai-badge"
+            title="Listed as written by AI"
+            onClick={(event) => {
+              event.stopPropagation()
+              const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
+              dispatch({ type: 'aiHintsPopover', id: item.id, anchor: { x, y, width, height } })
+            }}
+          >
+            AI
+          </button>
+        ) : null}
         {away ? (
           <button
             className="reset"

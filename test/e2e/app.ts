@@ -133,6 +133,9 @@ function newUserData(): string {
   // Fresh, so the app doesn't download the real filter lists. The name is AdBlock's cache file in browser.ts.
   mkdirSync(join(dir, 'adblock'))
   writeFileSync(join(dir, 'adblock', 'lists.bin'), ElectronBlocker.parse("||doubleclick.net^\n||googlesyndication.com^\n/adblock-csp$csp=script-src 'self'").serialize())
+  // Fresh as well, so the list of AI-written sites isn't downloaded. The name is AiHints' list file in browser.ts.
+  mkdirSync(join(dir, 'ai-hints'))
+  writeFileSync(join(dir, 'ai-hints', 'sites.txt'), '# Reading file ./src/main.json\n*://*.127.0.0.1/written-by-ai/*\n')
   return dir
 }
 

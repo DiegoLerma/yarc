@@ -2696,3 +2696,72 @@
   28%, 76% { left: 140px; top: 4px; }
   100% { left: 170px; top: 112px; }
 }
+
+.aih-scene {
+  position: relative;
+  width: 300px;
+  height: 168px;
+}
+
+.aih-scene .ais-page {
+  padding-top: 30px;
+}
+
+.aih-notice {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  width: 150px;
+  height: 18px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border-radius: 0 0 7px 7px;
+  background: var(--accent);
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.16);
+  animation: aih-drop 5s ease-in-out infinite;
+}
+
+.aih-notice b,
+.aih-badge {
+  padding: 0 2px;
+  border-radius: 2px;
+  font-size: 6px;
+  font-weight: 700;
+  line-height: 9px;
+}
+
+.aih-notice b {
+  background: var(--on-accent);
+  color: var(--accent);
+}
+
+.aih-notice i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--on-accent) 70%, transparent);
+}
+
+.aih-badge {
+  position: absolute;
+  left: 12px;
+  top: 36px;
+  background: var(--accent);
+  color: var(--on-accent);
+  animation: aih-badge 5s ease-in-out infinite;
+}
+
+@keyframes aih-drop {
+  0%, 16% { transform: translateY(-110%); }
+  26%, 72% { transform: translateY(0); }
+  84%, 100% { transform: translateY(-110%); }
+}
+
+@keyframes aih-badge {
+  0%, 20% { opacity: 0; }
+  30%, 100% { opacity: 1; }
+}

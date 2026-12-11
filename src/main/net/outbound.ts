@@ -1,5 +1,6 @@
 // Every request a feature makes that isn't a page's own: what goes out, to whom, with whose cookies. Updates and sync have their own folders.
 import { net, type Session } from 'electron'
+import { AI_SITE_LIST } from '../../shared/ai-sites'
 import type { Settings } from '../../shared/types'
 
 /** `incognito`: asked through its in-memory session, never the default one. */
@@ -18,6 +19,11 @@ export async function searchSuggestions(engine: Settings['searchEngine'], query:
   } catch {
     return []
   }
+}
+
+/** The list AI hints mark sites from, asked for without cookies. */
+export function aiSiteList(): Promise<Response> {
+  return net.fetch(AI_SITE_LIST.url, { credentials: 'omit', signal: AbortSignal.timeout(30_000) })
 }
 
 /** A live folder's source, with the space's profile session: its cookies, nothing of YARC's. */

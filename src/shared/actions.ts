@@ -143,6 +143,15 @@ export type Action =
   | { type: 'adblockPopover'; anchor: Rect }
   | { type: 'adblockOff' }
   | { type: 'adblockOn'; turnedOff: number }
+  /** `anchor`: the tab's badge in the sidebar, in the coordinates of the view that sent it. */
+  | { type: 'aiHintsPopover'; id: ID; anchor: Rect }
+  /** The pointer came to or left the notice's Says who?. */
+  | { type: 'aiHintsExplain'; on: boolean }
+  | { type: 'aiHintsSiteOff'; id: ID }
+  /** No more notices on the tab's site; its badge stays. */
+  | { type: 'aiHintsQuietSite'; id: ID }
+  | { type: 'aiHintsOff' }
+  | { type: 'aiHintsOn'; turnedOff: number }
   /** No `sourceId` = cancel. `systemAudio` is Windows only. */
   | { type: 'sharePick'; id: string; sourceId?: string; systemAudio?: boolean }
   /** `reset` forgets the answer so the site asks again. */

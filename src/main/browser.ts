@@ -46,6 +46,7 @@ import { addressAfterNavigation, hostOf } from '../shared/url'
 import { appearanceOf } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
+import { AiHints } from './features/ai-hints'
 import { BEND_SCREENS, Bends } from './features/bends'
 import { Canvases } from './features/canvas'
 import { DownloadList } from './core/download-list'
@@ -130,6 +131,7 @@ export class Browser implements TabHost {
   readonly profiles: Profiles
   readonly extensions: Extensions
   readonly adblock: AdBlock
+  readonly aiHints: AiHints
   readonly updater: Updater
   /** History sync; only the main controller has it, so incognito windows never sync. */
   readonly historySync: HistorySync | undefined
@@ -198,6 +200,7 @@ export class Browser implements TabHost {
       this.favicons = undefined
       this.store = new Store(undefined, incognitoState(main.state.settings))
       this.adblock = main.adblock
+      this.aiHints = main.aiHints
       this.updater = main.updater
       this.historySync = undefined
       this.agent = undefined
@@ -211,6 +214,7 @@ export class Browser implements TabHost {
     // engine.bin was built from Ghostery's stale copies of the lists.
     void rm(join(userData, 'adblock', 'engine.bin'), { force: true })
     this.adblock = new AdBlock(join(userData, 'adblock', 'lists.bin'), () => this.emitSlowly())
+    this.aiHints = new AiHints(join(userData, 'ai-hints', 'sites.txt'), () => this.emitAll())
     this.updater = new Updater(this)
     this.historySync = new HistorySync({
       get profileList() {
@@ -244,6 +248,7 @@ export class Browser implements TabHost {
     })
     this.adblock.sync(this.state.settings)
     void this.adblock.load()
+    this.aiHints.sync(this.state.settings.aiHints)
     nativeTheme.themeSource = this.store.state.settings.theme
     this.ownBends = new Bends(this)
     this.agent = new Agent(this)
@@ -325,7 +330,7 @@ export class Browser implements TabHost {
 
   pageInFront(): boolean {
     const mode = this.window.overlayMode
-    return mode.kind === 'none' || mode.kind === 'notice' || mode.kind === 'tour'
+    return mode.kind === 'none' || mode.kind === 'notice' || mode.kind === 'ai-notice' || mode.kind === 'tour'
   }
 
   panelInFront(): boolean {
@@ -682,6 +687,7 @@ export class Browser implements TabHost {
       const info = tab.info()
       info.blocked = this.adblock.count(tab.wc)
       info.shielded = this.adblock.enabled && !this.adblock.isAllowed(info.url)
+      info.aiListed = this.aiHints.hinted(info.url, this.state.settings) || undefined
       Object.assign(info, this.bends.summaryOf(tab.wc))
       info.agent = this.agent?.actedOn(id)
       live[id] = info
@@ -783,6 +789,11 @@ export class Browser implements TabHost {
     for (const browser of Browser.all) browser.emitSoon()
   }
 
+  /** The main controller and every incognito window's: each has its own copy of the settings. */
+  everyController(): Browser[] {
+    return [...Browser.all]
+  }
+
   toast(text: string, extras: Omit<ToastMessage, 'text'> = {}): void {
     const window = this.cur
     const win = this.window?.win
@@ -822,10 +833,30 @@ export class Browser implements TabHost {
   private toastPressed(press: ToastPress): void {
     if (press?.kind === 'undo') return this.sidebarUndo.undoStep(Number(press.step))
     if (press?.kind === 'adblockOn') return void dispatch(this, { type: 'adblockOn', turnedOff: Number(press.turnedOff) })
+    if (press?.kind === 'aiHintsOn') return void dispatch(this, { type: 'aiHintsOn', turnedOff: Number(press.turnedOff) })
     if (press?.kind !== 'download') return
     const download = this.downloads.items.find((item) => item.id === press.id)
     if (download?.state === 'completed') void this.downloads.open(download.id, false, this.window.win)
     else this.setOverlay({ kind: 'library', tab: 'downloads' })
+  }
+
+  /** It closes itself after a while (AiNotice); main takes it away sooner when its tab leaves the site or the front. */
+  private showAiNotice(tab: LiveTab, site: string): void {
+    if (this.activeTab() !== tab || this.window.overlayMode.kind !== 'none') return
+    this.setOverlay({ kind: 'ai-notice', itemId: tab.itemId, site }, false)
+  }
+
+  private dropAiNoticeLeftBehind(): void {
+    const notice = this.window.overlayMode
+    if (notice.kind !== 'ai-notice') return
+    const tab = this.activeTab()
+    const stillAbout = tab?.itemId === notice.itemId && hostOf(tab.wc.getURL()) === notice.site && this.aiHints.hinted(tab.wc.getURL(), this.state.settings)
+    if (!stillAbout) this.setOverlay({ kind: 'none' }, false)
+  }
+
+  /** After hints were switched off, everywhere or for a site: a notice may be showing in any window. */
+  dropAiNoticesSwitchedOff(): void {
+    for (const window of this.wins) if (window.open) this.inWin(window, () => this.dropAiNoticeLeftBehind())
   }
 
   private showNotice(text: string, closeAfterMs: number): void {
@@ -923,6 +954,7 @@ export class Browser implements TabHost {
     const tab = this.live.get(id)
     if (!tab) return
     this.media.gone(id)
+    this.aiHints.tabClosed(id)
     this.live.delete(id)
     for (const window of this.wins) {
       if (window.open) window.main.detach(tab.view)
@@ -1069,6 +1101,7 @@ export class Browser implements TabHost {
     this.tabs.hidden.shown(views.map((view) => view.id))
     mainWindow.toasts?.place(pageArea ?? content)
     if (this.cur.peek) mainWindow.setTop(this.cur.peek.tab.view, peekRects(content).card)
+    this.dropAiNoticeLeftBehind()
     const mode = mainWindow.overlayMode.kind === 'peek' ? this.peekMode() : this.placed(mainWindow.overlayMode)
     if (mode.kind !== 'none') mainWindow.setOverlay(mode, overlayRect(mode, this.frame(), !!this.cur.tabDrag))
     this.syncPrompts()
@@ -1408,6 +1441,11 @@ export class Browser implements TabHost {
     if (change.navigated && change.url) {
       if (!change.restored) this.recordHistory(tab, (history) => history.visit(change.url!, tab.wc.getTitle()))
       this.adblock.resetCount(tab.wc)
+      const aiSite = this.aiHints.arrivedAt(tab.itemId, change.url, this.state.settings)
+      this.inWin(this.winOf(tab), () => {
+        this.dropAiNoticeLeftBehind()
+        if (aiSite && !change.restored) this.showAiNotice(tab, aiSite)
+      })
     }
     if (persist) this.store.save()
     this.media.pageChanged(tab.itemId, change.navigated)
@@ -1417,6 +1455,7 @@ export class Browser implements TabHost {
   onTabDestroyed(tab: LiveTab): void {
     if (this.live.get(tab.itemId) !== tab) return
     this.media.gone(tab.itemId)
+    this.aiHints.tabClosed(tab.itemId)
     const found = findItem(this.state, tab.itemId)
     if (found?.loc.kind === 'today') this.tabs.close(tab.itemId)
     else {

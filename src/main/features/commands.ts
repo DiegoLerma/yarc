@@ -11,6 +11,7 @@ import { validSettingsPatch } from '../../shared/settings'
 import { resizeGroup, splitOf } from '../../shared/split'
 import { findCanvas, findFolder, findItem, spaceItems } from '../../shared/tree'
 import type { ID } from '../../shared/types'
+import { hostOf } from '../../shared/url'
 import type { Browser } from '../browser'
 import { openInChrome } from '../core/chrome'
 import { showLogFile } from '../core/log-folder'
@@ -455,6 +456,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       browser.tour = undefined
       return browser.setOverlay({ kind: 'none' })
     case 'settings':
+      if (action.patch.aiHints !== undefined) setAiHintsEverywhere(browser, action.patch.aiHints)
       return changeSettings(browser, action.patch)
     case 'recordShortcut':
       browser.recordingShortcut = action.on === true
@@ -560,6 +562,28 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       // Every window shares the setting: an Undo left over from an earlier Turn Off Everywhere must not undo a later one.
       if (action.turnedOff !== adblockTurnedOff) return browser.toast('Ad blocking was turned off again since. Turn it on in Settings.')
       return setAdblockEverywhere(browser, true)
+    case 'aiHintsPopover': {
+      const origin = browser.sidebarOrigin(browser.window.win) ?? { x: 0, y: 0 }
+      return browser.setOverlay({ kind: 'ai-hints', itemId: action.id, anchor: { ...action.anchor, x: action.anchor.x + origin.x, y: action.anchor.y + origin.y } })
+    }
+    case 'aiHintsExplain': {
+      const notice = browser.window.overlayMode
+      if (notice.kind !== 'ai-notice') return
+      notice.explained = action.on
+      return browser.setOverlay(notice, false)
+    }
+    case 'aiHintsSiteOff':
+      return switchAiHintsOffOn(browser, browser.live.get(action.id))
+    case 'aiHintsQuietSite':
+      return quietAiNoticesOn(browser, browser.live.get(action.id))
+    case 'aiHintsOff':
+      browser.setOverlay({ kind: 'none' }, false)
+      setAiHintsEverywhere(browser, false)
+      return browser.toast('AI hints are off everywhere', { press: { kind: 'aiHintsOn', turnedOff: ++aiHintsTurnedOff } })
+    case 'aiHintsOn':
+      // As for ad blocking: an Undo left over from an earlier Turn Off Everywhere must not undo a later one.
+      if (action.turnedOff !== aiHintsTurnedOff) return browser.toast('AI hints were turned off again since. Turn them on in Settings.')
+      return setAiHintsEverywhere(browser, true)
     case 'extensionsPopover': {
       if (browser.cur.peek) browser.expandPeek()
       const origin = browser.sidebarOrigin(browser.window.win) ?? { x: 0, y: 0 }
@@ -663,9 +687,19 @@ function setAdblockEverywhere(browser: Browser, on: boolean): void {
   browser.emitAll()
 }
 
+let aiHintsTurnedOff = 0
+
+function setAiHintsEverywhere(browser: Browser, on: boolean): void {
+  for (const owner of browser.everyController()) changeSettings(owner, { aiHints: on })
+  browser.emitAll()
+}
+
 function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settings' }>['patch']): void {
   Object.assign(browser.state.settings, validSettingsPatch(browser.state.settings, patch, isMac))
   browser.adblock.sync(browser.state.settings)
+  // Every window shares the list, and only the main settings say whether it is kept up to date.
+  if (!browser.main) browser.aiHints.sync(browser.state.settings.aiHints)
+  if (patch.aiHints !== undefined) browser.dropAiNoticesSwitchedOff()
   if (patch.theme) nativeTheme.themeSource = patch.theme
   if (patch.autoUpdate !== undefined) browser.updater.sync()
   if (patch.agentControl !== undefined || patch.agentPort !== undefined) void browser.agent?.sync()
@@ -687,5 +721,25 @@ function toggleAdblockOn(browser: Browser, tab: LiveTab | undefined): void {
   const toggled = tab && browser.adblock.toggleSite(browser.state.settings, tab.wc)
   if (!toggled) return
   browser.toast(toggled.allowed ? `Ads allowed on ${toggled.host}` : `Blocking ads on ${toggled.host}`)
+  browser.changed()
+}
+
+function switchAiHintsOffOn(browser: Browser, tab: LiveTab | undefined): void {
+  const host = tab && hostOf(tab.wc.getURL())
+  const settings = browser.state.settings
+  if (!host || settings.aiHintsOff.includes(host)) return
+  settings.aiHintsOff = [...settings.aiHintsOff, host]
+  browser.toast(`No AI hints on ${host}. Settings brings them back.`)
+  browser.dropAiNoticesSwitchedOff()
+  browser.changed()
+}
+
+function quietAiNoticesOn(browser: Browser, tab: LiveTab | undefined): void {
+  const host = tab && hostOf(tab.wc.getURL())
+  const settings = browser.state.settings
+  browser.setOverlay({ kind: 'none' }, false)
+  if (!host || settings.aiHintsQuiet.includes(host)) return
+  settings.aiHintsQuiet = [...settings.aiHintsQuiet, host]
+  browser.toast(`No more AI notices on ${host}. Its tab keeps the badge.`)
   browser.changed()
 }

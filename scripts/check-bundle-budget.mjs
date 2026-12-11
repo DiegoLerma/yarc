@@ -4,8 +4,8 @@ import { join } from 'node:path'
 const KiB = 1024
 const BUDGETS = {
   surfaces: {
-    'index.html': { entryJs: 16 * KiB, js: 320 * KiB, css: 35 * KiB, total: 355 * KiB },
-    'overlay.html': { entryJs: 27 * KiB, js: 331 * KiB, css: 34 * KiB, total: 365 * KiB }
+    'index.html': { entryJs: 16 * KiB, js: 320 * KiB, css: 37 * KiB, total: 355 * KiB },
+    'overlay.html': { entryJs: 27 * KiB, js: 331 * KiB, css: 36 * KiB, total: 365 * KiB }
   },
   rendererAssets: 805 * KiB,
   files: { 'preload/ui.js': 19 * KiB, 'main/index.js': 925 * KiB }

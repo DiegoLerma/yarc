@@ -70,6 +70,12 @@
   color: var(--text-2);
 }
 
+.popover-text {
+  margin: 0;
+  padding: var(--spacing-3xs) var(--spacing-sm) var(--spacing-xs);
+  line-height: 1.4;
+}
+
 .adblock-count {
   font-variant-numeric: tabular-nums;
   color: var(--text-3);

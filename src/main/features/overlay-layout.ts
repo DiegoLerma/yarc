@@ -1,4 +1,5 @@
 import type { Point, Rectangle } from 'electron'
+import { AI_NOTICE } from '../../shared/ai-sites'
 import { FLOATING_SIDEBAR_INSET, SIDEBAR_GAP, SIDEBAR_PAD, TOP_BAR_HEIGHT, URL_FIELD_HEIGHT, titleBarStart } from '../../shared/sidebar-geometry'
 import type { OverlayMode, Rect, Settings } from '../../shared/types'
 import { PROMPT_WIDTH, type PromptAnchor } from '../core/prompt-view'
@@ -36,6 +37,7 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
     }
     case 'extensions':
     case 'adblock':
+    case 'ai-hints':
     case 'bends':
       return whole
     case 'bend-editor': {
@@ -53,6 +55,10 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
     case 'notice': {
       const cardWidth = Math.min(440, content.width - 24)
       return { x: centeredX(cardWidth), y: content.y + 16, width: cardWidth, height: 44 }
+    }
+    case 'ai-notice': {
+      const width = Math.min(720, content.width - 24)
+      return { x: centeredX(width), y: content.y, width, height: AI_NOTICE.height + (mode.explained ? AI_NOTICE.explanationRoom : AI_NOTICE.shadowRoom) }
     }
     case 'find': {
       const cardWidth = Math.min(380, content.width - 16)

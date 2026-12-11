@@ -23,6 +23,9 @@ export const SYNCED_SETTINGS = [
   'theme',
   'adblock',
   'adblockAllowlist',
+  'aiHints',
+  'aiHintsOff',
+  'aiHintsQuiet',
   'floatVideos',
   'linkRoutes',
   'shortcuts'

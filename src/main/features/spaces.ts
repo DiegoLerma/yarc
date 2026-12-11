@@ -83,6 +83,7 @@ export class Spaces {
     browser.tabs.mru = browser.tabs.mru.filter((id) => itemsNow.has(id))
     if (browser.cur) applyView(state, browser.cur.view)
     browser.adblock.sync(state.settings)
+    browser.aiHints.sync(state.settings.aiHints)
     nativeTheme.themeSource = state.settings.theme
     browser.relayout()
   }

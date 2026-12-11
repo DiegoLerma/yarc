@@ -1,0 +1,100 @@
+.ai-notice {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.ai-notice-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-lg);
+  max-width: 100%;
+  height: var(--notice-height);
+  box-sizing: border-box;
+  padding: 0 var(--spacing-xs) 0 var(--spacing-lg);
+  border-radius: 0 0 var(--radius-2xl) var(--radius-2xl);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-md);
+  font-size: var(--type-md);
+  white-space: nowrap;
+  cursor: default;
+  animation: notice-drops var(--duration-rise) var(--ease);
+}
+
+.ai-notice-badge {
+  flex: none;
+  --badge-height: 18px;
+
+  height: var(--badge-height);
+  padding: 0 var(--spacing-2xs);
+  border-radius: var(--radius-xs);
+  background: var(--on-accent);
+  color: var(--accent);
+  font-size: var(--type-2xs);
+  font-weight: 700;
+  line-height: var(--badge-height);
+}
+
+.ai-notice-text {
+  flex: 0 1 auto;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-notice-says-who {
+  flex: none;
+  color: color-mix(in srgb, var(--on-accent) 84%, transparent);
+  text-decoration: underline dotted;
+  --underline-gap: 3px;
+
+  text-underline-offset: var(--underline-gap);
+  cursor: help;
+}
+
+.ai-notice-quiet {
+  flex: none;
+  padding: var(--spacing-2xs) var(--spacing-md);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--on-accent) 16%, transparent);
+  color: var(--on-accent);
+  font-size: var(--type-sm);
+}
+
+.ai-notice-quiet:hover,
+.ai-notice-bar .icon-btn:hover {
+  background: color-mix(in srgb, var(--on-accent) 26%, transparent);
+}
+
+.ai-notice-bar .icon-btn {
+  flex: none;
+  border-radius: var(--radius-pill);
+  color: var(--on-accent);
+}
+
+.ai-notice-explanation {
+  position: fixed;
+  top: calc(var(--notice-height) + var(--spacing-sm));
+  width: var(--explanation-width);
+  max-width: 100%;
+  margin: 0;
+  padding: var(--spacing-md) var(--spacing-lg);
+  box-sizing: border-box;
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius-xl);
+  background: var(--panel);
+  color: var(--text);
+  font-size: var(--type-sm);
+  line-height: 1.4;
+  animation: fade var(--duration-fade) var(--ease);
+}
+
+@keyframes notice-drops {
+  from {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+}

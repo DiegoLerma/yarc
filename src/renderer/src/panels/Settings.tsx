@@ -122,6 +122,19 @@ function General({ state }: { state: AppState }) {
           checked={settings.adblock}
           onChange={(on) => patch({ adblock: on })}
         />
+        <ToggleRow
+          title="Hint at AI-written sites"
+          hint="An AI badge on the tab of a site that is on a list of AI content farms, and a notice at the top of its page when you arrive there. The list is downloaded once a day and checked on this computer: nothing about what you visit is sent anywhere."
+          checked={settings.aiHints}
+          onChange={(on) => patch({ aiHints: on })}
+        />
+        {settings.aiHints && settings.aiHintsOff.length + settings.aiHintsQuiet.length > 0 ? (
+          <Row title="Sites with AI hints or notices switched off" hint={[...new Set([...settings.aiHintsOff, ...settings.aiHintsQuiet])].join(', ')}>
+            <button className="btn" onClick={() => patch({ aiHintsOff: [], aiHintsQuiet: [] })}>
+              Show Hints Again
+            </button>
+          </Row>
+        ) : null}
         <Row title="Archive unpinned tabs" hint="Tabs in Today that you haven't used for a while move to the Archive.">
           <HoursSelect label="Archive unpinned tabs" value={settings.archiveAfterHours} options={ARCHIVE_OPTIONS} onChange={(hours) => patch({ archiveAfterHours: hours })} />
         </Row>
