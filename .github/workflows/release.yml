@@ -11,11 +11,10 @@ name: release
 # top level); it ships with the next release.
 # The tag is created on main's newest commit, the three platforms build into a draft release,
 # and the release is published once all of them succeed. A failed build leaves the draft.
-# Merging is not publishing (docs/security-review.md): while the platforms build, the security jobs
-# check that every commit since the last published release passed the security gate, and one AI
-# review reads all of those changes together. Then the sign job waits for a maintainer to approve
-# the release-signing environment, with that report on the run's summary page. Nothing is signed,
-# uploaded or published without both; rejecting leaves a tag and a draft that the next release covers.
+# A release has no approval of its own: the merge is the decision (docs/security-review.md). While
+# the platforms build, the security jobs check that every commit since the last published release
+# passed the security gate, and one AI review reads all of those changes together. Nothing is signed,
+# uploaded or published unless both pass; a failure leaves a tag and a draft that the next release covers.
 # Pull requests run it too, as a dry run: the same three builds, tests and packaging, without a
 # tag, a draft, signing secrets or an upload, so a change that would break the release fails on
 # the PR instead of after the merge.
@@ -85,7 +84,7 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           tagged=$(git tag --points-at HEAD | grep '^v' | head -n1 || true)
           if [ -n "$tagged" ]; then
-            # A candidate that was built but never published (a check failed, nobody approved) can be tried again by hand.
+            # A candidate that was built but never published (a check failed) can be tried again by hand.
             if [ "$EVENT" = "workflow_dispatch" ] && [ "$(gh release view "$tagged" --json isDraft --jq .isDraft)" = "true" ]; then
               echo "Trying the unpublished $tagged again."
               echo "version=${tagged#v}" >> "$GITHUB_OUTPUT"
@@ -379,8 +378,8 @@ jobs:
   # update zips (mac-update.ts) and the Windows installers (updater.ts). No dependencies, no
   # build: the repository's own script and Node's crypto. In the release-signing environment, so
   # the key can live there (Settings > Environments, deployment branch main) instead of in a
-  # repository secret that every job can read. The environment's required reviewer is the release's
-  # authorization: a maintainer approves after reading the security report on this run's summary.
+  # repository secret that every job can read. The environment has no required reviewer: the
+  # release's authorization is the merge, and the security jobs this one needs.
   sign:
     needs: [version, build, security-review]
     if: github.event_name != 'pull_request'

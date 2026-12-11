@@ -10,4 +10,4 @@ Only the latest release is supported; YARC updates itself, so a fix ships as the
 
 ## How changes are checked
 
-Every pull request goes through a security gate before it can merge, and every release is reviewed and approved by a maintainer before it is published: [docs/security-review.md](docs/security-review.md).
+Every pull request goes through a security gate before it can merge, and a release is published only when every commit in it passed that gate: [docs/security-review.md](docs/security-review.md).

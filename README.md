@@ -220,7 +220,7 @@ Much of YARC is written with an AI coding assistant, and the commits made that w
 - **Every change is a pull request**, read by a maintainer before it merges. `main` accepts nothing else, from anyone.
 - **The tests have to pass:** type checks, unit tests, and end-to-end tests that drive the real app on Windows and Linux.
 - **A contributor's change needs a maintainer's sign-off** for that exact commit. A new commit removes it.
-- **A release waits for a maintainer's approval** before it is signed and published. An automated review can add a report to that decision; it can never make it.
+- **A release goes out only when every commit in it passed those checks**, verified again when it is built. An automated review can add a report; it can never sign a change off.
 - **The AI's instructions are public:** [CLAUDE.md](CLAUDE.md) holds the code rules and the decisions it must not undo.
 
 The whole pipeline is in [docs/security-review.md](docs/security-review.md).

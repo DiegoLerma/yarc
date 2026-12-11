@@ -10,7 +10,7 @@ Everything lives in `.github/security/` and the `security-*.yml` workflows. Test
 
 - A contributor's pull request needs only a maintainer's sign-off (`security-approved`) of the exact commit, after checking the change by hand. The gate comment lists why the change got its risk level, which is where to look first.
 - The label `ready-for-security-review` does nothing, and nothing is spent.
-- A release is still checked commit by commit and still waits for approval, but no automated review of it is made.
+- A release is still checked commit by commit, but no automated review of it is made.
 
 To turn it on: create the `security-review` environment with `SECURITY_AI_API_KEY` (setup step 2), set `reviewer.enabled` to `true`, and merge that. Everything below about the AI review, its budget and its limits applies from then on.
 
@@ -50,16 +50,14 @@ flowchart LR
   version --> build[build<br>Windows, macOS, Linux]
   version --> verify[security-verify<br>did every commit<br>pass the gate?]
   verify --> review[release AI review<br>everything since the<br>last published release]
-  build -- installers --> sign[sign<br>waits for a maintainer<br>to approve]
+  build -- installers --> sign[sign<br>update key,<br>no dependencies]
   review -- "report on the run page" --> sign
   sign --> publish[publish<br>users update]
   ledger[(security-ledger branch)] -- "sign-offs, reviews" --> verify
   review -- "reserves, books cost" --> ledger
 
   classDef added fill:#dcefec,stroke:#0a6c6a,color:#15202b
-  classDef human fill:#fbedd3,stroke:#8f5400,color:#15202b
   class verify,review,ledger added
-  class sign human
 ```
 
 ## How it works
@@ -77,7 +75,7 @@ flowchart LR
 
 3. **The AI review is started by a maintainer**, with the label `ready-for-security-review`. It reads the diff and the code around it through read-only tools, and posts a report in the pull request's one gate comment: confirmed findings, suspicious ones, what it could not check, and what to check by hand, each with file and line.
 4. **The sign-off is the label `security-approved`**, from a maintainer, after the report exists. It is recorded for that exact commit. A new commit removes both labels and closes the gate again; it never starts a paid review.
-5. **A release is not published by merging.** The daily run builds the candidate, checks that every commit since the last *published* release passed the gate, runs one AI review over all of those changes together, and then waits. A maintainer reads the report on the run's summary page and approves the `release-signing` environment. Only then are the files signed, uploaded and published.
+5. **A release needs no approval of its own** (since 2026-12-11; before that a maintainer approved each one). The daily run builds the candidate, checks that every commit since the last *published* release passed the gate, and runs one AI review over all of those changes together. When both pass, the files are signed, uploaded and published. The merge is the maintainer's decision. A Dependabot bump merges itself, so it reaches users with no person looking, behind its one-day cooldown and the required CI. To hold a release back, don't merge.
 
 ## Day to day
 
@@ -87,13 +85,7 @@ flowchart LR
 2. With the reviewer on: add `ready-for-security-review`. A few minutes later the report replaces the comment. With it off: check the change yourself.
 3. Do the "Check by hand" items, if there is a report. Add `security-approved`, then merge.
 
-**The daily release**
-
-1. Open the waiting `release` run (GitHub notifies the environment's reviewers).
-2. Read the summary: the table of commits, then the release report.
-3. *Review deployments* > approve. Or reject: the tag and draft stay, and the next release covers the same changes.
-
-A run that is waiting holds the next one back, so answer it either way.
+**The daily release** needs nothing from you. Its run's summary page has the table of commits and, with the reviewer on, the release report. A run that fails publishes nothing: the tag and draft stay, and the next release covers the same changes.
 
 **Trying a candidate again** (a check failed for a reason that is now fixed): Actions > release > *Run workflow* on `main`. A commit whose tag was never published is picked up again.
 
@@ -104,7 +96,7 @@ The gate and the release stay closed when the AI review fails, times out, is ref
 **Exceptions** are for when a change can't wait for that. Only someone with write access can start one, the scripts only accept a maintainer from `policy.json`, and each is a commit on the `security-ledger` branch with who, when, which commit and why:
 
 - A pull request: Actions > security-exception > *Run workflow*, with the number and a reason. It stands in for the AI review and one sign-off, for the current commit only.
-- A release: Actions > release > *Run workflow*, with a reason in *security_exception*. The release still needs the environment approval.
+- A release: Actions > release > *Run workflow*, with a reason in *security_exception*.
 
 ## Cost and limits
 
@@ -137,7 +129,7 @@ In this order; until step 4 the gate only informs.
 
 1. **Labels:** create `ready-for-security-review` and `security-approved`.
 2. **Environment `security-review`** (only when turning the AI reviewer on)**:** deployment branches `main` only, no reviewers, secret `SECURITY_AI_API_KEY` (an Anthropic API key from a workspace with a monthly spend limit).
-3. **Environment `release-signing`:** add yourself as required reviewer; leave *Prevent self-review* off while there is one maintainer.
+3. **Environment `release-signing`:** deployment branches `main` only, no required reviewers. The signing secrets live here, out of reach of the jobs that run dependency code.
 4. **Ruleset `main`:** add the required status check `security-gate` (source: GitHub Actions), after seeing it pass on one Dependabot pull request and stay pending on one from a fork. Optionally `semgrep` too.
 5. **New ruleset for the `security-ledger` branch:** block deletion and force pushes, so the audit trail can only grow. The first review or sign-off creates the branch.
 6. **Settings > Actions > General:** *Require approval for all external contributors*; default workflow permissions read-only.
@@ -156,9 +148,9 @@ In this order; until step 4 the gate only informs.
 | Pull request spam or deliberate budget draining | Only a maintainer's label starts a paid review; per-PR and daily limits; worst case reserved first; release share kept apart | A maintainer can spend the pull request share by labelling |
 | A commit pushed after the sign-off | Reviews and sign-offs are bound to the commit; the release check compares with the merged head | - |
 | The API key leaking | It exists only in the `review` job, which has a read-only token; the jobs that write hold no key | The SDK and its dependencies run in that job. Loss is capped by the provider-side spend limit |
-| Harmless pull requests that are dangerous together | The release review reads all changes since the last published release as one diff | An AI review of a large diff is shallow. It can't see inside updated packages |
-| A compromised dependency | 1-day cooldown, `--ignore-scripts` in the review job, dependency review on pull requests, lockfile changes are high risk, release approval | A malicious package that survives a day and isn't visible in the lockfile diff still ships once approved. The release build also runs dependency code next to the macOS signing certificate; the Ed25519 update key is not exposed to it |
-| A maintainer account taken over | Signed commits; ledger history | One maintainer is one point of failure, for merging and for approving releases. A second maintainer is the fix |
+| Harmless pull requests that are dangerous together | The release review reads all changes since the last published release as one diff | An AI review of a large diff is shallow. It can't see inside updated packages. A report that doesn't fail the run is read by nobody before the release goes out |
+| A compromised dependency | 1-day cooldown, `--ignore-scripts` in the review job, dependency review on pull requests, lockfile changes are high risk | A malicious package that survives a day and isn't visible in the lockfile diff still ships, and a Dependabot bump ships it with no person looking. The release build also runs dependency code next to the macOS signing certificate; the Ed25519 update key is not exposed to it |
+| A maintainer account taken over | Signed commits; ledger history | One maintainer is one point of failure: a merge is a release. A second maintainer is the fix |
 
 ## Other checks
 
