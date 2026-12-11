@@ -19,6 +19,7 @@ import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateO
 import { openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { perf } from './perf'
+import type { SiteDecisions } from './site-permissions'
 import { userAgentFor } from './useragent'
 import { DARK_WINDOW_BG } from './window'
 
@@ -51,6 +52,8 @@ export interface TabHost {
   /** A link the user shift-clicked; return true if it opened in Peek instead of a new window. */
   peekLink?(tab: LiveTab, url: string): boolean
   onPopupBlocked?(tab: LiveTab, url: string): void
+  siteDecisions?(profileId: ID): SiteDecisions
+  onSitePermissionsChanged?(): void
 }
 
 const USER_ACTIVATION_MS = 5000
@@ -103,6 +106,8 @@ export class LiveTab {
   playing = false
   private lastClick = 0
   private lastActivation = 0
+  private lastExternalGesture = 0
+  private externalGestureSeq = 0
   private lastUnrequestedPopup = 0
   private restoring = false
   private restoredUrl: string | undefined
@@ -368,11 +373,19 @@ export class LiveTab {
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseUp') this.lastClick = Date.now()
       if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'touchEnd') this.lastActivation = Date.now()
+      if (isExternalGesture(input)) {
+        this.lastExternalGesture = Date.now()
+        this.externalGestureSeq++
+      }
     })
+    const openExternal = (targetUrl: string) => {
+      const gestureId = Date.now() - this.lastExternalGesture < USER_ACTIVATION_MS ? this.externalGestureSeq : 0
+      void openExternalLink(wc, targetUrl, gestureId, this.host.siteDecisions?.(this.profileId), () => this.host.onSitePermissionsChanged?.())
+    }
     wc.on('will-navigate', (e, url) => {
       if (!WEB_SCHEMES.test(url)) {
         e.preventDefault()
-        void openExternalLink(wc, url, this.userActivated)
+        openExternal(url)
         return
       }
       const clicked = Date.now() - this.lastClick < LINK_CLICK_MS
@@ -380,7 +393,7 @@ export class LiveTab {
     })
     wc.setWindowOpenHandler(({ url, disposition, features, postBody }) => {
       if (!WEB_SCHEMES.test(url)) {
-        void openExternalLink(wc, url, this.userActivated)
+        openExternal(url)
         return { action: 'deny' }
       }
       if (!this.userActivated) {
@@ -409,7 +422,7 @@ export class LiveTab {
         createWindow: (options) => this.host.adoptOpenedPage(this, options, disposition as OpenDisposition, url)
       }
     })
-    wc.on('did-create-window', (win) => wirePopup(win, this.session))
+    wc.on('did-create-window', (win) => wirePopup(win, this.session, this.profileId, this.host))
   }
 }
 
@@ -425,10 +438,28 @@ export function popupTitle(url: string): string {
   return url.length > 80 ? `${url.slice(0, 80)}…` : url
 }
 
-function wirePopup(win: BrowserWindow, session: Session): void {
+function isExternalGesture(input: { type: string; key?: string; isAutoRepeat?: boolean }): boolean {
+  if (input.type === 'mouseDown' || input.type === 'touchEnd') return true
+  if (input.type !== 'keyDown' && input.type !== 'rawKeyDown') return false
+  return input.key === 'Enter' && !input.isAutoRepeat
+}
+
+function wirePopup(win: BrowserWindow, session: Session, profileId: ID, host: TabHost): void {
   const wc = win.webContents
+  let lastExternalGesture = 0
+  let externalGestureSeq = 0
+  wc.on('input-event', (_e, input) => {
+    if (isExternalGesture(input)) {
+      lastExternalGesture = Date.now()
+      externalGestureSeq++
+    }
+  })
   const show = () => {
     if (!win.isDestroyed()) win.setTitle(popupTitle(wc.getURL()))
+  }
+  const openExternal = (targetUrl: string) => {
+    const gestureId = Date.now() - lastExternalGesture < USER_ACTIVATION_MS ? externalGestureSeq : 0
+    void openExternalLink(wc, targetUrl, gestureId, host.siteDecisions?.(profileId), () => host.onSitePermissionsChanged?.())
   }
   wc.on('page-title-updated', (e) => {
     e.preventDefault()
@@ -439,15 +470,15 @@ function wirePopup(win: BrowserWindow, session: Session): void {
   wc.on('will-navigate', (e, url) => {
     if (WEB_SCHEMES.test(url)) return
     e.preventDefault()
-    void openExternalLink(wc, url)
+    openExternal(url)
   })
   wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
   wc.setWindowOpenHandler(({ url }) => {
     if (WEB_SCHEMES.test(url)) return { action: 'allow', overrideBrowserWindowOptions: popupOptions(session) }
-    void openExternalLink(wc, url)
+    openExternal(url)
     return { action: 'deny' }
   })
-  wc.on('did-create-window', (child) => wirePopup(child, session))
+  wc.on('did-create-window', (child) => wirePopup(child, session, profileId, host))
   show()
 }
 

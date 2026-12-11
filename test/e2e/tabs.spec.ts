@@ -574,3 +574,137 @@ test('in dark mode, an unstyled page that is still loading already shows white',
   await expect.poll(pageColorAt(id)).toEqual([255, 255, 255])
   expect((await state()).live[id]?.loading).toBe(true)
 })
+
+const wireExternalLinkTestDouble = (answer: { response: number; checkboxChecked: boolean }) =>
+  app.evaluate(({ dialog, shell }, reply) => {
+    const browser = (globalThis as any).arcBrowser
+    const profileSession = browser.profiles.get(browser.space.profileId).session
+    profileSession.protocol.handle('https', () =>
+      new Response('<!doctype html><title>Zoom</title><button id="join" onclick="window.open(\'zoommtg://zoom.example/join\')">Join</button><button id="double" onclick="window.open(\'zoommtg://zoom.example/click-first\'); window.open(\'zoommtg://zoom.example/click-second\')">Double</button>', {
+        headers: { 'content-type': 'text/html' }
+      })
+    )
+    const log = { dialogs: [] as { checkboxLabel?: string }[], opened: [] as string[] }
+    ;(globalThis as any).__externalLog = log
+    dialog.showMessageBox = (async (...args: any[]) => {
+      const options = args.length > 1 ? args[1] : args[0]
+      log.dialogs.push({ checkboxLabel: options?.checkboxLabel })
+      return reply
+    }) as typeof dialog.showMessageBox
+    shell.openExternal = (async (targetUrl: string) => {
+      log.opened.push(targetUrl)
+    }) as typeof shell.openExternal
+  }, answer)
+
+const clickButton = async (page: Awaited<ReturnType<typeof pageWithUrl>>, selector: string) => {
+  const box = (await page.locator(selector).boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+}
+
+test('always allowing an external app link from an HTTPS site persists across restart and can be blocked or forgotten in Settings', async () => {
+  await wireExternalLinkTestDouble({ response: 0, checkboxChecked: true })
+  await dispatch({ type: 'open', url: 'https://zoom.example/meeting', where: 'tab' })
+  const zoomPage = await pageWithUrl('https://zoom.example/meeting')
+  await expect(zoomPage.locator('#join')).toBeVisible()
+
+  await clickButton(zoomPage, '#join')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
+    dialogs: [{ checkboxLabel: 'Always allow zoom.example to open zoommtg: links' }],
+    opened: ['zoommtg://zoom.example/join']
+  })
+
+  await clickButton(zoomPage, '#double')
+  await zoomPage.evaluate(() => {
+    window.open('zoommtg://zoom.example/auto-blocked')
+    window.open('mailto:sentinel@zoom.example')
+  })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.dialogs.length)).toBe(2)
+  expect(await app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual([
+    'zoommtg://zoom.example/join',
+    'zoommtg://zoom.example/click-first',
+    'mailto:sentinel@zoom.example'
+  ])
+
+  await zoomPage.locator('#join').focus()
+  await zoomPage.keyboard.press('Enter')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual([
+    'zoommtg://zoom.example/join',
+    'zoommtg://zoom.example/click-first',
+    'mailto:sentinel@zoom.example',
+    'zoommtg://zoom.example/join'
+  ])
+
+  await openTab('/before-restart')
+  await restart()
+  await wireExternalLinkTestDouble({ response: 0, checkboxChecked: false })
+  await dispatch({ type: 'open', url: 'https://zoom.example/meeting-reopened', where: 'tab' })
+  const reopenedZoom = await pageWithUrl('https://zoom.example/meeting-reopened')
+  await expect(reopenedZoom.locator('#join')).toBeVisible()
+  await clickButton(reopenedZoom, '#join')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
+    dialogs: [],
+    opened: ['zoommtg://zoom.example/join']
+  })
+
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'sites' } })
+  const settings = await overlay()
+  const zoomRow = settings.locator('.set-row', { hasText: 'Links to Zoom' })
+  await expect(zoomRow).toContainText('zoom.example')
+  await zoomRow.getByRole('combobox').selectOption('block')
+
+  await dispatch({ type: 'overlay', mode: { kind: 'none' } })
+  await clickButton(reopenedZoom, '#join')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
+    dialogs: [],
+    opened: ['zoommtg://zoom.example/join']
+  })
+
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'sites' } })
+  const settingsAgain = await overlay()
+  await settingsAgain.locator('.set-row', { hasText: 'Links to Zoom' }).getByRole('button', { name: 'Forget' }).click()
+  await expect(settingsAgain.locator('.set-row', { hasText: 'Links to Zoom' })).toHaveCount(0)
+
+  await dispatch({ type: 'overlay', mode: { kind: 'none' } })
+  await clickButton(reopenedZoom, '#join')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.dialogs.length)).toBe(1)
+  expect(await app.evaluate(() => (globalThis as any).__externalLog.opened.length)).toBe(2)
+})
+
+test('plain HTTP sites cannot save Always allow for external links and blocked schemes are always refused', async () => {
+  await wireExternalLinkTestDouble({ response: 0, checkboxChecked: true })
+  await openTab('/plain-http')
+  const httpPage = await pageWithUrl('/plain-http')
+  await httpPage.evaluate(() => {
+    window.open('zoommtg://zoom.example/from-http')
+  })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
+    dialogs: [{ checkboxLabel: undefined }],
+    opened: ['zoommtg://zoom.example/from-http']
+  })
+
+  const rejected = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const profileId = browser.space.profileId
+    return [
+      browser.profiles.setSitePermission(profileId, 'http://zoom.example', 'external:zoommtg', 'allow'),
+      browser.profiles.setSitePermission(profileId, 'https://zoom.example', 'external:ms-msdt', 'allow')
+    ]
+  })
+  expect(rejected).toEqual([false, false])
+
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.profiles.decisions(browser.space.profileId).set('https://zoom.example', 'external:ms-msdt', 'allow')
+    ;(globalThis as any).__externalLog.dialogs.length = 0
+    ;(globalThis as any).__externalLog.opened.length = 0
+  })
+  await dispatch({ type: 'open', url: 'https://zoom.example/meeting', where: 'tab' })
+  const zoomPage = await pageWithUrl('https://zoom.example/meeting')
+  await expect(zoomPage.locator('#join')).toBeVisible()
+  await zoomPage.evaluate(() => {
+    window.open('ms-msdt:/id%20PCWDiagnostic')
+  })
+  await clickButton(zoomPage, '#join')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual(['zoommtg://zoom.example/join'])
+  expect(await app.evaluate(() => (globalThis as any).__externalLog.dialogs.length)).toBe(1)
+})

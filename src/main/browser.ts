@@ -67,6 +67,7 @@ import { TOP_BAR_HEIGHT } from '../shared/sidebar-geometry'
 import { Peek, sameSite } from './features/peek'
 import { buildContextMenu } from './features/menus'
 import { Profiles, type ProfileRuntime } from './core/profiles'
+import type { SiteDecisions } from './core/site-permissions'
 import { overlayRect, peekRects, promptAnchor, trafficLightsAt, type WindowFrame } from './features/overlay-layout'
 import { PageSwipe, type SwipeTarget } from './features/page-swipe'
 import { AgentBarView } from './core/agent-bar-view'
@@ -1349,6 +1350,14 @@ export class Browser implements TabHost {
   onPopupBlocked(tab: LiveTab, url: string): void {
     if (this.winOf(tab) !== this.cur) return
     this.toast(`Blocked a pop-up from ${hostOf(tab.wc.getURL()) || 'this page'}${hostOf(url) ? ` to ${hostOf(url)}` : ''}`)
+  }
+
+  siteDecisions(profileId: ID): SiteDecisions {
+    return this.profiles.decisions(profileId)
+  }
+
+  onSitePermissionsChanged(): void {
+    this.emitSoon()
   }
 
   openedByApp(opener: LiveTab, url: string, postBody?: PostBody): boolean {

@@ -2,6 +2,7 @@ import { app, safeStorage, session, type OnBeforeSendHeadersListenerDetails, typ
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { writeFileAtomic } from './atomic-file'
+import { externalSchemeAllowed } from './external-link-info'
 import { History } from './history'
 import { bendPages } from './page-bends'
 import { PermissionQueue, type MediaType } from './permission-queue'
@@ -10,7 +11,7 @@ import { SiteDecisions } from './site-permissions'
 import { swipeToNavigate } from './swipe-nav'
 import { servePractice } from './ui-origin'
 import { CHROME_IDENTITY_URLS, clientHintsFor, userAgentFor } from './useragent'
-import { PERMISSION_KEYS, permissionOrigin } from '../../shared/permissions'
+import { externalSchemeOf, PERMISSION_KEYS, permissionOrigin } from '../../shared/permissions'
 import type { ID } from '../../shared/types'
 import { originOf } from '../../shared/url'
 
@@ -93,7 +94,11 @@ export class Profiles {
   /** False for a setting the settings page can't make. */
   setSitePermission(profileId: ID, origin: string, key: string, setting: 'allow' | 'block' | 'reset'): boolean {
     if (typeof origin !== 'string' || typeof key !== 'string') return false
-    const settable = permissionOrigin(origin) === origin && (PERMISSION_KEYS as readonly string[]).includes(key) && ['allow', 'block'].includes(setting)
+    const externalScheme = externalSchemeOf(key)
+    const validKey = externalScheme
+      ? externalSchemeAllowed(externalScheme) && origin.startsWith('https://')
+      : (PERMISSION_KEYS as readonly string[]).includes(key)
+    const settable = permissionOrigin(origin) === origin && validKey && ['allow', 'block'].includes(setting)
     if (setting !== 'reset' && !settable) return false
     const decisions = this.decisions(profileId)
     if (setting === 'reset') decisions.reset(origin, key)

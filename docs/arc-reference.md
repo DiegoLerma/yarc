@@ -418,7 +418,7 @@ Triggered from a local test page (`Notification.requestPermission()`, `getUserMe
   - **Answers (2026-11-10), per profile, in `Profiles/<id>/permissions.json` (`src/main/core/site-permissions.ts`); incognito keeps them in memory:**
     - Allow sticks across restarts. Camera and microphone are separate answers.
     - Not Now (and Escape) refuses the site for the rest of the run. After three Not Nows across launches, the site isn't asked for a week and is refused meanwhile, like Chrome's embargo.
-    - Settings > Site Permissions lists each site's answers. You can switch Allow / Block there, or Forget an answer so the site asks again.
+    - Settings > Site Permissions lists each site's answers. You can switch Allow / Block there, or Forget an answer so the site asks again. "Always allow" for external app links on `https:` sites is stored and managed here too.
   - **Frames:** like Chrome, a frame from another site can't ask for notifications. Meet inside Gmail used to ask on every launch.
   - **Background tabs:** a request from a tab that isn't on screen waits until the tab is shown.
   - **Hidden for now:** full-window panels (command bar, settings, library) hide the prompt until they close. There's no site-info button by the URL field yet; answers are changed in Settings.
