@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash, generateKeyPairSync } from 'node:crypto'
-import { app, base, extensionDir, openTab, pageWithUrl, space, state, useApp, userData } from './app'
+import { app, base, extensionDir, openTab, pageWithUrl, sidebar, space, state, useApp, userData } from './app'
 
 useApp()
 
@@ -298,4 +298,174 @@ test('regular site popups still allow opening about:blank child windows', async 
       })
     )
     .toBe(true)
+})
+
+test('an extension can capture the visible tab with all-sites access, hits the capture quota, and is rejected with a single host', async () => {
+  await openTab(`${base}/capture-target`)
+  await pageWithUrl(`${base}/capture-target`)
+
+  const { id, message } = await loadAndHear(
+    {
+      'manifest.json': {
+        manifest_version: 3,
+        name: 'capture all urls',
+        version: '1.0',
+        permissions: ['tabs'],
+        host_permissions: ['<all_urls>'],
+        background: { service_worker: 'bg.js' }
+      },
+      'bg.js': `;(async () => {
+        let formatError = ''
+        try {
+          await chrome.tabs.captureVisibleTab({ format: 'webp' })
+        } catch (err) {
+          formatError = err.message
+        }
+        const results = await Promise.allSettled([
+          chrome.tabs.captureVisibleTab({ format: 'png' }, undefined),
+          chrome.tabs.captureVisibleTab({ format: 'jpeg', quality: 80 }),
+          chrome.tabs.captureVisibleTab({ format: 'png' })
+        ])
+        const prefixes = results.filter((entry) => entry.status === 'fulfilled').map((entry) => entry.value.slice(0, 22))
+        const errors = results.filter((entry) => entry.status === 'rejected').map((entry) => entry.reason.message)
+        console.log('RESULT ' + JSON.stringify({
+          maxPerSecond: chrome.tabs.MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND,
+          prefixes,
+          errors,
+          formatError
+        }))
+      })().catch((err) => console.log('RESULT ' + JSON.stringify({ error: String(err) })))`
+    },
+    'RESULT '
+  )
+  expect(id).toMatch(/^[a-p]{32}$/)
+  expect(JSON.parse(message)).toEqual({
+    maxPerSecond: 2,
+    prefixes: ['data:image/png;base64,', 'data:image/jpeg;base64'],
+    errors: ['This request exceeds the MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND quota.'],
+    formatError: 'Invalid capture format: webp.'
+  })
+
+  const narrowHost = await loadAndHear(
+    {
+      'manifest.json': {
+        manifest_version: 3,
+        name: 'capture narrow host',
+        version: '1.0',
+        permissions: ['tabs'],
+        host_permissions: ['http://127.0.0.1/*'],
+        background: { service_worker: 'bg.js' }
+      },
+      'bg.js': `;(async () => {
+        try {
+          await chrome.tabs.captureVisibleTab({ format: 'png' })
+          console.log('RESULT ' + JSON.stringify({ ok: true }))
+        } catch (err) {
+          console.log('RESULT ' + JSON.stringify({ error: err.message }))
+        }
+      })()`
+    },
+    'RESULT '
+  )
+  expect(JSON.parse(narrowHost.message)).toEqual({
+    error: 'Either the "<all_urls>" or "activeTab" permission is required.'
+  })
+})
+
+test('clicking an extension button grants temporary activeTab capture, openPopup does not, and navigating revokes it', async () => {
+  await openTab(`${base}/capture-active-a`)
+  const targetPage = await pageWithUrl(`${base}/capture-active-a`)
+  const profileId = await profileInFront()
+
+  const before = await loadAndHear(
+    {
+      'manifest.json': {
+        manifest_version: 3,
+        name: 'capture activeTab',
+        version: '1.0',
+        permissions: ['activeTab'],
+        action: { default_title: 'Capture Active' },
+        background: { service_worker: 'bg.js' }
+      },
+      'bg.js': `let phase = 'before'
+        ;(async () => {
+          let beforeError = ''
+          try {
+            await chrome.tabs.captureVisibleTab({ format: 'png' })
+          } catch (err) {
+            beforeError = err.message
+          }
+          try {
+            await chrome.action.openPopup()
+          } catch {}
+          let afterOpenPopupError = ''
+          try {
+            await chrome.tabs.captureVisibleTab({ format: 'png' })
+          } catch (err) {
+            afterOpenPopupError = err.message
+          }
+          console.log('BEFORE ' + JSON.stringify({ beforeError, afterOpenPopupError }))
+        })()
+        chrome.action.onClicked.addListener(async () => {
+          const data = await chrome.tabs.captureVisibleTab({ format: 'png' })
+          phase = 'after-click'
+          console.log('AFTER_CLICK ' + JSON.stringify({ prefix: data.slice(0, 22) }))
+        })
+        chrome.tabs.onUpdated.addListener(async (_tabId, info) => {
+          if (phase !== 'after-click' || info.status !== 'complete') return
+          phase = 'done'
+          try {
+            await chrome.tabs.captureVisibleTab({ format: 'png' })
+            console.log('AFTER_NAV ' + JSON.stringify({ ok: true }))
+          } catch (err) {
+            console.log('AFTER_NAV ' + JSON.stringify({ error: err.message }))
+          }
+        })`
+    },
+    'BEFORE '
+  )
+  expect(JSON.parse(before.message)).toEqual({
+    beforeError: 'Either the "<all_urls>" or "activeTab" permission is required.',
+    afterOpenPopupError: 'Either the "<all_urls>" or "activeTab" permission is required.'
+  })
+
+  const afterClickPromise = app.evaluate(
+    (_electron, profile) =>
+      new Promise<string>((resolve) => {
+        const profileSession = (globalThis as any).arcBrowser.profiles.get(profile).session
+        profileSession.serviceWorkers.on('console-message', (_event: unknown, details: { message: string }) => {
+          if (details.message.startsWith('AFTER_CLICK ')) resolve(details.message.slice('AFTER_CLICK '.length))
+        })
+      }),
+    profileId
+  )
+  const afterNavPromise = app.evaluate(
+    (_electron, profile) =>
+      new Promise<string>((resolve) => {
+        const profileSession = (globalThis as any).arcBrowser.profiles.get(profile).session
+        profileSession.serviceWorkers.on('console-message', (_event: unknown, details: { message: string }) => {
+          if (details.message.startsWith('AFTER_NAV ')) resolve(details.message.slice('AFTER_NAV '.length))
+        })
+      }),
+    profileId
+  )
+
+  await app.evaluate(
+    (_electron, { profile, id }) => {
+      ;(globalThis as any).arcBrowser.setExtensionPin(profile, id, true)
+    },
+    { profile: profileId, id: before.id }
+  )
+
+  const ui = await sidebar()
+  const actionButton = ui.locator(`button[is="browser-action"][id="${before.id}"]`)
+  await expect(actionButton).toBeVisible()
+  await actionButton.click()
+
+  expect(JSON.parse(await afterClickPromise)).toEqual({ prefix: 'data:image/png;base64,' })
+
+  await targetPage.goto(`${base}/capture-active-b`)
+  expect(JSON.parse(await afterNavPromise)).toEqual({
+    error: 'Either the "<all_urls>" or "activeTab" permission is required.'
+  })
 })

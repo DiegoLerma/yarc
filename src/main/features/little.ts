@@ -111,8 +111,12 @@ export class LittleWindow implements TabHost {
     return this.tab && !this.tab.destroyed ? this.tab.wc.getURL() : ''
   }
 
+  get liveTab(): LiveTab | undefined {
+    return this.tab && !this.tab.destroyed && !this.released ? this.tab : undefined
+  }
+
   get pageId(): number | undefined {
-    return this.tab && !this.tab.destroyed && !this.released ? this.tab.wc.id : undefined
+    return this.liveTab?.wc.id
   }
 
   get targetSpace(): Space {

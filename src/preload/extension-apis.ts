@@ -10,6 +10,7 @@ function install(invoke: Invoke): void {
   type ChromeGlobal = {
     runtime?: ChromeRuntime
     identity?: Record<string, unknown>
+    tabs?: Record<string, unknown>
   }
   const chrome = (globalThis as { chrome?: ChromeGlobal }).chrome
   const extensionId = chrome?.runtime?.id
@@ -89,6 +90,27 @@ function install(invoke: Invoke): void {
     launchWebAuthFlow: call('identity.launchWebAuthFlow')
   }
   Object.defineProperty(chrome, 'identity', { value: identityApi, enumerable: true, configurable: true })
+
+  const captureVisibleTab = (...rawArgs: unknown[]) => {
+    const callback = typeof rawArgs.at(-1) === 'function' ? (rawArgs.pop() as (...args: unknown[]) => void) : undefined
+    while (rawArgs.length > 0 && rawArgs.at(-1) === undefined) rawArgs.pop()
+    let windowId: unknown
+    let options: unknown
+    if (rawArgs.length === 1 && rawArgs[0] !== null && typeof rawArgs[0] === 'object') {
+      options = rawArgs[0]
+    } else {
+      windowId = rawArgs[0]
+      options = rawArgs[1]
+    }
+    const forward = callback ? [windowId, options, callback] : [windowId, options]
+    return call('tabs.captureVisibleTab')(...forward)
+  }
+  const tabsBase: Record<string, unknown> = chrome.tabs ?? {}
+  if (!chrome.tabs) Object.defineProperty(chrome, 'tabs', { value: tabsBase, enumerable: true, configurable: true })
+  Object.assign(tabsBase, {
+    MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND: 2,
+    captureVisibleTab
+  })
 }
 
 const isTopLevelExtensionFrame = typeof window !== 'undefined' && location.href.startsWith('chrome-extension://') && window === window.top

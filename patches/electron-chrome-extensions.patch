@@ -59,7 +59,7 @@ index c20b7dc693640cd0e809aa7c8904e804ed8fcb97..8d82bedb5d2bbbb1c51bc41718b577fa
        updateIcon(info) {
          const iconSize = 32;
 diff --git a/dist/cjs/index.js b/dist/cjs/index.js
-index a91ca8fd07194abb081e9bb35fad0060fefddf91..4097916e589d52212e55197668d1c680500aae1c 100644
+index a91ca8fd07194abb081e9bb35fad0060fefddf91..5bfc6f8291f677e14f69d9229c9d83a09b1132ce 100644
 --- a/dist/cjs/index.js
 +++ b/dist/cjs/index.js
 @@ -137,10 +137,12 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
@@ -144,16 +144,19 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..4097916e589d52212e55197668d1c680
      if (this.usingPreferredSize) {
        this.setSize({ width: _PopupView.BOUNDS.minWidth, height: _PopupView.BOUNDS.minHeight });
      } else {
-@@ -580,17 +612,90 @@ var BrowserActionAPI = class {
+@@ -578,19 +610,92 @@ var BrowserActionAPI = class {
+     );
+     switch (eventType) {
        case "click":
-         this.activateClick(details);
-         break;
+-        this.activateClick(details);
++        this.activateClick({ ...details, sender, fromUserClick: true });
++        break;
 +      case "mousedown":
 +        this.activateMouseDown({ ...details, sender });
 +        break;
 +      case "cancel":
 +        if (this.dismissed?.extensionId === extensionId) this.clearDismissed();
-+        break;
+         break;
        case "contextmenu":
 -        this.activateContextMenu(details);
 +        this.activateContextMenu({ ...details, sender });
@@ -219,7 +222,8 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..4097916e589d52212e55197668d1c680
 +    if (canLatch) this.dismissed = { extensionId, latched: true };
 +  }
    activateClick(details) {
-     const { extensionId, tabId, anchorRect, alignment } = details;
+-    const { extensionId, tabId, anchorRect, alignment } = details;
++    const { extensionId, tabId, anchorRect, alignment, sender, fromUserClick } = details;
 +    const suppressed = !!(this.dismissed?.latched && this.dismissed.extensionId === extensionId);
 +    this.clearDismissed();
 +    if (suppressed) {
@@ -236,7 +240,17 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..4097916e589d52212e55197668d1c680
        this.popup.destroy();
        this.popup = void 0;
        if (toggleExtension) {
-@@ -608,7 +713,7 @@ var BrowserActionAPI = class {
+@@ -602,13 +707,17 @@ var BrowserActionAPI = class {
+     if (!tab) {
+       throw new Error(`Unable to get active tab`);
+     }
++    if (fromUserClick) {
++      // YARC: notify host on real toolbar button clicks (not chrome.action.openPopup).
++      this.ctx.emit("browser-action-clicked", { extensionId, tab, sender });
++    }
+     const popupUrl = this.getPopupUrl(extensionId, tab.id);
+     if (popupUrl) {
+       const win = this.ctx.store.tabToWindow.get(tab);
        if (!win) {
          throw new Error("Unable to get BrowserWindow from active tab");
        }
@@ -245,7 +259,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..4097916e589d52212e55197668d1c680
          extensionId,
          session: this.ctx.session,
          parent: win,
-@@ -616,6 +721,10 @@ var BrowserActionAPI = class {
+@@ -616,6 +725,10 @@ var BrowserActionAPI = class {
          anchorRect,
          alignment
        });
@@ -256,7 +270,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..4097916e589d52212e55197668d1c680
        d2(`opened popup: ${popupUrl}`);
        this.ctx.emit("browser-action-popup-created", this.popup);
      } else {
-@@ -669,6 +778,8 @@ var BrowserActionAPI = class {
+@@ -669,6 +782,8 @@ var BrowserActionAPI = class {
          }
        });
      }
@@ -265,7 +279,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..4097916e589d52212e55197668d1c680
      menu.popup({
        x: Math.floor(anchorRect.x),
        y: Math.floor(anchorRect.y + anchorRect.height)
-@@ -1829,7 +1940,8 @@ async function readNativeMessagingHostConfig(application) {
+@@ -1829,7 +1944,8 @@ async function readNativeMessagingHostConfig(application) {
        const config = JSON.parse(data.toString());
        if (isValidConfig(config)) {
          d7("read config in %s", filePath, config);
@@ -275,7 +289,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..4097916e589d52212e55197668d1c680
        } else {
          d7("%s contained invalid config", filePath, config);
        }
-@@ -1849,14 +1961,23 @@ var NativeMessagingHost = class {
+@@ -1849,14 +1965,23 @@ var NativeMessagingHost = class {
      this.receiveExtensionMessage = (_event, message) => {
        this.send(message);
      };
@@ -306,7 +320,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..4097916e589d52212e55197668d1c680
        }
      };
      this.keepAlive = keepAlive;
-@@ -1907,6 +2028,10 @@ var NativeMessagingHost = class {
+@@ -1907,6 +2032,10 @@ var NativeMessagingHost = class {
      this.process = (0, import_node_child_process.spawn)(config.path, [extensionUrl], {
        shell: false
      });
@@ -317,7 +331,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..4097916e589d52212e55197668d1c680
      this.process.stdout.on("data", this.receive);
      this.process.stderr.on("data", (data) => {
        d7("stderr: %s", data.toString());
-@@ -1934,10 +2059,11 @@ var NativeMessagingHost = class {
+@@ -1934,10 +2063,11 @@ var NativeMessagingHost = class {
        d7("send: pending");
        return;
      }
@@ -392,7 +406,7 @@ index cc2e3ece8344bb82d23c4895462e1191a231d137..15eda6273f0dc3ea5a1ae8156cb7f794
        updateIcon(info) {
          const iconSize = 32;
 diff --git a/dist/esm/index.mjs b/dist/esm/index.mjs
-index 43929222572e4d6875cc192aca0750da79d8ff14..0fbc292273b7f4a25b7b3e9380394caf37ad1d34 100644
+index 43929222572e4d6875cc192aca0750da79d8ff14..61b99e849b604a6673e743c50a9efd00f8ef189a 100644
 --- a/dist/esm/index.mjs
 +++ b/dist/esm/index.mjs
 @@ -100,10 +100,12 @@ var _PopupView = class _PopupView extends EventEmitter {
@@ -477,16 +491,19 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..0fbc292273b7f4a25b7b3e9380394caf
      if (this.usingPreferredSize) {
        this.setSize({ width: _PopupView.BOUNDS.minWidth, height: _PopupView.BOUNDS.minHeight });
      } else {
-@@ -543,17 +575,90 @@ var BrowserActionAPI = class {
+@@ -541,19 +573,92 @@ var BrowserActionAPI = class {
+     );
+     switch (eventType) {
        case "click":
-         this.activateClick(details);
-         break;
+-        this.activateClick(details);
++        this.activateClick({ ...details, sender, fromUserClick: true });
++        break;
 +      case "mousedown":
 +        this.activateMouseDown({ ...details, sender });
 +        break;
 +      case "cancel":
 +        if (this.dismissed?.extensionId === extensionId) this.clearDismissed();
-+        break;
+         break;
        case "contextmenu":
 -        this.activateContextMenu(details);
 +        this.activateContextMenu({ ...details, sender });
@@ -552,7 +569,8 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..0fbc292273b7f4a25b7b3e9380394caf
 +    if (canLatch) this.dismissed = { extensionId, latched: true };
 +  }
    activateClick(details) {
-     const { extensionId, tabId, anchorRect, alignment } = details;
+-    const { extensionId, tabId, anchorRect, alignment } = details;
++    const { extensionId, tabId, anchorRect, alignment, sender, fromUserClick } = details;
 +    const suppressed = !!(this.dismissed?.latched && this.dismissed.extensionId === extensionId);
 +    this.clearDismissed();
 +    if (suppressed) {
@@ -569,7 +587,17 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..0fbc292273b7f4a25b7b3e9380394caf
        this.popup.destroy();
        this.popup = void 0;
        if (toggleExtension) {
-@@ -571,7 +676,7 @@ var BrowserActionAPI = class {
+@@ -565,13 +670,17 @@ var BrowserActionAPI = class {
+     if (!tab) {
+       throw new Error(`Unable to get active tab`);
+     }
++    if (fromUserClick) {
++      // YARC: notify host on real toolbar button clicks (not chrome.action.openPopup).
++      this.ctx.emit("browser-action-clicked", { extensionId, tab, sender });
++    }
+     const popupUrl = this.getPopupUrl(extensionId, tab.id);
+     if (popupUrl) {
+       const win = this.ctx.store.tabToWindow.get(tab);
        if (!win) {
          throw new Error("Unable to get BrowserWindow from active tab");
        }
@@ -578,7 +606,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..0fbc292273b7f4a25b7b3e9380394caf
          extensionId,
          session: this.ctx.session,
          parent: win,
-@@ -579,6 +684,10 @@ var BrowserActionAPI = class {
+@@ -579,6 +688,10 @@ var BrowserActionAPI = class {
          anchorRect,
          alignment
        });
@@ -589,7 +617,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..0fbc292273b7f4a25b7b3e9380394caf
        d2(`opened popup: ${popupUrl}`);
        this.ctx.emit("browser-action-popup-created", this.popup);
      } else {
-@@ -632,6 +741,8 @@ var BrowserActionAPI = class {
+@@ -632,6 +745,8 @@ var BrowserActionAPI = class {
          }
        });
      }
@@ -598,7 +626,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..0fbc292273b7f4a25b7b3e9380394caf
      menu.popup({
        x: Math.floor(anchorRect.x),
        y: Math.floor(anchorRect.y + anchorRect.height)
-@@ -1792,7 +1903,8 @@ async function readNativeMessagingHostConfig(application) {
+@@ -1792,7 +1907,8 @@ async function readNativeMessagingHostConfig(application) {
        const config = JSON.parse(data.toString());
        if (isValidConfig(config)) {
          d7("read config in %s", filePath, config);
@@ -608,7 +636,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..0fbc292273b7f4a25b7b3e9380394caf
        } else {
          d7("%s contained invalid config", filePath, config);
        }
-@@ -1812,14 +1924,23 @@ var NativeMessagingHost = class {
+@@ -1812,14 +1928,23 @@ var NativeMessagingHost = class {
      this.receiveExtensionMessage = (_event, message) => {
        this.send(message);
      };
@@ -639,7 +667,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..0fbc292273b7f4a25b7b3e9380394caf
        }
      };
      this.keepAlive = keepAlive;
-@@ -1870,6 +1991,10 @@ var NativeMessagingHost = class {
+@@ -1870,6 +1995,10 @@ var NativeMessagingHost = class {
      this.process = spawn2(config.path, [extensionUrl], {
        shell: false
      });
@@ -650,7 +678,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..0fbc292273b7f4a25b7b3e9380394caf
      this.process.stdout.on("data", this.receive);
      this.process.stderr.on("data", (data) => {
        d7("stderr: %s", data.toString());
-@@ -1897,10 +2022,11 @@ var NativeMessagingHost = class {
+@@ -1897,10 +2026,11 @@ var NativeMessagingHost = class {
        d7("send: pending");
        return;
      }
