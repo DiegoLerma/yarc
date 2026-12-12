@@ -2772,3 +2772,86 @@
   0%, 20% { opacity: 0; }
   30%, 100% { opacity: 1; }
 }
+
+.esp-scene {
+  position: relative;
+  width: 300px;
+  height: 168px;
+}
+
+.esp-layout {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.esp-page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 14px;
+}
+
+.esp-page i {
+  height: 7px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--text) 14%, transparent);
+}
+
+.esp-page i:first-child {
+  width: 68%;
+  height: 10px;
+  background: color-mix(in oklab, var(--text) 24%, transparent);
+}
+
+.esp-page i:last-child {
+  width: 82%;
+}
+
+.esp-panel {
+  width: 78px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  box-sizing: border-box;
+  border-left: 1px solid var(--line);
+  background: color-mix(in oklab, var(--accent) 10%, var(--panel));
+}
+
+.esp-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.esp-head b {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.esp-head i {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--text) 28%, transparent);
+}
+
+.esp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.esp-body i {
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--accent) 32%, transparent);
+}
+
+.esp-body i:last-child {
+  width: 65%;
+}

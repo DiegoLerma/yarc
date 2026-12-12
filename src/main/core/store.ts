@@ -6,6 +6,7 @@ import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors.ts'
 import { writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
 import type { FaviconCache } from './favicon-cache.ts'
 import { perf, timed } from './perf.ts'
+import { SIDE_PANEL_WIDTH } from '../../shared/side-panel-layout.ts'
 import { upgradeSplit } from '../../shared/split.ts'
 import type { PersistedState, Profile, Settings, Space } from '../../shared/types.ts'
 
@@ -20,6 +21,7 @@ export const DEFAULT_SETTINGS: Settings = {
   devtoolsWidth: 480,
   devtoolsHeight: 320,
   devtoolsBottom: false,
+  sidePanelWidth: SIDE_PANEL_WIDTH.default,
   sidebarRight: false,
   addressInSidebar: false,
   titleBarLocked: false,

@@ -129,6 +129,7 @@ export interface Settings {
   devtoolsWidth: number
   devtoolsHeight: number
   devtoolsBottom: boolean
+  sidePanelWidth: number
   sidebarRight: boolean
   /** Windows, Linux: the address and the nav buttons sit atop the sidebar as on the Mac, with no strip across the top; YARC draws the window's buttons, shown when the pointer reaches the top-right corner. */
   addressInSidebar: boolean
@@ -293,6 +294,14 @@ export interface ExtensionInfo {
   unpacked?: boolean
 }
 
+export interface SidePanelLayout {
+  extensionId: string
+  profileId: ID
+  title: string
+  bar: Rect
+  rect: Rect
+}
+
 export interface AppState extends PersistedState {
   live: Record<ID, LiveInfo>
   downloads: DownloadItemInfo[]
@@ -313,7 +322,7 @@ export interface AppState extends PersistedState {
   /** The running YARC's version, for About; empty in a development build. */
   appVersion: string
   /** `elsewhere`: live in another window, shown here as a still. `bar`: a split pane's bar above the page. */
-  layout: { content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[] }
+  layout: { content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[]; sidePanel?: SidePanelLayout }
   update: UpdateStatus
   /** While changes wait that the user hasn't looked at: the sidebar's What's New pill. Nothing opens by itself. */
   whatsNew?: { boards: FeatureBoard[] }

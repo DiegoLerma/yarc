@@ -19,4 +19,5 @@ patchedDependencies:
   # An extension popup closes on a click in any other app view (X11 sends FocusOut before FocusIn), without reopening on the same button press (#234).
   # Native messaging: a host path relative to its manifest (1Password on Windows), messages split or joined by the pipe,
   # a byte-length prefix, and a one-off message's host ending once it answers.
+  # Action clicks emit browser-action-clicked on real user clicks so chrome.sidePanel openPanelOnActionClick can toggle the side panel.
   electron-chrome-extensions: patches/electron-chrome-extensions.patch

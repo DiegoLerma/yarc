@@ -537,7 +537,34 @@ function AiHints() {
   )
 }
 
+function ExtensionSidePanel() {
+  return (
+    <div className="esp-scene">
+      <MiniWindow active={1}>
+        <div className="esp-layout">
+          <div className="esp-page">
+            <i />
+            <i />
+            <i />
+          </div>
+          <div className="esp-panel">
+            <div className="esp-head">
+              <b />
+              <i />
+            </div>
+            <div className="esp-body">
+              <i />
+              <i />
+            </div>
+          </div>
+        </div>
+      </MiniWindow>
+    </div>
+  )
+}
+
 const PICTURES: Record<string, () => ReactNode> = {
+  'extension-side-panel': ExtensionSidePanel,
   'ai-hints': AiHints,
   'address-in-sidebar': AddressInSidebar,
   sea: SeaPicture,

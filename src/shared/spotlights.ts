@@ -19,6 +19,14 @@ export interface Spotlight {
 /** Newest first. */
 export const SPOTLIGHTS: Spotlight[] = [
   {
+    id: 'extension-side-panel',
+    title: 'Extensions beside the page',
+    text:
+      'Extensions with a side panel now open it beside the page. ' +
+      'Drag its left edge to resize it, or close it from its header.',
+    actions: [{ label: 'Extensions', command: 'extensions' }]
+  },
+  {
     id: 'ai-hints',
     title: 'Know when a site is written by AI',
     text:

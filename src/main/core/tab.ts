@@ -102,6 +102,10 @@ export class LiveTab {
   private restoring = false
   private restoredUrl: string | undefined
 
+  get lastActivatedAt(): number {
+    return this.lastActivation
+  }
+
   get userActivated(): boolean {
     return Date.now() - this.lastActivation < USER_ACTIVATION_MS
   }
