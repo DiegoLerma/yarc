@@ -13,8 +13,9 @@ const EVERYTHING_FOR_MS = 30 * 60_000
 
 export class AgentApprovals {
   private grantsByKey = new Map<string, AgentGrants>()
-  private readonly visited = new Set<string>()
-  private hasRead = false
+  private readonly visitedByKey = new Map<string, Set<string>>()
+  private readonly hasReadByKey = new Set<string>()
+  private readonly bucketEpochs = new Map<string, number>()
   private readonly asking: { approval: AgentApproval; resolve: (allowed: boolean) => void }[] = []
   private lastInput = new WeakMap<WebContents, number>()
   private readonly guarded = new Set<WebContents>()
@@ -32,9 +33,17 @@ export class AgentApprovals {
     this.changed = changed
   }
 
-  /** Changes when the session ends: work started before it must not go on. */
+  /** Changes when the session or bucket ends: work started before it must not go on. */
   get epoch(): number {
     return this.session
+  }
+
+  epochFor(panelSpaceId?: ID): string {
+    return `${this.session}:${this.bucketEpochs.get(this.grantKey(panelSpaceId)) ?? 0}`
+  }
+
+  private bumpBucketEpoch(key: string): void {
+    this.bucketEpochs.set(key, (this.bucketEpochs.get(key) ?? 0) + 1)
   }
 
   get current(): AgentApproval | undefined {
@@ -50,13 +59,17 @@ export class AgentApprovals {
   }
 
   denyForPanel(spaceId: ID): void {
-    this.grantsByKey.delete(this.grantKey(spaceId))
+    const key = this.grantKey(spaceId)
+    this.bumpBucketEpoch(key)
+    this.grantsByKey.delete(key)
+    this.visitedByKey.delete(key)
+    this.hasReadByKey.delete(key)
     const ids = this.asking.filter((entry) => entry.approval.panelSpaceId === spaceId).map((entry) => entry.approval.id)
     for (const id of ids) this.answer(id, 'deny')
   }
 
-  read(): void {
-    this.hasRead = true
+  read(panelSpaceId?: ID): void {
+    this.hasReadByKey.add(this.grantKey(panelSpaceId))
   }
 
   inputSent(page: WebContents): void {
@@ -88,12 +101,46 @@ export class AgentApprovals {
     return grants
   }
 
+  private visitedFor(panelSpaceId?: ID): Set<string> {
+    const key = this.grantKey(panelSpaceId)
+    let visited = this.visitedByKey.get(key)
+    if (!visited) {
+      visited = new Set()
+      this.visitedByKey.set(key, visited)
+    }
+    return visited
+  }
+
+  /** Resets only external AI-app approvals, grants, read/visit state, and guards without disturbing active panel sessions. */
+  resetExternal(): void {
+    const key = this.grantKey()
+    this.bumpBucketEpoch(key)
+    for (let cursor = this.asking.length - 1; cursor >= 0; cursor--) {
+      if (this.asking[cursor].approval.panelSpaceId) continue
+      const [removed] = this.asking.splice(cursor, 1)
+      removed.resolve(false)
+    }
+    this.grantsByKey.delete(key)
+    this.visitedByKey.delete(key)
+    this.hasReadByKey.delete(key)
+    for (const page of [...this.guarded]) {
+      if (this.lastPanelSpace.has(page)) continue
+      unguard(page)
+      this.guarded.delete(page)
+      this.lastInput.delete(page)
+      this.typed.delete(page)
+      this.appLoading.delete(page)
+    }
+    this.changed()
+  }
+
   reset(): void {
     this.session++
+    this.bucketEpochs.clear()
     this.asking.splice(0).forEach(({ resolve }) => resolve(false))
     this.grantsByKey.clear()
-    this.visited.clear()
-    this.hasRead = false
+    this.visitedByKey.clear()
+    this.hasReadByKey.clear()
     this.lastInput = new WeakMap()
     this.typed = new WeakSet()
     this.appLoading = new WeakSet()
@@ -137,9 +184,11 @@ export class AgentApprovals {
     const site = siteOf(request.url)
     const isSafeNav = request.navigation && !request.secretField && ['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase())
     if (panelSpaceId && isSafeNav && currentSite && site === currentSite) return true
-    const action = approvalNeeded(request, { grants: this.grantsFor(panelSpaceId), visited: this.visited, hasRead: this.hasRead, now: Date.now() })
+    const key = this.grantKey(panelSpaceId)
+    const visited = this.visitedFor(panelSpaceId)
+    const action = approvalNeeded(request, { grants: this.grantsFor(panelSpaceId), visited, hasRead: this.hasReadByKey.has(key), now: Date.now() })
     const allowed = !action || (await this.ask({ id: randomUUID(), client, action, site, panelSpaceId }))
-    if (allowed && request.navigation && site) this.visited.add(site)
+    if (allowed && request.navigation && site) visited.add(site)
     return allowed
   }
 
@@ -159,7 +208,7 @@ export class AgentApprovals {
     if (panelSpaceId) this.lastPanelSpace.set(page, panelSpaceId)
     else this.lastPanelSpace.delete(page)
     if (isGuarded(page)) return true
-    const session = this.session
+    const epoch = this.epochFor(panelSpaceId)
     const since = () => this.sinceInput(page)
     this.trackLoads(page, since)
     const theApps = (request: GuardedRequest) =>
@@ -175,7 +224,7 @@ export class AgentApprovals {
       this.guarded.add(page)
       page.once('destroyed', () => this.guarded.delete(page))
     }
-    return watching && session === this.session && isGuarded(page)
+    return watching && epoch === this.epochFor(panelSpaceId) && isGuarded(page)
   }
 
   private trackLoads(page: WebContents, sinceInput: () => number): void {

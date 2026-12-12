@@ -350,7 +350,7 @@ export class AiChat {
     const preview = text.replace(/\s+/g, ' ').slice(0, 140)
     const thread = this.threadFor(spaceId)
     thread.draftSelection = { text, preview, url, title, truncated }
-    this.browser.agent?.markPageRead()
+    this.browser.agent?.markPageRead(spaceId)
     this.schedulePush(spaceId, true)
     if (summarizeNow) void this.handleOp(spaceId, { kind: 'summarize' })
   }

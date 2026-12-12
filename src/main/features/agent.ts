@@ -33,6 +33,20 @@ export class Agent {
   private readonly browser: Browser
   private readonly closedListeners = new Set<() => void>()
   private readonly panelActivities = new Map<ID, string>()
+  private readonly genByBucket = new Map<string, number>()
+
+  private bucketKey(panelSpaceId?: ID): string {
+    return panelSpaceId ? `panel:${panelSpaceId}` : 'external'
+  }
+
+  private bucketGen(panelSpaceId?: ID): number {
+    return this.genByBucket.get(this.bucketKey(panelSpaceId)) ?? 0
+  }
+
+  private bumpBucketGen(panelSpaceId?: ID): void {
+    const key = this.bucketKey(panelSpaceId)
+    this.genByBucket.set(key, (this.genByBucket.get(key) ?? 0) + 1)
+  }
 
   /** Never on at launch: the user turns AI apps on for each run of YARC, so a forgotten switch doesn't leave the door open. */
   constructor(browser: Browser) {
@@ -50,8 +64,8 @@ export class Agent {
     return () => this.closedListeners.delete(listener)
   }
 
-  markPageRead(): void {
-    this.approvals.read()
+  markPageRead(spaceId?: ID): void {
+    this.approvals.read(spaceId)
   }
 
   private closeServer(): void {
@@ -83,9 +97,14 @@ export class Agent {
       }
       this.server.setExternalToken(undefined)
       this.notes.length = 0
-      this.setPaused(false)
-      this.approvals.reset()
-      if (!needPanel) this.closeServer()
+      this.bumpBucketGen()
+      if (needPanel) {
+        this.approvals.resetExternal()
+      } else {
+        this.setPaused(false)
+        this.approvals.reset()
+        this.closeServer()
+      }
       return this.browser.emitAll()
     }
     this.closeServer()
@@ -171,8 +190,8 @@ export class Agent {
     if (this.server?.hasPanelTokens && this.serverPort === this.browser.state.settings.agentPort) {
       this.server.setExternalToken(undefined)
       this.notes.length = 0
-      this.setPaused(false)
-      this.approvals.reset()
+      this.bumpBucketGen()
+      this.approvals.resetExternal()
       void this.sync()
       return
     }
@@ -266,6 +285,7 @@ export class Agent {
   }
 
   denyPanelApprovals(spaceId: ID): void {
+    this.bumpBucketGen(spaceId)
     this.approvals.denyForPanel(spaceId)
   }
 
@@ -345,11 +365,9 @@ export class Agent {
       if (!this.browser.state.settings.agentControl && activity) {
         const targetSpace = activity.spaceId
         this.panelActivities.delete(targetSpace)
+        this.bumpBucketGen(targetSpace)
         this.approvals.denyForPanel(targetSpace)
-        if (!this.panelActivities.size) {
-          this.approvals.reset()
-          this.setPaused(false)
-        }
+        if (!this.panelActivities.size) this.setPaused(false)
         this.browser.aiChat?.cancelSpace(targetSpace)
         this.browser.emitAll()
         return
@@ -364,8 +382,11 @@ export class Agent {
   async call(name: string, args: Record<string, unknown>, context: AgentCallContext): Promise<AgentContent[]> {
     const waited = this.paused
     const servedBy = this.serving
+    const bucket = context.kind === 'panel' ? context.spaceScope : undefined
+    const gen = this.bucketGen(bucket)
+    const isLive = (): boolean => servedBy === this.serving && context.clientWaiting() && this.bucketGen(bucket) === gen
     while (this.paused) await new Promise<void>((resolve) => this.waiting.push(resolve))
-    if (servedBy !== this.serving || !context.clientWaiting()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
+    if (!isLive()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
     let scope: AgentSpaceScope | undefined
     let releaseOnce: (() => void) | undefined
     if (context.kind === 'panel' && context.spaceScope) {
@@ -375,8 +396,8 @@ export class Agent {
       if (!current) throw new Error('The assistant has no access in this Space.')
       let grantedOnce = false
       if (isActTool(name) && current !== 'act') {
-        const decision = aiChat ? await aiChat.requestActUpgrade(spaceId, name, args, () => servedBy === this.serving && context.clientWaiting()) : 'deny'
-        if (servedBy !== this.serving || !context.clientWaiting()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
+        const decision = aiChat ? await aiChat.requestActUpgrade(spaceId, name, args, isLive) : 'deny'
+        if (!isLive()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
         if (decision === 'deny') throw new Error('The user denied Act permission in this Space. Continue in Read mode only.')
         if (decision === 'space') aiChat?.setSpaceAccess(spaceId, 'act')
         else {
@@ -399,7 +420,7 @@ export class Agent {
     }
     let content: AgentContent[]
     try {
-      content = await this.toolbox.run(name, args, context.client, () => servedBy === this.serving && context.clientWaiting(), scope)
+      content = await this.toolbox.run(name, args, context.client, isLive, scope)
     } finally {
       releaseOnce?.()
     }

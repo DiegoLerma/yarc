@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { DEFAULT_AI_CHAT_RECIPES, PROVIDER_EFFORTS, PROVIDER_MODELS, expandAiChatPrompt } from '../../src/shared/ai-chat.ts'
 import { AI_CHAT_WIDTH, aiChatWidthWithin, dockedAiChatLayout } from '../../src/shared/ai-chat-layout.ts'
 import { isAllowedYarcTool, parseClaudeStreamEvents, unexpectedInitTools } from '../../src/main/core/ai-chat-claude.ts'
 import { CODEX_PANEL_MCP_NAME, codexSpawnArgs, codexThreadStartParams, parseCodexAppServerLine } from '../../src/main/core/ai-chat-codex.ts'
+import { findBinary } from '../../src/main/core/ai-chat-runner.ts'
 import { authorizeRequest } from '../../src/main/net/agent-server.ts'
 
 test('docked AI chat layout splits page and panel and hides temporarily when the window is too narrow', () => {
@@ -232,5 +236,44 @@ test('Codex app-server JSON-RPC parser handles streaming deltas, approvals, tool
   for (const provider of ['claude', 'codex'] as const) {
     assert.ok(PROVIDER_MODELS[provider].length >= 4)
     assert.ok(PROVIDER_EFFORTS[provider].includes('high'))
+  }
+})
+
+test('findBinary resolves native Codex .exe from npm-installed Windows packages without spawning .cmd shims', () => {
+  const root = mkdtempSync(join(tmpdir(), 'yarc-codex-win-'))
+  try {
+    const hoistedDir = join(root, 'hoisted')
+    mkdirSync(hoistedDir, { recursive: true })
+    writeFileSync(join(hoistedDir, 'codex.cmd'), '@echo off\n')
+    assert.equal(findBinary('codex', hoistedDir, 'win32', 'x64'), undefined)
+
+    const hoistedExe = join(hoistedDir, 'node_modules', '@openai', 'codex-win32-x64', 'vendor', 'x86_64-pc-windows-msvc', 'codex', 'codex.exe')
+    mkdirSync(join(hoistedDir, 'node_modules', '@openai', 'codex-win32-x64', 'vendor', 'x86_64-pc-windows-msvc', 'codex'), { recursive: true })
+    writeFileSync(hoistedExe, '')
+    assert.equal(findBinary('codex', hoistedDir, 'win32', 'x64'), hoistedExe)
+
+    const nestedDir = join(root, 'nested')
+    mkdirSync(nestedDir, { recursive: true })
+    writeFileSync(join(nestedDir, 'codex.cmd'), '@echo off\n')
+    const nestedExe = join(
+      nestedDir,
+      'node_modules',
+      '@openai',
+      'codex',
+      'node_modules',
+      '@openai',
+      'codex-win32-arm64',
+      'vendor',
+      'aarch64-pc-windows-msvc',
+      'codex',
+      'codex.exe'
+    )
+    mkdirSync(join(nestedDir, 'node_modules', '@openai', 'codex', 'node_modules', '@openai', 'codex-win32-arm64', 'vendor', 'aarch64-pc-windows-msvc', 'codex'), {
+      recursive: true
+    })
+    writeFileSync(nestedExe, '')
+    assert.equal(findBinary('codex', nestedDir, 'win32', 'arm64'), nestedExe)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })

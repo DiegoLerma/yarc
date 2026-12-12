@@ -194,7 +194,7 @@ export async function dispatchAiChatAction(
           .map((entry) => `${entry.role === 'user' ? 'User' : 'Assistant'}: ${entry.text.slice(0, 600)}`)
           .join('\n')}`
       : ''
-  if (action.selection) host.browser.agent?.markPageRead()
+  if (action.selection) host.browser.agent?.markPageRead(space.id)
   const prompt = buildAiChatPrompt(
     space,
     expanded,
@@ -328,12 +328,13 @@ async function ensureAiChatProcess(
       },
       onExit: (message) => {
         if (thread.process !== proc) return
+        const wasCancelling = thread.cancelling
         thread.process = undefined
         thread.processKey = undefined
         thread.cancelling = false
         releaseThreadToken(host, thread)
-        if (thread.busy) failThreadTurn(host, thread, message ?? 'The assistant exited before finishing its response.')
-        else if (message) host.schedulePush(space.id, true)
+        if (thread.busy && !wasCancelling) failThreadTurn(host, thread, message ?? 'The assistant exited before finishing its response.')
+        else if (message && !wasCancelling) host.schedulePush(space.id, true)
       }
     }
   )

@@ -153,7 +153,7 @@ export class AgentTools {
         : ACTS.includes(name)
           ? await this.act(name, args, client, live, scope)
           : await this.read(name, args, live, scope)
-    if (name !== 'list_spaces') this.approvals.read()
+    if (name !== 'list_spaces') this.approvals.read(scope?.spaceId)
     return result
   }
 
@@ -300,8 +300,8 @@ export class AgentTools {
   }
 
   private async openHeld(openerId: ID, opener: WebContents, url: string, client: string, postBody?: PostBody): Promise<void> {
-    const epoch = this.approvals.epoch
     const panelSpaceId = this.approvals.panelSpaceFor(opener)
+    const epoch = this.approvals.epochFor(panelSpaceId)
     if (panelSpaceId && !this.browser.aiChat?.canActInSpace(panelSpaceId)) return
     const releaseOnce = panelSpaceId && this.browser.aiChat?.effectiveSpaceAccess(panelSpaceId) !== 'act' ? this.browser.aiChat?.holdOnceAct(panelSpaceId) : undefined
     try {
@@ -316,7 +316,7 @@ export class AgentTools {
       if (!isWebUrl(url) || !profileId || !initialOpener) return
       // The page opens with the opener's own profile: a tab moved to another profile's space meanwhile would lend it other accounts.
       const stillAllowed = () => {
-        const current = epoch === this.approvals.epoch ? actableItem(this.browser.state, openerId, scopeForHeld) : undefined
+        const current = epoch === this.approvals.epochFor(panelSpaceId) ? actableItem(this.browser.state, openerId, scopeForHeld) : undefined
         return current?.space.profileId === profileId ? current : undefined
       }
       // A form's POST is asked about by the guard, once, as sending data.

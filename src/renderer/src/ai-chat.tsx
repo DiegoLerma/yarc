@@ -237,6 +237,7 @@ function AiChatApp() {
       </div>
 
       <ChatComposer
+        key={state.spaceId}
         state={state}
         openMenu={composerMenu}
         toggleMenu={toggleMenu}

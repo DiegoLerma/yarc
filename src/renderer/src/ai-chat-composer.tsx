@@ -99,6 +99,8 @@ export function ChatComposer({
 
   const currentProvider = state.providers.find((entry) => entry.id === state.provider)
   const anyProviderAvailable = state.providers.some((entry) => entry.available)
+  const currentProviderAvailable = !!currentProvider?.available
+  const canSend = currentProviderAvailable && (!!state.spaceAccess || !!state.draftSelection)
   const models = currentProvider?.models ?? []
   const efforts = currentProvider?.efforts ?? ['low', 'medium', 'high']
   const activeModel = models.find((option) => option.id === state.model) ?? models[0]
@@ -109,6 +111,10 @@ export function ChatComposer({
     const text = draft.trim()
     if (!text) return
     closeMenu()
+    if (!canSend) {
+      if (currentProviderAvailable) sendOp({ kind: 'send', text, mentions: [] })
+      return
+    }
     const presentTokens = findMentionTokensInText(
       text,
       mentions.map((entry) => entry.token)
@@ -358,7 +364,7 @@ export function ChatComposer({
             {state.busy ? (
               <div className="chat-busy-actions">
                 {draft.trim() ? (
-                  <button type="button" className="chat-send-btn" aria-label="Queue" title="Queue next message (Enter)" onClick={submit}>
+                  <button type="button" className="chat-send-btn" aria-label="Queue" title="Queue next message (Enter)" disabled={!currentProviderAvailable} onClick={submit}>
                     <Icon name="arrowUp" size={14} stroke={2.2} />
                   </button>
                 ) : null}
@@ -367,7 +373,7 @@ export function ChatComposer({
                 </button>
               </div>
             ) : (
-              <button type="button" className="chat-send-btn" aria-label="Send" title="Send (Enter)" disabled={!draft.trim() || !anyProviderAvailable} onClick={submit}>
+              <button type="button" className="chat-send-btn" aria-label="Send" title="Send (Enter)" disabled={!draft.trim() || !currentProviderAvailable} onClick={submit}>
                 <Icon name="arrowUp" size={14} stroke={2.2} />
               </button>
             )}

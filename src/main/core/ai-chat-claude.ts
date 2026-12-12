@@ -271,7 +271,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
   }
 
   const writeJson = (payload: object): void => {
-    if (closed || child.stdin.destroyed) return
+    if (closed || child.stdin.destroyed || !child.stdin.writable) return
     child.stdin.write(`${JSON.stringify(payload)}\n`)
   }
 
@@ -354,7 +354,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
           replyControl(parsed.requestId, false)
         } else {
           const summary = Object.keys(parsed.input ?? {}).length ? JSON.stringify(parsed.input).slice(0, 220) : parsed.toolName
-          events.onPermission({ id: parsed.requestId, provider: 'claude', toolName: parsed.toolName, summary })
+          events.onPermission({ id: parsed.requestId, kind: 'tool', provider: 'claude', toolName: parsed.toolName, summary })
         }
       } else if (parsed.kind === 'notice' && parsed.text) {
         events.onNotice?.(parsed.text)
@@ -442,6 +442,12 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
       // Already exited.
     }
   }
+
+  child.stdin.on('error', (err) => {
+    if (closed) return
+    dispose()
+    events.onExit(`Failed to communicate with Claude Code: ${err.message}`)
+  })
 
   return {
     send(prompt: string): void {

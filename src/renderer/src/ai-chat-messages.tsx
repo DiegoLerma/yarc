@@ -382,24 +382,24 @@ export function PermissionDock({
   allowReadyId?: string
   sendOp: (op: AiChatOp) => void
 }) {
-  const testId =
-    permission.kind === 'act-upgrade' ? 'ai-chat-act-upgrade' : permission.kind === 'page-approval' ? 'ai-chat-page-approval' : 'ai-chat-tool-approval'
-  const iconName = permission.kind === 'act-upgrade' ? 'sparkle' : permission.kind === 'page-approval' && !permission.sensitive ? 'globe' : 'shield'
+  const kind = permission.kind ?? 'tool'
+  const testId = kind === 'act-upgrade' ? 'ai-chat-act-upgrade' : kind === 'page-approval' ? 'ai-chat-page-approval' : 'ai-chat-tool-approval'
+  const iconName = kind === 'act-upgrade' ? 'sparkle' : kind === 'page-approval' && !permission.sensitive ? 'globe' : 'shield'
 
   return (
-    <div className={`chat-dock-card${permission.sensitive || permission.kind === 'tool' ? ' sensitive' : ''}`} data-testid={testId}>
+    <div className={`chat-dock-card${permission.sensitive || kind === 'tool' ? ' sensitive' : ''}`} data-testid={testId}>
       <div className="chat-dock-head">
         <span className="chat-dock-ico" aria-hidden="true">
           <Icon name={iconName} size={14} />
         </span>
         <div className="chat-dock-title">
-          {permission.kind === 'act-upgrade' ? (
+          {kind === 'act-upgrade' ? (
             <>
               <span>Allow acting in</span>
               <span className="chat-space-dot" aria-hidden="true" />
               <span>{`${permission.spaceName ?? spaceName}?`}</span>
             </>
-          ) : permission.kind === 'page-approval' ? (
+          ) : kind === 'page-approval' ? (
             <span>{permission.summary}</span>
           ) : (
             <span>Allow local tool access?</span>
@@ -408,16 +408,16 @@ export function PermissionDock({
         {(pendingCount ?? 0) > 1 ? <span className="chat-rec-pill">{`1 of ${pendingCount}`}</span> : null}
       </div>
 
-      {permission.kind === 'act-upgrade' ? (
+      {kind === 'act-upgrade' ? (
         <div className="chat-dock-sub">
           {`${friendlyToolLabel(permission.toolName).title}${permission.summary && permission.summary !== permission.toolName ? ` · ${permission.summary}` : ''}`}
         </div>
-      ) : permission.kind === 'tool' ? (
+      ) : kind === 'tool' ? (
         <div className="chat-dock-sub">{`${permission.toolName}: ${permission.summary}`}</div>
       ) : null}
 
       <div className="chat-dock-actions">
-        {permission.kind === 'act-upgrade' ? (
+        {kind === 'act-upgrade' ? (
           <>
             <button type="button" className="chat-btn primary" onClick={() => sendOp({ kind: 'answerPermission', id: permission.id, allow: true, scope: 'space' })}>
               {`Allow in ${permission.spaceName ?? spaceName}`}
@@ -429,7 +429,7 @@ export function PermissionDock({
               Not now
             </button>
           </>
-        ) : permission.kind === 'page-approval' ? (
+        ) : kind === 'page-approval' ? (
           <>
             {permission.site ? (
               <button
@@ -465,7 +465,7 @@ export function PermissionDock({
         )}
       </div>
 
-      {permission.kind === 'page-approval' ? (
+      {kind === 'page-approval' ? (
         <div className="chat-dock-foot">
           <span>Esc to deny</span>
           <button

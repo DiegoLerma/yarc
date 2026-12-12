@@ -82,7 +82,7 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
   }
 
   const writeRpc = (payload: object): void => {
-    if (disposed || child.stdin.destroyed) return
+    if (disposed || child.stdin.destroyed || !child.stdin.writable) return
     child.stdin.write(`${JSON.stringify(payload)}\n`)
   }
 
@@ -169,7 +169,7 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
         writeRpc({ jsonrpc: '2.0', method: 'initialized' })
         if (options.mode === 'browser-only') {
           configReqId = nextRpcId++
-          writeRpc({ jsonrpc: '2.0', id: configReqId, method: 'config/read', params: {} })
+          writeRpc({ jsonrpc: '2.0', id: configReqId, method: 'config/read', params: { cwd: options.cwd } })
         } else {
           startThread([])
         }
@@ -234,7 +234,7 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
       } else {
         const key = `codex-req-${String(parsed.id)}`
         pendingApprovals.set(key, entry)
-        events.onPermission({ id: key, provider: 'codex', toolName: parsed.toolName, summary: parsed.summary })
+        events.onPermission({ id: key, kind: 'tool', provider: 'codex', toolName: parsed.toolName, summary: parsed.summary })
       }
       return
     }
@@ -339,6 +339,12 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
     stderrTail = `${stderrTail}${clean}`.slice(-1600)
   })
 
+  child.stdin.on('error', (err) => {
+    if (disposed) return
+    dispose()
+    events.onExit(`Failed to communicate with Codex: ${err.message}`)
+  })
+
   child.on('error', (err) => {
     clearCancelTimer()
     if (disposed) return
@@ -373,6 +379,11 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
       if (disposed) return
       pendingSend = undefined
       if (!turnInFlight) {
+        if (!threadId) {
+          dispose()
+          events.onExit()
+          return
+        }
         events.onDone(undefined, 'interrupted')
         return
       }

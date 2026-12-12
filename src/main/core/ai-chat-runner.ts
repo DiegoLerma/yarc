@@ -94,13 +94,36 @@ function isExecutable(file: string, platform = process.platform): boolean {
   }
 }
 
-export function findBinary(name: string, pathValue: string, platform = process.platform): string | undefined {
-  // On Windows, accept only native `.exe` binaries (extensionless npm shims are POSIX scripts that spawn cannot run).
+const CODEX_WIN_ARCHES: Record<string, [string, string]> = {
+  x64: ['@openai/codex-win32-x64', 'x86_64-pc-windows-msvc'],
+  arm64: ['@openai/codex-win32-arm64', 'aarch64-pc-windows-msvc']
+}
+
+function findCodexWindowsBinary(dir: string, arch: string): string | undefined {
+  if (!existsSync(join(dir, 'codex.cmd'))) return undefined
+  const entries = arch === 'arm64' ? [CODEX_WIN_ARCHES.arm64, CODEX_WIN_ARCHES.x64] : CODEX_WIN_ARCHES[arch] ? [CODEX_WIN_ARCHES[arch]] : Object.values(CODEX_WIN_ARCHES)
+  for (const [pkg, triple] of entries) {
+    const pkgParts = pkg.split('/')
+    const hoisted = join(dir, 'node_modules', ...pkgParts, 'vendor', triple, 'codex', 'codex.exe')
+    if (isExecutable(hoisted, 'win32')) return hoisted
+    const nested = join(dir, 'node_modules', '@openai', 'codex', 'node_modules', ...pkgParts, 'vendor', triple, 'codex', 'codex.exe')
+    if (isExecutable(nested, 'win32')) return nested
+  }
+  return undefined
+}
+
+export function findBinary(name: string, pathValue: string, platform = process.platform, arch = process.arch): string | undefined {
+  // On Windows, accept only native `.exe` binaries (never `.cmd` shims, which require a shell to execute).
+  const sep = platform === 'win32' ? ';' : ':'
   const candidates = platform === 'win32' ? [`${name}.exe`] : [name]
-  for (const dir of pathValue.split(delimiter).filter(Boolean)) {
+  for (const dir of pathValue.split(sep).filter(Boolean)) {
     for (const candidate of candidates) {
       const full = join(dir, candidate)
       if (isExecutable(full, platform)) return full
+    }
+    if (platform === 'win32' && name === 'codex') {
+      const native = findCodexWindowsBinary(dir, arch)
+      if (native) return native
     }
   }
   return undefined
