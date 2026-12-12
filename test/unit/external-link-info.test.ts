@@ -62,4 +62,6 @@ test('external link permission keys parse cleanly and format human-readable labe
   assert.equal(permissionLabel('external:zoommtg'), 'Links to Zoom')
   assert.equal(permissionLabel('external:mailto'), 'Links to your email app')
   assert.equal(permissionLabel('external:obsidian'), 'Links to the obsidian: app')
+  assert.equal(permissionLabel('external:constructor'), 'Links to the constructor: app')
+  assert.equal(permissionLabel('constructor'), 'constructor')
 })

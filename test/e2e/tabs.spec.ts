@@ -654,9 +654,12 @@ test('always allowing an external app link from an HTTPS site persists across re
 
   await dispatch({ type: 'overlay', mode: { kind: 'none' } })
   await clickButton(reopenedZoom, '#join')
+  await reopenedZoom.evaluate(() => {
+    window.open('mailto:after-block@zoom.example')
+  })
   await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
     dialogs: [],
-    opened: ['zoommtg://zoom.example/join']
+    opened: ['zoommtg://zoom.example/join', 'mailto:after-block@zoom.example']
   })
 
   await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'sites' } })
@@ -667,7 +670,11 @@ test('always allowing an external app link from an HTTPS site persists across re
   await dispatch({ type: 'overlay', mode: { kind: 'none' } })
   await clickButton(reopenedZoom, '#join')
   await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.dialogs.length)).toBe(1)
-  expect(await app.evaluate(() => (globalThis as any).__externalLog.opened.length)).toBe(2)
+  expect(await app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual([
+    'zoommtg://zoom.example/join',
+    'mailto:after-block@zoom.example',
+    'zoommtg://zoom.example/join'
+  ])
 })
 
 test('plain HTTP sites cannot save Always allow for external links and blocked schemes are always refused', async () => {

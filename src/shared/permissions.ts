@@ -67,7 +67,7 @@ const EXTERNAL_APPS: Record<string, string> = {
 const EXTERNAL_KEY = /^external:([a-z][a-z0-9+.-]{0,31})$/
 
 export function externalAppName(scheme: string): string {
-  return EXTERNAL_APPS[scheme] ?? `the ${scheme}: app`
+  return Object.hasOwn(EXTERNAL_APPS, scheme) ? EXTERNAL_APPS[scheme] : `the ${scheme}: app`
 }
 
 export function externalPermissionKey(scheme: string): string {
@@ -97,7 +97,7 @@ export function siteName(origin: string): string {
 export function permissionLabel(key: string): string {
   const scheme = externalSchemeOf(key)
   if (scheme) return `Links to ${externalAppName(scheme)}`
-  return PERMISSIONS[key]?.label ?? key
+  return Object.hasOwn(PERMISSIONS, key) ? PERMISSIONS[key].label : key
 }
 
 export function promptText(permission: string, mediaTypes?: ('video' | 'audio')[]): PromptText {
