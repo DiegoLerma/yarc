@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { pinnedOf } from '../../shared/extension-pins'
 import type { AppState, ID } from '../../shared/types'
-import { dispatch, showsToolbar } from './api'
+import { cx, dispatch, showsToolbar } from './api'
 import { Icon } from './icons'
 import './extension-bar.css'
 
@@ -102,6 +102,37 @@ export function ExtensionBar({ state, profileId, tab }: { state: AppState; profi
       </button>
     </>
   )
+}
+
+export function DebuggerBars({ state }: { state: AppState }) {
+  return (state.layout.debuggers ?? []).map(({ id, profileId, extensionId, extensionName, rect, fullscreen, background }) => {
+    const view = background ? undefined : state.layout.views.find((entry) => entry.id === id)
+    const flat = Boolean(view?.bar) || Boolean(fullscreen)
+    const label = background
+      ? `“${extensionName}” started debugging a background tab`
+      : `“${extensionName}” started debugging this tab`
+    return (
+      <Fragment key={`debugger-${id}`}>
+        {!background && !flat && view && !view.elsewhere && !state.live[id]?.problem ? (
+          <div className="pane-card" style={{ left: rect.x, top: rect.y, width: rect.width, height: view.rect.y + view.rect.height - rect.y }} />
+        ) : null}
+        <div
+          className={cx('pane-bar debugger-bar', flat && 'flat', background && !flat && 'standalone')}
+          role="status"
+          style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
+        >
+          <Icon name="shield" size={14} />
+          <span className="debugger-label">{label}</span>
+          <button
+            className="debugger-cancel"
+            onClick={() => dispatch(background ? { type: 'detachDebugger', profileId, extensionId } : { type: 'detachDebugger', id })}
+          >
+            Cancel
+          </button>
+        </div>
+      </Fragment>
+    )
+  })
 }
 
 declare module 'react' {

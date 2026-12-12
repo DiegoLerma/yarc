@@ -369,6 +369,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return tab && browser.devtools.popOut(tab)
     case 'closeSidePanel':
       return browser.closeSidePanel()
+    case 'detachDebugger':
+      return browser.detachDebugger(action.id, action.profileId, action.extensionId)
     case 'newFolder':
       space.pinned.unshift({ kind: 'folder', id: newId(), name: action.name || 'New Folder', open: true, children: [] })
       return browser.changed()

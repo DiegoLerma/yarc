@@ -302,6 +302,16 @@ export interface SidePanelLayout {
   rect: Rect
 }
 
+export interface DebuggerBarLayout {
+  id: ID
+  profileId?: ID
+  extensionId: string
+  extensionName: string
+  rect: Rect
+  fullscreen?: boolean
+  background?: boolean
+}
+
 export interface AppState extends PersistedState {
   live: Record<ID, LiveInfo>
   downloads: DownloadItemInfo[]
@@ -324,7 +334,7 @@ export interface AppState extends PersistedState {
   /** The running YARC's version, for About; empty in a development build. */
   appVersion: string
   /** `elsewhere`: live in another window, shown here as a still. `bar`: a split pane's bar above the page. */
-  layout: { content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[]; sidePanel?: SidePanelLayout }
+  layout: { content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[]; sidePanel?: SidePanelLayout; debuggers?: DebuggerBarLayout[] }
   update: UpdateStatus
   /** While changes wait that the user hasn't looked at: the sidebar's What's New pill. Nothing opens by itself. */
   whatsNew?: { boards: FeatureBoard[] }

@@ -43,16 +43,24 @@ function tableFor<K extends object, V>(store: WeakMap<K, Map<string, V>>, owner:
   return entries
 }
 
-export function trackExternalGestures(wc: WebContents): () => number {
+export function createExternalGestureTracker(): { record(input: Electron.InputEvent): void; current(): number } {
   let lastAt = 0
   let seq = 0
-  wc.on('input-event', (_event, input) => {
-    if (isExternalGesture(input)) {
-      lastAt = Date.now()
-      seq++
-    }
-  })
-  return () => (Date.now() - lastAt < EXTERNAL_GESTURE_MS ? seq : 0)
+  return {
+    record(input: Electron.InputEvent): void {
+      if (isExternalGesture(input)) {
+        lastAt = Date.now()
+        seq++
+      }
+    },
+    current: () => (Date.now() - lastAt < EXTERNAL_GESTURE_MS ? seq : 0)
+  }
+}
+
+export function trackExternalGestures(wc: WebContents): () => number {
+  const tracker = createExternalGestureTracker()
+  wc.on('input-event', (_event, input) => tracker.record(input))
+  return tracker.current
 }
 
 export function isMainFrameExternalNav(

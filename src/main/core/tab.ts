@@ -16,8 +16,9 @@ import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problem
 import { directChromeWebStoreUrl, hostOf, originOf } from '../../shared/url'
 import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateOf } from './certificate-exceptions'
 import { wireChromeWebStoreTab } from './chrome-web-store'
-import { isMainFrameExternalNav, openExternalLink, trackExternalGestures } from './external-links'
+import { createExternalGestureTracker, isMainFrameExternalNav, openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
+import { consumeExternalDebuggerInputEvent } from './page-devtools'
 import { perf } from './perf'
 import { IGNORE_APP_REGIONS, popupOptions, WEB_SCHEMES, wirePopup } from './popup'
 import type { SiteDecisions } from './site-permissions'
@@ -372,8 +373,11 @@ export class LiveTab {
       this.crashed = true
       this.setProblem({ kind: 'crashed', host: hostOf(wc.getURL()) })
     })
-    const externalGestureId = trackExternalGestures(wc)
+    const externalGestures = createExternalGestureTracker()
+    const externalGestureId = externalGestures.current
     wc.on('input-event', (_e, input) => {
+      if (consumeExternalDebuggerInputEvent(wc, input)) return
+      externalGestures.record(input)
       if (input.type === 'mouseUp') this.lastClick = Date.now()
       if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'touchEnd') this.lastActivation = Date.now()
     })

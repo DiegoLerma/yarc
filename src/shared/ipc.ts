@@ -69,6 +69,7 @@ export const PAGE_IPC = {
   mutationObserverEnabled: '@ghostery/adblocker/is-mutation-observer-enabled',
   netRules: 'yarc-dnr',
   extensionApi: 'yarc:extension-api',
+  extensionEvent: 'yarc:extension-event',
   bends: 'yarc:bends',
   bendsChanged: 'yarc:bends-changed',
   bendsProbe: 'yarc:bends-probe',
