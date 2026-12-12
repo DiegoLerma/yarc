@@ -1,4 +1,4 @@
-import type { AgentNote } from './agent'
+import type { AgentConnectFormat, AgentNote } from './agent'
 import type { BendOp } from './bend-views'
 import type { Side } from './split'
 import type { CloudDrive } from './sync'
@@ -163,7 +163,8 @@ export type Action =
   | { type: 'canvasMenu'; id: ID }
   | { type: 'hideWhatsNew' }
   | { type: 'agentNewToken' }
-  | { type: 'agentCopyCommand' }
+  | { type: 'agentCopyCommand'; format?: AgentConnectFormat }
+  | { type: 'agentCopyUrl' }
   | { type: 'agentNote'; itemId: ID; text: string; pick?: AgentNote['pick'] }
   | { type: 'toggleAiChat' }
   | { type: 'summarizePage' }

@@ -21,6 +21,7 @@ export class Spaces {
     const space = this.browser.store.space(id)
     if (!space) return
     this.browser.closePeek()
+    this.browser.stampActiveLeft(space.activeItemId)
     this.browser.state.activeSpaceId = id
     if (space.activeItemId && this.browser.hasItem(space.activeItemId)) this.browser.activate(space.activeItemId)
     else {
@@ -85,6 +86,7 @@ export class Spaces {
     browser.adblock.sync(state.settings)
     browser.aiHints.sync(state.settings.aiHints)
     nativeTheme.themeSource = state.settings.theme
+    browser.syncReduceMotion(state.settings.reduceMotion)
     browser.relayout()
   }
 

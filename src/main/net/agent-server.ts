@@ -39,13 +39,24 @@ export interface PanelTokenGrant {
   clientLabel: string
 }
 
-const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
+export const PROTOCOL_VERSIONS: readonly string[] = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const MAX_BODY = 1_000_000
+
+export function negotiatedProtocolVersion(asked: unknown): string {
+  const version = typeof asked === 'string' ? asked : ''
+  return PROTOCOL_VERSIONS.includes(version) ? version : PROTOCOL_VERSIONS[0]
+}
+
+export function isSupportedProtocolVersion(header: string | string[] | undefined): boolean {
+  return header === undefined || (typeof header === 'string' && PROTOCOL_VERSIONS.includes(header))
+}
+
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,}$/
 
 export function readOrCreateToken(file: string, fresh = false): string {
   if (!fresh && existsSync(file)) {
     const saved = readFileSync(file, 'utf8').trim()
-    if (saved.length >= 32) return saved
+    if (TOKEN_PATTERN.test(saved)) return saved
   }
   const token = randomBytes(32).toString('base64url')
   writeFileSync(file, token, { mode: 0o600 })
@@ -141,15 +152,15 @@ export class AgentServer {
       if (auth.refused) return res.writeHead(auth.refused).end()
       if (req.url !== '/mcp') return res.writeHead(404).end()
       const sessionId = String(req.headers['mcp-session-id'] ?? '')
+      const version = req.headers['mcp-protocol-version']
       if (req.method === 'DELETE') {
+        if (!isSupportedProtocolVersion(version)) return res.writeHead(400).end()
         const session = this.sessions.get(sessionId)
         if (!session || session.kind !== auth.kind || session.spaceScope !== auth.spaceScope || session.panelToken !== auth.panelToken) return res.writeHead(404).end()
         this.endSession(sessionId)
         return res.writeHead(204).end()
       }
       if (req.method !== 'POST') return res.writeHead(405, { Allow: 'POST, DELETE' }).end()
-      const version = req.headers['mcp-protocol-version']
-      if (version !== undefined && !PROTOCOL_VERSIONS.includes(String(version))) return res.writeHead(400).end()
       void this.readBody(req).then(async (body) => {
         if (body === undefined) return res.writeHead(413, { Connection: 'close' }).end(() => req.destroy())
         let message: { id?: unknown; method?: unknown; params?: Record<string, unknown> }
@@ -161,6 +172,8 @@ export class AgentServer {
         if (!message || typeof message !== 'object' || Array.isArray(message))
           return res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify(rpcError(null, -32700, 'Parse error')))
         if (message.method === 'initialize') {
+          if (typeof message.id !== 'string' && typeof message.id !== 'number')
+            return res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify(rpcError(null, -32600, 'Invalid Request')))
           const id = randomBytes(16).toString('hex')
           const clientInfo = message.params?.clientInfo as { name?: unknown } | undefined
           const fallbackName = typeof clientInfo?.name === 'string' ? clientInfo.name.slice(0, 60) : 'An AI app'
@@ -172,15 +185,18 @@ export class AgentServer {
             lastCall: 0
           })
           this.host.sessionsChanged()
-          const asked = String(message.params?.protocolVersion ?? '')
           const result = {
-            protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
+            protocolVersion: negotiatedProtocolVersion(message.params?.protocolVersion),
             capabilities: { tools: {} },
             serverInfo: { name: 'yarc', version: '1' },
             instructions: this.instructions
           }
           return res.writeHead(200, { 'Content-Type': 'application/json', 'Mcp-Session-Id': id }).end(JSON.stringify(rpcResult(message.id, result)))
         }
+        if (!isSupportedProtocolVersion(version))
+          return res
+            .writeHead(400, { 'Content-Type': 'application/json' })
+            .end(JSON.stringify(rpcError(message.id, -32600, `Unsupported MCP-Protocol-Version; supported: ${PROTOCOL_VERSIONS.join(', ')}`)))
         const session = this.sessions.get(sessionId)
         if (!session || session.kind !== auth.kind || session.spaceScope !== auth.spaceScope || session.panelToken !== auth.panelToken) return res.writeHead(404).end()
         if (message.id === undefined) return res.writeHead(202).end()

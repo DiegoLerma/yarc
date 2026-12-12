@@ -59,7 +59,8 @@ export const IPC = {
   agentBar: 'arc:agent-bar',
   agentBarOp: 'arc:agent-bar-op',
   aiChat: 'arc:ai-chat',
-  aiChatOp: 'arc:ai-chat-op'
+  aiChatOp: 'arc:ai-chat-op',
+  reduceMotion: 'arc:reduce-motion'
 } as const
 
 /** What web pages and extensions can send on (src/main/core/page-ipc.ts); Ghostery's preload fixes the names of its two. */
@@ -161,6 +162,8 @@ export interface LittleAnchor {
 
 export interface ArcApi {
   platform: NodeJS.Platform
+  reduceMotion: boolean
+  onReduceMotion(cb: (on: boolean) => void): () => void
   getState(): Promise<AppState>
   getOverlay(): Promise<OverlayMode>
   /** A toast sent before this screen listened, while it would still show. */

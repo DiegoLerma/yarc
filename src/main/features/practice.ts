@@ -64,7 +64,7 @@ export class Practice {
     const [width, height] = win && !win.isDestroyed() ? win.getContentSize() : [0, 0]
     return {
       done: this.browser.tour?.done ?? [],
-      moving: !!shown && !!win && win.isFocused() && !win.isMinimized(),
+      moving: !this.browser.state.settings.reduceMotion && !!shown && !!win && win.isFocused() && !win.isMinimized(),
       offset: { x: shown?.rect.x ?? 0, y: shown?.rect.y ?? 0 },
       window: { width, height },
       keys: this.keys()

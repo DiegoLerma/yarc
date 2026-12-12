@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS: Settings = {
   floatVideos: true,
   shortcuts: {},
   theme: 'system',
+  reduceMotion: false,
   syncHistory: false,
   syncSpaces: true,
   syncReminderHidden: false,

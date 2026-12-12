@@ -8,13 +8,13 @@ AI apps such as Claude Code, Cursor and Codex can read and use YARC's tabs, and 
 
 1. **Settings → AI Apps**: read the risks listed there, then turn on *Let AI apps use YARC*.
 2. Set a space to **Read** or **Act** in the list below the switch, or in the space's editor. Every space starts at **Nothing**.
-3. *Copy Command* puts this on the clipboard; paste it into a terminal:
+3. Pick **Claude Code**, **JSON** (for Cursor, T3 Code and other JSON MCP clients) or **Header** (copy the URL and Authorization header for other Streamable HTTP apps such as Codex). For Claude Code, *Copy Command* puts this on the clipboard; paste it into a terminal:
 
    ```bash
    claude mcp add --transport http yarc http://127.0.0.1:47821/mcp --header "Authorization: Bearer <token>"
    ```
 
-   Other apps take the same address and `Authorization` header. Apps that only start stdio servers (Claude Desktop's config file) can connect through a bridge such as `mcp-remote`.
+   Apps that only start stdio servers (Claude Desktop's config file) can connect through a bridge such as `mcp-remote`.
 
 *New Token* cuts off every app that has the old one. The token is in `agent-token` in YARC's app data folder, readable only by you.
 

@@ -6,7 +6,7 @@ import { resolveInput } from '../../shared/url'
 import type { Browser } from '../browser'
 import { MAX_ARCHIVE, newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
-import { HiddenTabs } from './hidden-tabs'
+import { HiddenTabs, isUnderMemoryPressure } from './hidden-tabs'
 import { inAnyView } from './window-state'
 
 interface ClosedTab {
@@ -146,13 +146,28 @@ export class Tabs {
     if (any) this.browser.changed()
   }
 
-  unloadHiddenTabs(now = Date.now()): ID[] {
+  unloadHiddenTabs(options?: { now?: number; underPressure?: boolean; maxHidden?: number }): ID[] {
     this.browser.captureCurrent()
+    const now = options?.now ?? Date.now()
+    const underPressure = options?.underPressure ?? isUnderMemoryPressure(process.getSystemMemoryInfo(), process.platform)
     const loaded = [...this.browser.live]
       .filter(([, tab]) => !tab.destroyed)
-      .map(([id, tab]) => ({ id, inUse: inAnyView(this.browser.state.windows, id) || tab.wc.isCurrentlyAudible() || this.browser.media.keepsLoaded(id) }))
+      .map(([id, tab]) => {
+        const playing = tab.playing || tab.wc.isCurrentlyAudible()
+        const inUse = inAnyView(this.browser.state.windows, id) || playing || this.browser.media.keepsLoaded(id)
+        if (inUse) this.browser.profiles.renewMediaGrant(tab.wc.id, now)
+        const found = findItem(this.browser.state, id)
+        return {
+          id,
+          inUse,
+          protected: tab.wc.isLoadingMainFrame() || this.browser.profiles.hasActiveMediaGrant(tab.wc.id, now) || !!this.browser.agent?.actingIn(tab.wc),
+          priority: found?.loc.kind ?? 'today',
+          lastUsed: found?.item.lastActive,
+          canEvictEarly: /^https?:/i.test(tab.wc.getURL())
+        }
+      })
     const slept: ID[] = []
-    for (const id of this.hidden.dueAt(now, loaded)) if (this.browser.sleepLive(id)) slept.push(id)
+    for (const id of this.hidden.dueAt(now, loaded, { underPressure, maxHidden: options?.maxHidden })) if (this.browser.sleepLive(id)) slept.push(id)
     this.browser.pruneSleeping()
     if (slept.length) this.browser.emitSoon()
     return slept
@@ -174,6 +189,7 @@ export class Tabs {
   showStart(): void {
     const space = this.browser.space
     if (!space.activeItemId) return
+    this.browser.stampActiveLeft()
     space.activeItemId = undefined
     this.browser.relayout()
   }

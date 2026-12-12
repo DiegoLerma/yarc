@@ -476,7 +476,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'downloadOpen':
       return browser.downloads.open(action.id, action.reveal, browser.window.win)
     case 'sharePick':
-      if (browser.sharePicker.answer(action.id, action.sourceId, action.systemAudio === true) && browser.window.overlayMode.kind === 'share-picker') browser.setOverlay({ kind: 'none' })
+      if (browser.answerSharePick(action.id, action.sourceId, action.systemAudio === true) && browser.window.overlayMode.kind === 'share-picker') browser.setOverlay({ kind: 'none' })
       return
     case 'downloadsClear':
       return browser.downloads.clearFinished()
@@ -607,7 +607,9 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'agentNewToken':
       return browser.agent?.newToken()
     case 'agentCopyCommand':
-      return browser.agent?.copyCommand()
+      return browser.agent?.copyCommand(action.format)
+    case 'agentCopyUrl':
+      return browser.agent?.copyUrl()
     case 'agentNote':
       browser.setOverlay({ kind: 'none' }, false)
       return browser.agent?.addNote(String(action.itemId), String(action.text), action.pick)
@@ -701,13 +703,15 @@ function setAiHintsEverywhere(browser: Browser, on: boolean): void {
 }
 
 function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settings' }>['patch']): void {
-  Object.assign(browser.state.settings, validSettingsPatch(browser.state.settings, patch, isMac))
+  const clean = validSettingsPatch(browser.state.settings, patch, isMac)
+  Object.assign(browser.state.settings, clean)
   browser.adblock.sync(browser.state.settings)
   // Every window shares the list, and only the main settings say whether it is kept up to date.
   if (!browser.main) browser.aiHints.sync(browser.state.settings.aiHints)
   if (patch.aiHints !== undefined) browser.dropAiNoticesSwitchedOff()
   if (patch.theme) nativeTheme.themeSource = patch.theme
   if (patch.autoUpdate !== undefined) browser.updater.sync()
+  if (clean.reduceMotion !== undefined) browser.syncReduceMotion(clean.reduceMotion)
   if (patch.agentControl !== undefined || patch.agentPort !== undefined) void browser.agent?.sync()
   if (patch.syncSpaces !== undefined) browser.historySync?.spacesSwitched()
   if (patch.titleBarLocked && browser.window.overlayMode.kind === 'title-bar') browser.setOverlay({ kind: 'none' }, false)

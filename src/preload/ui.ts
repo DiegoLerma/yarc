@@ -11,6 +11,8 @@ function listen<T>(channel: string, cb: (value: T) => void): () => void {
 
 const api: ArcApi = {
   platform: process.platform,
+  reduceMotion: process.argv.includes('--yarc-reduce-motion'),
+  onReduceMotion: (cb) => listen(IPC.reduceMotion, cb),
   getState: () => ipcRenderer.invoke(IPC.getState),
   getOverlay: () => ipcRenderer.invoke(IPC.getOverlay),
   onState: (cb) => listen(IPC.state, cb),

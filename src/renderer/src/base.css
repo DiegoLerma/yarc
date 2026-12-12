@@ -121,11 +121,19 @@ input {
 
 /* The welcome's ending still fades (onboarding.css): without it the window jumps from the sea to the browser. */
 @media (prefers-reduced-motion: reduce) {
-  *:not(.spinner, .progress.indeterminate > div, .onboarding.leaving),
+  *:not(.spinner, .progress.indeterminate > span, .onboarding.leaving),
   *::before,
   *::after {
     animation-duration: var(--duration-instant) !important;
     animation-iteration-count: 1 !important;
     transition-duration: var(--duration-instant) !important;
   }
+}
+
+:root[data-reduce-motion] *:not(.spinner, .progress.indeterminate > span, .onboarding.leaving),
+:root[data-reduce-motion] *::before,
+:root[data-reduce-motion] *::after {
+  animation-duration: var(--duration-instant) !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: var(--duration-instant) !important;
 }

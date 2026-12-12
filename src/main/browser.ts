@@ -93,6 +93,7 @@ import { WhatsNew } from './features/whats-new'
 import { Practice } from './features/practice'
 import { Updater } from './update/updater'
 import { MainWindow, PAD, type ViewSlot } from './core/window'
+import { setUiReduceMotion } from './core/ui-view'
 import { StateTarget } from './features/state-sender'
 import { applyView, captureView, cascade, newView, stateForView, viewFromState } from './features/window-state'
 
@@ -255,6 +256,7 @@ export class Browser implements TabHost {
     void this.adblock.load()
     this.aiHints.sync(this.state.settings.aiHints)
     nativeTheme.themeSource = this.store.state.settings.theme
+    setUiReduceMotion(this.store.state.settings.reduceMotion)
     this.ownBends = new Bends(this)
     this.agent = new Agent(this)
     this.aiChat = new AiChatHost(this)
@@ -623,11 +625,22 @@ export class Browser implements TabHost {
     }
   }
 
+  private sharePickerPage: WebContents | undefined
+
   readonly sharePicker = new SharePicker((mode, page) => {
+    this.sharePickerPage = page
     const tab = page && [...this.live.values()].find((live) => live.wc === page)
     if (tab) this.use(this.winOf(tab))
     this.setOverlay(mode)
   })
+
+  answerSharePick(id: string, sourceId?: string, systemAudio = false): boolean {
+    const page = this.sharePickerPage
+    if (!this.sharePicker.answer(id, sourceId, systemAudio)) return false
+    this.sharePickerPage = undefined
+    if (sourceId && page && !page.isDestroyed()) this.profiles.markCapturing(page)
+    return true
+  }
 
   private onProfileCreated(runtime: ProfileRuntime): void {
     this.downloads.watch(runtime.session, runtime.id)
@@ -728,7 +741,7 @@ export class Browser implements TabHost {
       sidebarReveal: window.sidebarReveal,
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
-      seaMoving: open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
+      seaMoving: !this.state.settings.reduceMotion && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
       sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,
       peek: window.peek && !window.peek.tab.destroyed ? window.peek.tab.info() : undefined,
@@ -811,6 +824,16 @@ export class Browser implements TabHost {
   /** The main controller and every incognito window's: each has its own copy of the settings. */
   everyController(): Browser[] {
     return [...Browser.all]
+  }
+
+  syncReduceMotion(on: boolean): void {
+    setUiReduceMotion(on)
+    for (const owner of this.everyController()) {
+      owner.state.settings.reduceMotion = on
+      if (owner === this) continue
+      if (!owner.main) owner.changed()
+      else owner.emitSoon()
+    }
   }
 
   toast(text: string, extras: Omit<ToastMessage, 'text'> = {}): void {
@@ -982,12 +1005,23 @@ export class Browser implements TabHost {
     tab.destroy()
   }
 
+  stampActiveLeft(nextId?: ID, now = Date.now()): void {
+    const previousId = this.space.activeItemId
+    if (!previousId || previousId === nextId) return
+    const previousTab = findItem(this.state, previousId)?.item
+    if (previousTab) previousTab.lastActive = now
+    const previousCanvas = findCanvas(this.state, previousId)?.canvas
+    if (previousCanvas) previousCanvas.lastActive = now
+  }
+
   activate(id: ID, focus = true): void {
     const canvas = findCanvas(this.state, id)
     if (canvas) return this.activateCanvas(id, focus)
     const found = findItem(this.state, id)
     if (!found) return
     this.closePeek()
+    const now = Date.now()
+    this.stampActiveLeft(id, now)
     let space = this.space
     if (found.loc.kind === 'favorite') {
       const profileId = found.loc.profileId
@@ -997,7 +1031,7 @@ export class Browser implements TabHost {
     }
     this.state.activeSpaceId = space.id
     space.activeItemId = id
-    found.item.lastActive = Date.now()
+    found.item.lastActive = now
     this.tabs.used(id)
     const tab = this.liveFor(found.item)
     tab.loadIfEmpty()
@@ -1019,9 +1053,11 @@ export class Browser implements TabHost {
     const hit = findCanvas(this.state, id)
     if (!hit) return
     this.closePeek()
+    const now = Date.now()
+    this.stampActiveLeft(id, now)
     this.state.activeSpaceId = hit.space.id
     hit.space.activeItemId = id
-    hit.canvas.lastActive = Date.now()
+    hit.canvas.lastActive = now
     const page = this.canvases.page(id)
     this.layout()
     if (focus && this.pageInFront()) page.wc.focus()
@@ -1519,7 +1555,11 @@ export class Browser implements TabHost {
     if (space.activeItemId === tab.itemId) return
     const split = splitOf(space.splits, tab.itemId)
     if (split && paneIds(split.root).includes(space.activeItemId ?? '')) {
+      const now = Date.now()
+      this.stampActiveLeft(tab.itemId, now)
       space.activeItemId = tab.itemId
+      const item = findItem(this.state, tab.itemId)?.item
+      if (item) item.lastActive = now
       this.tabs.used(tab.itemId)
       this.relayout()
     }
