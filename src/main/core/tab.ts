@@ -1,5 +1,4 @@
 import {
-  BrowserWindow,
   nativeTheme,
   WebContentsView,
   type BrowserWindowConstructorOptions,
@@ -19,6 +18,7 @@ import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateO
 import { openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { perf } from './perf'
+import { IGNORE_APP_REGIONS, popupOptions, WEB_SCHEMES, wirePopup } from './popup'
 import { userAgentFor } from './useragent'
 import { DARK_WINDOW_BG } from './window'
 
@@ -66,8 +66,6 @@ const INVALID_URL = -300
 /** Chromium's net::ERR_ABORTED when the user stops or navigates away during a load. */
 const ABORTED = -3
 
-const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
-
 /** For a page a site opened itself: Chromium already made its webContents, with the opener's preferences. */
 export function adoptedTabView(options: BrowserWindowConstructorOptions): WebContentsView {
   const view = new WebContentsView({ webContents: (options as { webContents?: WebContents }).webContents, webPreferences: options.webPreferences })
@@ -89,9 +87,6 @@ export function createTabView(session: Session): WebContentsView {
   view.setBorderRadius(8)
   return view
 }
-
-/** Sites mark drag regions for their own desktop apps (Linear covers its whole page); Electron would apply them to our window, swallowing clicks. */
-const IGNORE_APP_REGIONS = '*, *::before, *::after { -webkit-app-region: no-drag !important; app-region: no-drag !important; }'
 
 export class LiveTab {
   readonly view: WebContentsView
@@ -411,44 +406,6 @@ export class LiveTab {
     })
     wc.on('did-create-window', (win) => wirePopup(win, this.session))
   }
-}
-
-function popupOptions(session: Session): BrowserWindowConstructorOptions {
-  return { autoHideMenuBar: true, width: 520, height: 680, webPreferences: { session, sandbox: true, contextIsolation: true } }
-}
-
-/** Never the page's own title: a popup has no address bar to check. */
-export function popupTitle(url: string): string {
-  const u = URL.parse(url)
-  if (u?.protocol === 'https:') return u.host
-  if (u?.protocol === 'http:') return `Not Secure – ${u.host}`
-  return url.length > 80 ? `${url.slice(0, 80)}…` : url
-}
-
-function wirePopup(win: BrowserWindow, session: Session): void {
-  const wc = win.webContents
-  const show = () => {
-    if (!win.isDestroyed()) win.setTitle(popupTitle(wc.getURL()))
-  }
-  wc.on('page-title-updated', (e) => {
-    e.preventDefault()
-    show()
-  })
-  wc.on('did-navigate', show)
-  wc.on('did-navigate-in-page', show)
-  wc.on('will-navigate', (e, url) => {
-    if (WEB_SCHEMES.test(url)) return
-    e.preventDefault()
-    void openExternalLink(wc, url)
-  })
-  wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
-  wc.setWindowOpenHandler(({ url }) => {
-    if (WEB_SCHEMES.test(url)) return { action: 'allow', overrideBrowserWindowOptions: popupOptions(session) }
-    void openExternalLink(wc, url)
-    return { action: 'deny' }
-  })
-  wc.on('did-create-window', (child) => wirePopup(child, session))
-  show()
 }
 
 /** With the tab's own session (in memory for incognito), so YARC's UI never loads anything from the network itself. */

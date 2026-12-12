@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash, generateKeyPairSync } from 'node:crypto'
-import { app, extensionDir, space, state, useApp, userData } from './app'
+import { app, base, extensionDir, openTab, pageWithUrl, space, state, useApp, userData } from './app'
 
 useApp()
 
@@ -147,4 +147,155 @@ test('an extension whose native messaging host stops reading gets a disconnect, 
   expect(heard.id).toBe(id)
   expect(readFileSync(join(userData, 'logs', 'main.log'), 'utf8')).not.toContain('EPIPE')
   expect((await state()).spaces.length).toBeGreaterThan(0)
+})
+
+test('chrome.identity resolves OAuth redirects, rejects without permission, and lets close shortcut cancel interactive sign-in', async () => {
+  const nonInteractive = (await runInExtension(
+    ['identity'],
+    `const redirect = chrome.identity.getRedirectURL('cb')
+    const url = ${JSON.stringify(base)} + '/oauth-redirect?to=' + encodeURIComponent(redirect + '?code=ok&state=xyz')
+    const landed = await chrome.identity.launchWebAuthFlow({ url, interactive: false })
+    let blockedError = ''
+    try {
+      await chrome.identity.launchWebAuthFlow({ url: ${JSON.stringify(base)} + '/auth-login', interactive: false })
+    } catch (err) {
+      blockedError = err.message
+    }
+    return { redirect, landed, blockedError }`
+  )) as { redirect: string; landed: string; blockedError: string }
+
+  expect(nonInteractive.redirect).toMatch(/^https:\/\/[a-p]{32}\.chromiumapp\.org\/cb$/)
+  expect(nonInteractive.landed).toBe(`${nonInteractive.redirect}?code=ok&state=xyz`)
+  expect(nonInteractive.blockedError).toContain('User interaction required')
+
+  const denied = (await runInExtension(
+    [],
+    `try {
+      await chrome.identity.launchWebAuthFlow({ url: ${JSON.stringify(base)} + '/auth-login', interactive: false })
+      return { ok: true }
+    } catch (err) {
+      return { error: err.message }
+    }`
+  )) as { error?: string }
+  expect(denied.error).toContain('"identity"')
+
+  const popupCancelPromise = runInExtension(
+    ['identity'],
+    `try {
+      await chrome.identity.launchWebAuthFlow({ url: ${JSON.stringify(base)} + '/auth-interactive', interactive: true })
+      return { ok: true }
+    } catch (err) {
+      return { error: err.message }
+    }`
+  )
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }) => {
+        const authWin = BrowserWindow.getAllWindows().find((win) => !win.isDestroyed() && win.webContents.getURL().includes('/auth-interactive'))
+        if (!authWin || authWin.webContents.isLoading()) return false
+        const mod = process.platform === 'darwin' ? 'meta' : 'control'
+        authWin.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'W', modifiers: [mod] })
+        return true
+      })
+    )
+    .toBe(true)
+
+  const cancelled = (await popupCancelPromise) as { error?: string }
+  expect(cancelled.error).toContain('did not approve access')
+})
+
+test('chrome.identity works from top-level extension pages with callback lastError, and stays hidden from web-embedded extension subframes', async () => {
+  const profileId = await profileInFront()
+  const dir = extensionDir({
+    'manifest.json': {
+      manifest_version: 3,
+      name: 'identity page test',
+      version: '1.0',
+      permissions: ['identity'],
+      web_accessible_resources: [{ resources: ['frame.html', 'frame.js'], matches: ['<all_urls>'] }]
+    },
+    'page.html': '<!doctype html><script src="page.js"></script>',
+    'page.js': `;(async () => {
+      const redirect = chrome.identity.getRedirectURL('done')
+      const url = ${JSON.stringify(base)} + '/oauth-redirect?to=' + encodeURIComponent(redirect + '?token=top')
+      const landed = await chrome.identity.launchWebAuthFlow({ url, interactive: false })
+      const callbackError = await new Promise((resolve) => {
+        chrome.identity.launchWebAuthFlow({ url: 'http://example.com/nope', interactive: false }, (result) => {
+          resolve({ result: result ?? null, lastError: chrome.runtime.lastError?.message ?? '' })
+        })
+      })
+      document.title = JSON.stringify({ landed, callbackError, cleared: chrome.runtime.lastError ?? null })
+    })()`,
+    'frame.html': '<!doctype html><script src="frame.js"></script>',
+    'frame.js': `window.parent.postMessage({ hasIdentity: typeof chrome !== 'undefined' && typeof chrome.identity !== 'undefined' }, '*')`
+  })
+  const extensionId = await app.evaluate(
+    async (_electron, { profile, folder }) => {
+      const profileSession = (globalThis as any).arcBrowser.profiles.get(profile).session
+      const loaded = await profileSession.extensions.loadExtension(folder)
+      return loaded.id as string
+    },
+    { profile: profileId, folder: dir }
+  )
+
+  await openTab(`chrome-extension://${extensionId}/page.html`)
+  const extPage = await pageWithUrl(`chrome-extension://${extensionId}/page.html`)
+  await expect.poll(() => extPage.title()).toContain('?token=top"')
+  const pageResult = JSON.parse(await extPage.title()) as {
+    landed: string
+    callbackError: { result: null; lastError: string }
+    cleared: null
+  }
+  expect(pageResult.landed).toBe(`https://${extensionId}.chromiumapp.org/done?token=top`)
+  expect(pageResult.callbackError.result).toBeNull()
+  expect(pageResult.callbackError.lastError).toContain('Invalid authorization URL')
+  expect(pageResult.cleared).toBeNull()
+
+  await openTab(`${base}/embed-host`)
+  const hostPage = await pageWithUrl(`${base}/embed-host`)
+  const subframeResult = await hostPage.evaluate(
+    (iframeUrl) =>
+      new Promise<{ hasIdentity: boolean }>((resolve) => {
+        window.addEventListener('message', (event) => resolve(event.data), { once: true })
+        const frame = document.createElement('iframe')
+        frame.src = iframeUrl
+        document.body.appendChild(frame)
+      }),
+    `chrome-extension://${extensionId}/frame.html`
+  )
+  expect(subframeResult).toEqual({ hasIdentity: false })
+})
+
+test('regular site popups still allow opening about:blank child windows', async () => {
+  await openTab(`${base}/popup-opener`)
+  const opener = await pageWithUrl(`${base}/popup-opener`)
+  await opener.evaluate((url) => {
+    window.open(url, 'auth', 'width=400,height=400')
+  }, `${base}/popup-parent`)
+
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }) => {
+        const popup = BrowserWindow.getAllWindows().find((win) => !win.isDestroyed() && win.webContents.getURL().includes('/popup-parent'))
+        if (!popup || popup.webContents.isLoading()) return false
+        void popup.webContents.executeJavaScript(`window.open('', 'blankChild', 'width=300,height=300') !== null`)
+        return true
+      })
+    )
+    .toBe(true)
+
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }) => {
+        const blankChild = BrowserWindow.getAllWindows().find((win) => !win.isDestroyed() && win.webContents.getURL() === 'about:blank')
+        if (!blankChild) return false
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed() && (win.webContents.getURL() === 'about:blank' || win.webContents.getURL().includes('/popup-parent'))) {
+            win.close()
+          }
+        }
+        return true
+      })
+    )
+    .toBe(true)
 })

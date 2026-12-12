@@ -68,6 +68,7 @@ export const PAGE_IPC = {
   cosmeticFilters: '@ghostery/adblocker/inject-cosmetic-filters',
   mutationObserverEnabled: '@ghostery/adblocker/is-mutation-observer-enabled',
   netRules: 'yarc-dnr',
+  extensionApi: 'yarc:extension-api',
   bends: 'yarc:bends',
   bendsChanged: 'yarc:bends-changed',
   bendsProbe: 'yarc:bends-probe',
