@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { chmodSync, readFileSync } from 'node:fs'
 import { createServer, request, type IncomingHttpHeaders, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -619,4 +619,72 @@ test('an AI app finds a tab it closed in the archive, only while the space is sh
   expect(await agent.text('search_archive', { query: 'agent-organise-archived' })).toContain('/agent-organise-archived')
   await shareSpace('')
   expect(await agent.text('search_archive', { query: 'agent-organise-archived' })).not.toContain('/agent-organise-archived')
+})
+
+test('AI Apps settings keeps the token masked in every format and copies each format with the real token', async () => {
+  const port = await freePort()
+  await dispatch({ type: 'settings', patch: { agentControl: true, agentPort: port } })
+  await expect.poll(async () => (await post(port, {}).catch(() => ({ status: 0 }))).status, { message: 'the server answers' }).toBe(404)
+
+  // Capture copies in main without touching the machine's clipboard.
+  await app.evaluate(({ clipboard }) => {
+    const writes: string[] = []
+    ;(globalThis as unknown as { copiedTexts: string[] }).copiedTexts = writes
+    Object.defineProperty(clipboard, 'writeText', {
+      configurable: true,
+      value: (text: string) => {
+        writes.push(text)
+      }
+    })
+  })
+  const copied = () => app.evaluate(() => (globalThis as unknown as { copiedTexts: string[] }).copiedTexts)
+
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'agents' } })
+  const settings = await overlay()
+  const token = readFileSync(join(userData, 'agent-token'), 'utf8').trim()
+  const address = `http://127.0.0.1:${port}/mcp`
+  const preview = settings.locator('.set-command')
+
+  await expect(preview).toContainText(`claude mcp add --transport http yarc ${address}`)
+  await expect(preview).toContainText('••••••••')
+  await expect(preview).not.toContainText(token)
+  await settings.getByRole('button', { name: 'Copy Command' }).click()
+  await expect.poll(async () => (await copied()).length).toBe(1)
+  expect((await copied())[0]).toBe(`claude mcp add --transport http yarc ${address} --header "Authorization: Bearer ${token}"`)
+  await expect((await toasts()).locator('.toast', { hasText: 'Copied. Paste it into a terminal.' })).toBeVisible()
+
+  await settings.getByRole('radio', { name: 'JSON' }).click()
+  await expect(preview).toContainText('"mcpServers"')
+  await expect(preview).not.toContainText(token)
+  await settings.getByRole('button', { name: 'Copy JSON' }).click()
+  await expect.poll(async () => (await copied()).length).toBe(2)
+  expect(JSON.parse((await copied())[1])).toEqual({
+    mcpServers: { yarc: { type: 'http', url: address, headers: { Authorization: `Bearer ${token}` } } }
+  })
+  await expect((await toasts()).locator('.toast', { hasText: 'Copied JSON config.' })).toBeVisible()
+
+  await settings.getByRole('radio', { name: 'Header' }).click()
+  await expect(preview).toHaveText('Authorization: Bearer ••••••••')
+  await expect(preview).not.toContainText(token)
+  await settings.getByRole('button', { name: 'Copy URL' }).click()
+  await expect.poll(async () => (await copied()).length).toBe(3)
+  expect((await copied())[2]).toBe(address)
+  await expect((await toasts()).locator('.toast', { hasText: 'Copied MCP URL.' })).toBeVisible()
+
+  await settings.getByRole('button', { name: 'Copy Header' }).click()
+  await expect.poll(async () => (await copied()).length).toBe(4)
+  expect((await copied())[3]).toBe(`Authorization: Bearer ${token}`)
+  await expect((await toasts()).locator('.toast', { hasText: 'Copied Authorization header.' })).toBeVisible()
+
+  if (process.getuid?.() !== 0) {
+    const tokenFile = join(userData, 'agent-token')
+    chmodSync(tokenFile, 0o400)
+    try {
+      await settings.getByRole('button', { name: 'New Token' }).click()
+      await expect(settings.locator('.set-row', { hasText: 'Connect' })).toContainText('YARC couldn’t write a new token')
+      await expect(settings.getByRole('button', { name: 'Copy Header' })).toBeVisible()
+    } finally {
+      chmodSync(tokenFile, 0o600)
+    }
+  }
 })

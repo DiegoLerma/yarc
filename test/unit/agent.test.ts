@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, request as httpRequest } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { agentTabs, approvalNeeded, siteOf, findInPage, historyReadable, readableArchive, rowLimit, noteBlocks, pageText, pageTree, readableItem, untrusted, type AxNode } from '../../src/shared/agent.ts'
-import { refusal } from '../../src/main/net/agent-server.ts'
+import { agentConnectFormat, agentConnectSnippet, agentTabs, approvalNeeded, siteOf, findInPage, historyReadable, readableArchive, rowLimit, noteBlocks, pageText, pageTree, readableItem, untrusted, type AxNode } from '../../src/shared/agent.ts'
+import { AgentServer, isSupportedProtocolVersion, negotiatedProtocolVersion, PROTOCOL_VERSIONS, readOrCreateToken, refusal } from '../../src/main/net/agent-server.ts'
 import type { PersistedState, Space } from '../../src/shared/types.ts'
 
 const tab = (id: string) => ({ id, url: `https://example.com/${id}`, title: id, lastActive: 0 })
@@ -140,4 +145,168 @@ test('a site is the domain a person would name, and the app asks before sending 
 
 test('an app asks for 1 to 200 rows, 30 when it says nothing useful', () => {
   assert.deepEqual([undefined, 'many', 0, -5, 1, 12.9, 200, 5000].map(rowLimit), [30, 30, 30, 1, 1, 12, 200, 200])
+})
+
+test('connect snippets format the address and token for Claude Code, JSON clients and raw headers', () => {
+  const address = 'http://127.0.0.1:47821/mcp'
+  assert.equal(agentConnectFormat('unknown').value, 'claude')
+  assert.equal(agentConnectSnippet(address, 'secret', 'claude'), `claude mcp add --transport http yarc ${address} --header "Authorization: Bearer secret"`)
+  assert.deepEqual(JSON.parse(agentConnectSnippet(address, 'secret', 'json')), {
+    mcpServers: { yarc: { type: 'http', url: address, headers: { Authorization: 'Bearer secret' } } }
+  })
+  assert.equal(agentConnectSnippet(address, 'secret', 'header'), 'Authorization: Bearer secret')
+})
+
+test('protocol version negotiation supports 2025-11-25 and falls back to the newest supported version', () => {
+  assert.equal(PROTOCOL_VERSIONS[0], '2025-11-25')
+  assert.equal(negotiatedProtocolVersion('2025-11-25'), '2025-11-25')
+  assert.equal(negotiatedProtocolVersion('2025-06-18'), '2025-06-18')
+  assert.equal(negotiatedProtocolVersion('2026-07-28'), '2025-11-25')
+  assert.equal(negotiatedProtocolVersion(undefined), '2025-11-25')
+  assert.equal(isSupportedProtocolVersion(undefined), true)
+  assert.equal(isSupportedProtocolVersion('2025-11-25'), true)
+  assert.equal(isSupportedProtocolVersion('2026-07-28'), false)
+  assert.equal(isSupportedProtocolVersion(['2025-11-25']), false)
+})
+
+async function freeLoopbackPort(): Promise<number> {
+  const probe = createServer()
+  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve))
+  const { port } = probe.address() as AddressInfo
+  await new Promise<void>((resolve) => probe.close(() => resolve()))
+  return port
+}
+
+async function startAgentServer(token: string): Promise<{ port: number; server: AgentServer }> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const port = await freeLoopbackPort()
+    const server = new AgentServer(
+      {
+        tools: () => [{ name: 'list_spaces', description: 'List spaces', inputSchema: { type: 'object', properties: {} } }],
+        call: async () => [{ type: 'text', text: 'ok' }],
+        sessionsChanged: () => {}
+      },
+      port,
+      token,
+      'instructions'
+    )
+    try {
+      await server.listen()
+      return { port, server }
+    } catch (error) {
+      server.close()
+      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' || attempt === 4) throw error
+    }
+  }
+  throw new Error('Could not bind a free loopback port')
+}
+
+async function sendMcp(
+  port: number,
+  token: string,
+  method: 'POST' | 'DELETE',
+  body?: unknown,
+  headers: Record<string, string> = {}
+): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: '127.0.0.1',
+        port,
+        path: '/mcp',
+        method,
+        headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${token}`, ...headers }
+      },
+      (response) => {
+        let text = ''
+        response.on('data', (chunk) => (text += chunk))
+        response.on('end', () => resolve({ status: response.statusCode ?? 0, headers: response.headers, body: text }))
+      }
+    )
+    req.on('error', reject)
+    req.end(body !== undefined ? JSON.stringify(body) : undefined)
+  })
+}
+
+test('initialize negotiates down even when a newer client sends its own protocol header, while later POST and DELETE calls reject unsupported versions', async () => {
+  const token = 'test-token-value-12345678901234567890'
+  const { port, server } = await startAgentServer(token)
+  try {
+    const noIdInit = await sendMcp(port, token, 'POST', {
+      jsonrpc: '2.0',
+      method: 'initialize',
+      params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'Bad Client', version: '1' } }
+    })
+    assert.equal(noIdInit.status, 400)
+    assert.equal(JSON.parse(noIdInit.body).error.code, -32600)
+    assert.equal(server.sessions.size, 0)
+
+    const nullIdInit = await sendMcp(port, token, 'POST', {
+      jsonrpc: '2.0',
+      id: null,
+      method: 'initialize',
+      params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'Bad Client', version: '1' } }
+    })
+    assert.equal(nullIdInit.status, 400)
+    assert.equal(JSON.parse(nullIdInit.body).error.code, -32600)
+    assert.equal(server.sessions.size, 0)
+
+    const init = await sendMcp(
+      port,
+      token,
+      'POST',
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2026-07-28', capabilities: {}, clientInfo: { name: 'T3 Code', version: '1' } } },
+      { 'MCP-Protocol-Version': '2026-07-28' }
+    )
+    assert.equal(init.status, 200)
+    const negotiated = JSON.parse(init.body).result.protocolVersion
+    assert.equal(negotiated, '2025-11-25')
+    const sessionId = String(init.headers['mcp-session-id'])
+    assert.ok(sessionId.length > 0)
+
+    const listed = await sendMcp(
+      port,
+      token,
+      'POST',
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      { 'Mcp-Session-Id': sessionId, 'MCP-Protocol-Version': negotiated }
+    )
+    assert.equal(listed.status, 200)
+    assert.equal(JSON.parse(listed.body).result.tools[0].name, 'list_spaces')
+
+    const unsupportedFuture = await sendMcp(
+      port,
+      token,
+      'POST',
+      { jsonrpc: '2.0', id: 3, method: 'tools/list' },
+      { 'Mcp-Session-Id': sessionId, 'MCP-Protocol-Version': '2026-07-28' }
+    )
+    assert.equal(unsupportedFuture.status, 400)
+    assert.equal(JSON.parse(unsupportedFuture.body).error.code, -32600)
+
+    const badDelete = await sendMcp(port, token, 'DELETE', undefined, { 'Mcp-Session-Id': sessionId, 'MCP-Protocol-Version': '2026-07-28' })
+    assert.equal(badDelete.status, 400)
+
+    const goodDelete = await sendMcp(port, token, 'DELETE', undefined, { 'Mcp-Session-Id': sessionId, 'MCP-Protocol-Version': negotiated })
+    assert.equal(goodDelete.status, 204)
+  } finally {
+    server.close()
+  }
+})
+
+test('a saved token is kept when valid and replaced when the file holds unexpected characters', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'yarc-agent-token-'))
+  try {
+    const file = join(dir, 'agent-token')
+    const valid = 'abcdefghijklmnopqrstuvwxyz0123456789_-AB'
+    writeFileSync(file, `${valid}\n`, { mode: 0o600 })
+    assert.equal(readOrCreateToken(file), valid)
+
+    writeFileSync(file, 'bad"$(whoami)`token-with-quotes-and-spaces-123456', { mode: 0o600 })
+    const replaced = readOrCreateToken(file)
+    assert.notEqual(replaced, 'bad"$(whoami)`token-with-quotes-and-spaces-123456')
+    assert.match(replaced, /^[A-Za-z0-9_-]{32,}$/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
