@@ -20,6 +20,7 @@ export class Spaces {
   switchSpace(id: ID): void {
     const space = this.browser.store.space(id)
     if (!space) return
+    this.browser.tabs.disarmClear()
     this.browser.closePeek()
     this.browser.stampActiveLeft(space.activeItemId)
     this.browser.state.activeSpaceId = id

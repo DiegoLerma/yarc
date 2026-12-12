@@ -29,16 +29,43 @@ test('a closed tab can be brought back with Undo: it returns to its place, selec
   expect(await archivedUrls()).toEqual([])
 })
 
-test('clearing Today says so, and its Undo brings every tab back', async () => {
+test('clearing Today keeps the active tab on the first pass, clears it on the second, and Undo restores each step without stealing focus', async () => {
   await openTab('/one')
-  await openTab('/two')
+  const two = await openTab('/two')
+  await dispatch({ type: 'clearToday' })
+  expect(await todayUrls()).toEqual(['/two'])
+  expect((await space()).activeItemId).toBe(two)
+
+  const firstToast = (await toasts()).locator('.toast', { hasText: 'Kept 1 tab in use · Clear again to close it' })
+  await firstToast.getByRole('button', { name: 'Undo' }).click()
+
+  await expect.poll(todayUrls).toEqual(['/two', '/one'])
+  expect((await space()).activeItemId).toBe(two)
+
+  await dispatch({ type: 'clearToday' })
+  expect(await todayUrls()).toEqual(['/two'])
   await dispatch({ type: 'clearToday' })
   expect(await todayUrls()).toEqual([])
 
-  const cleared = (await toasts()).locator('.toast', { hasText: 'Today cleared' })
-  await cleared.getByRole('button', { name: 'Undo' }).click()
+  const secondToast = (await toasts()).locator('.toast', { hasText: 'Today cleared' })
+  await expect(secondToast).toHaveCount(1)
+  await secondToast.getByRole('button', { name: 'Undo' }).click()
 
-  await expect.poll(todayUrls).toEqual(['/two', '/one'])
+  await expect.poll(todayUrls).toEqual(['/two'])
+  expect((await space()).activeItemId).toBe(two)
+})
+
+test('undoing a closed background tab puts it back without stealing focus from the active tab', async () => {
+  const one = await openTab('/one')
+  const two = await openTab('/two')
+  await dispatch({ type: 'close', id: one })
+  expect(await todayUrls()).toEqual(['/two'])
+  expect((await space()).activeItemId).toBe(two)
+
+  await dispatch({ type: 'command', id: 'undoSidebar' })
+
+  expect(await todayUrls()).toEqual(['/two', '/one'])
+  expect((await space()).activeItemId).toBe(two)
 })
 
 test('Ctrl/Cmd+Z in the sidebar takes back the last change there, one change at a time', async () => {

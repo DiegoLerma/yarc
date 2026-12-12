@@ -146,6 +146,7 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
   const cmd = commandForInput(input, isMac, browser.state.settings.shortcuts)
   if (!cmd) return
   event.preventDefault()
+  if (cmd === 'clearToday' && input.isAutoRepeat) return
   runCommand(browser, cmd)
 }
 
@@ -270,13 +271,29 @@ async function afterYes(browser: Browser, question: Question | undefined, run: (
 
 const UNDOABLE = new Set<Action['type']>(['close', 'clearToday', 'move', 'moveToSpace', 'togglePin', 'addFavorite', 'newFolder', 'renameFolder', 'deleteFolder'])
 /** These take much away at once, with no question first: they say so, with a way back. */
-const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = { clearToday: 'Today cleared', deleteFolder: 'Folder deleted' }
+const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = { deleteFolder: 'Folder deleted' }
+
+const CLEAR_ARMED_TOAST_MS = 4500
 
 export async function dispatch(browser: Browser, action: Action): Promise<void> {
   if (!UNDOABLE.has(action.type)) return perform(browser, action)
   const before = browser.sidebarUndo.beforeChange()
   await perform(browser, action)
   const step = browser.sidebarUndo.remember(before)
+  if (action.type === 'clearToday') {
+    const kept = browser.space.today.length
+    if (step !== undefined) {
+      if (kept === 0) browser.toast('Today cleared', { key: 'clearToday', press: { kind: 'undo', step } })
+      else {
+        const message = kept === 1 ? 'Kept 1 tab in use · Clear again to close it' : `Kept ${kept} tabs in use · Clear again to close all`
+        browser.toast(message, { key: 'clearToday', ms: CLEAR_ARMED_TOAST_MS, press: { kind: 'undo', step } })
+      }
+    } else if (browser.tabs.isClearArmed(browser.space.id)) {
+      const message = kept === 1 ? 'This tab is in use · Clear again to close it' : `All ${kept} tabs are in use · Clear again to close all`
+      browser.toast(message, { key: 'clearToday', ms: CLEAR_ARMED_TOAST_MS })
+    }
+    return
+  }
   const said = SAYS_IT_CAN_BE_UNDONE[action.type]
   if (step !== undefined && said) browser.toast(said, { press: { kind: 'undo', step } })
 }

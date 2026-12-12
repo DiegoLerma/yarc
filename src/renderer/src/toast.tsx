@@ -15,10 +15,11 @@ interface Toast extends ToastMessage {
 let nextId = 1
 
 function Card({ toast, paused, onDone }: { toast: Toast; paused: boolean; onDone: () => void }) {
-  const left = useRef(TOAST_MS)
+  const duration = toast.ms ?? TOAST_MS
+  const left = useRef(duration)
   useEffect(() => {
-    left.current = TOAST_MS
-  }, [toast.lastShownAt])
+    left.current = duration
+  }, [toast.lastShownAt, duration])
   useEffect(() => {
     if (paused) return
     const started = Date.now()
@@ -69,7 +70,7 @@ function App() {
         if (showing < 0) return [...current, { ...message, id: nextId++, lastShownAt: Date.now() }]
         // The same key or the same words again tell of something newer: its text and what pressing it does are the ones that count.
         const lastShownAt = (toast: Toast) => (showing < MAX_SHOWN ? Date.now() : toast.lastShownAt)
-        return current.map((toast, index) => (index === showing ? { ...toast, ...message, lastShownAt: lastShownAt(toast) } : toast))
+        return current.map((toast, index) => (index === showing ? { ...message, id: toast.id, lastShownAt: lastShownAt(toast) } : toast))
       })
     )
     const offWidth = arc.onToastRoom(setPageWidth)

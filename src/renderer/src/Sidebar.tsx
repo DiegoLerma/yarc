@@ -139,8 +139,15 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         <div className="divider">
           <hr />
           {space.today.length > 0 ? (
-            <button onClick={() => dispatch({ type: 'clearToday' })} title={withShortcut('Clear unpinned tabs', 'clearToday')}>
-              ↓ Clear
+            <button
+              className={cx(state.clearTodayArmed && 'armed')}
+              onClick={(event) => {
+                if (event.detail > 1) return
+                dispatch({ type: 'clearToday' })
+              }}
+              title={withShortcut(state.clearTodayArmed ? 'Clear remaining unpinned tabs' : 'Clear unpinned tabs not in use', 'clearToday')}
+            >
+              {state.clearTodayArmed ? '↓ Clear all' : '↓ Clear'}
             </button>
           ) : null}
         </div>
