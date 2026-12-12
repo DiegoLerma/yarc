@@ -253,9 +253,11 @@ Other exports: `installExtension(id, { session, extensionsPath, loadExtensionOpt
   button to **"Add to &lt;AppName&gt;"** (patched in `patches/electron-chrome-web-store.patch` so it
   only touches the item's action buttons, not "Install Chrome" or other spans). Since Chrome 142,
   Google's "Switch to Chrome" banner is driven by a server-side flag for official Chrome builds;
-  `LiveTab` hides only that callout (VE `276336`) and the header promo via user CSS in persistent
-  profiles, and unwraps `chromewebstore-google-com.translate.goog` / `translate.google.*/translate`
-  links back to `https://chromewebstore.google.com`.
+  `src/main/core/chrome-web-store.ts` hides that banner (`jscontroller="o2G9me"` with
+  `jslog^="276336;"` — Google-generated names verified 2026-12-12 that may change without notice)
+  and the `promo-header` banner via user CSS in persistent profiles, and unwraps
+  `chromewebstore-google-com.translate.goog` / `translate.google.*/translate` links back to
+  `https://chromewebstore.google.com`.
 - **Electron 45 compatibility.** The source uses `session.extensions ?? session`, so it calls the new
   `session.extensions.loadExtension` / `getAllExtensions` / `removeExtension` (since 4.9.0 / 0.13.0,
   in "refactor: avoid deprecated extension APIs"). Both still exist on 45.2.1 **[tested]**. Calling

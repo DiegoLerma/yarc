@@ -149,7 +149,6 @@ export class LiveTab {
   async load(url: string, retryOnFailure = false): Promise<void> {
     const targetUrl = directChromeWebStoreUrl(url) ?? url
     this.restoring = false
-    if (!retryOnFailure && targetUrl !== this.wantedUrl) this.loadAttempts = 0
     if (targetUrl !== this.restoredUrl) this.restoredUrl = undefined
     this.wantedUrl = targetUrl
     try {

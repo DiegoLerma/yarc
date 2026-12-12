@@ -1,9 +1,9 @@
 import type { Session, WebContents } from 'electron'
 import { CHROME_WEB_STORE_ORIGIN, directChromeWebStoreUrl, originOf } from '../../shared/url'
 
-/** Google shows its "Switch to Chrome" banner (VE 276336) and header callout to every non-Google Chromium since Chrome 142, even when extensions install normally. */
+/** Google shows its "Switch to Chrome" banner (VE 276336) and header promo to every non-Google Chromium since Chrome 142, even when extensions install normally. */
 const HIDE_NAGS_CSS =
-  '[jscontroller="o2G9me"]:has([jslog^="276336;"]), header > [aria-labelledby="promo-header"], header div:has(> iframe[name="callout"]) { display: none !important; }'
+  '[jscontroller="o2G9me"]:has([jslog^="276336;"]), header > [aria-labelledby="promo-header"] { display: none !important; }'
 
 /** Incognito sessions load no extensions, so the store's warning is accurate there and stays visible. */
 export function wireChromeWebStoreTab(wc: WebContents, session: Session, load: (url: string) => void): void {

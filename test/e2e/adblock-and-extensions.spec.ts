@@ -935,7 +935,7 @@ test('translated Chrome Web Store links unwrap to the direct store on open, clic
   await pageWithUrl('https://chromewebstore.google.com/detail/claude/redir')
 })
 
-test('Chrome Web Store hides the Switch to Chrome nag and header callout without hiding real warnings', async () => {
+test('Chrome Web Store hides the Switch to Chrome nag without hiding general callouts or real warnings', async () => {
   await mockChromeWebStore()
 
   await openTab('https://chromewebstore.google.com/detail/claude/abc')
@@ -943,7 +943,7 @@ test('Chrome Web Store hides the Switch to Chrome nag and header callout without
 
   await expect(storePage.getByText('Cambia a Chrome para instalar extensiones y temas')).toBeHidden()
   await expect(storePage.getByText('Switch to Chrome promo')).toBeHidden()
-  await expect(storePage.locator('#callout-wrap')).toBeHidden()
+  await expect(storePage.locator('#callout-wrap')).toBeVisible()
   await expect(storePage.getByText('This item appears to be corrupted.')).toBeVisible()
 })
 
