@@ -7,6 +7,7 @@ import type { ID } from '../../shared/types'
 import type { Browser } from '../browser'
 import { NetRules } from './declarative-net-request'
 import { ExtensionApis } from './extension-apis'
+import { ExtensionDebuggers, type DebuggerIndicator, type ExtensionDebuggerHost } from './extension-debugger'
 import { ExtensionGrants, type Grant } from './extension-grants'
 import { isInside, UnpackedFolders, unpackedProblem } from './unpacked-extensions'
 import { logInfo } from '../core/log'
@@ -29,11 +30,14 @@ interface ProfileExtensions {
   folder: string
   grants: ExtensionGrants
   rules: NetRules
+  apis: ExtensionApis
+  debuggers: ExtensionDebuggers
   unpacked: UnpackedFolders
 }
 
 export class Extensions {
   private byProfile = new Map<ID, ProfileExtensions>()
+  private watchedTabs = new WeakSet<WebContents>()
   private selecting = false
 
   constructor(private browser: Browser) {}
@@ -61,10 +65,11 @@ export class Extensions {
       () => b.adblock.refresh(rt.session),
       (id) => grants.get(id)?.origins ?? []
     )
-    new ExtensionApis(rt.session, {
+    const apis = new ExtensionApis(rt.session, {
       granted: (id) => grants.get(id),
       shortcuts: () => b.state.settings.shortcuts
     })
+    const debuggers = new ExtensionDebuggers(apis, this.debuggerHost(rt.id))
     // Before the library's preload, which freezes `chrome`.
     const dnrPreload = join(__dirname, '../preload/extension-dnr.js')
     rt.session.registerPreloadScript({ id: 'yarc-dnr', type: 'frame', filePath: dnrPreload })
@@ -118,7 +123,7 @@ export class Extensions {
       const origin = b.sidebarOrigin(clickedWindow.win) ?? { x: 0, y: 0 }
       menu.popup({ window: clickedWindow.win, x: Math.floor(anchorRect.x + origin.x), y: Math.floor(anchorRect.y + anchorRect.height + origin.y) })
     })
-    this.byProfile.set(rt.id, { library: ext, session: rt.session, folder, grants, rules, unpacked })
+    this.byProfile.set(rt.id, { library: ext, session: rt.session, folder, grants, rules, apis, debuggers, unpacked })
     // After the library's preload (registered above), so `chrome` already has its APIs to copy.
     const filePath = join(__dirname, '../preload/extension-browser.js')
     rt.session.registerPreloadScript({ id: 'yarc-browser-namespace', type: 'frame', filePath })
@@ -133,7 +138,11 @@ export class Extensions {
     }
     rt.session.extensions.on('extension-loaded', () => refresh())
     // Electron still lists an extension while it emits extension-unloaded for it.
-    rt.session.extensions.on('extension-unloaded', (_event, unloaded) => refresh(unloaded.id))
+    rt.session.extensions.on('extension-unloaded', (_event, unloaded) => {
+      apis.forgetExtension(unloaded.id)
+      debuggers.detachExtension(unloaded.id, false)
+      refresh(unloaded.id)
+    })
     try {
       await installChromeWebStore({
         session: rt.session,
@@ -213,6 +222,8 @@ export class Extensions {
       profile.session.extensions.removeExtension(extensionId)
     } else await uninstallExtension(extensionId, { session: profile.session, extensionsPath: profile.folder })
     this.browser.setExtensionPin(profileId, extensionId, false)
+    profile.apis.forgetExtension(extensionId)
+    profile.debuggers.detachExtension(extensionId, false)
     profile.grants.forget(extensionId)
     await profile.rules.forget(extensionId)
     await profile.session.clearStorageData({ origin: `chrome-extension://${extensionId}` })
@@ -220,11 +231,59 @@ export class Extensions {
 
   /** The library makes a tab it adds the active one when its own active tab is gone; YARC selects tabs itself (`activate`). */
   addTab(tab: LiveTab, win: BaseWindow): void {
+    const profile = this.byProfile.get(tab.profileId)
+    if (!profile) return
+    const tabId = tab.wc.id
+    if (!this.watchedTabs.has(tab.wc)) {
+      this.watchedTabs.add(tab.wc)
+      tab.wc.once('destroyed', () => profile.debuggers.tabRemoved(tabId))
+    }
     this.selecting = true
     try {
-      this.byProfile.get(tab.profileId)?.library.addTab(tab.wc, win)
+      profile.library.addTab(tab.wc, win)
     } finally {
       this.selecting = false
+    }
+  }
+
+  debuggerOf(tab: LiveTab): DebuggerIndicator | undefined {
+    if (tab.destroyed) return undefined
+    return this.byProfile.get(tab.profileId)?.debuggers.indicatorFor(tab.wc.id)
+  }
+
+  activeDebuggers(profileId: ID): Array<{ tabId: number; extensionId: string; extensionName: string }> {
+    return this.byProfile.get(profileId)?.debuggers.activeSessions() ?? []
+  }
+
+  detachDebuggerByUser(tab: LiveTab): boolean {
+    if (tab.destroyed) return false
+    return this.byProfile.get(tab.profileId)?.debuggers.detachByUser(tab.wc.id) ?? false
+  }
+
+  detachExtensionDebuggerByUser(profileId: ID, extensionId: string): void {
+    this.byProfile.get(profileId)?.debuggers.detachExtension(extensionId, true)
+  }
+
+  private debuggerHost(profileId: ID): ExtensionDebuggerHost {
+    const browser = this.browser
+    const toTarget = (tab: LiveTab) => ({ tabId: tab.wc.id, wc: tab.wc, title: tab.wc.getTitle(), url: tab.wc.getURL() })
+    return {
+      tabForId: (tabId: number) => {
+        for (const tab of browser.live.values()) {
+          if (!tab.destroyed && tab.profileId === profileId && tab.wc.id === tabId) return toTarget(tab)
+        }
+        return undefined
+      },
+      listTabs: () => {
+        const targets = []
+        for (const tab of browser.live.values()) {
+          if (!tab.destroyed && tab.profileId === profileId) targets.push(toTarget(tab))
+        }
+        return targets
+      },
+      onDebuggerChanged: (): void => {
+        browser.relayoutProfile(profileId)
+      }
     }
   }
 

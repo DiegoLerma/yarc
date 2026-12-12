@@ -39,7 +39,7 @@ import type {
   WindowView
 } from '../shared/types'
 import { sameRect } from '../shared/state-sync'
-import { layoutPanes, PANE_BAR, paneIds, splitOf } from '../shared/split'
+import { layoutPanes, PANE_BAR, paneIds, splitOf, SPLIT_GAP } from '../shared/split'
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
 import { addressAfterNavigation, hostOf } from '../shared/url'
@@ -1075,20 +1075,66 @@ export class Browser implements TabHost {
     const settings = this.state.settings
     const fullscreen = this.cur.fullscreenTab
     const laidOut = stopwatch('layout')
-    const content = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen, settings.titleBarLocked)
+    let content = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen, settings.titleBarLocked)
     this.syncTrafficLights()
     mainWindow.setAppearance(appearanceOf(this.space))
     const views: AppState['layout']['views'] = []
     let splitId: ID | undefined
     const devtools: NonNullable<AppState['layout']['devtools']> = []
+    const debuggers: NonNullable<AppState['layout']['debuggers']> = []
     let pageArea: Rectangle | undefined
+    const belowBar = (area: Rectangle, height = PANE_BAR): Rectangle => ({
+      x: area.x,
+      y: area.y + height,
+      width: area.width,
+      height: Math.max(0, area.height - height)
+    })
+    const space = this.space
+    const active = space.activeItemId && findItem(this.state, space.activeItemId) ? space.activeItemId : undefined
+    const isFullscreen = Boolean(fullscreen && !fullscreen.destroyed)
+    const visibleWcIds = new Set<number>()
+    if (isFullscreen) {
+      visibleWcIds.add(fullscreen!.wc.id)
+    } else if (active) {
+      const activeSplit = splitOf(space.splits, active)
+      for (const paneId of activeSplit ? paneIds(activeSplit.root) : [active]) {
+        const live = this.live.get(paneId)
+        if (live && !live.destroyed) visibleWcIds.add(live.wc.id)
+      }
+    }
+    const backgroundDebuggers = new Map<string, string>()
+    for (const session of this.extensions.activeDebuggers(space.profileId)) {
+      if (!visibleWcIds.has(session.tabId) && !backgroundDebuggers.has(session.extensionId)) {
+        backgroundDebuggers.set(session.extensionId, session.extensionName)
+      }
+    }
+    for (const [extensionId, extensionName] of backgroundDebuggers) {
+      debuggers.push({
+        id: `bg:${extensionId}`,
+        extensionId,
+        extensionName,
+        rect: { x: content.x, y: content.y, width: content.width, height: PANE_BAR },
+        fullscreen: isFullscreen || undefined,
+        background: true
+      })
+      content = belowBar(content, isFullscreen ? PANE_BAR : PANE_BAR + SPLIT_GAP)
+    }
     if (fullscreen && !fullscreen.destroyed) {
       fullscreen.view.setBorderRadius(0)
-      this.show([{ view: fullscreen.view, rect: content }])
-      views.push({ id: fullscreen.itemId, rect: content })
+      const debuggerInfo = this.extensions.debuggerOf(fullscreen)
+      const fullRect = debuggerInfo ? belowBar(content) : content
+      if (debuggerInfo) {
+        debuggers.push({
+          id: fullscreen.itemId,
+          extensionId: debuggerInfo.extensionId,
+          extensionName: debuggerInfo.extensionName,
+          rect: { x: content.x, y: content.y, width: content.width, height: PANE_BAR },
+          fullscreen: true
+        })
+      }
+      this.show([{ view: fullscreen.view, rect: fullRect }])
+      views.push({ id: fullscreen.itemId, rect: fullRect })
     } else {
-      const space = this.space
-      const active = space.activeItemId && findItem(this.state, space.activeItemId) ? space.activeItemId : undefined
       const canvas = !active && space.activeItemId ? findCanvas(this.state, space.activeItemId) : undefined
       if (canvas) {
         this.show([{ view: this.canvases.page(canvas.canvas.id).stage, rect: content }])
@@ -1113,16 +1159,20 @@ export class Browser implements TabHost {
             splitPaneBar: split ? PANE_BAR : 0
           })
           const area = docked?.page ?? pane.rect
+          const debuggerInfo = this.extensions.debuggerOf(tab)
           if (split) {
-            const { x, y, width, height } = area
+            const { x, y, width } = area
             const bar = { x, y, width, height: PANE_BAR }
-            const rect = { x, y: y + PANE_BAR, width, height: Math.max(0, height - PANE_BAR) }
+            const rect = belowBar(area, debuggerInfo ? PANE_BAR * 2 : PANE_BAR)
+            if (debuggerInfo) debuggers.push({ id: pane.id, extensionId: debuggerInfo.extensionId, extensionName: debuggerInfo.extensionName, rect: { x, y: y + PANE_BAR, width, height: PANE_BAR } })
             if (!tab.problem) slots.push({ view: tab.view, rect })
             views.push({ id: pane.id, rect, bar })
             tab.sampleBarColor()
           } else {
-            if (!tab.problem) slots.push({ view: tab.view, rect: area })
-            views.push({ id: pane.id, rect: area })
+            const rect = debuggerInfo ? belowBar(area) : area
+            if (debuggerInfo) debuggers.push({ id: pane.id, extensionId: debuggerInfo.extensionId, extensionName: debuggerInfo.extensionName, rect: { x: area.x, y: area.y, width: area.width, height: PANE_BAR } })
+            if (!tab.problem) slots.push({ view: tab.view, rect })
+            views.push({ id: pane.id, rect })
             pageArea = area
           }
           if (devtoolsView && docked) {
@@ -1133,7 +1183,7 @@ export class Browser implements TabHost {
         this.show(slots)
       }
     }
-    this.cur.layout = { content: pageArea ?? content, views, splitId, devtools }
+    this.cur.layout = { content: pageArea ?? content, views, splitId, devtools, debuggers }
     this.tabs.hidden.shown(views.map((view) => view.id))
     mainWindow.toasts?.place(pageArea ?? content)
     if (this.cur.peek) mainWindow.setTop(this.cur.peek.tab.view, peekRects(content).card)
@@ -1158,6 +1208,25 @@ export class Browser implements TabHost {
 
   handleInput(event: Event, input: Input): void {
     handleInput(this, event, input)
+  }
+
+  relayoutProfile(profileId: ID): void {
+    for (const window of this.wins) {
+      if (window.open) {
+        this.inWin(window, () => {
+          if (this.space.profileId === profileId) this.layout()
+        })
+      }
+    }
+  }
+
+  detachDebugger(itemId?: ID, extensionId?: string): void {
+    if (itemId) {
+      const tab = this.live.get(itemId)
+      if (tab) this.extensions.detachDebuggerByUser(tab)
+    } else if (extensionId) {
+      this.extensions.detachExtensionDebuggerByUser(this.space.profileId, extensionId)
+    }
   }
 
   runCommand(cmd: CommandId | string): void {

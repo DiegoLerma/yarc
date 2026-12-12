@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { appearanceOf } from '../../shared/sea'
 import { createRoot } from 'react-dom/client'
 import { devtoolsHeightWithin, devtoolsWidthWithin } from '../../shared/devtools-layout'
@@ -42,7 +42,10 @@ function App() {
   if (!state || !space) return null
   const s = state.settings
   const hidden = !s.sidebarVisible
-  const fullscreenPage = state.layout.views.length === 1 && state.layout.content.x === 0 && state.layout.content.y === 0
+  const fullscreenPage =
+    state.layout.views.length === 1 &&
+    state.layout.content.x === 0 &&
+    (state.layout.content.y === 0 || Boolean(state.layout.debuggers?.some((bar) => bar.fullscreen)))
   const toolbar = showsToolbar(state)
 
   return (
@@ -70,6 +73,7 @@ function App() {
         )
       ) : null}
       <ContentDecor state={state} />
+      <DebuggerBars state={state} />
       <DevtoolsBars state={state} />
       <AgentEdges state={state} />
       <SwipeArrow />
@@ -137,7 +141,7 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
   return (
     <>
       {/* Shows in the page's rounded corners, so bar and page read as one card. */}
-      <div className="pane-card" style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height + view.rect.height, background: color }} />
+      <div className="pane-card" style={{ left: bar.x, top: bar.y, width: bar.width, height: view.rect.y + view.rect.height - bar.y, background: color }} />
       <div
         className={cx('pane-bar', active && 'active', isDarkRgb(color) && 'dark')}
         style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height, background: color }}
@@ -256,7 +260,7 @@ function ContentDecor({ state }: { state: AppState }) {
       {active ? (
         <div
           className="focus-ring"
-          style={{ left: active.bar.x - 3, top: active.bar.y - 3, width: active.bar.width + 6, height: active.bar.height + active.rect.height + 6 }}
+          style={{ left: active.bar.x - 3, top: active.bar.y - 3, width: active.bar.width + 6, height: active.rect.y + active.rect.height - active.bar.y + 6 }}
         />
       ) : null}
       {dividers(split.root, content).map((d) => {
@@ -293,6 +297,37 @@ function PageBlanks({ state }: { state: AppState }) {
   return tabs.map(({ id, rect }) => (
     <div key={`blank-${id}`} className={cx('page-blank', rect.x === 0 && rect.y === 0 && 'edge')} style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }} />
   ))
+}
+
+function DebuggerBars({ state }: { state: AppState }) {
+  return (state.layout.debuggers ?? []).map(({ id, extensionId, extensionName, rect, fullscreen, background }) => {
+    const view = background ? undefined : state.layout.views.find((entry) => entry.id === id)
+    const flat = Boolean(view?.bar) || Boolean(fullscreen)
+    const label = background
+      ? `“${extensionName}” started debugging a background tab`
+      : `“${extensionName}” started debugging this tab`
+    return (
+      <Fragment key={`debugger-${id}`}>
+        {!background && !flat && view && !view.elsewhere && !state.live[id]?.problem ? (
+          <div className="pane-card" style={{ left: rect.x, top: rect.y, width: rect.width, height: view.rect.y + view.rect.height - rect.y }} />
+        ) : null}
+        <div
+          className={cx('pane-bar debugger-bar', flat && 'flat', background && !flat && 'standalone')}
+          role="status"
+          style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
+        >
+          <Icon name="shield" size={14} />
+          <span className="debugger-label">{label}</span>
+          <button
+            className="debugger-cancel"
+            onClick={() => dispatch(background ? { type: 'detachDebugger', extensionId } : { type: 'detachDebugger', id })}
+          >
+            Cancel
+          </button>
+        </div>
+      </Fragment>
+    )
+  })
 }
 
 function DevtoolsBars({ state }: { state: AppState }) {

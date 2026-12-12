@@ -118,3 +118,48 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.debugger-bar {
+  gap: var(--spacing-sm);
+  padding: 0 var(--spacing-sm);
+  --pane-text: var(--text);
+  --pane-icon: var(--accent);
+  --pane-edge: var(--line);
+}
+
+.debugger-bar.flat {
+  border-radius: 0;
+}
+
+.debugger-bar.standalone {
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 0.5px var(--pane-edge);
+}
+
+.debugger-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.debugger-cancel {
+  flex-shrink: 0;
+  padding: var(--spacing-3xs) var(--spacing-sm);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-sm);
+  cursor: pointer;
+}
+
+.debugger-cancel:hover {
+  background: var(--hover);
+}
+
+.debugger-cancel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

@@ -1,4 +1,4 @@
-// What YARC asks of a page through the DevTools protocol; nothing else attaches a debugger.
+// What YARC and attached chrome.debugger extensions ask of a page through the DevTools protocol.
 import { WebContentsView, type WebContents } from 'electron'
 import type { AgentPick, AxNode } from '../../shared/agent'
 import { logError } from './log'
@@ -26,7 +26,17 @@ export function wholePage(wc: WebContents): Promise<{ png: Buffer; width: number
 /** Calls sharing the debugger they attached: the last one to finish detaches it, so an overlapping call isn't cut off. */
 const borrowers = new WeakMap<WebContents, number>()
 
+interface ExternalDebuggerSession {
+  ownerId: string
+  messageListener: (_event: Electron.Event, method: string, params: Record<string, unknown>) => void
+  onDetach: (reason: string) => void
+}
+
+/** An extension attached via chrome.debugger; exclusive per tab and yielded to native DevTools. */
+const externalOwners = new WeakMap<WebContents, ExternalDebuggerSession>()
+
 export async function withDebugger<T>(wc: WebContents, ask: () => Promise<T>): Promise<T> {
+  if (externalOwners.has(wc)) throw new Error('Another debugger is attached to this tab.')
   const release = holdDebugger(wc)
   try {
     return await ask()
@@ -35,8 +45,9 @@ export async function withDebugger<T>(wc: WebContents, ask: () => Promise<T>): P
   }
 }
 
-/** Undefined when DevTools has the debugger; the release is a no-op once DevTools took it, so it cannot cut off a later hold. */
+/** Undefined when DevTools or an extension debugger has the debugger; the release is a no-op once taken, so it cannot cut off a later hold. */
 export function holdDebugger(wc: WebContents): (() => void) | undefined {
+  if (externalOwners.has(wc)) return undefined
   if (!borrowers.has(wc) && wc.debugger.isAttached()) return undefined
   if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
   forgetHoldsOnDetach(wc)
@@ -53,15 +64,82 @@ export function holdDebugger(wc: WebContents): (() => void) | undefined {
 const detachWatched = new WeakSet<WebContents>()
 const detaches = new WeakMap<WebContents, number>()
 
-// Opening DevTools takes the debugger from YARC: every hold on it ends there.
+// Opening DevTools takes the debugger from YARC or an attached extension: every hold on it ends there.
 function forgetHoldsOnDetach(wc: WebContents): void {
   if (detachWatched.has(wc)) return
   detachWatched.add(wc)
-  wc.debugger.on('detach', () => {
+  wc.debugger.on('detach', (_event, reason) => {
     borrowers.delete(wc)
     schemeHeld.delete(wc)
     detaches.set(wc, (detaches.get(wc) ?? 0) + 1)
+    const external = externalOwners.get(wc)
+    if (external) {
+      externalOwners.delete(wc)
+      if (!wc.isDestroyed()) wc.debugger.off('message', external.messageListener)
+      external.onDetach(reason)
+    }
   })
+  // Electron's DevTools can open without emitting debugger 'detach'; yield to DevTools explicitly as Chrome does.
+  wc.on('devtools-opened', () => {
+    const external = externalOwners.get(wc)
+    if (external) detachExternalDebugger(wc, external.ownerId, 'replaced_with_devtools')
+  })
+}
+
+export function attachExternalDebugger(
+  wc: WebContents,
+  ownerId: string,
+  protocolVersion: string,
+  onEvent: (method: string, params: Record<string, unknown>) => void,
+  onDetach: (reason: string) => void
+): void {
+  if (wc.isDestroyed()) throw new Error('Target tab is closed.')
+  if (externalOwners.has(wc) || wc.isDevToolsOpened()) {
+    throw new Error('Another debugger is already attached to the tab.')
+  }
+  const releasedScheme = schemeHeld.has(wc) && borrowers.get(wc) === 1
+  if (releasedScheme) {
+    schemeHeld.get(wc)?.()
+    schemeHeld.delete(wc)
+  }
+  try {
+    if (wc.debugger.isAttached()) {
+      throw new Error('Another debugger is already attached to the tab.')
+    }
+    wc.debugger.attach(protocolVersion)
+  } catch (err) {
+    if (releasedScheme && !wc.isDestroyed()) sendScheme(wc, wantedScheme.get(wc))
+    throw err
+  }
+  forgetHoldsOnDetach(wc)
+  const messageListener = (_event: Electron.Event, method: string, params: Record<string, unknown>) => onEvent(method, params)
+  wc.debugger.on('message', messageListener)
+  externalOwners.set(wc, { ownerId, messageListener, onDetach })
+}
+
+export function sendExternalDebuggerCommand(
+  wc: WebContents,
+  ownerId: string,
+  method: string,
+  params?: Record<string, unknown>
+): Promise<unknown> {
+  if (wc.isDestroyed() || externalOwners.get(wc)?.ownerId !== ownerId) {
+    return Promise.reject(new Error('Debugger is not attached to the tab.'))
+  }
+  return wc.debugger.sendCommand(method, params)
+}
+
+export function detachExternalDebugger(wc: WebContents, ownerId: string, notifyReason?: string): boolean {
+  const external = externalOwners.get(wc)
+  if (!external || external.ownerId !== ownerId) return false
+  externalOwners.delete(wc)
+  if (!wc.isDestroyed()) {
+    wc.debugger.off('message', external.messageListener)
+    if (wc.debugger.isAttached() && !borrowers.has(wc)) wc.debugger.detach()
+    if (!wc.isDevToolsOpened()) sendScheme(wc, wantedScheme.get(wc))
+  }
+  if (notifyReason !== undefined) external.onDetach(notifyReason)
+  return true
 }
 
 function releaseDebugger(wc: WebContents): void {
@@ -173,6 +251,7 @@ export function viewportShot(wc: WebContents): Promise<Buffer> {
 
 /** `metrics`: the parameters of Emulation.setDeviceMetricsOverride. False when the debugger couldn't attach. */
 export function emulateDeviceMetrics(wc: WebContents, metrics: object): boolean {
+  if (externalOwners.has(wc)) return false
   try {
     if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
   } catch {
@@ -188,6 +267,7 @@ const schemeWatched = new WeakSet<WebContents>()
 const schemeHeld = new WeakMap<WebContents, () => void>()
 
 function sendScheme(wc: WebContents, scheme: 'light' | 'dark' | undefined): void {
+  if (externalOwners.has(wc)) return
   try {
     const release = scheme && !schemeHeld.has(wc) ? holdDebugger(wc) : undefined
     if (release) schemeHeld.set(wc, release)

@@ -42,6 +42,7 @@ export type Action =
   | { type: 'zoom'; delta: 1 | -1 | 0 }
   | { type: 'devtools'; id?: ID }
   | { type: 'devtoolsPopOut'; id?: ID }
+  | { type: 'detachDebugger'; id?: ID; extensionId?: string }
   | { type: 'newFolder'; name?: string }
   | { type: 'toggleFolder'; id: ID }
   | { type: 'renameFolder'; id: ID; name: string }

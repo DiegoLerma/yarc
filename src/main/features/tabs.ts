@@ -156,10 +156,11 @@ export class Tabs {
         const playing = tab.playing || tab.wc.isCurrentlyAudible()
         const inUse = inAnyView(this.browser.state.windows, id) || playing || this.browser.media.keepsLoaded(id)
         if (inUse) this.browser.profiles.renewMediaGrant(tab.wc.id, now)
+        const debugged = Boolean(this.browser.extensions.debuggerOf(tab))
         const found = findItem(this.browser.state, id)
         return {
           id,
-          inUse,
+          inUse: inUse || debugged,
           protected: tab.wc.isLoadingMainFrame() || this.browser.profiles.hasActiveMediaGrant(tab.wc.id, now) || !!this.browser.agent?.actingIn(tab.wc),
           priority: found?.loc.kind ?? 'today',
           lastUsed: found?.item.lastActive,
