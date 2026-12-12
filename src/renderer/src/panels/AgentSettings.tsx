@@ -35,7 +35,7 @@ export function AgentSettings({ state }: { state: AppState }) {
         </ul>
       </div>
       <Group>
-        <ToggleRow title="Let AI apps use YARC" hint="Turns itself off when YARC quits, so external apps can connect only while you want them to. While it's off, only the built-in AI chat panel can use a temporary in-memory token for its active space." checked={settings.agentControl} onChange={(on) => patch({ agentControl: on })} />
+        <ToggleRow title="Let AI apps use YARC" hint="Turns itself off when YARC quits, so external apps can reach YARC only while you want them to. While it's off, only the built-in AI chat panel uses a temporary in-memory token for its active space." checked={settings.agentControl} onChange={(on) => patch({ agentControl: on })} />
         {settings.agentControl && (
           <>
             {connect?.listening && (
