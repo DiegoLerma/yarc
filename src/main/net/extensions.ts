@@ -1,4 +1,4 @@
-import { MenuItem, session, type BaseWindow, type ContextMenuParams, type Extension, type Menu, type Point, type Rectangle, type Session, type View, type WebContents } from 'electron'
+import { BrowserWindow, MenuItem, session, type BaseWindow, type ContextMenuParams, type Extension, type Menu, type Point, type Rectangle, type Session, type View, type WebContents } from 'electron'
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { installChromeWebStore, uninstallExtension, updateExtensions } from 'electron-chrome-web-store'
 import { readdirSync } from 'node:fs'
@@ -7,6 +7,7 @@ import type { ID } from '../../shared/types'
 import type { Browser } from '../browser'
 import { NetRules } from './declarative-net-request'
 import { ExtensionApis } from './extension-apis'
+import { ExtensionCaptureTab } from './extension-capture-tab'
 import { ExtensionGrants, type Grant } from './extension-grants'
 import { ExtensionSidePanels, type ExtensionSidePanelHost, type VisibleSidePanel } from './extension-side-panel'
 import { isInside, UnpackedFolders, unpackedProblem } from './unpacked-extensions'
@@ -71,6 +72,10 @@ export class Extensions {
     })
     const sidePanelHost = this.sidePanelHost(rt.id)
     const sidePanels = new ExtensionSidePanels(apis, sidePanelHost, join(b.profiles.dir(rt.id), 'extension-side-panel.json'))
+    const captureTab = new ExtensionCaptureTab(apis, {
+      activeTabInWindow: (windowId) => this.activeTabInWindow(rt.id, windowId),
+      granted: (id) => grants.get(id)
+    })
     // Before the library's preload, which freezes `chrome`.
     const dnrPreload = join(__dirname, '../preload/extension-dnr.js')
     rt.session.registerPreloadScript({ id: 'yarc-dnr', type: 'frame', filePath: dnrPreload })
@@ -114,6 +119,7 @@ export class Extensions {
     ext.on('browser-action-clicked', ({ extensionId, tab, sender, handle }: ActionClick) => {
       if (!sender || sender.isDestroyed() || !sender.getURL().startsWith(`${uiOrigin()}/`)) return
       const clickedWindowId = b.windowOf(sender)?.win.id
+      if (tab === this.activeTabInWindow(rt.id, clickedWindowId)) captureTab.grantActiveTab(extensionId, tab)
       const targetWindowId = clickedWindowId ?? sidePanelHost.tabForId(tab.id)?.windowId
       const targetTabId = clickedWindowId !== undefined ? sidePanelHost.activeTabIdInWindow(clickedWindowId) : tab.id
       if (sidePanels.handleActionClick(extensionId, targetTabId, targetWindowId)) handle()
@@ -151,6 +157,7 @@ export class Extensions {
     // Electron still lists an extension while it emits extension-unloaded for it; updates/reloads also fire this, so keep persisted panel behavior until remove().
     rt.session.extensions.on('extension-unloaded', (_event, unloaded) => {
       sidePanels.unloadExtension(unloaded.id)
+      captureTab.revokeExtension(unloaded.id)
       refresh(unloaded.id)
     })
     try {
@@ -333,6 +340,36 @@ export class Extensions {
 
   contextMenuItems(tab: LiveTab, params: ContextMenuParams): MenuItem[] {
     return this.byProfile.get(tab.profileId)?.library.getContextMenuItems(tab.wc, params) ?? []
+  }
+
+  private activeTabInWindow(profileId: ID, windowId?: number): WebContents | undefined {
+    const browser = this.browser
+    if (windowId !== undefined) {
+      const little = [...browser.littles].find((win) => !win.win.isDestroyed() && win.profile.id === profileId && win.win.id === windowId)
+      const littleTab = little?.liveTab
+      if (littleTab && littleTab.profileId === profileId) return littleTab.wc
+    } else {
+      const focused = BrowserWindow.getFocusedWindow()
+      if (focused) {
+        const little = [...browser.littles].find((win) => win.win === focused && !win.win.isDestroyed() && win.profile.id === profileId)
+        const littleTab = little?.liveTab
+        if (littleTab && littleTab.profileId === profileId) return littleTab.wc
+      }
+    }
+    const targetWindow = windowId === undefined ? browser.cur : browser.wins.find((window) => window.open && window.main.win.id === windowId)
+    if (!targetWindow || !targetWindow.open || targetWindow.main.win.isDestroyed()) return undefined
+    let tab: LiveTab | undefined
+    if (targetWindow === browser.cur) {
+      tab = browser.activeTab()
+    } else if (targetWindow.peek && !targetWindow.peek.tab.destroyed) {
+      tab = targetWindow.peek.tab
+    } else {
+      const itemId = targetWindow.view.selected[targetWindow.view.activeSpaceId]
+      tab = itemId ? browser.live.get(itemId) : undefined
+    }
+    if (!tab || tab.destroyed || tab.profileId !== profileId) return undefined
+    if (!targetWindow.main.isShown(tab.view) && targetWindow.peek?.tab !== tab) return undefined
+    return tab.wc
   }
 }
 
