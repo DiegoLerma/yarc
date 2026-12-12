@@ -93,6 +93,58 @@ export interface InspectedNode {
   color: string
 }
 
+export interface ElementState {
+  href?: string
+  value?: string
+  checked?: boolean
+  disabled?: boolean
+  placeholder?: string
+}
+
+const SECRET_AUTOCOMPLETE = /^cc-|^(current|new)-password$|^one-time-code$/
+
+export function isSecretAttributes(attributes?: string[]): boolean {
+  const type = attributeOf(attributes, 'type').toLowerCase()
+  const tokens = attributeOf(attributes, 'autocomplete').toLowerCase().split(/\s+/)
+  return type === 'password' || tokens.some((token) => SECRET_AUTOCOMPLETE.test(token))
+}
+
+/** Checks candidate backendDOMNodeIds across light DOM, Shadow DOM, and iframes (fail-closed if CDP describe fails). */
+export function secretFieldRefs(wc: WebContents, candidateRefs: number[]): Promise<Set<number>> {
+  if (!candidateRefs.length) return Promise.resolve(new Set())
+  return withDebugger(wc, async () => {
+    const send = (method: string, params?: object) => wc.debugger.sendCommand(method, params)
+    const secrets = new Set<number>()
+    await Promise.all(
+      candidateRefs.map(async (backendNodeId) => {
+        try {
+          const { node } = (await send('DOM.describeNode', { backendNodeId })) as { node?: { attributes?: string[] } }
+          if (!node || isSecretAttributes(node.attributes)) secrets.add(backendNodeId)
+        } catch {
+          secrets.add(backendNodeId)
+        }
+      })
+    )
+    return secrets
+  }).catch(() => new Set(candidateRefs))
+}
+
+/** Live form/link state for `inspect`: href, checked, and non-secret value (passwords/payment fields omitted). */
+export function elementState(wc: WebContents, ref: number): Promise<ElementState> {
+  return withDebugger(wc, async () => {
+    await wc.debugger.sendCommand('DOM.getDocument', { depth: 0 })
+    const { object } = (await wc.debugger.sendCommand('DOM.resolveNode', { backendNodeId: ref })) as { object?: { objectId?: string } }
+    if (!object?.objectId) return {}
+    const { result } = (await wc.debugger.sendCommand('Runtime.callFunctionOn', {
+      objectId: object.objectId,
+      functionDeclaration:
+        'function(){if(!this||this.nodeType!==1)return {};const o={},a=this.matches?.("a[href]")?this:this.closest?.("a[href]");if(a?.href)o.href=String(a.href).slice(0,500);const g=(n)=>this.getAttribute?.(n)||"",tag=(this.tagName||"").toLowerCase(),t=String(this.type||g("type")).toLowerCase(),sec=t==="password"||g("autocomplete").toLowerCase().split(/\\s+/).some((k)=>/^cc-|^(current|new)-password$|^one-time-code$/.test(k));if(tag==="input"&&(t==="checkbox"||t==="radio"))o.checked=!!this.checked;else if(this.hasAttribute?.("aria-checked")){const c=g("aria-checked");if(c==="true"||c==="false")o.checked=c==="true"}else if(!sec&&tag==="select"){const s=this.options?.[this.selectedIndex],v=(s?.text||this.value||"").trim();if(v)o.value=v.slice(0,300)}else if(!sec&&(tag==="input"||tag==="textarea")){const v=String(this.value??"").trim();if(v)o.value=v.slice(0,300)}else if(!sec&&(this.isContentEditable||g("role")==="spinbutton"||g("role")==="combobox")){const v=String(g("aria-valuetext")||g("aria-valuenow")||this.textContent||"").replace(/\\s+/g," ").trim();if(v)o.value=v.slice(0,300)}if(this.disabled||g("aria-disabled")==="true")o.disabled=true;const p=g("placeholder").trim();if(p&&!o.value)o.placeholder=p.slice(0,120);return o}',
+      returnByValue: true
+    })) as { result?: { value?: ElementState } }
+    return result?.value ?? {}
+  })
+}
+
 /** Ranked selectors for the element at a ref, from the zap picker: the ones matching it alone first. */
 export async function selectorsFor(wc: WebContents, ref: number): Promise<{ selector: string; count: number }[]> {
   const at = await withDebugger(wc, () => centerOf(wc, ref))

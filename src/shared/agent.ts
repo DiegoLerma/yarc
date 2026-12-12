@@ -44,27 +44,38 @@ export function noteBlocks(notes: AgentNote[], paused: boolean, marker: string):
   return details.length ? [fromUser, untrusted(details.join('\n\n'), marker)] : [fromUser]
 }
 
-export const agentSpaces = (state: PersistedState): Space[] => state.spaces.filter((space) => !!space.agentAccess)
+export interface AgentSpaceScope {
+  spaceId: ID
+  /** Returns the panel's live effective access for `spaceId` (independent of external `space.agentAccess`). */
+  access: () => AgentAccess | undefined
+}
+
+export function spaceAccess(space: Space, scope?: AgentSpaceScope): AgentAccess | undefined {
+  if (!scope) return space.agentAccess
+  return space.id === scope.spaceId ? scope.access() : undefined
+}
+
+export const agentSpaces = (state: PersistedState, scope?: AgentSpaceScope): Space[] => state.spaces.filter((space) => !!spaceAccess(space, scope))
 
 /** Favorites are never reachable: they show in every space of a profile, so no one space's level speaks for them. */
-export function readableItem(state: PersistedState, id: ID): { item: TabItem; space: Space } | undefined {
+export function readableItem(state: PersistedState, id: ID, scope?: AgentSpaceScope): { item: TabItem; space: Space } | undefined {
   const found = findItem(state, id)
   if (!found || found.loc.kind === 'favorite') return undefined
   const spaceId = found.loc.spaceId
-  const space = agentSpaces(state).find((candidate) => candidate.id === spaceId)
+  const space = agentSpaces(state, scope).find((candidate) => candidate.id === spaceId)
   return space && { item: found.item, space }
 }
 
 /** Unlike history, the archive knows each tab's space. */
-export const readableArchive = (state: PersistedState): ArchivedTab[] => {
-  const readable = new Set(agentSpaces(state).map((space) => space.id))
+export const readableArchive = (state: PersistedState, scope?: AgentSpaceScope): ArchivedTab[] => {
+  const readable = new Set(agentSpaces(state, scope).map((space) => space.id))
   return state.archive.filter((entry) => readable.has(entry.spaceId))
 }
 
 /** History doesn't record which space a visit came from, so every space of the profile must be readable. */
-export const historyReadable = (state: PersistedState, profileId: ID): boolean => {
+export const historyReadable = (state: PersistedState, profileId: ID, scope?: AgentSpaceScope): boolean => {
   const spaces = state.spaces.filter((space) => space.profileId === profileId)
-  return spaces.length > 0 && spaces.every((space) => !!space.agentAccess)
+  return spaces.length > 0 && spaces.every((space) => !!spaceAccess(space, scope))
 }
 
 export interface AgentTabRow {
@@ -85,11 +96,19 @@ export function agentTabs(state: PersistedState, space: Space): AgentTabRow[] {
     .map((item) => ({ id: item.id, url: item.url, title: item.title, section: today.has(item.id) ? 'today' : 'pinned', folder: folders.get(item.id) }))
 }
 
+export interface AxProperty {
+  name: string
+  value?: { type?: string; value?: unknown; relatedNodes?: { text?: string }[] }
+}
+
 export interface AxNode {
   nodeId: string
   ignored?: boolean
   role?: { value?: unknown }
   name?: { value?: unknown }
+  description?: { value?: unknown }
+  value?: { value?: unknown }
+  properties?: AxProperty[]
   childIds?: string[]
   parentId?: string
   backendDOMNodeId?: number
@@ -99,16 +118,67 @@ const INTERACTIVE = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox
 /** Controls whose visible words are their name: their text children are left out of the tree, so text mode keeps the name. */
 const LABELLED = new Set(['link', 'button', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'treeitem', 'checkbox', 'radio', 'switch'])
 const HOLDS_OPTIONS = new Set(['listbox', 'combobox', 'treeitem'])
-const STRUCTURE = new Set(['heading', 'list', 'listitem', 'table', 'row', 'cell', 'columnheader', 'rowheader', 'img', 'image', 'navigation', 'main', 'form', 'dialog', 'alert', 'banner', 'contentinfo', 'region', 'article'])
+const STRUCTURE = new Set(['heading', 'list', 'listitem', 'table', 'row', 'cell', 'columnheader', 'rowheader', 'img', 'image', 'navigation', 'main', 'form', 'dialog', 'alert', 'alertdialog', 'status', 'banner', 'contentinfo', 'region', 'article'])
+const CONTAINER_ROLES = new Set(['alert', 'alertdialog', 'status', 'dialog'])
 
 export interface AxLine {
   depth: number
   role: string
   name: string
+  value?: string
+  states?: string[]
+  error?: string
+  url?: string
   ref?: number
 }
 
-export function axLines(nodes: AxNode[]): AxLine[] {
+const axProp = (node: AxNode, name: string): unknown => node.properties?.find((entry) => entry.name === name)?.value?.value
+
+function axErrorText(node: AxNode, name: string): string | undefined {
+  const related = node.properties
+    ?.find((entry) => entry.name === 'errormessage')
+    ?.value?.relatedNodes?.map((entry) => entry.text?.trim())
+    .filter(Boolean)
+    .join(' ')
+  const raw = related || String(node.description?.value ?? '').replace(/\s+/g, ' ').trim()
+  return raw && raw !== name ? raw.slice(0, 160) : undefined
+}
+
+function axStates(node: AxNode): string[] | undefined {
+  if (!node.properties?.length) return undefined
+  const states: string[] = []
+  const checked = axProp(node, 'checked')
+  if (checked === 'true' || checked === true) states.push('checked')
+  else if (checked === 'mixed') states.push('mixed')
+  else if (checked === 'false' || checked === false) states.push('unchecked')
+  const pressed = axProp(node, 'pressed')
+  if (pressed === 'true' || pressed === true) states.push('pressed')
+  else if (pressed === 'mixed') states.push('mixed')
+  if (axProp(node, 'selected') === true) states.push('selected')
+  if (axProp(node, 'expanded') === true) states.push('expanded')
+  if (axProp(node, 'disabled') === true) states.push('disabled')
+  if (axProp(node, 'readonly') === true) states.push('readonly')
+  if (axProp(node, 'required') === true) states.push('required')
+  const invalid = axProp(node, 'invalid')
+  if (invalid && invalid !== 'false') states.push('invalid')
+  return states.length ? states : undefined
+}
+
+/** Backend DOM node IDs of interactive controls that could expose a secret value or secret options (checked fail-closed via CDP). */
+export function axSecretCandidates(nodes: AxNode[]): number[] {
+  const ids = new Set<number>()
+  for (const node of nodes) {
+    if (node.ignored || !node.backendDOMNodeId) continue
+    const role = String(node.role?.value ?? '')
+    if (!INTERACTIVE.has(role)) continue
+    const hasValue = node.value?.value !== undefined && node.value?.value !== null && String(node.value.value).trim() !== ''
+    const unnamedTextbox = role === 'textbox' && !String(node.name?.value ?? '').trim()
+    if (hasValue || HOLDS_OPTIONS.has(role) || unnamedTextbox) ids.add(node.backendDOMNodeId)
+  }
+  return [...ids]
+}
+
+export function axLines(nodes: AxNode[], secretRefs?: ReadonlySet<number>): AxLine[] {
   const byId = new Map(nodes.map((node) => [node.nodeId, node]))
   const childIds = new Set(nodes.flatMap((node) => node.childIds ?? []))
   const lines: AxLine[] = []
@@ -116,9 +186,22 @@ export function axLines(nodes: AxNode[]): AxLine[] {
     const role = String(node.role?.value ?? '')
     const name = String(node.name?.value ?? '').replace(/\s+/g, ' ').trim()
     const interactive = INTERACTIVE.has(role)
-    const kept = !node.ignored && (interactive || (role === 'StaticText' && !!name && !insideNamedControl) || (STRUCTURE.has(role) && (!!name || role.startsWith('list') || role === 'table')))
-    if (kept) lines.push({ depth, role: role === 'StaticText' ? 'text' : role, name, ref: interactive ? node.backendDOMNodeId : undefined })
-    if (role === 'StaticText' || (kept && name && interactive && !HOLDS_OPTIONS.has(role))) return
+    const secret = !!(node.backendDOMNodeId && secretRefs?.has(node.backendDOMNodeId))
+    const kept =
+      !node.ignored &&
+      (interactive ||
+        (role === 'StaticText' && !!name && !insideNamedControl) ||
+        (STRUCTURE.has(role) && (!!name || role.startsWith('list') || role === 'table' || CONTAINER_ROLES.has(role))))
+    if (kept) {
+      const rawValue = !secret && interactive && node.value?.value !== undefined && node.value?.value !== null ? String(node.value.value).replace(/\s+/g, ' ').trim() : ''
+      const value = rawValue ? rawValue.slice(0, 200) : undefined
+      const states = interactive ? axStates(node) : undefined
+      const error = states?.includes('invalid') ? axErrorText(node, name) : undefined
+      const rawUrl = role === 'link' ? axProp(node, 'url') : undefined
+      const url = typeof rawUrl === 'string' && rawUrl.trim() ? rawUrl.trim().slice(0, 300) : undefined
+      lines.push({ depth, role: role === 'StaticText' ? 'text' : role, name, value, states, error, url, ref: interactive ? node.backendDOMNodeId : undefined })
+    }
+    if (secret || role === 'StaticText' || (kept && name && interactive && !HOLDS_OPTIONS.has(role))) return
     for (const id of node.childIds ?? []) {
       const child = byId.get(id)
       if (child) visit(child, kept ? depth + 1 : depth, insideNamedControl || (kept && !!name && (role === 'heading' || HOLDS_OPTIONS.has(role))))
@@ -128,30 +211,76 @@ export function axLines(nodes: AxNode[]): AxLine[] {
   return lines
 }
 
-export const formatLine = (line: AxLine): string => `${'  '.repeat(line.depth)}- ${line.role}${line.name ? ` ${JSON.stringify(line.name)}` : ''}${line.ref ? ` [ref=${line.ref}]` : ''}`
+export const formatLine = (line: AxLine, withUrl = false): string =>
+  `${'  '.repeat(line.depth)}- ${line.role}${line.name ? ` ${JSON.stringify(line.name)}` : ''}${line.value !== undefined ? ` = ${JSON.stringify(line.value)}` : ''}${line.states?.length ? ` [${line.states.join(', ')}]` : ''}${line.error ? ` error=${JSON.stringify(line.error)}` : ''}${withUrl && line.url ? ` (${line.url})` : ''}${line.ref ? ` [ref=${line.ref}]` : ''}`
 
-export function cutAt(text: string, maxChars: number): string {
-  return text.length <= maxChars ? text : `${text.slice(0, maxChars)}\n… cut at ${maxChars} characters; ask for more with max_chars.`
+/** True when a line with `wantedRole` exists and, if `wantedText` is non-empty, the line or any descendant contains it. */
+export function matchesRoleAndText(lines: AxLine[], wantedRole: string, wantedText: string): boolean {
+  const role = wantedRole.toLowerCase()
+  const text = wantedText.toLowerCase()
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]
+    if (line.role.toLowerCase() !== role) continue
+    if (!text) return true
+    if (`${line.name} ${line.value ?? ''} ${line.error ?? ''}`.toLowerCase().includes(text)) return true
+    for (let childIndex = index + 1; childIndex < lines.length && lines[childIndex].depth > line.depth; childIndex++) {
+      const child = lines[childIndex]
+      if (`${child.name} ${child.value ?? ''} ${child.error ?? ''}`.toLowerCase().includes(text)) return true
+    }
+  }
+  return false
 }
 
-export function pageTree(nodes: AxNode[], maxChars: number): string {
-  return cutAt(axLines(nodes).map(formatLine).join('\n'), maxChars)
+/** Concise alerts and invalid-field notices for act() feedback, kept inside the untrusted fence. */
+export function pageNotices(nodes: AxNode[], limit = 6, secretRefs?: ReadonlySet<number>): string[] {
+  const lines = axLines(nodes, secretRefs)
+  const notices: string[] = []
+  for (let index = 0; index < lines.length && notices.length < limit; index++) {
+    const line = lines[index]
+    if (line.role === 'alert' || line.role === 'alertdialog') {
+      const texts: string[] = line.name ? [line.name] : []
+      for (let childIndex = index + 1; childIndex < lines.length && lines[childIndex].depth > line.depth; childIndex++) {
+        if (lines[childIndex].role === 'text' && lines[childIndex].name) texts.push(lines[childIndex].name)
+      }
+      const message = texts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 140)
+      if (message) notices.push(`${line.role}: ${JSON.stringify(message)}`)
+    } else if (line.states?.includes('invalid')) {
+      const label = line.name ? ` ${JSON.stringify(line.name)}` : ''
+      const detail = line.error ? ` (${JSON.stringify(line.error)})` : ''
+      notices.push(`invalid ${line.role}${label}${detail}${line.ref ? ` [ref=${line.ref}]` : ''}`)
+    }
+  }
+  return notices
 }
 
-export function pageText(nodes: AxNode[], maxChars: number): string {
+export function cutAt(text: string, maxChars: number, offset = 0): string {
+  const start = Math.max(0, Math.floor(offset))
+  if (start >= text.length) return start === 0 ? text : `(end of page; ${text.length} characters total)`
+  const end = start + maxChars
+  if (end >= text.length) return start === 0 ? text : text.slice(start)
+  const range = start > 0 ? `, showing ${start}–${end}` : ''
+  return `${text.slice(start, end)}\n… cut at ${end} characters (${text.length} total${range}); pass offset=${end} for the next part or a larger max_chars.`
+}
+
+export function pageTree(nodes: AxNode[], maxChars: number, offset = 0, secretRefs?: ReadonlySet<number>): string {
+  return cutAt(axLines(nodes, secretRefs).map((line) => formatLine(line)).join('\n'), maxChars, offset)
+}
+
+export function pageText(nodes: AxNode[], maxChars: number, offset = 0, secretRefs?: ReadonlySet<number>): string {
   return cutAt(
-    axLines(nodes)
+    axLines(nodes, secretRefs)
       .filter((line) => line.role === 'text' || line.role === 'heading' || (line.ref !== undefined && LABELLED.has(line.role)))
       .map((line) => line.name)
       .join('\n'),
-    maxChars
+    maxChars,
+    offset
   )
 }
 
-export function findInPage(nodes: AxNode[], query: string, limit = 50): string {
+export function findInPage(nodes: AxNode[], query: string, limit = 50, secretRefs?: ReadonlySet<number>): string {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const hits = axLines(nodes).filter((line) => words.every((word) => `${line.role} ${line.name}`.toLowerCase().includes(word)))
-  return hits.length ? hits.slice(0, limit).map((line) => formatLine({ ...line, depth: 0 })).join('\n') : `Nothing on the page matches "${query}".`
+  const hits = axLines(nodes, secretRefs).filter((line) => words.every((word) => `${line.role} ${line.name} ${line.value ?? ''} ${line.url ?? ''}`.toLowerCase().includes(word)))
+  return hits.length ? hits.slice(0, limit).map((line) => formatLine({ ...line, depth: 0 }, true)).join('\n') : `Nothing on the page matches "${query}".`
 }
 
 export const AGENT_LEVELS: { value: AgentAccess | ''; label: string }[] = [
@@ -160,9 +289,9 @@ export const AGENT_LEVELS: { value: AgentAccess | ''; label: string }[] = [
   { value: 'act', label: 'Act' }
 ]
 
-export const actableItem = (state: PersistedState, id: ID): { item: TabItem; space: Space } | undefined => {
-  const readable = readableItem(state, id)
-  return readable?.space.agentAccess === 'act' ? readable : undefined
+export const actableItem = (state: PersistedState, id: ID, scope?: AgentSpaceScope): { item: TabItem; space: Space } | undefined => {
+  const readable = readableItem(state, id, scope)
+  return readable && spaceAccess(readable.space, scope) === 'act' ? readable : undefined
 }
 
 /** For allowing a site: the exact host. Anything shorter could give one owner's yes to another (every github.io site is someone else's). */
@@ -228,6 +357,8 @@ export interface AgentApproval {
   /** In words: "go to example.com". */
   action: string
   site: string
+  /** Set when triggered by YARC's built-in AI chat sidebar so the approval renders inside the sidebar. */
+  panelSpaceId?: ID
 }
 
 export interface AgentBarState {
@@ -235,6 +366,7 @@ export interface AgentBarState {
   paused: boolean
   notes: number
   approval?: AgentApproval
+  panelAction?: { label: string; spaceId: ID }
 }
 
 export type AgentAnswer = 'deny' | 'once' | 'site' | 'everything'

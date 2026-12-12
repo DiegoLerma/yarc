@@ -299,6 +299,15 @@
   color: var(--accent);
 }
 
+.urlbar .ai-chat-button {
+  color: var(--text-3);
+}
+
+.urlbar .ai-chat-button.on {
+  color: var(--accent);
+  background: var(--active);
+}
+
 .urlbar .bend-dot {
   position: absolute;
   top: 3px;

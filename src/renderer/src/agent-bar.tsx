@@ -45,8 +45,17 @@ function App() {
   }, [state?.approval?.id])
 
   if (!state) return null
+  const panelOnly = state.clients.length === 0 && !!state.panelAction
   const { name, verb } = who(state.clients)
-  const label = state.paused ? `${name} ${verb} paused` : state.notes ? `Your note waits for ${name}` : `${name} ${verb} using YARC`
+  const label = panelOnly
+    ? state.paused
+      ? 'Assistant paused'
+      : state.panelAction!.label
+    : state.paused
+      ? `${name} ${verb} paused`
+      : state.notes
+        ? `Your note waits for ${name}`
+        : `${name} ${verb} using YARC`
   const approval = state.approval
   const answer = (value: AgentAnswer) => approval && void arc.agentBar({ kind: 'answer', id: approval.id, answer: value })
   const allowHeld = allowableId !== approval?.id
@@ -58,13 +67,19 @@ function App() {
         <span className="agent-bar-label" title={label}>
           {label}
         </span>
-        <button title={state.paused ? 'Resume' : 'Pause: its next step waits until you resume'} onClick={() => void arc.agentBar({ kind: 'pause', paused: !state.paused })}>
+        <button title={state.paused ? 'Resume' : 'Pause after this step'} onClick={() => void arc.agentBar({ kind: 'pause', paused: !state.paused })}>
           <Icon name={state.paused ? 'play' : 'pause'} size={12} />
         </button>
-        <button title="Tell it something about this page" onClick={() => void arc.agentBar({ kind: 'tell' })}>
-          Tell
-        </button>
-        <button className="agent-bar-stop" title="Disconnect every AI app and turn AI apps off" onClick={() => void arc.agentBar({ kind: 'stop' })}>
+        {!panelOnly ? (
+          <button title="Tell it something about this page" onClick={() => void arc.agentBar({ kind: 'tell' })}>
+            Tell
+          </button>
+        ) : null}
+        <button
+          className="agent-bar-stop"
+          title={panelOnly ? 'Stop assistant' : 'Disconnect every AI app and turn AI apps off'}
+          onClick={() => void arc.agentBar({ kind: 'stop' })}
+        >
           Stop
         </button>
       </div>

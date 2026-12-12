@@ -18,6 +18,7 @@ import { hostOf, originOf } from '../../shared/url'
 import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateOf } from './certificate-exceptions'
 import { openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
+import { isAgentTyping } from './page-control'
 import { perf } from './perf'
 import { userAgentFor } from './useragent'
 import { DARK_WINDOW_BG } from './window'
@@ -366,6 +367,7 @@ export class LiveTab {
       this.setProblem({ kind: 'crashed', host: hostOf(wc.getURL()) })
     })
     wc.on('input-event', (_e, input) => {
+      if (isAgentTyping(wc)) return
       if (input.type === 'mouseUp') this.lastClick = Date.now()
       if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'touchEnd') this.lastActivation = Date.now()
     })

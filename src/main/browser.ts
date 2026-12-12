@@ -61,7 +61,10 @@ import { perf, stopwatch } from './core/perf'
 import { Media } from './features/media'
 import { Mirror, stillOf } from './features/mirror'
 import { DockedDevtools } from './features/docked-devtools'
+import { dockedAiChatLayout } from '../shared/ai-chat-layout'
 import { dockedDevtoolsLayout } from '../shared/devtools-layout'
+import { AiChatView } from './core/ai-chat-view'
+import { AiChatHost } from './features/ai-chat-host'
 import { commandBarPlace } from '../shared/command-bar-place'
 import { TOP_BAR_HEIGHT } from '../shared/sidebar-geometry'
 import { Peek, sameSite } from './features/peek'
@@ -137,6 +140,8 @@ export class Browser implements TabHost {
   readonly historySync: HistorySync | undefined
   /** AI apps over MCP; only the main controller has it, so incognito windows are never reachable. */
   readonly agent: Agent | undefined
+  /** Built-in AI chat sidebar; only the main controller has it, never incognito. */
+  readonly aiChat: AiChatHost | undefined
   readonly main: Browser | undefined
   private ownBends: Bends | undefined
   wins: WindowSession[] = []
@@ -252,6 +257,7 @@ export class Browser implements TabHost {
     nativeTheme.themeSource = this.store.state.settings.theme
     this.ownBends = new Bends(this)
     this.agent = new Agent(this)
+    this.aiChat = new AiChatHost(this)
   }
 
   get bends(): Bends {
@@ -372,6 +378,16 @@ export class Browser implements TabHost {
       },
       () => this.inWin(window, () => this.focusWhatIsShown())
     )
+    if (!this.incognito && this.aiChat) {
+      window.main.aiChat = new AiChatView(
+        win,
+        (op) => {
+          this.use(window)
+          return this.aiChat?.handleOp(this.space.id, op)
+        },
+        onInput
+      )
+    }
     window.main.prompt = new PromptView(
       win,
       (id, answer) => {
@@ -753,6 +769,9 @@ export class Browser implements TabHost {
       }
       const { content } = window.layout
       window.main.agentBar?.show((this.main ?? this).agent?.barState(), content)
+      if (this.aiChat && window.layout.aiChat && window.main.aiChat) {
+        this.inWin(window, () => window.main.aiChat?.push(this.aiChat!.viewState(this.space.id, !!window.peek)))
+      }
       const mode = window.main.overlayMode
       if (mode.kind === 'none' || !window.main.overlay) {
         window.overlayTarget.reset()
@@ -1039,7 +1058,14 @@ export class Browser implements TabHost {
     const settings = this.state.settings
     const fullscreen = this.cur.fullscreenTab
     const laidOut = stopwatch('layout')
-    const content = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen, settings.titleBarLocked)
+    const rawContent = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen, settings.titleBarLocked)
+    let content = rawContent
+    let aiChatRect: Rectangle | undefined
+    if (!this.incognito && !fullscreen && settings.aiChatVisible && this.aiChat && mainWindow.aiChat) {
+      const docked = dockedAiChatLayout(rawContent, settings.aiChatWidth, settings.sidebarRight)
+      content = docked.page
+      aiChatRect = docked.panel
+    }
     this.syncTrafficLights()
     mainWindow.setAppearance(appearanceOf(this.space))
     const views: AppState['layout']['views'] = []
@@ -1097,7 +1123,15 @@ export class Browser implements TabHost {
         this.show(slots)
       }
     }
-    this.cur.layout = { content: pageArea ?? content, views, splitId, devtools }
+    if (aiChatRect && this.aiChat && mainWindow.aiChat) {
+      mainWindow.aiChat.show(aiChatRect, this.aiChat.viewState(this.space.id, !!this.cur.peek), this.focusAiChatNext)
+      mainWindow.syncAiChatLayer()
+      this.focusAiChatNext = false
+    } else {
+      mainWindow.aiChat?.hide()
+      this.focusAiChatNext = false
+    }
+    this.cur.layout = { content: pageArea ?? content, views, splitId, devtools, aiChat: aiChatRect }
     this.tabs.hidden.shown(views.map((view) => view.id))
     mainWindow.toasts?.place(pageArea ?? content)
     if (this.cur.peek) mainWindow.setTop(this.cur.peek.tab.view, peekRects(content).card)
@@ -1637,8 +1671,64 @@ export class Browser implements TabHost {
     })
   }
 
+  private focusAiChatNext = false
+
+  shownSpaceOf(windowSession: WindowSession): ID {
+    return windowSession === this.cur ? this.space.id : windowSession.view.activeSpaceId
+  }
+
+  private aiChatUnavailableMessage(): string {
+    return this.cur.fullscreenTab ? 'Exit fullscreen to view the AI chat sidebar' : 'Widen the window or hide the sidebar to view the AI chat panel'
+  }
+
+  toggleAiChat(force?: boolean): void {
+    if (this.incognito || !this.aiChat) return this.toast('AI chat is unavailable in incognito windows')
+    const next = force ?? !this.state.settings.aiChatVisible
+    this.state.settings.aiChatVisible = next
+    this.focusAiChatNext = next
+    this.relayout()
+    if (next && !this.cur.layout.aiChat) {
+      this.toast(this.aiChatUnavailableMessage())
+    } else if (!next) {
+      this.focusWhatIsShown()
+    }
+  }
+
+  summarizePage(): void {
+    if (this.incognito || !this.aiChat) return this.toast('AI chat is unavailable in incognito windows')
+    if (!this.state.settings.aiChatVisible) {
+      this.state.settings.aiChatVisible = true
+      this.focusAiChatNext = true
+      this.relayout()
+    }
+    if (!this.cur.layout.aiChat) return this.toast(this.aiChatUnavailableMessage())
+    this.aiChat.summarizeActive(this.space.id)
+  }
+
+  askAiSelection(text: string, url: string, title: string, summarizeNow: boolean): void {
+    if (this.incognito || !this.aiChat) return this.toast('AI chat is unavailable in incognito windows')
+    const wasVisible = this.state.settings.aiChatVisible
+    if (!wasVisible) {
+      this.state.settings.aiChatVisible = true
+      this.focusAiChatNext = true
+      this.relayout()
+    }
+    if (!this.cur.layout.aiChat) return this.toast(this.aiChatUnavailableMessage())
+    if (wasVisible && !summarizeNow) this.window.aiChat?.webContents?.focus()
+    this.aiChat.openWithSelection(this.space.id, text, url, title, summarizeNow)
+  }
+
+  pushAiChatForSpace(spaceId: ID): void {
+    if (!this.aiChat) return
+    for (const window of this.wins) {
+      if (!window.open || !window.main.aiChat || !window.layout.aiChat) continue
+      if (this.shownSpaceOf(window) !== spaceId) continue
+      this.inWin(window, () => window.main.aiChat?.push(this.aiChat!.viewState(spaceId, !!window.peek)))
+    }
+  }
+
   private winFor(wc: WebContents): WindowSession | undefined {
-    return this.wins.find((window) => window.open && (window.main.ui === wc || window.main.overlay?.webContents === wc))
+    return this.wins.find((window) => window.open && (window.main.ui === wc || window.main.overlay?.webContents === wc || window.main.aiChat?.webContents === wc))
   }
 
   windowOf(wc: WebContents): MainWindow | undefined {
@@ -1664,6 +1754,7 @@ export class Browser implements TabHost {
 
   shutdown(): void {
     this.quitting = true
+    this.aiChat?.shutdown()
     this.historySync?.shutdown()
     this.agent?.shutdown()
     this.ownBends?.flush()

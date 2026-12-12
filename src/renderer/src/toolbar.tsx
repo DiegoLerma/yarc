@@ -147,6 +147,18 @@ export function AddressField({ state, style }: { state: AppState; style?: React.
       <span className="extension-bar" onClick={(event) => event.stopPropagation()}>
         <ExtensionBar state={state} profileId={space.profileId} tab={live?.wcId} />
       </span>
+      {!state.incognito ? (
+        <button
+          className={cx('icon-btn ai-chat-button', state.settings.aiChatVisible && 'on')}
+          title={withShortcut('AI Chat', 'toggleAiChat')}
+          onClick={(event) => {
+            event.stopPropagation()
+            dispatch({ type: 'toggleAiChat' })
+          }}
+        >
+          <Icon name="sparkle" size={14} />
+        </button>
+      ) : null}
     </div>
   )
 }

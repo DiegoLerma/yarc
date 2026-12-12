@@ -4,6 +4,7 @@ import { IPC } from '../../shared/ipc'
 import { sameRect } from '../../shared/state-sync'
 import type { OverlayMode } from '../../shared/types'
 import type { AgentBarView } from './agent-bar-view'
+import type { AiChatView } from './ai-chat-view'
 import { perf } from './perf'
 import type { PromptView } from './prompt-view'
 import type { QuestionView } from './question-view'
@@ -44,6 +45,7 @@ export class MainWindow {
   private top: WebContentsView | undefined
   prompt: PromptView | undefined
   agentBar: AgentBarView | undefined
+  aiChat: AiChatView | undefined
   toasts: ToastView | undefined
   questions: QuestionView | undefined
   /** Unset follows the system. */
@@ -190,6 +192,16 @@ export class MainWindow {
     if (rect && (!same || !sameRect(view.getBounds(), rect))) view.setBounds(rect)
     if (!same) this.win.contentView.addChildView(view)
     this.raiseFloating()
+    this.listenForPointer()
+  }
+
+  /** Keeps overlays, top views and floating UI above the docked AI chat view. */
+  syncAiChatLayer(): void {
+    if (this.overlayAttached) this.raiseOverlay()
+    else {
+      if (this.top) this.win.contentView.addChildView(this.top)
+      this.raiseFloating()
+    }
     this.listenForPointer()
   }
 

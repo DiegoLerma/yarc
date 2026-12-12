@@ -21,6 +21,18 @@ const CSP = [
   "form-action 'none'"
 ].join('; ')
 
+const AI_CHAT_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "frame-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'"
+].join('; ')
+
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -64,7 +76,7 @@ async function fileResponse(file: string): Promise<Response> {
   try {
     const body = await readFile(file)
     const headers: Record<string, string> = { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' }
-    if (extname(file) === '.html') headers['Content-Security-Policy'] = CSP
+    if (extname(file) === '.html') headers['Content-Security-Policy'] = file.endsWith(`${sep}ai-chat.html`) ? AI_CHAT_CSP : CSP
     return new Response(body, { headers })
   } catch {
     return notFound()

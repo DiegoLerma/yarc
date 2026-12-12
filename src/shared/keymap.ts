@@ -45,6 +45,8 @@ export type CommandId =
   | 'trafficControl'
   | 'historySync'
   | 'agentSettings'
+  | 'toggleAiChat'
+  | 'summarizePage'
   | 'newSpace'
   | 'editSpace'
   | 'newFolder'
@@ -137,6 +139,8 @@ export const BINDINGS: Binding[] = [
   { id: 'trafficControl', title: 'Traffic Control Settings', mac: [], other: [], palette: true },
   { id: 'historySync', title: 'History Sync Settings', mac: [], other: [], palette: true },
   { id: 'agentSettings', title: 'AI Apps Settings', mac: [], other: [], palette: true },
+  { id: 'toggleAiChat', title: 'Toggle AI Chat Sidebar', mac: ['Cmd+Shift+A'], other: ['Alt+A'], palette: true, alias: 'assistant ai sidebar' },
+  { id: 'summarizePage', title: 'Summarize Page with AI', mac: ['Cmd+Shift+S'], other: ['Alt+S'], palette: true, alias: 'ai summary' },
   { id: 'newSpace', title: 'New Space', mac: [], other: [], palette: true },
   { id: 'editSpace', title: 'Edit Space', mac: [], other: [], palette: true },
   { id: 'newFolder', title: 'New Folder', ...both('Mod+Alt+Shift+N'), palette: true },

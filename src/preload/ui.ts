@@ -54,6 +54,8 @@ const api: ArcApi = {
   agentPick: (x, y) => ipcRenderer.invoke(IPC.agentPick, x, y),
   onAgentBar: (cb) => listen(IPC.agentBar, cb),
   agentBar: (op) => ipcRenderer.invoke(IPC.agentBarOp, op),
+  onAiChat: (cb) => listen(IPC.aiChat, cb),
+  aiChat: (op) => ipcRenderer.invoke(IPC.aiChatOp, op),
   dragDownload: (id) => ipcRenderer.send(IPC.downloadDrag, id)
 }
 
@@ -61,6 +63,6 @@ const api: ArcApi = {
 const uiOrigin = process.argv.find((a) => a.startsWith('--yarc-ui-origin='))?.slice('--yarc-ui-origin='.length)
 if (uiOrigin && location.origin === uiOrigin) {
   contextBridge.exposeInMainWorld('arc', api)
-  const showsExtensionButtons = !['little.html', 'prompt.html', 'toast.html', 'question.html', 'float.html', 'canvas.html'].some((page) => location.pathname.endsWith(page))
+  const showsExtensionButtons = !['little.html', 'prompt.html', 'toast.html', 'question.html', 'float.html', 'canvas.html', 'ai-chat.html'].some((page) => location.pathname.endsWith(page))
   if (showsExtensionButtons) injectBrowserAction()
 }

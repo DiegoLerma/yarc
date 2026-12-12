@@ -2765,3 +2765,139 @@
   0%, 20% { opacity: 0; }
   30%, 100% { opacity: 1; }
 }
+
+.aic-scene {
+  position: relative;
+}
+
+.aic-split {
+  display: flex;
+  height: 100%;
+  gap: 4px;
+}
+
+.aic-page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 6px;
+}
+
+.aic-page i {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.aic-page i:nth-child(1) {
+  width: 68%;
+  background: var(--text-3);
+}
+
+.aic-page i:nth-child(3) {
+  width: 82%;
+}
+
+.aic-page i:nth-child(4) {
+  width: 54%;
+}
+
+.aic-panel {
+  width: 68px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  border-left: 1px solid var(--line);
+  background: color-mix(in oklab, var(--space) 14%, var(--panel));
+  box-sizing: border-box;
+}
+
+.aic-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.aic-head b {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.aic-head span {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--text-3);
+}
+
+.aic-msg.user {
+  align-self: flex-end;
+  width: 66%;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--active);
+  animation: aic-user 5s ease-in-out infinite;
+}
+
+.aic-msg.reply {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  animation: aic-reply 5s ease-in-out infinite;
+}
+
+.aic-msg.reply i {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--text-2);
+}
+
+.aic-msg.reply i:nth-child(2) {
+  width: 85%;
+}
+
+.aic-msg.reply i:nth-child(3) {
+  width: 60%;
+}
+
+.aic-input {
+  margin-top: auto;
+  height: 12px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.aic-input i {
+  width: 24px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.aic-input b {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+@keyframes aic-user {
+  0%, 10% { opacity: 0; transform: translateY(3px); }
+  20%, 92% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; }
+}
+
+@keyframes aic-reply {
+  0%, 28% { opacity: 0; transform: translateY(3px); }
+  42%, 92% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; }
+}

@@ -35,16 +35,16 @@ Set a space to **Act**, connect Claude Code, and ask it in plain words. Some pro
 |---|---|---|
 | `list_spaces` | Read | The spaces set to Read or Act, with their level |
 | `list_tabs` | Read | Their pinned tabs (with folder) and Today tabs: url, title, loaded, selected |
-| `read_page` | Read | A tab's page as a compact accessibility tree (controls carry a `ref`), or its text. A sleeping tab is loaded in the background, without selecting it |
-| `find` | Read | Elements whose role or text matches a query |
+| `read_page` | Read | A tab's page as a compact accessibility tree (controls carry a `ref`, current value, and states such as `checked`/`selected`/`disabled`/`invalid`), or its text (with `offset` pagination). A sleeping tab is loaded in the background, without selecting it |
+| `find` | Read | Elements whose role, text, value, or link URL matches a query (links include their URL) |
 | `screenshot` | Read | What a tab on screen shows. A tab that isn't in a window can't be captured yet |
 | `search_history` | Read | History of a profile whose every space is set to Read or Act, since history doesn't record which space a visit came from |
-| `inspect` | Read | Selectors for the element at a `ref` (from the zap picker, each with how many elements it matches) and the element with its ancestors: tag, id, classes, background and colour. What a Bend needs to name a part of a page |
-| `wait_for` | Read | Until the tab stops loading and, if given, shows a text |
+| `inspect` | Read | Live state (`href`, non-secret `value`, `checked`), selectors for the element at a `ref` (from the zap picker, each with how many elements it matches), and the element with its ancestors: tag, id, classes, background and colour |
+| `wait_for` | Read | Until the tab stops loading and, if given, shows `text` (case-insensitive) and/or an element with accessibility `role` (e.g. `option`, `listbox`, `dialog`) |
 | `list_bends`, `read_bend` | Read | The Bends that apply in a space set to Read or Act |
 | `open_tab` | Act | Opens an http(s) URL as a Today tab of an Act space and selects it |
 | `navigate` | Act | A URL, back, forward or reload |
-| `click`, `drag`, `type`, `press_key`, `scroll` | Act | Input by `ref` (or a point), through the DevTools protocol; `drag` holds the mouse down from one to the other with the moves in between, for sliders, lists, lines between dots and drag and drop. A tab the app acts in is selected first if no window shows it, so the user sees what happens (and a hidden page may not take input); keyboard focus stays with the user. `press_key` takes Enter, Tab, Escape, the arrows and a few more, never a shortcut |
+| `click`, `drag`, `type`, `press_key`, `scroll` | Act | Input by `ref` (or a point), through the DevTools protocol; `type` supports `clear` (replace existing text), real keystrokes for short inputs, and `commit` (`tab`/`enter`/`blur`); `drag` holds the mouse down from one to the other with the moves in between, for sliders, lists, lines between dots and drag and drop. A tab the app acts in is selected first if no window shows it, so the user sees what happens (and a hidden page may not take input); keyboard focus stays with the user. `press_key` takes Enter, Tab, Escape, the arrows and a few more, never a shortcut |
 | `write_bend` | Act | Makes a Bend for the Act spaces, or changes one whose spaces are all Act |
 | `search_archive` | Read | Tabs closed or archived from a space set to Read or Act (the archive knows each tab's space) |
 | `select_tab` | Act | Shows a tab in the user's window, switching to its space |
@@ -88,7 +88,7 @@ MCP lets only the app start a call, so YARC can't speak first: a note rides back
 
 ## What keeps it contained
 
-- Nothing listens while the switch is off, and it is off at every launch: quitting YARC stops the server and it never comes back on by itself. The spaces' levels and the token are kept, so turning it on again is one switch. On, the server listens on `127.0.0.1` only.
+- External apps are refused while the switch is off, and it is off at every launch: quitting YARC stops the server and external access never comes back on by itself. While the switch is off, the local server only listens while the built-in AI chat panel holds an active per-Space in-memory token (which never accepts the external `agent-token`). The spaces' levels and the token are kept, so turning external apps on again is one switch. On, the server listens on `127.0.0.1` only.
 - A request needs the token. A request with an `Origin` header is refused, so no web page, in YARC or any other browser, can reach the server; `Host` must be `127.0.0.1` or `localhost` (DNS rebinding).
 - The level is checked on every call: setting a space back to Nothing cuts the next call off.
 - What a page says reaches the AI app, and a page can tell it what to do next (prompt injection). No one has solved this; YARC limits it:
@@ -113,6 +113,15 @@ Found in review and left as they are for now:
 - **Two `type` calls at once in one tab** can each move the focus, so text can land in the other field. Apps call tools one after another.
 - **A new Bend reaches at most 100 spaces**; with more Act spaces and no `space_id`, the rest are left out without a word.
 
+## Built-in AI Chat Sidebar
+
+You can also open an integrated AI chat panel beside your active page (`Cmd+Shift+A` on macOS, `Alt+A` on Windows/Linux, or the sparkle button in the address field) or summarize the current page in one step (`Cmd+Shift+S` / `Alt+S`):
+
+- Connects automatically to local CLIs already installed on your machine (**Claude Code** and **Codex**), with per-provider **model** and **reasoning effort** selectors, collapsible thinking & tool-call detail blocks, message queuing while busy, local per-Space conversation history, and an **ephemeral in-memory MCP token** scoped strictly to the current Space — opening the panel does **not** turn on external `agent-token` access or modify external `Space.agentAccess`. The built-in panel starts with **Read** access in the active Space and shows an inline approval card (`Allow in <Space>` / `Allow once` / `Not now`) whenever the assistant invokes an Act tool. Same-domain `GET` navigations on the Space's active tab proceed without prompting, while cross-domain navigations, `POST`/form submissions, and password/payment fields still ask inside the panel.
+- Runs in **Browser only** mode by default (Claude uses `--tools ""` + `--strict-mcp-config` + `--no-session-persistence` and verifies `system/init`; Codex runs `app-server --stdio` with `approvals_reviewer="user"`, `approvalPolicy: "untrusted"`, `sandbox: "read-only"` — partial isolation, since Codex enforces a read-only sandbox rather than an empty tool allowlist — `ephemeral: true`, `-c web_search="disabled"`, `--disable shell_tool --disable unified_exec --disable apps --disable plugins --disable computer_use --disable browser_use --disable multi_agent --disable view_image`, and disables inherited MCP servers via `config/read` in `thread/start`), with a manual toggle for **Include files & terminal** (showing inline Allow/Deny approval cards).
+- Supports inline `@tab` mentions (titles fenced as untrusted content), optional *Follow assistant* mode, built-in `/` recipes (`/summarize`, `/verify`, `/compare`, `/create-bend`, `/clean-tabs`), and right-click selection actions (*Ask AI* / *Summarize Selection*).
+- Blocks remote images in AI replies via a stricter Content Security Policy (`img-src 'self' data:`) and renderer filtering. Unavailable in incognito windows.
+
 ## Code
 
-`net/agent-server.ts` (HTTP, token, JSON-RPC: a tools-only server written by hand, no SDK), `features/agent.ts` (sessions, pause, notes, the bar), `features/agent-tools.ts` and `agent-bends.ts` (the tools), `features/agent-approvals.ts` (what was allowed, the questions), `src/shared/agent.ts` (who may do what, when to ask, compacting a page), `core/page-devtools.ts` (reading a page) and `core/page-control.ts` (input and the request guard) through the DevTools protocol, `core/agent-bar-view.ts` (the bar), `features/agent-organise.ts` (tabs: select, close, pin, move, split, the archive). The level is `Space.agentAccess`, not synced: it is each computer's choice.
+`net/agent-server.ts` (HTTP, external token + ephemeral per-space panel tokens, JSON-RPC: a tools-only server written by hand, no SDK), `features/agent.ts` (sessions, pause, notes, the bar), `features/agent-tools.ts` and `agent-bends.ts` (the tools, space-scoped for panel tokens), `features/agent-approvals.ts` (what was allowed, the questions), `src/shared/agent.ts` (who may do what, when to ask, compacting a page), `core/page-devtools.ts` (reading a page) and `core/page-control.ts` (input and the request guard) through the DevTools protocol, `core/agent-bar-view.ts` (the bar), `features/agent-organise.ts` (tabs: select, close, pin, move, split, the archive), and the lazy-loaded docked chat panel in `core/ai-chat-view.ts`, `core/ai-chat-runner.ts`, `core/ai-chat-claude.ts`, `core/ai-chat-codex.ts`, `core/ai-chat-codex-protocol.ts`, `core/ai-chat-store.ts`, `features/ai-chat-host.ts`, `features/ai-chat.ts`, `features/ai-chat-session.ts`, `features/ai-chat-helpers.ts`, `shared/ai-chat.ts`, `shared/ai-chat-layout.ts`, and `renderer/src/ai-chat*.{ts,tsx}`. The level is `Space.agentAccess`, not synced: it is each computer's choice.

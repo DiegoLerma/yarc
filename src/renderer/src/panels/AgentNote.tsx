@@ -34,7 +34,10 @@ export function AgentNote({ state, itemId, pageInOverlay, readable, close }: { s
   const choose = (point: { x: number; y: number }) => {
     committed.current = true
     const generation = ++latestChoice.current
-    void arc.agentPick(point.x, point.y).then((picked) => generation === latestChoice.current && setChosen(picked ?? null))
+    void arc.agentPick(point.x, point.y).then((picked) => {
+      if (generation !== latestChoice.current) return
+      setChosen(picked ?? null)
+    })
   }
   const send = () => {
     const pick = chosen ? { ref: chosen.ref, role: chosen.role, name: chosen.name } : undefined

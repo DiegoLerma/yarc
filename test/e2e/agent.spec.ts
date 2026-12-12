@@ -79,7 +79,7 @@ async function connectApp(): Promise<AgentApp> {
 
 const shareSpace = async (access: Space['agentAccess'] | '') => dispatch({ type: 'updateSpace', id: (await space()).id, agentAccess: access })
 
-const refOf = (tree: string, role: string, name: string): number => Number(new RegExp(`${role} "${name}" \\[ref=(\\d+)\\]`).exec(tree)![1])
+const refOf = (tree: string, role: string, name: string): number => Number(new RegExp(`${role} "${name}"[^\\n]*\\[ref=(\\d+)\\]`).exec(tree)![1])
 
 const openedTabId = (result: ToolResult): string => /Opened tab ([\w-]+)/.exec(result.content[0].text!)![1]
 
@@ -619,4 +619,109 @@ test('an AI app finds a tab it closed in the archive, only while the space is sh
   expect(await agent.text('search_archive', { query: 'agent-organise-archived' })).toContain('/agent-organise-archived')
   await shareSpace('')
   expect(await agent.text('search_archive', { query: 'agent-organise-archived' })).not.toContain('/agent-organise-archived')
+})
+
+test('read_page, find, inspect, type (clear + keystrokes + commit) and wait_for(role) work reliably on complex forms', async () => {
+  const agent = await connectApp()
+  await shareSpace('act')
+  const tabId = await appOpensTab(agent, '/agent-form-ergonomics')
+  const page = await pageWithUrl('/agent-form-ergonomics')
+  await page.evaluate(() => {
+    document.body.innerHTML = `
+      <a href="https://linkedin.com/in/diego-example">LinkedIn</a>
+      <label>Field <input id="field" value="Software" /></label>
+      <label>Start Date <input id="date" value="" /></label>
+      <label>Current <input id="current" type="checkbox" checked /></label>
+      <label>Remote <input id="remote" type="checkbox" /></label>
+      <label>Secret <input id="pw" type="password" value="topsecret" /></label>
+      <label>Card <input id="card" autocomplete="cc-number" value="4242424242424242" /></label>
+      <label>Exp Month <select id="exp" autocomplete="cc-exp-month"><option selected>09</option></select></label>
+      <label>Study <input id="study" role="combobox" aria-autocomplete="list" /></label>
+      <div id="list" role="listbox"></div>
+      <div id="status">pending</div>
+      <label>Email <input id="email" aria-describedby="email-err" /></label>
+      <div id="email-err" role="alert"></div>
+      <div id="modal"></div>
+      <div id="shadow-host"></div>
+      <button id="validate" type="button">Check</button>
+    `
+    const sr = document.getElementById('shadow-host')!.attachShadow({ mode: 'open' })
+    sr.innerHTML = '<input autocomplete="CC-NUMBER" value="5555111122223333" /><label>Shadow City <input id="sc" /></label>'
+    let shadowKeys = 0
+    sr.getElementById('sc')!.addEventListener('keydown', (e) => {
+      if (e.key.length === 1) shadowKeys++
+    })
+    ;(window as any).__shadowKeys = () => shadowKeys
+    document.getElementById('validate')!.addEventListener('click', () => {
+      const email = document.getElementById('email') as HTMLInputElement
+      email.setAttribute('aria-invalid', 'true')
+      document.getElementById('email-err')!.textContent = 'Enter a valid email'
+      document.getElementById('modal')!.innerHTML = '<div role="dialog"><h3>Please review</h3></div>'
+    })
+    const date = document.getElementById('date') as HTMLInputElement
+    let keydowns = 0
+    date.addEventListener('keydown', (e) => {
+      if (e.key.length === 1) keydowns++
+    })
+    date.addEventListener('blur', () => {
+      document.getElementById('status')!.textContent = keydowns >= 7 ? `committed:${date.value}` : `rejected:${keydowns}`
+    })
+    const study = document.getElementById('study') as HTMLInputElement
+    study.addEventListener('input', () => {
+      setTimeout(() => {
+        document.getElementById('list')!.innerHTML = '<div role="option">Medicine</div><div role="option">Neurology</div>'
+      }, 150)
+    })
+  })
+
+  const tree = await agent.text('read_page', { tab_id: tabId })
+  expect(tree).toContain('textbox "Field" = "Software"')
+  expect(tree).toContain('checkbox "Current" [checked]')
+  expect(tree).toContain('checkbox "Remote" [unchecked]')
+  expect(tree).not.toContain('topsecret')
+  expect(tree).not.toContain('4242424242424242')
+  expect(tree).not.toContain('5555111122223333')
+  expect(tree).not.toContain('option "09"')
+  expect(await agent.text('find', { tab_id: tabId, query: '42424242' })).toContain('Nothing on the page matches')
+  expect(await agent.text('find', { tab_id: tabId, query: '55551111' })).toContain('Nothing on the page matches')
+
+  const foundLink = await agent.text('find', { tab_id: tabId, query: 'linkedin' })
+  expect(foundLink).toContain('https://linkedin.com/in/diego-example')
+
+  const linkRef = refOf(tree, 'link', 'LinkedIn')
+  expect(await agent.text('inspect', { tab_id: tabId, ref: linkRef })).toContain('href: https://linkedin.com/in/diego-example')
+  const pwRef = refOf(tree, 'textbox', 'Secret')
+  expect(await agent.text('inspect', { tab_id: tabId, ref: pwRef })).not.toContain('topsecret')
+  const expRef = refOf(tree, 'combobox', 'Exp Month')
+  expect(await agent.text('inspect', { tab_id: tabId, ref: expRef })).not.toContain('value:')
+
+  const fieldRef = refOf(tree, 'textbox', 'Field')
+  await agent.text('type', { tab_id: tabId, ref: fieldRef, text: 'Computer', clear: true })
+  expect(await agent.text('read_page', { tab_id: tabId })).toContain('textbox "Field" = "Computer"')
+  expect(await agent.text('read_page', { tab_id: tabId })).not.toContain('SoftwareComputer')
+
+  const dateRef = refOf(tree, 'textbox', 'Start Date')
+  await agent.text('type', { tab_id: tabId, ref: dateRef, text: '02/2025', clear: true, commit: 'tab' })
+  const afterDate = await agent.text('read_page', { tab_id: tabId })
+  expect(afterDate).toContain('textbox "Start Date" = "02/2025"')
+  expect(afterDate).toContain('committed:02/2025')
+
+  const studyRef = refOf(tree, 'combobox', 'Study')
+  await agent.text('type', { tab_id: tabId, ref: studyRef, text: 'med' })
+  const waited = await agent.text('wait_for', { tab_id: tabId, role: 'option', text: 'medicine', timeout_ms: 5000 })
+  expect(waited).toContain('Found option matching')
+  expect(await agent.text('read_page', { tab_id: tabId })).toContain('option "Medicine"')
+
+  const shadowCityRef = refOf(tree, 'textbox', 'Shadow City')
+  await agent.text('type', { tab_id: tabId, ref: shadowCityRef, text: 'León', clear: true })
+  expect(await agent.text('read_page', { tab_id: tabId })).toContain('textbox "Shadow City" = "León"')
+  expect(await page.evaluate(() => (window as any).__shadowKeys())).toBeGreaterThanOrEqual(3)
+
+  const checkRef = refOf(tree, 'button', 'Check')
+  const clickOut = await agent.text('click', { tab_id: tabId, ref: checkRef })
+  expect(clickOut).toContain('Notices on page:')
+  expect(clickOut).toContain('invalid textbox "Email" ("Enter a valid email")')
+  expect(clickOut).toContain('alert: "Enter a valid email"')
+  expect(await agent.text('wait_for', { tab_id: tabId, role: 'dialog', text: 'please review', timeout_ms: 3000 })).toContain('Found dialog matching')
+  expect(await agent.text('read_page', { tab_id: tabId })).toContain('textbox "Email" [invalid] error="Enter a valid email"')
 })

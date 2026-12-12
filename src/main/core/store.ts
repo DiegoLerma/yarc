@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { AGENT_DEFAULT_PORT } from '../../shared/agent.ts'
+import { AI_CHAT_WIDTH } from '../../shared/ai-chat-layout.ts'
 import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors.ts'
 import { writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
 import type { FaviconCache } from './favicon-cache.ts'
@@ -44,6 +45,8 @@ export const DEFAULT_SETTINGS: Settings = {
   syncReminderHidden: false,
   agentControl: false,
   agentPort: AGENT_DEFAULT_PORT,
+  aiChatVisible: false,
+  aiChatWidth: AI_CHAT_WIDTH.default,
   startSurfaceHidden: false
 }
 

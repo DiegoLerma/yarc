@@ -76,6 +76,8 @@ function sampleState(): AppState {
       syncReminderHidden: false,
       agentControl: false,
       agentPort: 0,
+      aiChatVisible: false,
+      aiChatWidth: 380,
       startSurfaceHidden: false
     },
     archive: [{ id: 'arch-1', url: 'https://old.test/', title: 'Old', spaceId: 'space-1', archivedAt: 10 }],
