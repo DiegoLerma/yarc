@@ -144,13 +144,13 @@ function newUserData(): string {
 const OFFLINE = '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'
 
 /** `startWithin`: how long starting may take, for the warm-up; tests keep Playwright's defaults and 10 s for the window. */
-async function launch(env: Record<string, string> = {}, profileFolder = userData, startWithin?: number): Promise<ElectronApplication> {
+async function launch(env: Record<string, string> = {}, profileFolder = userData, startWithin?: number, extraArgs: string[] = []): Promise<ElectronApplication> {
   // YARC_EXE runs the suite against a packaged app (e.g. release/win-unpacked/YARC.exe).
   const exe = process.env.YARC_EXE
   const screen = await screenOfThisWorker()
   const { WAYLAND_DISPLAY: _onlyX, ...parentEnv } = process.env
   const launched = await electron.launch({
-    ...(exe ? { executablePath: exe, args: [OFFLINE] } : { args: ['out/main/index.js', OFFLINE] }),
+    ...(exe ? { executablePath: exe, args: [OFFLINE, ...extraArgs] } : { args: ['out/main/index.js', OFFLINE, ...extraArgs] }),
     // Playwright otherwise adds --no-sandbox on Linux, and service-worker preloads (extension APIs) don't run without the sandbox.
     chromiumSandbox: true,
     timeout: startWithin,
@@ -273,9 +273,9 @@ export function useApp(env: Record<string, string> = {}): void {
 export const launchAnotherComputer = (env: Record<string, string> = {}): Promise<ElectronApplication> => launch(env, newUserData())
 
 /** Quits and starts the app again on the same profile. */
-export async function restart(env: Record<string, string> = {}): Promise<void> {
+export async function restart(env: Record<string, string> = {}, extraArgs: string[] = []): Promise<void> {
   await app.close()
-  app = await launch(env)
+  app = await launch(env, userData, undefined, extraArgs)
 }
 
 /** A folder holding an unpacked extension's files; objects are written as JSON. */
