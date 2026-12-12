@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { BINDINGS, commandForInput, type KeyInput } from '../../src/shared/keymap.ts'
 import { findItem, isAwayFromSaved, profileOfItem, spaceItems } from '../../src/shared/tree.ts'
 import type { PersistedState } from '../../src/shared/types.ts'
-import { addressAfterNavigation, resolveInput, toUrl, withoutTracking } from '../../src/shared/url.ts'
+import { addressAfterNavigation, directChromeWebStoreUrl, resolveInput, toUrl, withoutTracking } from '../../src/shared/url.ts'
 
 test('a typed URL, host name or localhost is read as an address', () => {
   assert.equal(toUrl('github.com'), 'https://github.com')
@@ -148,4 +148,47 @@ test('a tab showing a page’s source keeps its view-source address as it naviga
   assert.equal(addressAfterNavigation('view-source:https://example.com/', 'https://example.com/other'), 'view-source:https://example.com/other')
   assert.equal(addressAfterNavigation('https://example.com/', 'https://example.com/other'), 'https://example.com/other')
   assert.equal(addressAfterNavigation('https://example.com/', 'view-source:https://example.com/'), 'view-source:https://example.com/')
+})
+
+test('Google Translate wrappers around Chrome Web Store unwrap to the direct store URL', () => {
+  assert.equal(
+    directChromeWebStoreUrl('https://chromewebstore-google-com.translate.goog/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn?_x_tr_sl=en&_x_tr_tl=es&_x_tr_hl=es&_x_tr_pto=tc'),
+    'https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn'
+  )
+  assert.equal(
+    directChromeWebStoreUrl('https://chromewebstore-google-com.translate.goog/detail/claude/abc?hl=es&_x_tr_sl=en&pli=1#reviews'),
+    'https://chromewebstore.google.com/detail/claude/abc?hl=es&pli=1#reviews'
+  )
+  assert.equal(
+    directChromeWebStoreUrl('https://translate.google.com/translate?u=https%3A%2F%2Fchromewebstore.google.com%2Fdetail%2Fclaude%2Fabc%3Fhl%3Des&hl=es&sl=en&tl=es'),
+    'https://chromewebstore.google.com/detail/claude/abc?hl=es'
+  )
+  assert.equal(
+    directChromeWebStoreUrl('https://translate.google.com.mx/translate?u=https://chromewebstore.google.com/category/extensions&_x_tr_pto=tc'),
+    'https://chromewebstore.google.com/category/extensions'
+  )
+  assert.equal(
+    directChromeWebStoreUrl('https://chromewebstore-google-com.translate.goog/detail/claude/abc?hl=es&%5Fx_tr_sl=en&pli=1#reviews'),
+    'https://chromewebstore.google.com/detail/claude/abc?hl=es&pli=1#reviews'
+  )
+  assert.equal(directChromeWebStoreUrl('https://chromewebstore.google.com/detail/claude/abc'), undefined)
+  assert.equal(directChromeWebStoreUrl('https://developers-cloudflare-com.translate.goog/agents/?_x_tr_sl=en'), undefined)
+  assert.equal(directChromeWebStoreUrl('https://evil-chromewebstore-google-com.translate.goog/detail/x/y'), undefined)
+  assert.equal(directChromeWebStoreUrl('https://translate.google.com/translate?u=https://example.com/'), undefined)
+  assert.equal(directChromeWebStoreUrl('https://translate.google.com/translate?u=javascript:alert(1)'), undefined)
+  assert.equal(directChromeWebStoreUrl('https://user@chromewebstore-google-com.translate.goog/detail/x/y'), undefined)
+  assert.equal(directChromeWebStoreUrl('https://chromewebstore-google-com.translate.goog:8443/detail/x/y'), undefined)
+})
+
+test('unwrapping a translated Chrome Web Store URL never changes its host to another origin', () => {
+  for (const crafted of [
+    'https://chromewebstore-google-com.translate.goog//evil.example/x?_x_tr_sl=en',
+    'https://chromewebstore-google-com.translate.goog/\\evil.example/x',
+    'https://translate.google.com/translate?u=https://chromewebstore.google.com//evil.example/pwn',
+    'https://translate.google.com/translate?u=https://chromewebstore.google.com/%2F%2Fevil.example'
+  ]) {
+    const direct = directChromeWebStoreUrl(crafted)
+    assert.ok(direct)
+    assert.equal(new URL(direct).origin, 'https://chromewebstore.google.com')
+  }
 })

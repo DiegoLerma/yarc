@@ -859,3 +859,101 @@ test('an Undo left from an earlier Turn Off Everywhere doesn’t undo a later on
   await dispatch({ type: 'adblockOn', turnedOff: 2 })
   await expect.poll(async () => (await state()).settings.adblock).toBe(true)
 })
+
+const MOCK_WEB_STORE_HTML = `<!doctype html>
+  <header>
+    <span id="brand">Chrome Web Store</span>
+    <div id="promo" aria-labelledby="promo-header">Switch to Chrome promo</div>
+    <div id="callout-wrap"><iframe name="callout" src="about:blank"></iframe></div>
+  </header>
+  <main>
+    <section>
+      <div id="switch-nag" jscontroller="o2G9me">
+        <div>Cambia a Chrome para instalar extensiones y temas</div>
+        <button id="install-chrome" jslog="276336; track:click"><span>Install Chrome</span></button>
+      </div>
+      <div id="real-warning" jscontroller="o2G9me">
+        <div>This item appears to be corrupted.</div>
+        <button id="repair-btn"><span>Learn how</span></button>
+      </div>
+      <section>
+        <h1>Claude</h1>
+        <button id="add-btn" jslog="177592"><span>Add to Chrome</span></button>
+      </section>
+    </section>
+  </main>`
+
+async function mockChromeWebStore(html = MOCK_WEB_STORE_HTML): Promise<string> {
+  return app.evaluate(({ app: electronApp }, pageHtml: string) => {
+    const browser = (globalThis as any).arcBrowser
+    const profileId = browser.store.state.spaces[0].profileId
+    const profileSession = browser.profiles.get(profileId).session
+    profileSession.protocol.handle('https', (request: Request) => {
+      const host = new URL(request.url).hostname
+      if (host === 'chromewebstore.google.com') {
+        return new Response(pageHtml, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+      }
+      if (host === 'search.example') {
+        return Response.redirect('https://chromewebstore-google-com.translate.goog/detail/claude/redir?_x_tr_sl=en&_x_tr_tl=es', 302)
+      }
+      return new Response('not mocked', { status: 404 })
+    })
+    return electronApp.getName()
+  }, html)
+}
+
+test('translated Chrome Web Store links unwrap to the direct store on open, click, new tab and redirect', async () => {
+  await mockChromeWebStore()
+
+  await openTab('https://chromewebstore-google-com.translate.goog/detail/claude/abc?_x_tr_sl=en&_x_tr_tl=es&hl=es')
+  await pageWithUrl('https://chromewebstore.google.com/detail/claude/abc?hl=es')
+
+  await openTab(`${base}/opener-blank`)
+  const openerBlank = await pageWithUrl(`${base}/opener-blank`)
+  await openerBlank.evaluate(() => {
+    const blank = document.createElement('a')
+    blank.target = '_blank'
+    blank.href = 'https://translate.google.com/translate?u=https%3A%2F%2Fchromewebstore.google.com%2Fdetail%2Fclaude%2Fxyz&hl=es'
+    blank.textContent = 'open translated store in new tab'
+    document.body.append(blank)
+  })
+  await openerBlank.getByRole('link', { name: 'open translated store in new tab' }).click()
+  await pageWithUrl('https://chromewebstore.google.com/detail/claude/xyz')
+
+  await openTab(`${base}/opener-same`)
+  const openerSame = await pageWithUrl(`${base}/opener-same`)
+  await openerSame.evaluate(() => {
+    const same = document.createElement('a')
+    same.href = 'https://chromewebstore-google-com.translate.goog/detail/claude/same?_x_tr_sl=en'
+    same.textContent = 'open translated store here'
+    document.body.append(same)
+  })
+  await openerSame.getByRole('link', { name: 'open translated store here' }).click()
+  await pageWithUrl('https://chromewebstore.google.com/detail/claude/same')
+
+  await openTab('https://search.example/go')
+  await pageWithUrl('https://chromewebstore.google.com/detail/claude/redir')
+})
+
+test('Chrome Web Store hides the Switch to Chrome nag and header callout without hiding real warnings', async () => {
+  await mockChromeWebStore()
+
+  await openTab('https://chromewebstore.google.com/detail/claude/abc')
+  const storePage = await pageWithUrl('https://chromewebstore.google.com/detail/claude/abc')
+
+  await expect(storePage.getByText('Cambia a Chrome para instalar extensiones y temas')).toBeHidden()
+  await expect(storePage.getByText('Switch to Chrome promo')).toBeHidden()
+  await expect(storePage.locator('#callout-wrap')).toBeHidden()
+  await expect(storePage.getByText('This item appears to be corrupted.')).toBeVisible()
+})
+
+test('Chrome Web Store renames only the item action button and leaves Install Chrome and page branding alone', async () => {
+  const appName = await mockChromeWebStore()
+
+  await openTab('https://chromewebstore.google.com/detail/claude/abc')
+  const storePage = await pageWithUrl('https://chromewebstore.google.com/detail/claude/abc')
+
+  await expect(storePage.getByRole('button', { name: `Add to ${appName}` })).toBeVisible()
+  await expect(storePage.getByText('Chrome Web Store')).toBeVisible()
+  await expect(storePage.locator('#install-chrome')).toHaveText('Install Chrome')
+})
