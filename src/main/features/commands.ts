@@ -455,9 +455,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'endTour':
       browser.tour = undefined
       return browser.setOverlay({ kind: 'none' })
-    case 'settings':
+    case 'settings': {
       if (action.patch.aiHints !== undefined) setAiHintsEverywhere(browser, action.patch.aiHints)
       return changeSettings(browser, action.patch)
+    }
     case 'recordShortcut':
       browser.recordingShortcut = action.on === true
       return
@@ -695,13 +696,15 @@ function setAiHintsEverywhere(browser: Browser, on: boolean): void {
 }
 
 function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settings' }>['patch']): void {
-  Object.assign(browser.state.settings, validSettingsPatch(browser.state.settings, patch, isMac))
+  const clean = validSettingsPatch(browser.state.settings, patch, isMac)
+  Object.assign(browser.state.settings, clean)
   browser.adblock.sync(browser.state.settings)
   // Every window shares the list, and only the main settings say whether it is kept up to date.
   if (!browser.main) browser.aiHints.sync(browser.state.settings.aiHints)
   if (patch.aiHints !== undefined) browser.dropAiNoticesSwitchedOff()
   if (patch.theme) nativeTheme.themeSource = patch.theme
   if (patch.autoUpdate !== undefined) browser.updater.sync()
+  if (clean.reduceMotion !== undefined) browser.syncReduceMotion(clean.reduceMotion)
   if (patch.agentControl !== undefined || patch.agentPort !== undefined) void browser.agent?.sync()
   if (patch.syncSpaces !== undefined) browser.historySync?.spacesSwitched()
   if (patch.titleBarLocked && browser.window.overlayMode.kind === 'title-bar') browser.setOverlay({ kind: 'none' }, false)

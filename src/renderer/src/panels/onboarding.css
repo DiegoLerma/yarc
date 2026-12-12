@@ -23,6 +23,10 @@
   }
 }
 
+:root[data-reduce-motion] .onboarding.leaving {
+  animation-name: onboarding-fade;
+}
+
 @keyframes onboarding-fade {
   to {
     opacity: 0;

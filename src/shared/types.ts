@@ -147,6 +147,7 @@ export interface Settings {
   /** Links from pinned tabs and favorites to other sites open in Peek instead of replacing the page. */
   peekPinnedLinks: boolean
   theme: 'system' | 'light' | 'dark'
+  reduceMotion: boolean
   adblock: boolean
   adblockAllowlist: string[]
   /** A badge on the tab of a site a list says is written by AI, and a notice over its page on arriving there (src/main/features/ai-hints.ts). */

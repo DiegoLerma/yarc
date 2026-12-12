@@ -90,6 +90,7 @@ import { WhatsNew } from './features/whats-new'
 import { Practice } from './features/practice'
 import { Updater } from './update/updater'
 import { MainWindow, PAD, type ViewSlot } from './core/window'
+import { setUiReduceMotion } from './core/ui-view'
 import { StateTarget } from './features/state-sender'
 import { applyView, captureView, cascade, newView, stateForView, viewFromState } from './features/window-state'
 
@@ -250,6 +251,7 @@ export class Browser implements TabHost {
     void this.adblock.load()
     this.aiHints.sync(this.state.settings.aiHints)
     nativeTheme.themeSource = this.store.state.settings.theme
+    setUiReduceMotion(this.store.state.settings.reduceMotion)
     this.ownBends = new Bends(this)
     this.agent = new Agent(this)
   }
@@ -712,7 +714,7 @@ export class Browser implements TabHost {
       sidebarReveal: window.sidebarReveal,
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
-      seaMoving: open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
+      seaMoving: !this.state.settings.reduceMotion && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
       sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,
       peek: window.peek && !window.peek.tab.destroyed ? window.peek.tab.info() : undefined,
@@ -792,6 +794,16 @@ export class Browser implements TabHost {
   /** The main controller and every incognito window's: each has its own copy of the settings. */
   everyController(): Browser[] {
     return [...Browser.all]
+  }
+
+  syncReduceMotion(on: boolean): void {
+    setUiReduceMotion(on)
+    for (const owner of this.everyController()) {
+      owner.state.settings.reduceMotion = on
+      if (owner === this) continue
+      if (!owner.main) owner.changed()
+      else owner.emitSoon()
+    }
   }
 
   toast(text: string, extras: Omit<ToastMessage, 'text'> = {}): void {

@@ -3,7 +3,7 @@ import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
 import { locationName, type HistorySyncStatus } from '../../shared/sync'
 import { SIDEBAR_WIDTH, type AppState, type ID, type FeatureBoard, type UpdateStatus } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, isMac, openMenu, showsToolbar, withShortcut } from './api'
+import { activeSpace, arc, cx, dispatch, isMac, motionReduced, openMenu, showsToolbar, withShortcut } from './api'
 import { Icon } from './icons'
 import { MediaCards } from './media-cards'
 import { AddressField, MenuButton, NavButtons, SidebarToggle } from './toolbar'
@@ -26,7 +26,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
 
   useEffect(() => arc.onEdit(setEdit), [])
   useEffect(() => {
-    if (state.newTabOpen) newTabRow.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    if (state.newTabOpen) newTabRow.current?.scrollIntoView({ block: 'nearest', behavior: motionReduced() ? 'instant' : 'smooth' })
   }, [state.newTabOpen])
 
   const dragTab = dragId ? findTab(state, space, dragId) : undefined

@@ -17,6 +17,11 @@ export const isMac = arc.platform === 'darwin'
 /** Windows, Linux: the strip across the top with the address, unless the setting moved it to the sidebar. */
 export const showsToolbar = (state: AppState): boolean => !isMac && !state.settings.addressInSidebar
 document.documentElement.dataset.platform = arc.platform
+const applyReduceMotion = (on: boolean) => document.documentElement.toggleAttribute('data-reduce-motion', on)
+applyReduceMotion(arc.reduceMotion)
+arc.onReduceMotion(applyReduceMotion)
+const systemReducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+export const motionReduced = (): boolean => document.documentElement.hasAttribute('data-reduce-motion') || systemReducedMotion.matches
 for (const [name, pixels] of Object.entries(SIDEBAR_CSS_LENGTHS)) document.documentElement.style.setProperty(name, `${pixels}px`)
 export const dispatch = (a: Action) => void arc.dispatch(a)
 export const openMenu = (action: Action) => (event: { preventDefault(): void }) => {
@@ -38,6 +43,7 @@ export function useAppState(): AppState | undefined {
     let alive = true
     const take = (incoming: IncomingAppState) => {
       shortcuts = incoming.settings.shortcuts
+      applyReduceMotion(incoming.settings.reduceMotion)
       setState((prev) => reconcileState(prev, incoming))
     }
     void arc.getState().then((s) => alive && take(s))

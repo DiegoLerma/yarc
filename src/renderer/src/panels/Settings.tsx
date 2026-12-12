@@ -168,6 +168,12 @@ function General({ state }: { state: AppState }) {
           <span className="set-value">{width}px</span>
         </Row>
         <ToggleRow title="Sidebar on the right" hint="Put the sidebar on the other side of the window." checked={settings.sidebarRight} onChange={(on) => patch({ sidebarRight: on })} />
+        <ToggleRow
+          title="Reduce motion"
+          hint="Turn off sidebar slides, panel animations and moving waves without changing your system setting."
+          checked={settings.reduceMotion}
+          onChange={(on) => patch({ reduceMotion: on })}
+        />
         {isMac ? null : (
           <ToggleRow
             title="Address in the sidebar"
