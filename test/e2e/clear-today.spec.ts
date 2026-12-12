@@ -164,3 +164,20 @@ test('first Clear protects a Today tab visible in a second window on the same sp
     .poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.every((window: any) => !window.open || window.layout.views.length === 0)))
     .toBe(true)
 })
+
+test('first Clear still protects a pane displayed in another window after its split partner closes elsewhere', async () => {
+  await openTab('/idle')
+  const firstTab = await openTab('/first')
+  await dispatch({ type: 'open', url: `${base}/second`, where: 'split' })
+  await expect.poll(async () => (await state()).layout.views.length).toBe(2)
+  await dispatch({ type: 'activate', id: firstTab })
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+  const thirdTab = await openTab('/third')
+  await dispatch({ type: 'activate', id: thirdTab })
+
+  await dispatch({ type: 'close', id: firstTab })
+  await dispatch({ type: 'clearToday' })
+  expect(await todayUrls()).toEqual(['/third', '/second'])
+})

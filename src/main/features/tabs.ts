@@ -207,6 +207,7 @@ export class Tabs {
 
   private protectedTodayIds(space: Space, now = Date.now()): Set<ID> {
     const protectedIds = shownInSpace(this.browser.state, this.browser.openWindowViews(), space.id)
+    for (const window of this.browser.wins) if (window.open) for (const pane of window.layout.views) protectedIds.add(pane.id)
     for (const item of space.today) {
       if (protectedIds.has(item.id)) continue
       if (this.browser.media.keepsLoaded(item.id) || this.browser.agent?.actedOn(item.id)) {

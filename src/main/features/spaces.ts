@@ -58,6 +58,7 @@ export class Spaces {
   takeSynced(map: SidebarMap, links: Record<ID, ID>): void {
     const browser = this.browser
     const state = browser.state
+    browser.tabs.disarmClear()
     browser.captureCurrent()
     const spacesBefore = [...state.spaces]
     const itemsBefore = this.itemIds()

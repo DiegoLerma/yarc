@@ -42,6 +42,7 @@ export class Splits {
     const split = splitOf(this.browser.space.splits, id)
     const root = split && movePane(split.root, id, delta)
     if (!split || !root) return
+    this.browser.tabs.disarmClear()
     split.root = root
     this.browser.relayout()
   }
@@ -49,6 +50,7 @@ export class Splits {
   flipSplit(id: ID): void {
     const split = splitOf(this.browser.space.splits, id)
     if (!split) return
+    this.browser.tabs.disarmClear()
     split.root = flipSplit(split.root)
     this.browser.relayout()
   }

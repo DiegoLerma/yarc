@@ -439,6 +439,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       const split = space.splits.find((other) => other.id === action.splitId)
       const root = split && resizeGroup(split.root, action.path, action.sizes)
       if (!split || !root) return
+      browser.tabs.disarmClear()
       split.root = root
       return browser.relayout()
     }

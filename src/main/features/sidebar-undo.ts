@@ -37,12 +37,14 @@ export class SidebarUndo {
   }
 
   undoLast(): void {
+    this.browser.tabs.disarmClear()
     if (!this.steps.length) return this.browser.toast('Nothing to undo')
     this.takeBackLast()
   }
 
   /** From the toast that told of step `id`: only that step, and only while nothing came after it. */
   undoStep(id: number): void {
+    this.browser.tabs.disarmClear()
     if (this.steps.at(-1)?.id === id) return this.takeBackLast()
     if (this.steps.some((step) => step.id === id)) this.browser.toast('Other changes came after this one: undo those first')
   }

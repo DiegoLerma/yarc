@@ -384,6 +384,7 @@ export class Browser implements TabHost {
       () => window.main.toasts?.raise()
     )
     win.on('focus', () => {
+      if (this.cur !== window) this.tabs.disarmClear()
       this.use(window)
       this.defaultBrowser = defaultBrowserState()
       this.saveAsLastFocused(window)
