@@ -21,7 +21,7 @@ export interface ProfileRuntime {
 }
 
 /** display-capture: a page can only ask after a click, and the screen picker it opens is the user's consent (share-picker.ts). */
-const AUTO_GRANT = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'speaker-selection', 'display-capture'])
+const AUTO_GRANT = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'speaker-selection', 'display-capture', 'screen-wake-lock'])
 const PROMPT = new Set(['media', 'geolocation', 'notifications', 'midi', 'midiSysex', 'clipboard-read', 'idle-detection', 'hid', 'serial', 'usb', 'window-management'])
 const MEDIA_VETO_MS = 60 * 60_000
 
