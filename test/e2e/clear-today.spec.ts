@@ -28,7 +28,18 @@ test('switching tabs or spaces disarms Clear all', async () => {
   await dispatch({ type: 'togglePin', id: pinned })
   await openTab('/idle')
   await openTab('/active')
+  const firstSpaceId = (await space()).id
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#4f46e5' })
+  const workSpaceId = (await space()).id
+  await dispatch({ type: 'switchSpace', id: firstSpaceId })
   const clearButton = (await sidebar()).getByRole('button', { name: /Clear/ })
+
+  await dispatch({ type: 'clearToday' })
+  await expect(clearButton).toHaveText('↓ Clear all')
+
+  await dispatch({ type: 'switchSpace', id: workSpaceId })
+  await dispatch({ type: 'switchSpace', id: firstSpaceId })
+  await expect(clearButton).toHaveText('↓ Clear')
 
   await dispatch({ type: 'clearToday' })
   await expect(clearButton).toHaveText('↓ Clear all')
@@ -82,7 +93,6 @@ test('double-clicking Clear and holding the Clear shortcut do not bypass the fir
   await (await sidebar()).locator('.space-name').hover()
   await clearButton.dblclick()
   await expect((await toasts()).locator('.toast', { hasText: 'Kept 1 tab in use · Clear again to close it' })).toBeVisible()
-  // Synchronize a follow-up IPC roundtrip after dblclick so any queued second click would have landed.
   expect(await todayUrls()).toEqual(['/active'])
   expect((await space()).activeItemId).toBe(active)
   await expect(clearButton).toHaveText('↓ Clear all')
@@ -99,7 +109,6 @@ test('double-clicking Clear and holding the Clear shortcut do not bypass the fir
       [mod, autoRepeat] as const
     )
 
-  // Held auto-repeat must be ignored; anchor by sending Copy URL through the same input queue and waiting for its toast.
   await sendClearShortcut(true)
   await app.evaluate(
     (_electron, held) => {
@@ -112,7 +121,6 @@ test('double-clicking Clear and holding the Clear shortcut do not bypass the fir
   await expect((await toasts()).locator('.toast', { hasText: 'Copied' })).toBeVisible()
   expect(await todayUrls()).toEqual(['/active'])
 
-  // Positive control: a fresh non-repeating shortcut press clears the remaining armed tab.
   await sendClearShortcut(false)
   await expect.poll(todayUrls).toEqual([])
 })

@@ -17,15 +17,13 @@ let nextId = 1
 function Card({ toast, paused, onDone }: { toast: Toast; paused: boolean; onDone: () => void }) {
   const duration = toast.ms ?? TOAST_MS
   const left = useRef(duration)
-  const seen = useRef(toast.revision)
-  if (seen.current !== toast.revision) {
-    seen.current = toast.revision
+  useEffect(() => {
     left.current = duration
-  }
+  }, [toast.revision, duration])
   useEffect(() => {
     if (paused) return
     const started = Date.now()
-    const timer = setTimeout(onDone, left.current)
+    const timer = setTimeout(onDone, Math.max(0, left.current))
     return () => {
       clearTimeout(timer)
       left.current -= Date.now() - started

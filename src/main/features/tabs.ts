@@ -236,14 +236,15 @@ export class Tabs {
       return
     }
     const removedIds = new Set(remove.map((item) => item.id))
+    const inSpace = new Set(spaceItems(this.browser.state, space).map((item) => item.id))
     const survivingPartnerIn = (splits: Space['splits'], activeId: ID | undefined) => {
       const split = activeId && removedIds.has(activeId) ? splitOf(splits, activeId) : undefined
-      return split && paneIds(split.root).find((paneId) => !removedIds.has(paneId) && !!findItem(this.browser.state, paneId))
+      return split && paneIds(split.root).find((paneId) => !removedIds.has(paneId) && inSpace.has(paneId))
     }
     const survivingPartner = survivingPartnerIn(space.splits, space.activeItemId)
     const otherPartners = new Map(
       this.browser.wins
-        .filter((other) => other !== this.browser.cur && other.open && other.view.activeSpaceId === space.id)
+        .filter((other) => other !== this.browser.cur && other.open && other.layout.views.some((pane) => removedIds.has(pane.id)))
         .map((other) => [other, survivingPartnerIn(other.view.splits[space.id] ?? [], other.view.selected[space.id])])
     )
     for (const item of remove) {
@@ -255,18 +256,13 @@ export class Tabs {
     space.today = keep
     if (keep.length) this.armClear(space.id)
     else this.disarmClear()
-    if (space.activeItemId && removedIds.has(space.activeItemId)) {
-      if (survivingPartner) this.browser.activate(survivingPartner)
-      else {
-        space.activeItemId = undefined
-        this.browser.relayout()
-      }
-    } else {
-      this.browser.relayout()
-    }
+    const wasActiveRemoved = !!(space.activeItemId && removedIds.has(space.activeItemId))
+    if (wasActiveRemoved) space.activeItemId = survivingPartner
     for (const [other, partner] of otherPartners) {
-      this.browser.inWin(other, () => (partner ? this.browser.activate(partner) : this.browser.layout()))
+      this.browser.inWin(other, () => (partner ? this.browser.activate(partner, false) : this.browser.layout()))
     }
+    if (wasActiveRemoved && survivingPartner) this.browser.activate(survivingPartner)
+    else this.browser.relayout()
   }
 
   showStart(): void {

@@ -255,6 +255,10 @@
   opacity: 1;
 }
 
+.divider button:hover {
+  background: var(--hover);
+}
+
 .divider button.armed {
   color: var(--text);
   background: var(--hover);
@@ -263,10 +267,6 @@
 
 .divider button.armed:hover {
   background: var(--active);
-}
-
-.divider button:hover {
-  background: var(--hover);
 }
 
 .newtab {
