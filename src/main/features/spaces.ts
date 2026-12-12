@@ -86,6 +86,7 @@ export class Spaces {
     browser.adblock.sync(state.settings)
     browser.aiHints.sync(state.settings.aiHints)
     nativeTheme.themeSource = state.settings.theme
+    browser.syncReduceMotion(state.settings.reduceMotion)
     browser.relayout()
   }
 

@@ -33,6 +33,7 @@ const SETTINGS = {
   floatVideos: true,
   shortcuts: {},
   theme: 'system',
+  reduceMotion: false,
   syncHistory: false,
   syncSpaces: true,
   syncReminderHidden: false,
@@ -361,4 +362,18 @@ test('a tab under a live folder whose parent was deleted elsewhere is kept, what
   applySidebar(here, map, true, newId)
   const placedIds = here.spaces[0].pinned.map((node) => node.id)
   assert.ok(placedIds.includes('live') && placedIds.includes('a'), placedIds.join(' '))
+})
+
+test('Reduce motion syncs from another computer and ignores non-boolean values', () => {
+  const laptop = computer([space('work', 'Work')])
+  laptop.settings.reduceMotion = true
+  const synced = pass(laptop, {}, [], 'laptop', 1)
+  const desktop = computer([space('work', 'Work')])
+  applySidebar(desktop, synced, true, newId)
+  assert.equal(desktop.settings.reduceMotion, true)
+
+  const invalid: SidebarMap = { ...synced, 'setting/reduceMotion': { time: 2, device: 'other', value: 'yes' } }
+  const clean = computer([space('work', 'Work')])
+  applySidebar(clean, invalid, true, newId)
+  assert.equal(clean.settings.reduceMotion, false)
 })

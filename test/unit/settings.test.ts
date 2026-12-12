@@ -3,11 +3,15 @@ import { test } from 'node:test'
 import { validSettingsPatch } from '../../src/shared/settings.ts'
 import type { Settings } from '../../src/shared/types.ts'
 
-const current = { theme: 'system', searchEngine: 'google', archiveAfterHours: 12, adblock: true, adblockAllowlist: [] } as unknown as Settings
+const current = { theme: 'system', reduceMotion: false, searchEngine: 'google', archiveAfterHours: 12, adblock: true, adblockAllowlist: [] } as unknown as Settings
 
 test('a settings change keeps the settings that exist, with the type they already have', () => {
-  assert.deepEqual(validSettingsPatch(current, { archiveAfterHours: 24, adblock: false, madeUp: 1 }, true), { archiveAfterHours: 24, adblock: false })
-  assert.deepEqual(validSettingsPatch(current, { archiveAfterHours: '24', adblock: 'no' }, true), {})
+  assert.deepEqual(validSettingsPatch(current, { archiveAfterHours: 24, adblock: false, reduceMotion: true, madeUp: 1 }, true), {
+    archiveAfterHours: 24,
+    adblock: false,
+    reduceMotion: true
+  })
+  assert.deepEqual(validSettingsPatch(current, { archiveAfterHours: '24', adblock: 'no', reduceMotion: 'yes' }, true), {})
 })
 
 test('a settings change drops numbers that are not finite and lists that are not all text', () => {
