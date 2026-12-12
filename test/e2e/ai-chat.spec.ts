@@ -422,7 +422,6 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
       const liveTab = browser.live.get(tabAId)
       await browser.agent.approvals.guard(liveTab.wc, 'Claude Code (Panel)', spaceAId)
       browser.agent.approvals.typedInto(liveTab.wc)
-      // Even if an external app subsequently acts on the same page, disabling external access or rotating the token must keep the panel's guard & typed state.
       await browser.agent.approvals.guard(liveTab.wc, 'External App')
       const pendingPanel = browser.agent.approvals.allow({ url: 'https://external-check.example/post', method: 'POST', navigation: false }, 'Claude Code (Panel)', spaceAId)
       browser.agent.panelActivities.set(spaceAId, 'Clicking on page…')
@@ -432,9 +431,15 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
       const stillPaused = browser.agent.paused
       const stillPending = !!browser.agent.panelApprovalFor(spaceAId)
       const stillGuarded = !!browser.agent.approvals.actingIn(liveTab.wc) && browser.agent.approvals.panelSpaceFor(liveTab.wc) === spaceAId
+      await browser.agent.approvals.guard(liveTab.wc, 'External App')
       browser.agent.newToken()
       await browser.agent.sync()
       const stillGuardedAfterRotate = !!browser.agent.approvals.actingIn(liveTab.wc) && browser.agent.approvals.panelSpaceFor(liveTab.wc) === spaceAId
+
+      // Downgrading to Read must deny pending approvals while keeping request interception and typed tracking intact.
+      browser.agent.denyPanelApprovals(spaceAId, false)
+      const pendingDenied = await pendingPanel
+      const stillGuardedAfterReadDowngrade = !!browser.agent.approvals.actingIn(liveTab.wc) && browser.agent.approvals.panelSpaceFor(liveTab.wc) === spaceAId
 
       // Stopping from AgentBar must synchronously invalidate a paused panel call before unpausing and lift panel page guards.
       const ctx = { client: 'Claude Code (Panel)', kind: 'panel', spaceScope: spaceAId, clientWaiting: () => true }
@@ -444,7 +449,6 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
       )
       browser.agent.barOp({ kind: 'stop' }, browser)
       const stopOutcome = await pausedCall
-      const pendingDenied = await pendingPanel
       const guardClearedAfterStop = browser.agent.approvals.panelSpaceFor(liveTab.wc) === undefined && !browser.agent.approvals.actingIn(liveTab.wc)
 
       // A panel call that starts while paused with NO prior panelActivities must also stay paused across external off and token rotation.
@@ -475,6 +479,7 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
         stillPending,
         stillGuarded,
         stillGuardedAfterRotate,
+        stillGuardedAfterReadDowngrade,
         guardClearedAfterStop,
         pausedAfterExternalOff,
         pausedAfterRotate,
@@ -494,6 +499,7 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
   expect(result.stillPending).toBe(true)
   expect(result.stillGuarded).toBe(true)
   expect(result.stillGuardedAfterRotate).toBe(true)
+  expect(result.stillGuardedAfterReadDowngrade).toBe(true)
   expect(result.guardClearedAfterStop).toBe(true)
   expect(result.pausedAfterExternalOff).toBe(true)
   expect(result.pausedAfterRotate).toBe(true)

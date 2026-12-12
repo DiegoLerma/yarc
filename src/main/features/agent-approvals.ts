@@ -56,35 +56,37 @@ export class AgentApprovals {
     return this.lastPanelSpace.get(page)
   }
 
-  denyForPanel(spaceId: ID): void {
+  denyForPanel(spaceId: ID, liftGuards = true): void {
     const key = this.grantKey(spaceId)
     this.bumpBucketEpoch(key)
     this.grantsByKey.delete(key)
     this.visitedByKey.delete(key)
     // Keep `hasReadByKey` sticky for this Space until a full reset so stopping or lowering access never relaxes navigation checks.
-    for (const page of [...this.guarded]) {
-      const spaces = this.panelSpacesOnPage.get(page)
-      const wasLastPanel = this.lastPanelSpace.get(page) === spaceId
-      if (!wasLastPanel && !spaces?.has(spaceId)) continue
-      spaces?.delete(spaceId)
-      if (wasLastPanel) this.lastPanelSpace.delete(page)
-      if (!wasLastPanel) continue
-      if (spaces && spaces.size > 0) {
-        const [fallbackSpace, fallbackClient] = [...spaces.entries()][spaces.size - 1]
-        this.lastPanelSpace.set(page, fallbackSpace)
-        this.lastApp.set(page, fallbackClient)
-        continue
+    if (liftGuards) {
+      for (const page of [...this.guarded]) {
+        const spaces = this.panelSpacesOnPage.get(page)
+        const wasLastPanel = this.lastPanelSpace.get(page) === spaceId
+        if (!wasLastPanel && !spaces?.has(spaceId)) continue
+        spaces?.delete(spaceId)
+        if (wasLastPanel) this.lastPanelSpace.delete(page)
+        if (!wasLastPanel) continue
+        if (spaces && spaces.size > 0) {
+          const [fallbackSpace, fallbackClient] = [...spaces.entries()][spaces.size - 1]
+          this.lastPanelSpace.set(page, fallbackSpace)
+          this.lastApp.set(page, fallbackClient)
+          continue
+        }
+        const externalClient = this.externalOnPage.get(page)
+        if (externalClient) {
+          this.lastApp.set(page, externalClient)
+          continue
+        }
+        unguard(page)
+        this.guarded.delete(page)
+        this.lastInput.delete(page)
+        this.typed.delete(page)
+        this.appLoading.delete(page)
       }
-      const externalClient = this.externalOnPage.get(page)
-      if (externalClient) {
-        this.lastApp.set(page, externalClient)
-        continue
-      }
-      unguard(page)
-      this.guarded.delete(page)
-      this.lastInput.delete(page)
-      this.typed.delete(page)
-      this.appLoading.delete(page)
     }
     const ids = this.asking.filter((entry) => entry.approval.panelSpaceId === spaceId).map((entry) => entry.approval.id)
     for (const id of ids) this.answer(id, 'deny')

@@ -100,7 +100,7 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
       child.stdin.end()
       child.kill('SIGTERM')
       setTimeout(() => {
-        if (!child.killed) child.kill('SIGKILL')
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
       }, 2000).unref()
     } catch {
       // Already exited.

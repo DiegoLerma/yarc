@@ -440,7 +440,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     try {
       child.stdin.end()
       child.kill('SIGTERM')
-      setTimeout(() => { if (!child.killed) child.kill('SIGKILL') }, 2000).unref()
+      setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL') }, 2000).unref()
     } catch {
       // Already exited.
     }

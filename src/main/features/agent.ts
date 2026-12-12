@@ -297,7 +297,7 @@ export class Agent {
 
   denyPanelApprovals(spaceId: ID, abortCalls = true): void {
     if (abortCalls) this.bumpBucketGen(spaceId)
-    this.approvals.denyForPanel(spaceId)
+    this.approvals.denyForPanel(spaceId, abortCalls)
   }
 
   clearPanelActivity(spaceId?: ID): void {
