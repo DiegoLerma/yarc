@@ -48,14 +48,16 @@ export function inAnyView(views: WindowView[], id: ID): boolean {
   )
 }
 
-export function shownInSpace(views: readonly WindowView[], spaceId: ID): Set<ID> {
+export function shownInSpace(state: PersistedState, views: readonly WindowView[], spaceId: ID): Set<ID> {
   const shown = new Set<ID>()
+  const space = state.spaces.find((candidate) => candidate.id === spaceId)
+  if (!space) return shown
   for (const view of views) {
-    if (view.activeSpaceId !== spaceId) continue
-    const active = view.selected[spaceId]
+    if (spaceOf(state, view) !== spaceId) continue
+    const active = selectedIn(state, space, view)
     if (!active) continue
     shown.add(active)
-    const split = splitOf(view.splits[spaceId] ?? [], active)
+    const split = splitOf(splitsIn(state, space, view), active)
     if (split) for (const paneId of paneIds(split.root)) shown.add(paneId)
   }
   return shown

@@ -261,6 +261,10 @@
   font-weight: 600;
 }
 
+.divider button.armed:hover {
+  background: var(--active);
+}
+
 .divider button:hover {
   background: var(--hover);
 }

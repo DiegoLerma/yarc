@@ -161,12 +161,24 @@ test('a Today tab counts as shown when any window selects it or has it in a spli
   assert.equal(inAnyView(views, 'jira'), false)
 })
 
-test('shownInSpace returns only tabs visible on screen in open windows currently on that space', () => {
+test('only tabs visible on screen in open windows currently on a space count as shown there', () => {
+  const state = sidebar()
+  home(state).today.push(tab('extra'), tab('other'))
   const views: WindowView[] = [
     { ...newView('first', 'home'), selected: { home: 'mail' }, splits: { home: [split('active-split', 'mail', 'docs'), split('bg-split', 'news', 'extra')] } },
     { ...newView('second', 'home'), selected: { home: 'other' } },
-    { ...newView('third', 'work'), selected: { home: 'stale', work: 'jira' }, splits: { home: [split('stale-split', 'stale', 'stale2')] } }
+    { ...newView('third', 'work'), selected: { home: 'news', work: 'jira' }, splits: { home: [split('other-space-split', 'news', 'extra')] } }
   ]
-  const shown = shownInSpace(views, 'home')
+  const shown = shownInSpace(state, views, 'home')
   assert.deepEqual([...shown].sort(), ['docs', 'mail', 'other'])
+})
+
+test('a stale split or deleted space in another window does not falsely protect or miss tabs in this space', () => {
+  const state = sidebar()
+  const views: WindowView[] = [
+    { ...newView('stale-split', 'home'), selected: { home: 'closed-tab' }, splits: { home: [split('dead', 'closed-tab', 'news')] } },
+    { ...newView('deleted-space', 'gone'), selected: { home: 'docs' } }
+  ]
+  const shown = shownInSpace(state, views, 'home')
+  assert.deepEqual([...shown], ['docs'])
 })

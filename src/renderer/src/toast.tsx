@@ -9,7 +9,7 @@ const MAX_SHOWN = 3
 
 interface Toast extends ToastMessage {
   id: number
-  lastShownAt: number
+  revision: number
 }
 
 let nextId = 1
@@ -17,9 +17,11 @@ let nextId = 1
 function Card({ toast, paused, onDone }: { toast: Toast; paused: boolean; onDone: () => void }) {
   const duration = toast.ms ?? TOAST_MS
   const left = useRef(duration)
-  useEffect(() => {
+  const seen = useRef(toast.revision)
+  if (seen.current !== toast.revision) {
+    seen.current = toast.revision
     left.current = duration
-  }, [toast.lastShownAt, duration])
+  }
   useEffect(() => {
     if (paused) return
     const started = Date.now()
@@ -28,7 +30,7 @@ function Card({ toast, paused, onDone }: { toast: Toast; paused: boolean; onDone
       clearTimeout(timer)
       left.current -= Date.now() - started
     }
-  }, [paused, toast.lastShownAt])
+  }, [paused, toast.revision, duration])
   const press = toast.press
   const pressed = () => {
     if (press) void arc.toast({ kind: 'press', press })
@@ -67,10 +69,9 @@ function App() {
     const off = arc.onToast((message) =>
       setToasts((current) => {
         const showing = current.findIndex((toast) => (message.key ? toast.key === message.key : toast.text === message.text))
-        if (showing < 0) return [...current, { ...message, id: nextId++, lastShownAt: Date.now() }]
+        if (showing < 0) return [...current, { ...message, id: nextId++, revision: 1 }]
         // The same key or the same words again tell of something newer: its text and what pressing it does are the ones that count.
-        const lastShownAt = (toast: Toast) => (showing < MAX_SHOWN ? Date.now() : toast.lastShownAt)
-        return current.map((toast, index) => (index === showing ? { ...message, id: toast.id, lastShownAt: lastShownAt(toast) } : toast))
+        return current.map((toast, index) => (index === showing ? { ...message, id: toast.id, revision: showing < MAX_SHOWN ? toast.revision + 1 : toast.revision } : toast))
       })
     )
     const offWidth = arc.onToastRoom(setPageWidth)

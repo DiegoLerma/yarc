@@ -61,6 +61,7 @@ export class Splits {
   }
 
   unsplit(id?: ID): void {
+    this.browser.tabs.disarmClear()
     const space = this.browser.space
     const target = id ?? space.activeItemId
     space.splits = space.splits.filter((split) => !target || !paneIds(split.root).includes(target))

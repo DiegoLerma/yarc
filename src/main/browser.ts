@@ -1717,6 +1717,7 @@ export class Browser implements TabHost {
 
   shutdown(): void {
     this.quitting = true
+    this.tabs.disarmClear()
     this.historySync?.shutdown()
     this.agent?.shutdown()
     this.ownBends?.flush()

@@ -275,25 +275,24 @@ const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = { deleteF
 
 const CLEAR_ARMED_TOAST_MS = 4500
 
+function sayClearToday(browser: Browser, step: number | undefined): void {
+  const kept = browser.space.today.length
+  if (step !== undefined) {
+    if (kept === 0) return browser.toast('Today cleared', { key: 'clearToday', press: { kind: 'undo', step } })
+    const message = kept === 1 ? 'Kept 1 tab in use · Clear again to close it' : `Kept ${kept} tabs in use · Clear again to close all`
+    return browser.toast(message, { key: 'clearToday', ms: CLEAR_ARMED_TOAST_MS, press: { kind: 'undo', step } })
+  }
+  if (!browser.tabs.isClearArmed(browser.space.id)) return
+  const message = kept === 1 ? 'This tab is in use · Clear again to close it' : `All ${kept} tabs are in use · Clear again to close all`
+  browser.toast(message, { key: 'clearToday', ms: CLEAR_ARMED_TOAST_MS })
+}
+
 export async function dispatch(browser: Browser, action: Action): Promise<void> {
   if (!UNDOABLE.has(action.type)) return perform(browser, action)
   const before = browser.sidebarUndo.beforeChange()
   await perform(browser, action)
   const step = browser.sidebarUndo.remember(before)
-  if (action.type === 'clearToday') {
-    const kept = browser.space.today.length
-    if (step !== undefined) {
-      if (kept === 0) browser.toast('Today cleared', { key: 'clearToday', press: { kind: 'undo', step } })
-      else {
-        const message = kept === 1 ? 'Kept 1 tab in use · Clear again to close it' : `Kept ${kept} tabs in use · Clear again to close all`
-        browser.toast(message, { key: 'clearToday', ms: CLEAR_ARMED_TOAST_MS, press: { kind: 'undo', step } })
-      }
-    } else if (browser.tabs.isClearArmed(browser.space.id)) {
-      const message = kept === 1 ? 'This tab is in use · Clear again to close it' : `All ${kept} tabs are in use · Clear again to close all`
-      browser.toast(message, { key: 'clearToday', ms: CLEAR_ARMED_TOAST_MS })
-    }
-    return
-  }
+  if (action.type === 'clearToday') return sayClearToday(browser, step)
   const said = SAYS_IT_CAN_BE_UNDONE[action.type]
   if (step !== undefined && said) browser.toast(said, { press: { kind: 'undo', step } })
 }

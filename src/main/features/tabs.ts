@@ -201,11 +201,12 @@ export class Tabs {
       this.clearArmed = undefined
       if (this.browser.wins.some((window) => window.open)) this.browser.emitSoon()
     }, CLEAR_ARM_MS)
+    timer.unref?.()
     this.clearArmed = { spaceId, timer }
   }
 
   private protectedTodayIds(space: Space, now = Date.now()): Set<ID> {
-    const protectedIds = shownInSpace(this.browser.openWindowViews(), space.id)
+    const protectedIds = shownInSpace(this.browser.state, this.browser.openWindowViews(), space.id)
     for (const item of space.today) {
       if (protectedIds.has(item.id)) continue
       if (this.browser.media.keepsLoaded(item.id) || this.browser.agent?.actedOn(item.id)) {
@@ -214,7 +215,7 @@ export class Tabs {
       }
       const tab = this.browser.live.get(item.id)
       if (!tab || tab.destroyed) continue
-      if (tab.wc.isCurrentlyAudible() || this.browser.profiles.hasActiveMediaGrant(tab.wc.id, now)) {
+      if (tab.wc.isCurrentlyAudible() || this.browser.profiles.hasActiveMediaGrant(tab.wc.id, now) || !!this.browser.agent?.actingIn(tab.wc)) {
         protectedIds.add(item.id)
       }
     }
@@ -226,16 +227,25 @@ export class Tabs {
     if (!space.today.length) return this.disarmClear()
     const armed = this.clearArmed?.spaceId === space.id
     const protectedIds = armed ? undefined : this.protectedTodayIds(space)
-    const remove = protectedIds ? space.today.filter((item) => !protectedIds.has(item.id)) : [...space.today]
-    const keep = protectedIds ? space.today.filter((item) => protectedIds.has(item.id)) : []
+    const remove: TabItem[] = []
+    const keep: TabItem[] = []
+    for (const item of space.today) (protectedIds?.has(item.id) ? keep : remove).push(item)
     if (!remove.length) {
       this.armClear(space.id)
       this.browser.emitSoon()
       return
     }
     const removedIds = new Set(remove.map((item) => item.id))
-    const activeSplit = space.activeItemId && removedIds.has(space.activeItemId) ? splitOf(space.splits, space.activeItemId) : undefined
-    const survivingPartner = activeSplit && paneIds(activeSplit.root).find((paneId) => !removedIds.has(paneId))
+    const survivingPartnerIn = (splits: Space['splits'], activeId: ID | undefined) => {
+      const split = activeId && removedIds.has(activeId) ? splitOf(splits, activeId) : undefined
+      return split && paneIds(split.root).find((paneId) => !removedIds.has(paneId) && !!findItem(this.browser.state, paneId))
+    }
+    const survivingPartner = survivingPartnerIn(space.splits, space.activeItemId)
+    const otherPartners = new Map(
+      this.browser.wins
+        .filter((other) => other !== this.browser.cur && other.open && other.view.activeSpaceId === space.id)
+        .map((other) => [other, survivingPartnerIn(other.view.splits[space.id] ?? [], other.view.selected[space.id])])
+    )
     for (const item of remove) {
       this.archiveClosed(item, space.id)
       space.splits = removeFromSplits(space.splits, item.id)
@@ -254,8 +264,8 @@ export class Tabs {
     } else {
       this.browser.relayout()
     }
-    for (const other of this.browser.wins) {
-      if (other !== this.browser.cur && other.open && other.view.activeSpaceId === space.id) this.browser.inWin(other, () => this.browser.layout())
+    for (const [other, partner] of otherPartners) {
+      this.browser.inWin(other, () => (partner ? this.browser.activate(partner) : this.browser.layout()))
     }
   }
 

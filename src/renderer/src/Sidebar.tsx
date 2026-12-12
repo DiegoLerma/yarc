@@ -141,6 +141,9 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
           {space.today.length > 0 ? (
             <button
               className={cx(state.clearTodayArmed && 'armed')}
+              onKeyDown={(event) => {
+                if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+              }}
               onClick={(event) => {
                 if (event.detail > 1) return
                 dispatch({ type: 'clearToday' })

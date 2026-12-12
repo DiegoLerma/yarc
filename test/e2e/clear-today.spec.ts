@@ -7,10 +7,10 @@ const todayUrls = async () => (await space()).today.map((tab) => tab.url.replace
 const inTab = <T>(id: string, code: string) =>
   app.evaluate((_electron, [tabId, source]) => (globalThis as any).arcBrowser.live.get(tabId).wc.executeJavaScript(source), [id, code] as const) as Promise<T>
 
-test('hovering the sidebar reveals Clear, Step 1 keeps the active tab and arms Clear all, and switching tabs disarms it', async () => {
+test('hovering the sidebar reveals Clear, and clicking it keeps the active tab while arming Clear all', async () => {
   await openTab('/one')
   const two = await openTab('/two')
-  const clearButton = (await sidebar()).locator('.divider button')
+  const clearButton = (await sidebar()).getByRole('button', { name: /Clear/ })
 
   await expect(clearButton).toHaveText('↓ Clear')
   await (await sidebar()).locator('.space-name').hover()
@@ -21,9 +21,24 @@ test('hovering the sidebar reveals Clear, Step 1 keeps the active tab and arms C
   expect((await space()).activeItemId).toBe(two)
   await expect(clearButton).toHaveText('↓ Clear all')
   await expect(clearButton).toHaveCSS('opacity', '1')
+})
 
-  await openTab('/three')
+test('switching tabs or spaces disarms Clear all', async () => {
+  const pinned = await openTab('/pinned')
+  await dispatch({ type: 'togglePin', id: pinned })
+  await openTab('/idle')
+  await openTab('/active')
+  const clearButton = (await sidebar()).getByRole('button', { name: /Clear/ })
+
+  await dispatch({ type: 'clearToday' })
+  await expect(clearButton).toHaveText('↓ Clear all')
+
+  await dispatch({ type: 'activate', id: pinned })
   await expect(clearButton).toHaveText('↓ Clear')
+
+  await dispatch({ type: 'clearToday' })
+  expect(await todayUrls()).toEqual([])
+  await expect((await toasts()).locator('.toast', { hasText: 'Today cleared' })).toBeVisible()
 })
 
 test('first Clear protects every pane of the active split and closes background Today tabs; second Clear empties them', async () => {
@@ -39,7 +54,7 @@ test('first Clear protects every pane of the active split and closes background 
   expect(await todayUrls()).toEqual([])
 })
 
-test('second Clear on an active Pinned + Today split activates the surviving pinned tab', async () => {
+test('second Clear on an active Pinned and Today split activates the surviving pinned tab', async () => {
   const pinned = await openTab('/pinned')
   await dispatch({ type: 'togglePin', id: pinned })
   await dispatch({ type: 'activate', id: pinned })
@@ -59,28 +74,47 @@ test('second Clear on an active Pinned + Today split activates the surviving pin
   expect((await space()).activeItemId).toBe(pinned)
 })
 
-test('double-clicking Clear and holding the Clear shortcut do not bypass Step 1', async () => {
+test('double-clicking Clear and holding the Clear shortcut do not bypass the first step, while a fresh second press clears all', async () => {
   await openTab('/idle')
   const active = await openTab('/active')
-  const clearButton = (await sidebar()).locator('.divider button')
+  const clearButton = (await sidebar()).getByRole('button', { name: /Clear/ })
 
   await (await sidebar()).locator('.space-name').hover()
   await clearButton.dblclick()
-  await expect.poll(todayUrls).toEqual(['/active'])
+  await expect((await toasts()).locator('.toast', { hasText: 'Kept 1 tab in use · Clear again to close it' })).toBeVisible()
+  // Synchronize a follow-up IPC roundtrip after dblclick so any queued second click would have landed.
+  expect(await todayUrls()).toEqual(['/active'])
   expect((await space()).activeItemId).toBe(active)
   await expect(clearButton).toHaveText('↓ Clear all')
 
+  const sendClearShortcut = (autoRepeat: boolean) =>
+    app.evaluate(
+      (_electron, [held, repeat]) => {
+        const ui = (globalThis as any).arcBrowser.window.ui
+        ui.focus()
+        const modifiers = repeat ? [held, 'shift', 'isAutoRepeat'] : [held, 'shift']
+        ui.sendInputEvent({ type: 'keyDown', keyCode: 'K', modifiers })
+        ui.sendInputEvent({ type: 'keyUp', keyCode: 'K', modifiers: [held, 'shift'] })
+      },
+      [mod, autoRepeat] as const
+    )
+
+  // Held auto-repeat must be ignored; anchor by sending Copy URL through the same input queue and waiting for its toast.
+  await sendClearShortcut(true)
   await app.evaluate(
     (_electron, held) => {
       const ui = (globalThis as any).arcBrowser.window.ui
-      ui.focus()
-      ui.sendInputEvent({ type: 'keyDown', keyCode: 'K', modifiers: [held, 'shift', 'isAutoRepeat'] })
-      ui.sendInputEvent({ type: 'keyUp', keyCode: 'K', modifiers: [held, 'shift'] })
+      ui.sendInputEvent({ type: 'keyDown', keyCode: 'C', modifiers: [held, 'shift'] })
+      ui.sendInputEvent({ type: 'keyUp', keyCode: 'C', modifiers: [held, 'shift'] })
     },
     mod
   )
-  await expect.poll(todayUrls).toEqual(['/active'])
-  expect((await space()).activeItemId).toBe(active)
+  await expect((await toasts()).locator('.toast', { hasText: 'Copied' })).toBeVisible()
+  expect(await todayUrls()).toEqual(['/active'])
+
+  // Positive control: a fresh non-repeating shortcut press clears the remaining armed tab.
+  await sendClearShortcut(false)
+  await expect.poll(todayUrls).toEqual([])
 })
 
 test('first Clear keeps a tab with an active media card or floating video while clearing idle tabs; second Clear closes it', async () => {
