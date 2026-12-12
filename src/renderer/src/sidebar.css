@@ -303,7 +303,7 @@
   color: var(--text-3);
 }
 
-.urlbar .ai-chat-button.on {
+.ai-chat-button.on {
   color: var(--accent);
   background: var(--active);
 }

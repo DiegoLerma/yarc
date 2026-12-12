@@ -6,7 +6,7 @@ import { SIDEBAR_WIDTH, type AppState, type ID, type FeatureBoard, type UpdateSt
 import { activeSpace, arc, cx, dispatch, isMac, openMenu, showsToolbar, withShortcut } from './api'
 import { Icon } from './icons'
 import { MediaCards } from './media-cards'
-import { AddressField, MenuButton, NavButtons, SidebarToggle } from './toolbar'
+import { AddressField, AiChatButton, MenuButton, NavButtons, SidebarToggle } from './toolbar'
 import { FavoriteTile, findTab, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
 
 const SWIPE_MIN_HORIZONTAL_RATIO = 1.5
@@ -321,6 +321,7 @@ function BottomBar({ ctx }: { ctx: Ctx }) {
           )
         })}
       </div>
+      {showsToolbar(state) ? null : <AiChatButton state={state} />}
       <button className="icon-btn" title="New space" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'space-editor' } })}>
         <Icon name="plus" />
       </button>
