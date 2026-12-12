@@ -9,62 +9,33 @@ import {
 import type { AgentAccess, ID } from '../../shared/types'
 import type { IconName } from './icons'
 
-const TOOL_LABELS: Record<string, string> = {
-  read_page: 'Reading page',
-  list_tabs: 'Listing tabs',
-  list_spaces: 'Listing Spaces',
-  open_tab: 'Opening tab',
-  select_tab: 'Switching tab',
-  close_tab: 'Closing tab',
-  pin_tab: 'Pinning tab',
-  move_tab: 'Moving tab',
-  split: 'Splitting tabs',
-  navigate: 'Navigating',
-  click: 'Clicking',
-  type: 'Typing text',
-  press_key: 'Pressing key',
-  scroll: 'Scrolling page',
-  drag: 'Dragging element',
-  find: 'Searching page',
-  wait_for: 'Waiting for page',
-  screenshot: 'Capturing screenshot',
-  inspect: 'Inspecting elements',
-  list_bends: 'Listing Bends',
-  read_bend: 'Reading Bend',
-  write_bend: 'Creating Bend',
-  search_archive: 'Searching archive',
-  search_history: 'Searching history',
-  Bash: 'Running command',
-  Edit: 'Editing files'
-}
-
-const TOOL_DONE_LABELS: Record<string, string> = {
-  read_page: 'Read page',
-  list_tabs: 'Checked tabs',
-  list_spaces: 'Checked Spaces',
-  open_tab: 'Opened tab',
-  select_tab: 'Switched tab',
-  close_tab: 'Closed tab',
-  pin_tab: 'Pinned tab',
-  move_tab: 'Moved tab',
-  split: 'Split tabs',
-  navigate: 'Navigated page',
-  click: 'Clicked element',
-  type: 'Typed text',
-  press_key: 'Pressed key',
-  scroll: 'Scrolled page',
-  drag: 'Dragged element',
-  find: 'Searched page',
-  wait_for: 'Waited for page',
-  screenshot: 'Captured page',
-  inspect: 'Inspected elements',
-  list_bends: 'Checked Bends',
-  read_bend: 'Read Bend',
-  write_bend: 'Created Bend',
-  search_archive: 'Searched archive',
-  search_history: 'Searched history',
-  Bash: 'Ran command',
-  Edit: 'Edited files'
+const TOOL_LABELS: Record<string, [string, string]> = {
+  read_page: ['Reading page', 'Read page'],
+  list_tabs: ['Listing tabs', 'Checked tabs'],
+  list_spaces: ['Listing Spaces', 'Checked Spaces'],
+  open_tab: ['Opening tab', 'Opened tab'],
+  select_tab: ['Switching tab', 'Switched tab'],
+  close_tab: ['Closing tab', 'Closed tab'],
+  pin_tab: ['Pinning tab', 'Pinned tab'],
+  move_tab: ['Moving tab', 'Moved tab'],
+  split: ['Splitting tabs', 'Split tabs'],
+  navigate: ['Navigating', 'Navigated page'],
+  click: ['Clicking', 'Clicked element'],
+  type: ['Typing text', 'Typed text'],
+  press_key: ['Pressing key', 'Pressed key'],
+  scroll: ['Scrolling page', 'Scrolled page'],
+  drag: ['Dragging element', 'Dragged element'],
+  find: ['Searching page', 'Searched page'],
+  wait_for: ['Waiting for page', 'Waited for page'],
+  screenshot: ['Capturing screenshot', 'Captured page'],
+  inspect: ['Inspecting elements', 'Inspected elements'],
+  list_bends: ['Listing Bends', 'Checked Bends'],
+  read_bend: ['Reading Bend', 'Read Bend'],
+  write_bend: ['Creating Bend', 'Created Bend'],
+  search_archive: ['Searching archive', 'Searched archive'],
+  search_history: ['Searching history', 'Searched history'],
+  Bash: ['Running command', 'Ran command'],
+  Edit: ['Editing files', 'Edited files']
 }
 
 export const RECIPE_ICONS: Record<string, IconName> = {
@@ -111,7 +82,7 @@ function friendlyModelName(raw: string | undefined): string | undefined {
 
 export function friendlyToolLabel(rawName: string): { title: string; raw: string } {
   const short = rawName.replace(/^mcp__yarc(?:_panel)?__/, '')
-  return { title: TOOL_LABELS[short] ?? short, raw: short }
+  return { title: Object.hasOwn(TOOL_LABELS, short) ? TOOL_LABELS[short][0] : short, raw: short }
 }
 
 export function accessAriaLabel(state: AiChatViewState): string {
@@ -224,7 +195,7 @@ export function traceSummaryLabel(
   }
   if (tools.length === 1) {
     const short = tools[0].tool.name.replace(/^mcp__yarc(?:_panel)?__/, '')
-    const title = TOOL_DONE_LABELS[short] ?? friendlyToolLabel(tools[0].tool.name).title
+    const title = Object.hasOwn(TOOL_LABELS, short) ? TOOL_LABELS[short][1] : short
     return steps.length > 1 ? `${title} · ${steps.length} steps` : title
   }
   if (tools.length > 1) return `${tools.length} steps completed`

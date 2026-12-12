@@ -8,7 +8,7 @@ import { elementAt } from '../core/page-devtools'
 import { AgentServer, readOrCreateToken, type AgentCallContext, type AgentContent, type AgentTool } from '../net/agent-server'
 import type { Browser } from '../browser'
 import { AgentApprovals } from './agent-approvals'
-import { AGENT_TOOLS, AgentTools, isActTool } from './agent-tools'
+import { AGENT_TOOLS, AgentTools, isActTool, panelActionLabel } from './agent-tools'
 
 export class Agent {
   private server: AgentServer | undefined
@@ -320,38 +320,6 @@ export class Agent {
     else this.browser.emitAll()
   }
 
-  private panelActionLabel(name: string, args: Record<string, unknown>): string {
-    const hostOf = (raw: unknown): string | undefined => {
-      try {
-        return typeof raw === 'string' && raw ? new URL(raw).hostname.replace(/^www\./, '') : undefined
-      } catch {
-        return undefined
-      }
-    }
-    if (name === 'navigate') {
-      const host = hostOf(args.url)
-      if (host) return `Navigating to ${host}…`
-      if (args.go === 'back') return 'Going back…'
-      if (args.go === 'forward') return 'Going forward…'
-      if (args.go === 'reload') return 'Reloading page…'
-      return 'Navigating…'
-    }
-    if (name === 'open_tab') {
-      const host = hostOf(args.url)
-      return host ? `Opening ${host}…` : 'Opening tab…'
-    }
-    if (name === 'click') return 'Clicking on page…'
-    if (name === 'type') return 'Typing on page…'
-    if (name === 'drag') return 'Dragging element…'
-    if (name === 'scroll') return 'Scrolling page…'
-    if (name === 'press_key') return `Pressing ${String(args.key ?? 'key')}…`
-    if (name === 'write_bend') return 'Creating Bend…'
-    if (name === 'select_tab') return 'Switching tab…'
-    if (name === 'close_tab') return 'Closing tab…'
-    if (name === 'pin_tab' || name === 'move_tab' || name === 'split') return 'Organizing tabs…'
-    return 'Acting on page…'
-  }
-
   private currentPanelActivity(): { spaceId: ID; label: string } | undefined {
     const activeSpace = this.browser.state.activeSpaceId
     const activeLabel = this.panelActivities.get(activeSpace)
@@ -437,7 +405,7 @@ export class Agent {
       }
     }
     if (context.kind === 'panel' && context.spaceScope && isActTool(name)) {
-      this.panelActivities.set(context.spaceScope, this.panelActionLabel(name, args))
+      this.panelActivities.set(context.spaceScope, panelActionLabel(name, args))
       this.browser.emitAll()
     }
     let content: AgentContent[]
