@@ -421,6 +421,7 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
       const access = await browser.agent.ensurePanelAccess(spaceAId, 'Claude Code (Panel)')
       const liveTab = browser.live.get(tabAId)
       await browser.agent.approvals.guard(liveTab.wc, 'Claude Code (Panel)', spaceAId)
+      browser.agent.approvals.inputSent(liveTab.wc)
       const pendingPanel = browser.agent.approvals.allow({ url: 'https://external-check.example/post', method: 'POST', navigation: false }, 'Claude Code (Panel)', spaceAId)
       browser.agent.panelActivities.set(spaceAId, 'Clicking on page…')
       browser.agent.setPaused(true)
@@ -428,9 +429,9 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
       await browser.agent.sync()
       const stillPaused = browser.agent.paused
       const stillPending = !!browser.agent.panelApprovalFor(spaceAId)
-      const stillGuarded = browser.agent.approvals.panelSpaceFor(liveTab.wc) === spaceAId
+      const stillGuarded = !!browser.agent.approvals.actingIn(liveTab.wc)
 
-      // Stopping from AgentBar must synchronously invalidate a paused panel call before unpausing.
+      // Stopping from AgentBar must synchronously invalidate a paused panel call before unpausing and lift panel page guards.
       const ctx = { client: 'Claude Code (Panel)', kind: 'panel', spaceScope: spaceAId, clientWaiting: () => true }
       const pausedCall = browser.agent.call('select_tab', { tab_id: tabAId }, ctx).then(
         () => 'ran',
@@ -439,9 +440,10 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
       browser.agent.barOp({ kind: 'stop' }, browser)
       const stopOutcome = await pausedCall
       const pendingDenied = await pendingPanel
+      const guardClearedAfterStop = browser.agent.approvals.panelSpaceFor(liveTab.wc) === undefined && !browser.agent.approvals.actingIn(liveTab.wc)
       browser.agent.revokePanelToken(access.token)
 
-      return { beforeRead, spaceBPrompted, spaceBDenied, stickyPrompted, stickyDenied, stillPaused, stillPending, stillGuarded, stopOutcome, pendingDenied }
+      return { beforeRead, spaceBPrompted, spaceBDenied, stickyPrompted, stickyDenied, stillPaused, stillPending, stillGuarded, guardClearedAfterStop, stopOutcome, pendingDenied }
     },
     { spaceAId: spaceA.id, spaceBId: spaceB.id, tabAId: tabA }
   )
@@ -454,6 +456,7 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
   expect(result.stillPaused).toBe(true)
   expect(result.stillPending).toBe(true)
   expect(result.stillGuarded).toBe(true)
+  expect(result.guardClearedAfterStop).toBe(true)
   expect(result.pendingDenied).toBe(false)
   expect(result.stopOutcome).toMatch(/stopped waiting|turned off/i)
 })

@@ -59,7 +59,7 @@ export class AgentApprovals {
     this.bumpBucketEpoch(key)
     this.grantsByKey.delete(key)
     this.visitedByKey.delete(key)
-    // Keep `hasReadByKey` sticky for this Space while the panel process stays alive so stopping or lowering access never relaxes navigation checks.
+    // Keep `hasReadByKey` sticky for this Space until a full reset so stopping or lowering access never relaxes navigation checks.
     for (const page of [...this.guarded]) {
       if (this.lastPanelSpace.get(page) !== spaceId) continue
       unguard(page)
