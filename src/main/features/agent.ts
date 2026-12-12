@@ -26,14 +26,13 @@ export class Agent {
   private alerted: { approvalId: string; bounce?: number } | undefined
   private readonly toolbox: AgentTools
   paused = false
-  private readonly waiting: (() => void)[] = []
+  private readonly waiting: { resolve: () => void; bucket?: ID; isLive: () => boolean }[] = []
   /** Goes up whenever the server stops, so a call held from before can't start once the user resumes. */
   private serving = 0
   private readonly notes: AgentNote[] = []
   private readonly browser: Browser
   private readonly closedListeners = new Set<() => void>()
   private readonly panelActivities = new Map<ID, string>()
-  private waitingPanels = 0
   private readonly genByBucket = new Map<string, number>()
 
   private bucketKey(panelSpaceId?: ID): string {
@@ -47,6 +46,15 @@ export class Agent {
   private bumpBucketGen(panelSpaceId?: ID): void {
     const key = this.bucketKey(panelSpaceId)
     this.genByBucket.set(key, (this.genByBucket.get(key) ?? 0) + 1)
+    for (let index = this.waiting.length - 1; index >= 0; index--) {
+      if (this.waiting[index].bucket !== panelSpaceId) continue
+      const [entry] = this.waiting.splice(index, 1)
+      entry.resolve()
+    }
+  }
+
+  private hasLiveWaitingPanel(excludingSpaceId?: ID): boolean {
+    return this.waiting.some((entry) => !!entry.bucket && entry.bucket !== excludingSpaceId && entry.isLive())
   }
 
   /** Never on at launch: the user turns AI apps on for each run of YARC, so a forgotten switch doesn't leave the door open. */
@@ -101,7 +109,7 @@ export class Agent {
       this.bumpBucketGen()
       if (needPanel) {
         this.approvals.resetExternal()
-        if (!this.panelActivities.size && this.waitingPanels === 0) this.setPaused(false)
+        if (!this.panelActivities.size && !this.hasLiveWaitingPanel()) this.setPaused(false)
       } else {
         this.setPaused(false)
         this.approvals.reset()
@@ -194,7 +202,7 @@ export class Agent {
       this.notes.length = 0
       this.bumpBucketGen()
       this.approvals.resetExternal()
-      if (!this.panelActivities.size && this.waitingPanels === 0) this.setPaused(false)
+      if (!this.panelActivities.size && !this.hasLiveWaitingPanel()) this.setPaused(false)
       void this.sync()
       return
     }
@@ -299,7 +307,7 @@ export class Agent {
     } else {
       this.panelActivities.clear()
     }
-    if (this.paused && this.clients().length === 0 && !this.panelActivities.size && this.waitingPanels === 0) this.setPaused(false)
+    if (this.paused && this.clients().length === 0 && !this.panelActivities.size && !this.hasLiveWaitingPanel()) this.setPaused(false)
     else this.browser.emitAll()
   }
 
@@ -370,7 +378,7 @@ export class Agent {
         this.panelActivities.delete(targetSpace)
         this.bumpBucketGen(targetSpace)
         this.approvals.denyForPanel(targetSpace)
-        if (!this.panelActivities.size) this.setPaused(false)
+        if (!this.panelActivities.size && !this.hasLiveWaitingPanel(targetSpace)) this.setPaused(false)
         this.browser.aiChat?.cancelSpace(targetSpace)
         this.browser.emitAll()
         return
@@ -388,13 +396,8 @@ export class Agent {
     const bucket = context.kind === 'panel' ? context.spaceScope : undefined
     const gen = this.bucketGen(bucket)
     const isLive = (): boolean => servedBy === this.serving && context.clientWaiting() && this.bucketGen(bucket) === gen
-    if (this.paused) {
-      if (context.kind === 'panel') this.waitingPanels++
-      try {
-        while (this.paused) await new Promise<void>((resolve) => this.waiting.push(resolve))
-      } finally {
-        if (context.kind === 'panel') this.waitingPanels--
-      }
+    while (this.paused && isLive()) {
+      await new Promise<void>((resolve) => this.waiting.push({ resolve, bucket, isLive }))
     }
     if (!isLive()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
     let scope: AgentSpaceScope | undefined
@@ -454,7 +457,7 @@ export class Agent {
 
   setPaused(paused: boolean): void {
     this.paused = paused
-    if (!paused) this.waiting.splice(0).forEach((resume) => resume())
+    if (!paused) this.waiting.splice(0).forEach((entry) => entry.resolve())
     this.browser.emitAll()
   }
 

@@ -322,7 +322,7 @@ test('Claude adapter tears down and notifies onExit once when a child closes std
     const stub = join(root, 'fake-claude')
     writeFileSync(
       stub,
-      `#!${process.execPath}\nconst fs = require('node:fs');\ntry { fs.closeSync(0); } catch {}\nsetInterval(() => {}, 1000);\n`
+      `#!/bin/sh\nexec "${process.execPath}" -e "const fs=require('node:fs');try{fs.closeSync(0)}catch{};setInterval(()=>{},1000)"\n`
     )
     chmodSync(stub, 0o755)
     let exitCount = 0
@@ -356,6 +356,7 @@ test('Claude adapter tears down and notifies onExit once when a child closes std
       setTimeout(() => proc.send('x'.repeat(256 * 1024)), 80)
     })
     await exited
+    await new Promise((resolve) => setTimeout(resolve, 60))
     assert.equal(exitCount, 1)
     assert.match(exitMessage ?? '', /Failed to communicate with Claude Code/i)
   } finally {

@@ -26,6 +26,7 @@ export class AgentApprovals {
   private readonly lastApp = new WeakMap<WebContents, string>()
   private readonly lastPanelSpace = new WeakMap<WebContents, ID>()
   private panelSpacesOnPage = new WeakMap<WebContents, Map<ID, string>>()
+  private externalOnPage = new WeakMap<WebContents, string>()
   /** A guard that finishes setting up after the session ended is lifted again. */
   private session = 0
   private readonly changed: () => void
@@ -67,15 +68,18 @@ export class AgentApprovals {
       if (!wasLastPanel && !spaces?.has(spaceId)) continue
       spaces?.delete(spaceId)
       if (wasLastPanel) this.lastPanelSpace.delete(page)
+      if (!wasLastPanel) continue
       if (spaces && spaces.size > 0) {
-        if (!this.lastPanelSpace.has(page)) {
-          const [fallbackSpace, fallbackClient] = [...spaces.entries()][spaces.size - 1]
-          this.lastPanelSpace.set(page, fallbackSpace)
-          this.lastApp.set(page, fallbackClient)
-        }
+        const [fallbackSpace, fallbackClient] = [...spaces.entries()][spaces.size - 1]
+        this.lastPanelSpace.set(page, fallbackSpace)
+        this.lastApp.set(page, fallbackClient)
         continue
       }
-      if (!wasLastPanel) continue
+      const externalClient = this.externalOnPage.get(page)
+      if (externalClient) {
+        this.lastApp.set(page, externalClient)
+        continue
+      }
       unguard(page)
       this.guarded.delete(page)
       this.lastInput.delete(page)
@@ -142,6 +146,7 @@ export class AgentApprovals {
     this.grantsByKey.delete(key)
     this.visitedByKey.delete(key)
     this.hasReadByKey.delete(key)
+    this.externalOnPage = new WeakMap()
     for (const page of [...this.guarded]) {
       const spaces = this.panelSpacesOnPage.get(page)
       if (spaces && spaces.size > 0) {
@@ -172,6 +177,7 @@ export class AgentApprovals {
     this.typed = new WeakSet()
     this.appLoading = new WeakSet()
     this.panelSpacesOnPage = new WeakMap()
+    this.externalOnPage = new WeakMap()
     for (const page of this.guarded) unguard(page)
     this.guarded.clear()
     this.changed()
@@ -230,8 +236,7 @@ export class AgentApprovals {
     return this.lastApp.get(page)
   }
 
-  /** Holds the page's requests; those right after the app's input are checked like its own. */
-  async guard(page: WebContents, client: string, panelSpaceId?: ID): Promise<boolean> {
+  private recordActor(page: WebContents, client: string, panelSpaceId?: ID): void {
     this.lastApp.set(page, client)
     if (panelSpaceId) {
       this.lastPanelSpace.set(page, panelSpaceId)
@@ -240,11 +245,20 @@ export class AgentApprovals {
         spaces = new Map()
         this.panelSpacesOnPage.set(page, spaces)
       }
+      spaces.delete(panelSpaceId)
       spaces.set(panelSpaceId, client)
     } else {
       this.lastPanelSpace.delete(page)
+      this.externalOnPage.set(page, client)
     }
-    if (isGuarded(page)) return true
+  }
+
+  /** Holds the page's requests; those right after the app's input are checked like its own. */
+  async guard(page: WebContents, client: string, panelSpaceId?: ID): Promise<boolean> {
+    if (isGuarded(page)) {
+      this.recordActor(page, client, panelSpaceId)
+      return true
+    }
     const epoch = this.epochFor(panelSpaceId)
     const since = () => this.sinceInput(page)
     this.trackLoads(page, since)
@@ -261,7 +275,9 @@ export class AgentApprovals {
       this.guarded.add(page)
       page.once('destroyed', () => this.guarded.delete(page))
     }
-    return watching && epoch === this.epochFor(panelSpaceId) && isGuarded(page)
+    if (!watching || epoch !== this.epochFor(panelSpaceId) || !isGuarded(page)) return false
+    this.recordActor(page, client, panelSpaceId)
+    return true
   }
 
   private trackLoads(page: WebContents, sinceInput: () => number): void {
