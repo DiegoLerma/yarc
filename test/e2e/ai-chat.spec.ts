@@ -421,7 +421,9 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
       const access = await browser.agent.ensurePanelAccess(spaceAId, 'Claude Code (Panel)')
       const liveTab = browser.live.get(tabAId)
       await browser.agent.approvals.guard(liveTab.wc, 'Claude Code (Panel)', spaceAId)
-      browser.agent.approvals.inputSent(liveTab.wc)
+      browser.agent.approvals.typedInto(liveTab.wc)
+      // Even if an external app subsequently acts on the same page, disabling external access or rotating the token must keep the panel's guard & typed state.
+      await browser.agent.approvals.guard(liveTab.wc, 'External App')
       const pendingPanel = browser.agent.approvals.allow({ url: 'https://external-check.example/post', method: 'POST', navigation: false }, 'Claude Code (Panel)', spaceAId)
       browser.agent.panelActivities.set(spaceAId, 'Clicking on page…')
       browser.agent.setPaused(true)
@@ -429,7 +431,10 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
       await browser.agent.sync()
       const stillPaused = browser.agent.paused
       const stillPending = !!browser.agent.panelApprovalFor(spaceAId)
-      const stillGuarded = !!browser.agent.approvals.actingIn(liveTab.wc)
+      const stillGuarded = !!browser.agent.approvals.actingIn(liveTab.wc) && browser.agent.approvals.panelSpaceFor(liveTab.wc) === spaceAId
+      browser.agent.newToken()
+      await browser.agent.sync()
+      const stillGuardedAfterRotate = !!browser.agent.approvals.actingIn(liveTab.wc) && browser.agent.approvals.panelSpaceFor(liveTab.wc) === spaceAId
 
       // Stopping from AgentBar must synchronously invalidate a paused panel call before unpausing and lift panel page guards.
       const ctx = { client: 'Claude Code (Panel)', kind: 'panel', spaceScope: spaceAId, clientWaiting: () => true }
@@ -469,6 +474,7 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
         stillPaused,
         stillPending,
         stillGuarded,
+        stillGuardedAfterRotate,
         guardClearedAfterStop,
         pausedAfterExternalOff,
         pausedAfterRotate,
@@ -487,6 +493,7 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
   expect(result.stillPaused).toBe(true)
   expect(result.stillPending).toBe(true)
   expect(result.stillGuarded).toBe(true)
+  expect(result.stillGuardedAfterRotate).toBe(true)
   expect(result.guardClearedAfterStop).toBe(true)
   expect(result.pausedAfterExternalOff).toBe(true)
   expect(result.pausedAfterRotate).toBe(true)
