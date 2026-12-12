@@ -455,10 +455,9 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'endTour':
       browser.tour = undefined
       return browser.setOverlay({ kind: 'none' })
-    case 'settings': {
+    case 'settings':
       if (action.patch.aiHints !== undefined) setAiHintsEverywhere(browser, action.patch.aiHints)
       return changeSettings(browser, action.patch)
-    }
     case 'recordShortcut':
       browser.recordingShortcut = action.on === true
       return

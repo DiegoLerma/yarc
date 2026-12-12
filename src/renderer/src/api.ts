@@ -43,7 +43,6 @@ export function useAppState(): AppState | undefined {
     let alive = true
     const take = (incoming: IncomingAppState) => {
       shortcuts = incoming.settings.shortcuts
-      applyReduceMotion(incoming.settings.reduceMotion)
       setState((prev) => reconcileState(prev, incoming))
     }
     void arc.getState().then((s) => alive && take(s))
