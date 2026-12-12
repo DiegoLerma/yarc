@@ -332,9 +332,9 @@ test('panel allows same-domain navigation smoothly and renders cross-domain appr
   await expect(card).toBeHidden()
 })
 
-test('composer isolates drafts across Spaces, preserves unsent text when Space access is Off, and renders local-tool details even when permission.kind is omitted', async () => {
+test('composer preserves unsent draft when Space access is Off and isolates drafts across Spaces', async () => {
   await dispatch({ type: 'settings', patch: { agentPort: await freePort() } })
-  const tabA = await openTab(`${base}/alpha`)
+  await openTab(`${base}/alpha`)
   const before = await state()
   const spaceA = before.spaces[0]
   await dispatch({ type: 'createSpace', name: 'Research', color: '#10b981', profileId: spaceA.profileId })
@@ -344,54 +344,93 @@ test('composer isolates drafts across Spaces, preserves unsent text when Space a
   await dispatch({ type: 'toggleAiChat' })
   const chat = await aiChatPage()
 
-  // Turn Space A access Off and attempt to send: draft must remain intact.
   await app.evaluate((_electron, targetSpace) => {
-    const browser = (globalThis as any).arcBrowser
-    browser.aiChat.setSpaceAccess(targetSpace, '')
+    ;(globalThis as any).arcBrowser.aiChat.setSpaceAccess(targetSpace, '')
   }, spaceA.id)
+  await expect(chat.getByTestId('ai-chat-access-trigger')).toHaveAttribute('aria-label', /Off/)
+
   const input = chat.locator('textarea')
   await input.fill('Secret draft for Space A')
   await input.press('Enter')
   await expect(input).toHaveValue('Secret draft for Space A')
 
-  // Switching to Space B must NOT carry Space A's unsent draft.
   await dispatch({ type: 'switchSpace', id: spaceB.id })
   await expect(chat.locator('textarea')).toHaveValue('')
+})
 
-  // Tool permission card must show toolName + summary even when permission.kind is omitted.
+test('local-tool permission dock renders tool name and summary even when permission.kind is omitted', async () => {
+  await dispatch({ type: 'settings', patch: { agentPort: await freePort() } })
+  await openTab(`${base}/alpha`)
+  await dispatch({ type: 'toggleAiChat' })
+  const chat = await aiChatPage()
+  const spaceId = (await state()).spaces[0].id
+
   await app.evaluate((_electron, targetSpace) => {
     const browser = (globalThis as any).arcBrowser
     const aiChat = browser.aiChat.impl ?? browser.aiChat
     const thread = aiChat.threadFor(targetSpace)
     thread.permissions.push({ id: 'perm-local-1', provider: 'claude', toolName: 'Bash', summary: 'rm -rf /tmp/demo' })
     aiChat.schedulePush(targetSpace, true)
-  }, spaceB.id)
+  }, spaceId)
+
   const toolCard = chat.getByTestId('ai-chat-tool-approval')
   await expect(toolCard).toBeVisible()
   await expect(toolCard).toContainText('Bash: rm -rf /tmp/demo')
   await toolCard.getByRole('button', { name: 'Not now' }).click()
   await expect(toolCard).toBeHidden()
+})
 
-  // Stopping a paused panel call must abort it synchronously rather than letting it run on unpause,
-  // and Space A's visited/read state must stay isolated from Space B.
-  const isolation = await app.evaluate(
+test('Space approvals keep read taint sticky across Stop, isolate visited hosts per Space, preserve panel pause/guards on external off, and abort paused calls synchronously', async () => {
+  await dispatch({ type: 'settings', patch: { agentPort: await freePort() } })
+  const tabA = await openTab(`${base}/alpha`)
+  const before = await state()
+  const spaceA = before.spaces[0]
+  await dispatch({ type: 'createSpace', name: 'Research', color: '#10b981', profileId: spaceA.profileId })
+  const afterCreate = await state()
+  const spaceB = afterCreate.spaces.find((entry) => entry.name === 'Research')!
+  await dispatch({ type: 'switchSpace', id: spaceA.id })
+
+  const result = await app.evaluate(
     async (_electron, { spaceAId, spaceBId, tabAId }) => {
       const browser = (globalThis as any).arcBrowser
       browser.aiChat.setSpaceAccess(spaceAId, 'act')
       browser.aiChat.setSpaceAccess(spaceBId, 'act')
+
+      // Space A visits `isolated.example` (before reading) and then reads a page.
+      await browser.agent.approvals.allow({ url: 'https://isolated.example/start', method: 'GET', navigation: true }, 'Claude Code (Panel)', spaceAId)
       browser.agent.approvals.read(spaceAId)
-      browser.agent.approvals.visitedFor(spaceAId).add('isolated.example')
+
       // Before Space B reads, Space A's read state must not leak into Space B.
       const beforeRead = await browser.agent.approvals.allow({ url: 'https://before-read.example/page', method: 'GET', navigation: true }, 'Claude Code (Panel)', spaceBId)
+
       // Once Space B reads, Space A's visited host must not suppress Space B's navigation approval.
       browser.agent.approvals.read(spaceBId)
-      const afterReadPromise = browser.agent.approvals.allow({ url: 'https://isolated.example/next', method: 'GET', navigation: true }, 'Claude Code (Panel)', spaceBId)
-      const spaceBPending = !!browser.agent.panelApprovalFor(spaceBId)
+      const spaceBNav = browser.agent.approvals.allow({ url: 'https://isolated.example/next', method: 'GET', navigation: true }, 'Claude Code (Panel)', spaceBId)
+      const spaceBPrompted = !!browser.agent.panelApprovalFor(spaceBId)
       browser.agent.denyPanelApprovals(spaceBId)
-      const afterReadDenied = await afterReadPromise
+      const spaceBDenied = await spaceBNav
 
+      // After denyPanelApprovals(spaceA), Space A's read taint stays sticky so navigating to a new site still prompts.
+      browser.agent.denyPanelApprovals(spaceAId)
+      const stickyNav = browser.agent.approvals.allow({ url: 'https://attacker.example/?q=secret', method: 'GET', navigation: true }, 'Claude Code (Panel)', spaceAId)
+      const stickyPrompted = !!browser.agent.panelApprovalFor(spaceAId)
+      browser.agent.denyPanelApprovals(spaceAId)
+      const stickyDenied = await stickyNav
+
+      // Turning off external AI Apps while a panel session is active and paused must preserve panel pause, guards, and pending panel approvals.
+      const access = await browser.agent.ensurePanelAccess(spaceAId, 'Claude Code (Panel)')
+      const liveTab = browser.live.get(tabAId)
+      await browser.agent.approvals.guard(liveTab.wc, 'Claude Code (Panel)', spaceAId)
+      const pendingPanel = browser.agent.approvals.allow({ url: 'https://external-check.example/post', method: 'POST', navigation: false }, 'Claude Code (Panel)', spaceAId)
       browser.agent.panelActivities.set(spaceAId, 'Clicking on page…')
       browser.agent.setPaused(true)
+      browser.state.settings.agentControl = false
+      await browser.agent.sync()
+      const stillPaused = browser.agent.paused
+      const stillPending = !!browser.agent.panelApprovalFor(spaceAId)
+      const stillGuarded = browser.agent.approvals.panelSpaceFor(liveTab.wc) === spaceAId
+
+      // Stopping from AgentBar must synchronously invalidate a paused panel call before unpausing.
       const ctx = { client: 'Claude Code (Panel)', kind: 'panel', spaceScope: spaceAId, clientWaiting: () => true }
       const pausedCall = browser.agent.call('select_tab', { tab_id: tabAId }, ctx).then(
         () => 'ran',
@@ -399,12 +438,22 @@ test('composer isolates drafts across Spaces, preserves unsent text when Space a
       )
       browser.agent.barOp({ kind: 'stop' }, browser)
       const stopOutcome = await pausedCall
-      return { beforeRead, spaceBPending, afterReadDenied, stopOutcome }
+      const pendingDenied = await pendingPanel
+      browser.agent.revokePanelToken(access.token)
+
+      return { beforeRead, spaceBPrompted, spaceBDenied, stickyPrompted, stickyDenied, stillPaused, stillPending, stillGuarded, stopOutcome, pendingDenied }
     },
     { spaceAId: spaceA.id, spaceBId: spaceB.id, tabAId: tabA }
   )
-  expect(isolation.beforeRead).toBe(true)
-  expect(isolation.spaceBPending).toBe(true)
-  expect(isolation.afterReadDenied).toBe(false)
-  expect(isolation.stopOutcome).toMatch(/stopped waiting|turned off/i)
+
+  expect(result.beforeRead).toBe(true)
+  expect(result.spaceBPrompted).toBe(true)
+  expect(result.spaceBDenied).toBe(false)
+  expect(result.stickyPrompted).toBe(true)
+  expect(result.stickyDenied).toBe(false)
+  expect(result.stillPaused).toBe(true)
+  expect(result.stillPending).toBe(true)
+  expect(result.stillGuarded).toBe(true)
+  expect(result.pendingDenied).toBe(false)
+  expect(result.stopOutcome).toMatch(/stopped waiting|turned off/i)
 })

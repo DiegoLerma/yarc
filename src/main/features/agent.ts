@@ -100,6 +100,7 @@ export class Agent {
       this.bumpBucketGen()
       if (needPanel) {
         this.approvals.resetExternal()
+        if (!this.panelActivities.size) this.setPaused(false)
       } else {
         this.setPaused(false)
         this.approvals.reset()
@@ -192,6 +193,7 @@ export class Agent {
       this.notes.length = 0
       this.bumpBucketGen()
       this.approvals.resetExternal()
+      if (!this.panelActivities.size) this.setPaused(false)
       void this.sync()
       return
     }
@@ -284,8 +286,8 @@ export class Agent {
     this.approvals.answer(id, answer)
   }
 
-  denyPanelApprovals(spaceId: ID): void {
-    this.bumpBucketGen(spaceId)
+  denyPanelApprovals(spaceId: ID, abortCalls = true): void {
+    if (abortCalls) this.bumpBucketGen(spaceId)
     this.approvals.denyForPanel(spaceId)
   }
 

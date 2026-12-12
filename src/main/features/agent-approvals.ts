@@ -34,10 +34,6 @@ export class AgentApprovals {
   }
 
   /** Changes when the session or bucket ends: work started before it must not go on. */
-  get epoch(): number {
-    return this.session
-  }
-
   epochFor(panelSpaceId?: ID): string {
     return `${this.session}:${this.bucketEpochs.get(this.grantKey(panelSpaceId)) ?? 0}`
   }
@@ -63,9 +59,19 @@ export class AgentApprovals {
     this.bumpBucketEpoch(key)
     this.grantsByKey.delete(key)
     this.visitedByKey.delete(key)
-    this.hasReadByKey.delete(key)
+    // Keep `hasReadByKey` sticky for this Space while the panel process stays alive so stopping or lowering access never relaxes navigation checks.
+    for (const page of [...this.guarded]) {
+      if (this.lastPanelSpace.get(page) !== spaceId) continue
+      unguard(page)
+      this.guarded.delete(page)
+      this.lastInput.delete(page)
+      this.typed.delete(page)
+      this.appLoading.delete(page)
+      this.lastPanelSpace.delete(page)
+    }
     const ids = this.asking.filter((entry) => entry.approval.panelSpaceId === spaceId).map((entry) => entry.approval.id)
     for (const id of ids) this.answer(id, 'deny')
+    if (ids.length === 0) this.changed()
   }
 
   read(panelSpaceId?: ID): void {

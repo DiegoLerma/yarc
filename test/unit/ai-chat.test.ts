@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { DEFAULT_AI_CHAT_RECIPES, PROVIDER_EFFORTS, PROVIDER_MODELS, expandAiChatPrompt } from '../../src/shared/ai-chat.ts'
 import { AI_CHAT_WIDTH, aiChatWidthWithin, dockedAiChatLayout } from '../../src/shared/ai-chat-layout.ts'
 import { isAllowedYarcTool, parseClaudeStreamEvents, unexpectedInitTools } from '../../src/main/core/ai-chat-claude.ts'
-import { CODEX_PANEL_MCP_NAME, codexSpawnArgs, codexThreadStartParams, parseCodexAppServerLine } from '../../src/main/core/ai-chat-codex.ts'
+import { CODEX_PANEL_MCP_NAME, codexSpawnArgs, codexThreadStartParams, parseCodexAppServerLine, spawnCodexProcess } from '../../src/main/core/ai-chat-codex.ts'
 import { findBinary } from '../../src/main/core/ai-chat-runner.ts'
 import { authorizeRequest } from '../../src/main/net/agent-server.ts'
 
@@ -276,4 +276,41 @@ test('findBinary resolves native Codex .exe from npm-installed Windows packages 
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('Codex cancel during startup (before threadId is ready) synchronously disposes the stalled process and notifies onExit once', () => {
+  let exitCount = 0
+  let doneCount = 0
+  const proc = spawnCodexProcess(
+    {
+      binary: process.execPath,
+      cwd: tmpdir(),
+      configDir: tmpdir(),
+      env: process.env,
+      mode: 'browser-only',
+      model: 'default',
+      effort: 'medium',
+      systemPrompt: 'test'
+    },
+    {
+      onDelta: () => {},
+      onThinking: () => {},
+      onTool: () => {},
+      onPermission: () => {},
+      onDone: () => {
+        doneCount++
+      },
+      onError: () => {},
+      onExit: () => {
+        exitCount++
+      }
+    }
+  )
+  proc.cancel()
+  assert.equal(exitCount, 1)
+  assert.equal(doneCount, 0)
+  // Second cancel or dispose must not emit a duplicate onExit.
+  proc.cancel()
+  proc.dispose()
+  assert.equal(exitCount, 1)
 })

@@ -73,6 +73,7 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
   const stderrDecoder = new StringDecoder('utf8')
   let buffer = ''
   let stderrTail = ''
+  let stdinBroken = false
 
   const clearCancelTimer = (): void => {
     if (cancelTimer) {
@@ -82,7 +83,7 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
   }
 
   const writeRpc = (payload: object): void => {
-    if (disposed || child.stdin.destroyed || !child.stdin.writable) return
+    if (disposed || stdinBroken || child.stdin.destroyed || !child.stdin.writable) return
     child.stdin.write(`${JSON.stringify(payload)}\n`)
   }
 
@@ -339,15 +340,17 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
     stderrTail = `${stderrTail}${clean}`.slice(-1600)
   })
 
-  child.stdin.on('error', (err) => {
-    if (disposed) return
-    dispose()
-    events.onExit(`Failed to communicate with Codex: ${err.message}`)
+  child.stdin.on('error', () => {
+    // Let `close` report the real stderr hint instead of masking it with EPIPE.
+    stdinBroken = true
   })
 
   child.on('error', (err) => {
     clearCancelTimer()
     if (disposed) return
+    disposed = true
+    pendingSend = undefined
+    pendingApprovals.clear()
     events.onExit(`Failed to start Codex: ${err.message}`)
   })
 
@@ -355,6 +358,9 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
     clearCancelTimer()
     stderrTail = `${stderrTail}${stderrDecoder.end()}`.slice(-1600)
     if (disposed) return
+    disposed = true
+    pendingSend = undefined
+    pendingApprovals.clear()
     events.onExit(code ? cleanCodexStderrHint(stderrTail) || `Codex exited unexpectedly (code ${code}).` : undefined)
   })
 

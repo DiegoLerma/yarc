@@ -239,6 +239,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
   let buffer = ''
   let stderrTail = ''
   let closed = false
+  let stdinBroken = false
   let turnSeq = 0
   let messageSeq = 0
   let streamedAnyDelta = false
@@ -271,7 +272,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
   }
 
   const writeJson = (payload: object): void => {
-    if (closed || child.stdin.destroyed || !child.stdin.writable) return
+    if (closed || stdinBroken || child.stdin.destroyed || !child.stdin.writable) return
     child.stdin.write(`${JSON.stringify(payload)}\n`)
   }
 
@@ -443,10 +444,9 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     }
   }
 
-  child.stdin.on('error', (err) => {
-    if (closed) return
-    dispose()
-    events.onExit(`Failed to communicate with Claude Code: ${err.message}`)
+  child.stdin.on('error', () => {
+    // Let `close` report the real stderr hint (e.g. auth/rate-limit) instead of masking it with EPIPE.
+    stdinBroken = true
   })
 
   return {

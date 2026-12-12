@@ -140,7 +140,7 @@ export class AiChat {
       }
       if (!access && candidate.panelToken && !candidate.busy) disposeThreadProcess(this.sessionHost, candidate)
     }
-    if (access !== 'act') this.browser.agent?.denyPanelApprovals(spaceId)
+    if (access !== 'act') this.browser.agent?.denyPanelApprovals(spaceId, access === '')
     this.schedulePush(spaceId, true)
   }
 
