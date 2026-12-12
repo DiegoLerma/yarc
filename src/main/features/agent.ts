@@ -33,6 +33,7 @@ export class Agent {
   private readonly browser: Browser
   private readonly closedListeners = new Set<() => void>()
   private readonly panelActivities = new Map<ID, string>()
+  private waitingPanels = 0
   private readonly genByBucket = new Map<string, number>()
 
   private bucketKey(panelSpaceId?: ID): string {
@@ -100,7 +101,7 @@ export class Agent {
       this.bumpBucketGen()
       if (needPanel) {
         this.approvals.resetExternal()
-        if (!this.panelActivities.size) this.setPaused(false)
+        if (!this.panelActivities.size && this.waitingPanels === 0) this.setPaused(false)
       } else {
         this.setPaused(false)
         this.approvals.reset()
@@ -193,7 +194,7 @@ export class Agent {
       this.notes.length = 0
       this.bumpBucketGen()
       this.approvals.resetExternal()
-      if (!this.panelActivities.size) this.setPaused(false)
+      if (!this.panelActivities.size && this.waitingPanels === 0) this.setPaused(false)
       void this.sync()
       return
     }
@@ -298,7 +299,7 @@ export class Agent {
     } else {
       this.panelActivities.clear()
     }
-    if (this.paused && this.clients().length === 0 && !this.panelActivities.size) this.setPaused(false)
+    if (this.paused && this.clients().length === 0 && !this.panelActivities.size && this.waitingPanels === 0) this.setPaused(false)
     else this.browser.emitAll()
   }
 
@@ -387,7 +388,14 @@ export class Agent {
     const bucket = context.kind === 'panel' ? context.spaceScope : undefined
     const gen = this.bucketGen(bucket)
     const isLive = (): boolean => servedBy === this.serving && context.clientWaiting() && this.bucketGen(bucket) === gen
-    while (this.paused) await new Promise<void>((resolve) => this.waiting.push(resolve))
+    if (this.paused) {
+      if (context.kind === 'panel') this.waitingPanels++
+      try {
+        while (this.paused) await new Promise<void>((resolve) => this.waiting.push(resolve))
+      } finally {
+        if (context.kind === 'panel') this.waitingPanels--
+      }
+    }
     if (!isLive()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
     let scope: AgentSpaceScope | undefined
     let releaseOnce: (() => void) | undefined

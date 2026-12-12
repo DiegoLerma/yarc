@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { DEFAULT_AI_CHAT_RECIPES, PROVIDER_EFFORTS, PROVIDER_MODELS, expandAiChatPrompt } from '../../src/shared/ai-chat.ts'
 import { AI_CHAT_WIDTH, aiChatWidthWithin, dockedAiChatLayout } from '../../src/shared/ai-chat-layout.ts'
-import { isAllowedYarcTool, parseClaudeStreamEvents, unexpectedInitTools } from '../../src/main/core/ai-chat-claude.ts'
+import { isAllowedYarcTool, parseClaudeStreamEvents, spawnClaudeProcess, unexpectedInitTools } from '../../src/main/core/ai-chat-claude.ts'
 import { CODEX_PANEL_MCP_NAME, codexSpawnArgs, codexThreadStartParams, parseCodexAppServerLine, spawnCodexProcess } from '../../src/main/core/ai-chat-codex.ts'
 import { findBinary } from '../../src/main/core/ai-chat-runner.ts'
 import { authorizeRequest } from '../../src/main/net/agent-server.ts'
@@ -313,4 +313,52 @@ test('Codex cancel during startup (before threadId is ready) synchronously dispo
   proc.cancel()
   proc.dispose()
   assert.equal(exitCount, 1)
+})
+
+test('Claude adapter tears down and notifies onExit once when a child closes stdin but stays alive', async (ctx) => {
+  if (process.platform === 'win32') return ctx.skip('POSIX shebang helper')
+  const root = mkdtempSync(join(tmpdir(), 'yarc-stdin-epipe-'))
+  try {
+    const stub = join(root, 'fake-claude')
+    writeFileSync(
+      stub,
+      `#!${process.execPath}\nconst fs = require('node:fs');\ntry { fs.closeSync(0); } catch {}\nsetInterval(() => {}, 1000);\n`
+    )
+    chmodSync(stub, 0o755)
+    let exitCount = 0
+    let exitMessage: string | undefined
+    const exited = new Promise<void>((resolve) => {
+      const proc = spawnClaudeProcess(
+        {
+          binary: stub,
+          cwd: root,
+          configDir: root,
+          env: process.env,
+          mode: 'browser-only',
+          model: 'default',
+          effort: 'medium',
+          systemPrompt: 'test'
+        },
+        {
+          onDelta: () => {},
+          onThinking: () => {},
+          onTool: () => {},
+          onPermission: () => {},
+          onDone: () => {},
+          onError: () => {},
+          onExit: (msg) => {
+            exitCount++
+            exitMessage = msg
+            resolve()
+          }
+        }
+      )
+      setTimeout(() => proc.send('x'.repeat(256 * 1024)), 80)
+    })
+    await exited
+    assert.equal(exitCount, 1)
+    assert.match(exitMessage ?? '', /Failed to communicate with Claude Code/i)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

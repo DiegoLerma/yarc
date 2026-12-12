@@ -441,9 +441,40 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
       const stopOutcome = await pausedCall
       const pendingDenied = await pendingPanel
       const guardClearedAfterStop = browser.agent.approvals.panelSpaceFor(liveTab.wc) === undefined && !browser.agent.approvals.actingIn(liveTab.wc)
+
+      // A panel call that starts while paused with NO prior panelActivities must also stay paused across external off and token rotation.
+      browser.agent.setPaused(true)
+      let ranWhilePaused = false
+      const waitingCall = browser.agent.call('list_tabs', {}, ctx).then((out: unknown) => {
+        ranWhilePaused = true
+        return out
+      })
+      await Promise.resolve()
+      browser.state.settings.agentControl = false
+      await browser.agent.sync()
+      const pausedAfterExternalOff = browser.agent.paused && !ranWhilePaused
+      browser.agent.newToken()
+      await browser.agent.sync()
+      const pausedAfterRotate = browser.agent.paused && !ranWhilePaused
+      browser.agent.setPaused(false)
+      await waitingCall
       browser.agent.revokePanelToken(access.token)
 
-      return { beforeRead, spaceBPrompted, spaceBDenied, stickyPrompted, stickyDenied, stillPaused, stillPending, stillGuarded, guardClearedAfterStop, stopOutcome, pendingDenied }
+      return {
+        beforeRead,
+        spaceBPrompted,
+        spaceBDenied,
+        stickyPrompted,
+        stickyDenied,
+        stillPaused,
+        stillPending,
+        stillGuarded,
+        guardClearedAfterStop,
+        pausedAfterExternalOff,
+        pausedAfterRotate,
+        stopOutcome,
+        pendingDenied
+      }
     },
     { spaceAId: spaceA.id, spaceBId: spaceB.id, tabAId: tabA }
   )
@@ -457,6 +488,8 @@ test('Space approvals keep read taint sticky across Stop, isolate visited hosts 
   expect(result.stillPending).toBe(true)
   expect(result.stillGuarded).toBe(true)
   expect(result.guardClearedAfterStop).toBe(true)
+  expect(result.pausedAfterExternalOff).toBe(true)
+  expect(result.pausedAfterRotate).toBe(true)
   expect(result.pendingDenied).toBe(false)
   expect(result.stopOutcome).toMatch(/stopped waiting|turned off/i)
 })

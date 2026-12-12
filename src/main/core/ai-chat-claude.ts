@@ -247,6 +247,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
   let streamedThinkingInMessage = false
   let cancelPending = false
   let cancelTimer: ReturnType<typeof setTimeout> | undefined
+  let stdinErrorTimer: ReturnType<typeof setTimeout> | undefined
   let resolvedModel: string | undefined
   const seenToolIds = new Set<string>()
   const blockToToolId = new Map<number, { id: string; name: string; input: string }>()
@@ -255,10 +256,10 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
   const blockIdFor = (kind: 'text' | 'thinking', index?: number): string => `claude-${turnSeq}-${messageSeq}-${kind}-${index ?? 0}`
 
   const clearCancelTimer = (): void => {
-    if (cancelTimer) {
-      clearTimeout(cancelTimer)
-      cancelTimer = undefined
-    }
+    if (cancelTimer) { clearTimeout(cancelTimer); cancelTimer = undefined }
+  }
+  const clearStdinErrorTimer = (): void => {
+    if (stdinErrorTimer) { clearTimeout(stdinErrorTimer); stdinErrorTimer = undefined }
   }
 
   const cleanupConfig = (): void => {
@@ -402,6 +403,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
 
   child.on('error', (err) => {
     clearCancelTimer()
+    clearStdinErrorTimer()
     cleanupConfig()
     if (!closed) {
       closed = true
@@ -415,6 +417,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
 
   child.on('close', (code) => {
     clearCancelTimer()
+    clearStdinErrorTimer()
     cleanupConfig()
     stderrTail = `${stderrTail}${stderrDecoder.end()}`.slice(-1200)
     if (!closed) {
@@ -432,21 +435,28 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     if (closed) return
     closed = true
     clearCancelTimer()
+    clearStdinErrorTimer()
     cleanupConfig()
     try {
       child.stdin.end()
       child.kill('SIGTERM')
-      setTimeout(() => {
-        if (!child.killed) child.kill('SIGKILL')
-      }, 2000).unref()
+      setTimeout(() => { if (!child.killed) child.kill('SIGKILL') }, 2000).unref()
     } catch {
       // Already exited.
     }
   }
 
-  child.stdin.on('error', () => {
-    // Let `close` report the real stderr hint (e.g. auth/rate-limit) instead of masking it with EPIPE.
+  child.stdin.on('error', (err) => {
     stdinBroken = true
+    if (closed || stdinErrorTimer) return
+    // Give `close` a brief window to surface stderr hints before tearing down a child that closed stdin but stayed alive.
+    stdinErrorTimer = setTimeout(() => {
+      stdinErrorTimer = undefined
+      if (closed) return
+      dispose()
+      events.onExit(`Failed to communicate with Claude Code: ${err.message}`)
+    }, 400)
+    stdinErrorTimer.unref()
   })
 
   return {
