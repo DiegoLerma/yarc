@@ -605,7 +605,9 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'agentNewToken':
       return browser.agent?.newToken()
     case 'agentCopyCommand':
-      return browser.agent?.copyCommand()
+      return browser.agent?.copyCommand(action.format)
+    case 'agentCopyUrl':
+      return browser.agent?.copyUrl()
     case 'agentNote':
       browser.setOverlay({ kind: 'none' }, false)
       return browser.agent?.addNote(String(action.itemId), String(action.text), action.pick)

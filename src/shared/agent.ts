@@ -160,6 +160,51 @@ export const AGENT_LEVELS: { value: AgentAccess | ''; label: string }[] = [
   { value: 'act', label: 'Act' }
 ]
 
+export type AgentConnectFormat = 'claude' | 'json' | 'header'
+
+export interface AgentConnectFormatOption {
+  value: AgentConnectFormat
+  label: string
+  button: string
+  copied: string
+  hint: string
+}
+
+export const AGENT_CONNECT_FORMATS: readonly AgentConnectFormatOption[] = [
+  {
+    value: 'claude',
+    label: 'Claude Code',
+    button: 'Copy Command',
+    copied: 'Copied. Paste it into a terminal.',
+    hint: 'Copies the command that adds YARC to Claude Code.'
+  },
+  {
+    value: 'json',
+    label: 'JSON',
+    button: 'Copy JSON',
+    copied: 'Copied JSON config.',
+    hint: 'Copies an mcpServers block for Cursor, T3 Code and other JSON MCP clients.'
+  },
+  {
+    value: 'header',
+    label: 'Header',
+    button: 'Copy Header',
+    copied: 'Copied Authorization header.',
+    hint: 'Copies the Authorization header for any Streamable HTTP client.'
+  }
+]
+
+export function agentConnectFormat(format?: unknown): AgentConnectFormatOption {
+  return AGENT_CONNECT_FORMATS.find((entry) => entry.value === format) ?? AGENT_CONNECT_FORMATS[0]
+}
+
+export function agentConnectSnippet(address: string, token: string, format: AgentConnectFormat): string {
+  if (format === 'json')
+    return JSON.stringify({ mcpServers: { yarc: { type: 'http', url: address, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)
+  if (format === 'header') return `Authorization: Bearer ${token}`
+  return `claude mcp add --transport http yarc ${address} --header "Authorization: Bearer ${token}"`
+}
+
 export const actableItem = (state: PersistedState, id: ID): { item: TabItem; space: Space } | undefined => {
   const readable = readableItem(state, id)
   return readable?.space.agentAccess === 'act' ? readable : undefined

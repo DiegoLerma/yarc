@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { chmodSync, readFileSync } from 'node:fs'
 import { createServer, request, type IncomingHttpHeaders, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -34,11 +34,22 @@ async function freePort(): Promise<number> {
   return port
 }
 
-async function post(port: number, body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }> {
+async function sendMcp(method: 'POST' | 'DELETE', port: number, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }> {
   const token = readFileSync(join(userData, 'agent-token'), 'utf8')
   return new Promise((resolve, reject) => {
     const sent = request(
-      { host: '127.0.0.1', port, path: '/mcp', method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}`, ...headers } },
+      {
+        host: '127.0.0.1',
+        port,
+        path: '/mcp',
+        method,
+        headers: {
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          Accept: 'application/json, text/event-stream',
+          Authorization: `Bearer ${token}`,
+          ...headers
+        }
+      },
       (response) => {
         let text = ''
         response.on('data', (chunk) => (text += chunk))
@@ -46,9 +57,12 @@ async function post(port: number, body: unknown, headers: Record<string, string>
       }
     )
     sent.on('error', reject)
-    sent.end(JSON.stringify(body))
+    sent.end(body !== undefined ? JSON.stringify(body) : undefined)
   })
 }
+
+const post = (port: number, body: unknown, headers: Record<string, string> = {}) => sendMcp('POST', port, body, headers)
+const disconnect = (port: number, headers: Record<string, string> = {}) => sendMcp('DELETE', port, undefined, headers)
 
 /** An AI app connected to YARC's server on `port` with the token YARC gave it, as Claude Code would be. */
 async function connectTo(port: number) {
@@ -619,4 +633,137 @@ test('an AI app finds a tab it closed in the archive, only while the space is sh
   expect(await agent.text('search_archive', { query: 'agent-organise-archived' })).toContain('/agent-organise-archived')
   await shareSpace('')
   expect(await agent.text('search_archive', { query: 'agent-organise-archived' })).not.toContain('/agent-organise-archived')
+})
+
+test('AI Apps settings keeps the token masked in every format and copies each format with the real token', async () => {
+  const port = await freePort()
+  await dispatch({ type: 'settings', patch: { agentControl: true, agentPort: port } })
+  await expect.poll(async () => (await post(port, {}).catch(() => ({ status: 0 }))).status, { message: 'the server answers' }).toBe(404)
+
+  // Capture copies in main without touching the machine's clipboard.
+  await app.evaluate(({ clipboard }) => {
+    const writes: string[] = []
+    ;(globalThis as unknown as { copiedTexts: string[] }).copiedTexts = writes
+    Object.defineProperty(clipboard, 'writeText', {
+      configurable: true,
+      value: (text: string) => {
+        writes.push(text)
+      }
+    })
+  })
+  const copied = () => app.evaluate(() => (globalThis as unknown as { copiedTexts: string[] }).copiedTexts)
+
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'agents' } })
+  const settings = await overlay()
+  const token = readFileSync(join(userData, 'agent-token'), 'utf8').trim()
+  const address = `http://127.0.0.1:${port}/mcp`
+  const preview = settings.locator('.set-command')
+
+  await expect(preview).toContainText(`claude mcp add --transport http yarc ${address}`)
+  await expect(preview).toContainText('••••••••')
+  await expect(preview).not.toContainText(token)
+  await settings.getByRole('button', { name: 'Copy Command' }).click()
+  await expect.poll(async () => (await copied()).length).toBe(1)
+  expect((await copied())[0]).toBe(`claude mcp add --transport http yarc ${address} --header "Authorization: Bearer ${token}"`)
+  await expect((await toasts()).locator('.toast', { hasText: 'Copied. Paste it into a terminal.' })).toBeVisible()
+
+  await settings.getByRole('radio', { name: 'JSON' }).click()
+  await expect(preview).toContainText('"mcpServers"')
+  await expect(preview).not.toContainText(token)
+  await settings.getByRole('button', { name: 'Copy JSON' }).click()
+  await expect.poll(async () => (await copied()).length).toBe(2)
+  expect(JSON.parse((await copied())[1])).toEqual({
+    mcpServers: { yarc: { type: 'http', url: address, headers: { Authorization: `Bearer ${token}` } } }
+  })
+  await expect((await toasts()).locator('.toast', { hasText: 'Copied JSON config.' })).toBeVisible()
+
+  await settings.getByRole('radio', { name: 'Header' }).click()
+  await expect(preview).toHaveText('Authorization: Bearer ••••••••')
+  await expect(preview).not.toContainText(token)
+  await settings.getByRole('button', { name: 'Copy URL' }).click()
+  await expect.poll(async () => (await copied()).length).toBe(3)
+  expect((await copied())[2]).toBe(address)
+  await expect((await toasts()).locator('.toast', { hasText: 'Copied MCP URL.' })).toBeVisible()
+
+  await settings.getByRole('button', { name: 'Copy Header' }).click()
+  await expect.poll(async () => (await copied()).length).toBe(4)
+  expect((await copied())[3]).toBe(`Authorization: Bearer ${token}`)
+  await expect((await toasts()).locator('.toast', { hasText: 'Copied Authorization header.' })).toBeVisible()
+})
+
+test('an AI app with no request id opens no session, and a newer app negotiates the MCP version down while unsupported later requests are refused', async () => {
+  const port = await freePort()
+  await dispatch({ type: 'settings', patch: { agentControl: true, agentPort: port } })
+  await expect.poll(async () => (await post(port, {}).catch(() => ({ status: 0 }))).status, { message: 'the server answers' }).toBe(404)
+
+  const noIdInit = await post(port, {
+    jsonrpc: '2.0',
+    method: 'initialize',
+    params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'Bad Client', version: '1' } }
+  })
+  expect(noIdInit.status).toBe(400)
+  expect(JSON.parse(noIdInit.body).error.code).toBe(-32600)
+
+  const nullIdInit = await post(port, {
+    jsonrpc: '2.0',
+    id: null,
+    method: 'initialize',
+    params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'Bad Client', version: '1' } }
+  })
+  expect(nullIdInit.status).toBe(400)
+  expect(JSON.parse(nullIdInit.body).error.code).toBe(-32600)
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.agent.server.sessions.size)).toBe(0)
+
+  const init = await post(
+    port,
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2026-07-28', capabilities: {}, clientInfo: { name: 'T3 Code', version: '1' } } },
+    { 'MCP-Protocol-Version': '2026-07-28' }
+  )
+  expect(init.status).toBe(200)
+  const negotiated = JSON.parse(init.body).result.protocolVersion
+  expect(negotiated).toBe('2025-11-25')
+  expect(typeof init.headers['mcp-session-id']).toBe('string')
+  const sessionId = init.headers['mcp-session-id'] as string
+  expect(sessionId.length).toBeGreaterThan(0)
+
+  const listed = await post(
+    port,
+    { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+    { 'Mcp-Session-Id': sessionId, 'MCP-Protocol-Version': negotiated }
+  )
+  expect(listed.status).toBe(200)
+  expect(JSON.parse(listed.body).result.tools.length).toBeGreaterThan(0)
+
+  const unsupportedFuture = await post(
+    port,
+    { jsonrpc: '2.0', id: 3, method: 'tools/list' },
+    { 'Mcp-Session-Id': sessionId, 'MCP-Protocol-Version': '2026-07-28' }
+  )
+  expect(unsupportedFuture.status).toBe(400)
+  expect(JSON.parse(unsupportedFuture.body).error.code).toBe(-32600)
+
+  const badDelete = await disconnect(port, { 'Mcp-Session-Id': sessionId, 'MCP-Protocol-Version': '2026-07-28' })
+  expect(badDelete.status).toBe(400)
+  const stillAlive = await post(port, { jsonrpc: '2.0', id: 4, method: 'tools/list' }, { 'Mcp-Session-Id': sessionId, 'MCP-Protocol-Version': negotiated })
+  expect(stillAlive.status).toBe(200)
+
+  const goodDelete = await disconnect(port, { 'Mcp-Session-Id': sessionId, 'MCP-Protocol-Version': negotiated })
+  expect(goodDelete.status).toBe(204)
+  const afterDelete = await post(port, { jsonrpc: '2.0', id: 5, method: 'tools/list' }, { 'Mcp-Session-Id': sessionId, 'MCP-Protocol-Version': negotiated })
+  expect(afterDelete.status).toBe(404)
+})
+
+test('when New Token cannot write the token file, AI Apps settings shows the warning and keeps the old token working', async () => {
+  test.skip(process.getuid?.() === 0, 'root can write a read-only token file')
+  const port = await freePort()
+  await dispatch({ type: 'settings', patch: { agentControl: true, agentPort: port } })
+  await expect.poll(async () => (await post(port, {}).catch(() => ({ status: 0 }))).status, { message: 'the server answers' }).toBe(404)
+
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'agents' } })
+  const settings = await overlay()
+  chmodSync(join(userData, 'agent-token'), 0o400)
+  await settings.getByRole('button', { name: 'New Token' }).click()
+  await expect(settings.locator('.set-row', { hasText: 'Connect' })).toContainText('YARC couldn’t write a new token')
+  await expect(settings.getByRole('button', { name: 'Copy Command' })).toBeVisible()
+  expect((await post(port, {})).status).toBe(404)
 })

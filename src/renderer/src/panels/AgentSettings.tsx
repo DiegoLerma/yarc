@@ -1,4 +1,5 @@
-import { AGENT_LEVELS } from '../../../shared/agent'
+import { useState } from 'react'
+import { AGENT_CONNECT_FORMATS, AGENT_LEVELS, agentConnectFormat, agentConnectSnippet, type AgentConnectFormat } from '../../../shared/agent'
 import type { AppState, Space } from '../../../shared/types'
 import { dispatch } from '../api'
 import { Icon } from '../icons'
@@ -14,11 +15,14 @@ const AGENT_RISKS = [
 export function AgentSettings({ state }: { state: AppState }) {
   const settings = state.settings
   const connect = state.agentConnect
+  const [format, setFormat] = useState<AgentConnectFormat>('claude')
+  const selected = agentConnectFormat(format)
+  const connectHint = connect?.error ?? (connect?.listening ? selected.hint : 'Start AI apps in a regular window to connect.')
   return (
     <>
       <p className="set-note">
-        AI apps on this computer, like Claude Code, Cursor or Codex, can read and use the tabs of the spaces you choose, and your Bends. They connect
-        over MCP to YARC itself, on this computer only.
+        AI apps on this computer, like Claude Code, T3 Code, Cursor or Codex, can read and use the tabs of the spaces you choose, and your Bends. They
+        connect over MCP to YARC itself, on this computer only.
       </p>
       <div className="set-risks" role="note">
         <strong>
@@ -34,17 +38,35 @@ export function AgentSettings({ state }: { state: AppState }) {
         <ToggleRow title="Let AI apps use YARC" hint="Turns itself off when YARC quits, so it's on only while you want it. Nothing listens while it's off." checked={settings.agentControl} onChange={(on) => patch({ agentControl: on })} />
         {settings.agentControl && (
           <>
-            <Row title="Connect" hint={connect?.error ?? `Copies the command that adds YARC to Claude Code. Other apps take ${connect?.address ?? 'the same address'} with the same Authorization header.`}>
+            {connect?.listening && (
+              <Row title="Format">
+                <div className="set-seg" role="radiogroup" aria-label="Connection format">
+                  {AGENT_CONNECT_FORMATS.map(({ value, label }) => (
+                    <button key={value} type="button" role="radio" aria-checked={format === value} className={format === value ? 'on' : ''} onClick={() => setFormat(value)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </Row>
+            )}
+            {connect?.listening && format === 'header' && (
+              <Row title="URL" hint={connect.address}>
+                <button type="button" className="btn" onClick={() => dispatch({ type: 'agentCopyUrl' })}>
+                  Copy URL
+                </button>
+              </Row>
+            )}
+            <Row title="Connect" hint={connectHint}>
               {connect?.listening && (
-                <button className="btn primary" onClick={() => dispatch({ type: 'agentCopyCommand' })}>
-                  Copy Command
+                <button type="button" className="btn primary" onClick={() => dispatch({ type: 'agentCopyCommand', format })}>
+                  {selected.button}
                 </button>
               )}
-              <button className="btn" title="Apps using the old token are cut off" onClick={() => dispatch({ type: 'agentNewToken' })}>
+              <button type="button" className="btn" title="Apps using the old token are cut off" onClick={() => dispatch({ type: 'agentNewToken' })}>
                 New Token
               </button>
             </Row>
-            {connect?.listening && <code className="set-command">claude mcp add --transport http yarc {connect.address} --header "Authorization: Bearer ••••••••"</code>}
+            {connect?.listening && <code className="set-command">{agentConnectSnippet(connect.address, '••••••••', format)}</code>}
             <Row title="Port" hint="On 127.0.0.1. Change it if another app uses it.">
               <input
                 className="text-input set-port"
