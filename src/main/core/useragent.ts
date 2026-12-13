@@ -3,10 +3,12 @@ export function browserUserAgent(fallback: string): string {
   return fallback.replace(/\(KHTML, like Gecko\) .*?Chrome\//, '(KHTML, like Gecko) Chrome/')
 }
 
+const yarcAgent = (ua: string) => ua.replace(/ Electron\/\S+/, ' YARC')
+
 /** Google serves its embedded sign-in page to Electron. A direct visit can name the browser and keep Chromium's version. */
 export function googleSignInAgent(url: string, ua: string): string | undefined {
   const target = URL.parse(url)
-  return target?.protocol === 'https:' && target.origin === 'https://accounts.google.com' ? ua.replace(/ Electron\/\S+/, ' YARC') : undefined
+  return target?.protocol === 'https:' && target.origin === 'https://accounts.google.com' ? yarcAgent(ua) : undefined
 }
 
 /** Teams reads "Electron/" as its own desktop app: meeting links redirect to a path only the app serves. */
@@ -22,9 +24,10 @@ function wantsChromeIdentity(url: string): boolean {
   return TEAMS_HOSTS.includes(host) || EBAY_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`))
 }
 
-export function userAgentFor(url: string, ua: string, current?: string): string {
-  if (current && current === googleSignInAgent(url, ua)) return current
-  return wantsChromeIdentity(url) ? ua.replace(/ Electron\/\S+/, '') : ua
+export function userAgentFor(url: string, ua: string, requestAgent?: string): string {
+  if (wantsChromeIdentity(url)) return ua.replace(/ Electron\/\S+/, '')
+  // A header extension must leave the sign-in page's identity intact on redirects and cross-origin resources.
+  return requestAgent && requestAgent === yarcAgent(ua) ? requestAgent : ua
 }
 
 const GREASE_CHARACTERS = [' ', '(', ':', '-', '.', '/', ')', ';', '=', '?', '_']

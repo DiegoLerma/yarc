@@ -317,9 +317,12 @@ The comparison stopped before account selection and consent.
 
 Direct visits to `https://accounts.google.com` use `loadURL` with the YARC name,
 the real Chromium version and no added client hints. Keep that choice through
-sign-in. A global header rewrite would disagree with JavaScript in popups
-and embedded buttons. History navigation, tab restoration and returning from
-another site may use the default identity. Keep debuggers off sign-in pages.
+sign-in, including subresources when extensions modify headers. Popups and
+embedded buttons keep their usual identity. A server redirect can carry YARC
+through the callback. A link clicked on the page can send the previous UA on
+its first request before the new page sees the default UA (as for Teams below).
+History navigation, tab restoration and returning from another site may use
+the default identity. Keep debuggers off sign-in pages.
 
 Other requirements for "Sign in with Google" and OAuth popups:
 

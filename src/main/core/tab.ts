@@ -150,7 +150,8 @@ export class LiveTab {
     if (url !== this.restoredUrl) this.restoredUrl = undefined
     this.wantedUrl = url
     try {
-      await this.wc.loadURL(url, { userAgent: googleSignInAgent(url, this.session.getUserAgent()) })
+      const ua = this.session.getUserAgent()
+      await this.wc.loadURL(url, { userAgent: googleSignInAgent(url, ua) ?? userAgentFor(url, ua) })
       this.loadAttempts = 0
       if (this.restoredUrl === url) this.restoredUrl = undefined
     } catch (err) {

@@ -17,15 +17,15 @@ test('Teams gets the UA without Electron, so meeting links open its web app', ()
 })
 
 test('Google Accounts gets the YARC name and real Chromium version without Chrome branding or synthetic hints', () => {
-  for (const path of ['/o/oauth2/v2/auth', '/v3/signin/accountchooser?access_type=offline', '/signin', '/o/oauth2/approval']) {
-    const url = 'https://accounts.google.com' + path
-    const direct = browser.replace('Electron/45.2.1', 'YARC')
-    assert.equal(googleSignInAgent(url, browser), direct)
-    assert.equal(userAgentFor(url, browser, direct), direct)
-    assert.equal(userAgentFor(url, browser, chrome), browser)
-    assert.equal(userAgentFor(url, browser), browser)
-    assert.deepEqual(clientHintsFor(url, '156.0.8078.109', 'linux'), {})
-  }
+  const url = 'https://accounts.google.com/v3/signin/accountchooser?access_type=offline'
+  const direct = browser.replace('Electron/45.2.1', 'YARC')
+  assert.equal(googleSignInAgent(url, browser), direct)
+  assert.equal(userAgentFor(url, browser, direct), direct)
+  assert.equal(userAgentFor('https://static.example/script.js', browser, direct), direct)
+  assert.equal(userAgentFor('https://teams.microsoft.com/', browser, direct), chrome)
+  assert.equal(userAgentFor(url, browser, chrome), browser)
+  assert.equal(userAgentFor(url, browser), browser)
+  assert.deepEqual(clientHintsFor(url, '156.0.8078.109', 'linux'), {})
 })
 
 test('the Google exception is limited to the HTTPS accounts origin', () => {

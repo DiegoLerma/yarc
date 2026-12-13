@@ -233,6 +233,44 @@ test('an extension’s request rules block and redirect what a page loads', asyn
   expect(scripts.filter((script) => hits.includes(script))).toEqual(['/dnr-redirected.js', '/dnr-kept.js'])
 })
 
+test('a header rule preserves the Google sign-in page’s identity on a cross-site request', async () => {
+  await openTab('/before-sign-in')
+  const rule = {
+    id: 1,
+    action: { type: 'modifyHeaders', requestHeaders: [{ header: 'X-Dnr-Test', operation: 'set', value: 'active' }] },
+    condition: { urlFilter: '||static.example^', resourceTypes: ['xmlhttprequest'] }
+  }
+  await installAndHear(
+    {
+      'manifest.json': {
+        manifest_version: 3,
+        name: 'request headers',
+        version: '1.0',
+        permissions: ['declarativeNetRequest'],
+        host_permissions: ['<all_urls>'],
+        background: { service_worker: 'bg.js' }
+      },
+      'bg.js': `chrome.declarativeNetRequest.updateDynamicRules({ addRules: [${JSON.stringify(rule)}] }).then(() => console.log('rule ready'))`
+    },
+    'rule ready'
+  )
+  const headers = await app.evaluate(async () => {
+    const tab = (globalThis as any).arcBrowser.activeTab()
+    const session: Electron.Session = tab.wc.session
+    session.protocol.handle('https', () => new Response('Sign in'))
+    await tab.load('https://accounts.google.com/signin')
+    session.protocol.unhandle('https')
+    const sent = new Promise<Record<string, string>>((resolve) => {
+      session.webRequest.onSendHeaders({ urls: ['https://static.example/*'] }, (details) => resolve(details.requestHeaders))
+    })
+    await tab.wc.executeJavaScript("fetch('https://static.example/asset', { mode: 'no-cors' }).catch(() => undefined)")
+    return sent
+  })
+  expect(headers['X-Dnr-Test']).toBe('active')
+  expect(headers['User-Agent']).toContain(' YARC ')
+  expect(headers['User-Agent']).toBe(await inActiveTab('navigator.userAgent'))
+})
+
 test('ad-block CSP and an extension’s response header rule work together, and each stops when turned off or removed', async () => {
   await expect.poll(adblockReady).toBe(true)
   const tabId = await openTab('/adblock-csp')
