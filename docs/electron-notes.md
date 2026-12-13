@@ -319,8 +319,11 @@ When YARC opens `https://accounts.google.com` in a new tab, Little Window or
 Peek, `loadURL` uses the YARC name, the real Chromium version and no added client
 hints. This includes direct Google Accounts links opened by other apps.
 Keep that choice through sign-in, including subresources when extensions modify
-headers. Reusing a tab must not switch it to YARC. The outgoing page can read
-the new name before it unloads, even when the navigation is cancelled.
+headers. A reused tab can keep YARC within Google Accounts but must never
+switch to it. Electron applies the `userAgent` option before the outgoing page
+can veto navigation. When leaving via the address bar, `extraHeaders` sets the
+first request's UA without changing the old page. The navigation listener sets
+the new page's UA once navigation starts.
 
 Popups and embedded buttons keep their usual identity. A server redirect can
 carry YARC through the callback. A link or script leaving Google can send the

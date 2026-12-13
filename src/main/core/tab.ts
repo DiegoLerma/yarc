@@ -19,7 +19,7 @@ import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateO
 import { openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { perf } from './perf'
-import { googleSignInAgent, userAgentFor } from './useragent'
+import { googleSignInAgent, userAgentFor, yarcAgent } from './useragent'
 import { DARK_WINDOW_BG } from './window'
 
 export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window' | 'other'
@@ -151,9 +151,13 @@ export class LiveTab {
     this.wantedUrl = url
     try {
       const ua = this.session.getUserAgent()
-      // loadURL changes the UA before the old page unloads and even if the navigation is cancelled.
-      const signInAgent = this.neverLoaded ? googleSignInAgent(url, ua) : undefined
-      await this.wc.loadURL(url, { userAgent: signInAgent ?? userAgentFor(url, ua) })
+      const signIn = googleSignInAgent(url, ua)
+      // loadURL's userAgent changes the old page even if it vetoes the navigation. On exit change only the request.
+      const leaving = !signIn && this.wc.getUserAgent() === yarcAgent(ua)
+      await this.wc.loadURL(url, {
+        userAgent: this.neverLoaded ? signIn : undefined,
+        extraHeaders: leaving ? `User-Agent: ${userAgentFor(url, ua)}` : undefined
+      })
       this.loadAttempts = 0
       if (this.restoredUrl === url) this.restoredUrl = undefined
     } catch (err) {

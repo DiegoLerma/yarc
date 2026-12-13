@@ -3,7 +3,7 @@ export function browserUserAgent(fallback: string): string {
   return fallback.replace(/\(KHTML, like Gecko\) .*?Chrome\//, '(KHTML, like Gecko) Chrome/')
 }
 
-const yarcAgent = (ua: string) => ua.replace(/ Electron\/\S+/, ' YARC')
+export const yarcAgent = (ua: string) => ua.replace(/ Electron\/\S+/, ' YARC')
 
 /** Google serves its embedded sign-in page to Electron. A new tab can name the browser and keep Chromium's version. */
 export function googleSignInAgent(url: string, ua: string): string | undefined {

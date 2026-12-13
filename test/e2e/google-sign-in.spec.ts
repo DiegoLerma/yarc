@@ -42,7 +42,17 @@ test('the account chooser sees YARC after the OAuth redirect and the next site g
   const page = await pageWithUrl(accounts + '/v3/signin/accountchooser')
   expect(normal).toContain(' Electron/')
   expect(await page.evaluate(() => navigator.userAgent)).toBe(normal.replace(/ Electron\/\S+/, ' YARC'))
-  await page.goto(base + '/after-sign-in')
+  const next = base + '/after-sign-in'
+  const sent = await app.evaluate((_electron, url) => {
+    const tab = (globalThis as any).arcBrowser.activeTab()
+    const wc: Electron.WebContents = tab.wc
+    return new Promise<string>((resolve) => {
+      wc.session.webRequest.onSendHeaders({ urls: [url] }, (details) => resolve(details.requestHeaders['User-Agent']))
+      void tab.load(url)
+    })
+  }, next)
+  expect(sent).toBe(normal)
+  await expect(page).toHaveURL(next)
   expect(await page.evaluate(() => navigator.userAgent)).toBe(normal)
 })
 
@@ -59,6 +69,28 @@ test('a page cannot see the Google sign-in identity when its tab is reused', asy
   await openTab('/after-sign-in')
   const after = await pageWithUrl('/after-sign-in')
   expect(await after.evaluate(() => localStorage.getItem('leaving'))).toBe(normal)
+})
+
+test('cancelling a navigation leaves the sign-in page’s identity unchanged', async () => {
+  await openTab('/before-sign-in')
+  await mockGoogle()
+  await openTab(accounts + '/signin')
+  const page = await pageWithUrl(accounts + '/signin')
+  const before = await page.evaluate(() => {
+    window.addEventListener('beforeunload', (event) => event.preventDefault())
+    return navigator.userAgent
+  })
+  // Chromium only honors a page's request to stay after a user gesture.
+  await page.getByRole('heading').click()
+  await app.evaluate((_electron, url) => {
+    const tab = (globalThis as any).arcBrowser.activeTab()
+    return new Promise<void>((resolve) => {
+      tab.wc.once('will-prevent-unload', () => resolve())
+      void tab.load(url)
+    })
+  }, base + '/cancelled')
+  await expect(page).toHaveURL(accounts + '/signin')
+  expect(await page.evaluate(() => navigator.userAgent)).toBe(before)
 })
 
 test('a website opening Google sign-in without window features keeps the opener', async () => {
