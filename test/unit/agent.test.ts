@@ -66,6 +66,7 @@ test('a page becomes a compact tree with refs on what can be used', () => {
   assert.equal(pageText(nodes, 10, 8), 'Sign in\nHe\n… cut at 18 characters (27 total, showing 8–18); pass offset=18 for the next part or a larger max_chars.')
   assert.equal(pageText(nodes, 20, 18), 'llo there')
   assert.equal(pageText(nodes, 20, 99), '(end of page; 27 characters total)')
+  assert.equal(pageText(nodes, 8.9, 0), 'Welcome\n\n… cut at 8 characters (27 total); pass offset=8 for the next part or a larger max_chars.')
 })
 
 test('a heading keeps the link in it, without its words twice', () => {

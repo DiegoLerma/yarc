@@ -328,7 +328,7 @@ export function pageNotices(nodes: AxNode[], limit = 6, secretRefs?: ReadonlySet
 export function cutAt(text: string, maxChars: number, offset = 0): string {
   const start = Math.max(0, Math.floor(offset))
   if (start >= text.length) return start === 0 ? text : `(end of page; ${text.length} characters total)`
-  const end = start + maxChars
+  const end = start + Math.max(1, Math.floor(maxChars))
   if (end >= text.length) return start === 0 ? text : text.slice(start)
   const range = start > 0 ? `, showing ${start}–${end}` : ''
   return `${text.slice(start, end)}\n… cut at ${end} characters (${text.length} total${range}); pass offset=${end} for the next part or a larger max_chars.`
