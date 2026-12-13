@@ -233,7 +233,7 @@ test('an extension’s request rules block and redirect what a page loads', asyn
   expect(scripts.filter((script) => hits.includes(script))).toEqual(['/dnr-redirected.js', '/dnr-kept.js'])
 })
 
-test('a header rule preserves the Google sign-in page’s identity on a cross-site request', async () => {
+test('a header rule preserves the identity of a new Google sign-in tab and its cross-site requests', async () => {
   await openTab('/before-sign-in')
   const rule = {
     id: 1,
@@ -254,21 +254,30 @@ test('a header rule preserves the Google sign-in page’s identity on a cross-si
     },
     'rule ready'
   )
-  const headers = await app.evaluate(async () => {
-    const tab = (globalThis as any).arcBrowser.activeTab()
-    const session: Electron.Session = tab.wc.session
+  await app.evaluate(() => {
+    const { session } = (globalThis as any).arcBrowser.activeTab().wc as Electron.WebContents
     session.protocol.handle('https', () => new Response('Sign in'))
-    await tab.load('https://accounts.google.com/signin')
-    session.protocol.unhandle('https')
-    const sent = new Promise<Record<string, string>>((resolve) => {
-      session.webRequest.onSendHeaders({ urls: ['https://static.example/*'] }, (details) => resolve(details.requestHeaders))
-    })
-    await tab.wc.executeJavaScript("fetch('https://static.example/asset', { mode: 'no-cors' }).catch(() => undefined)")
-    return sent
   })
-  expect(headers['X-Dnr-Test']).toBe('active')
-  expect(headers['User-Agent']).toContain(' YARC ')
-  expect(headers['User-Agent']).toBe(await inActiveTab('navigator.userAgent'))
+  await openTab('https://accounts.google.com/signin')
+  const agent = await inActiveTab('navigator.userAgent')
+  expect(agent).toContain(' YARC ')
+  const [asset, main] = await app.evaluate(async () => {
+    const browser = (globalThis as any).arcBrowser
+    const wc: Electron.WebContents = browser.activeTab().wc
+    wc.session.protocol.unhandle('https')
+    const sent = (url: string) => new Promise<Record<string, string>>((resolve) => {
+      wc.session.webRequest.onSendHeaders({ urls: [url] }, (details) => resolve(details.requestHeaders))
+    })
+    const asset = sent('https://static.example/*')
+    await wc.executeJavaScript("fetch('https://static.example/asset', { mode: 'no-cors' }).catch(() => undefined)")
+    const headers = await asset
+    const main = sent('https://accounts.google.com/*')
+    browser.openExternalUrl('https://accounts.google.com/signin')
+    return [headers, await main]
+  })
+  expect(asset['X-Dnr-Test']).toBe('active')
+  expect(asset['User-Agent']).toBe(agent)
+  expect(main['User-Agent']).toBe(agent)
 })
 
 test('ad-block CSP and an extension’s response header rule work together, and each stops when turned off or removed', async () => {

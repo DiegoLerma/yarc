@@ -151,7 +151,9 @@ export class LiveTab {
     this.wantedUrl = url
     try {
       const ua = this.session.getUserAgent()
-      await this.wc.loadURL(url, { userAgent: googleSignInAgent(url, ua) ?? userAgentFor(url, ua) })
+      // loadURL changes the UA before the old page unloads and even if the navigation is cancelled.
+      const signInAgent = this.neverLoaded ? googleSignInAgent(url, ua) : undefined
+      await this.wc.loadURL(url, { userAgent: signInAgent ?? userAgentFor(url, ua) })
       this.loadAttempts = 0
       if (this.restoredUrl === url) this.restoredUrl = undefined
     } catch (err) {

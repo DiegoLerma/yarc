@@ -5,7 +5,7 @@ export function browserUserAgent(fallback: string): string {
 
 const yarcAgent = (ua: string) => ua.replace(/ Electron\/\S+/, ' YARC')
 
-/** Google serves its embedded sign-in page to Electron. A direct visit can name the browser and keep Chromium's version. */
+/** Google serves its embedded sign-in page to Electron. A new tab can name the browser and keep Chromium's version. */
 export function googleSignInAgent(url: string, ua: string): string | undefined {
   const target = URL.parse(url)
   return target?.protocol === 'https:' && target.origin === 'https://accounts.google.com' ? yarcAgent(ua) : undefined
@@ -41,7 +41,7 @@ export function chromeBrands(major: number): string {
   return major % 2 === 0 ? `${grease}, ${chromium}` : `${chromium}, ${grease}`
 }
 
-/** Electron sends none of Chrome's client hints; the sites that want Chrome's identity get them, as Chrome sends them. */
+/** Supply Chrome's client hints only on sites that require its identity. */
 export function clientHintsFor(url: string, chromeVersion: string, platform: string): Record<string, string> {
   if (!wantsChromeIdentity(url)) return {}
   return { 'sec-ch-ua': chromeBrands(Number.parseInt(chromeVersion, 10)), 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': `"${PLATFORM_NAMES[platform] ?? platform}"` }

@@ -272,9 +272,9 @@ https://www.npmjs.com/package/electron-chrome-web-store
 
 - Default UA (`app.userAgentFallback` and `session.getUserAgent()`):
   `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) <AppName>/<ver> Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36`
-- **No `Sec-CH-UA*` request headers at all**, over HTTPS to httpbin.org and postman-echo.com, and
-  even after a page returns `Accept-CH`. Stock Chrome sends `sec-ch-ua`, `sec-ch-ua-mobile` and
-  `sec-ch-ua-platform` on every HTTPS request.
+- The HTTPS navigations tested against httpbin.org and postman-echo.com sent no
+  `Sec-CH-UA*` headers, even after `Accept-CH`. In Electron 45.7, Chromium can
+  send its own hints on HTTPS scripts and fetch requests.
 - `navigator.userAgentData.brands` = `[{Not:A-Brand, 8}, {Chromium, 156}]`. There is no
   `"Google Chrome"` brand. `fullVersionList` = `Chromium 156.0.8078.75`, `platformVersion` `19.0.0`,
   and `navigator.webdriver === false`.
@@ -315,10 +315,12 @@ On Linux, signed-out requests to Google with the same Chromium version showed a
 narrow layout for `Electron/45.7.0` and the desktop layout for `YARC`.
 The comparison stopped before account selection and consent.
 
-Direct visits to `https://accounts.google.com` use `loadURL` with the YARC name,
-the real Chromium version and no added client hints. Keep that choice through
-sign-in, including subresources when extensions modify headers. Popups and
-embedded buttons keep their usual identity. A server redirect can carry YARC
+When YARC opens `https://accounts.google.com` in a fresh tab or Little Window,
+`loadURL` uses the YARC name, the real Chromium version and no added client hints.
+Keep that choice through sign-in, including subresources when extensions modify
+headers. Reusing a tab must not switch it to YARC. The outgoing page can read
+the new name before it unloads, even when the navigation is cancelled.
+Popups and embedded buttons keep their usual identity. A server redirect can carry YARC
 through the callback. A link clicked on the page can send the previous UA on
 its first request before the new page sees the default UA (as for Teams below).
 History navigation, tab restoration and returning from another site may use
@@ -1039,7 +1041,7 @@ plus an extension's deepest file must stay under it (a test profile in a deep te
 | Web store | `electron-chrome-web-store@0.13.0`, **per-profile `extensionsPath`**, `autoUpdate: false` + own `updateExtensions(ses)` loop |
 | Extension APIs | Use `ses.extensions.*`, because `ses.loadExtension` is deprecated in 45 |
 | Ad blocking | Electron 45's DNR ignores static rulesets; YARC's own DNR makes uBO Lite block (section 11), next to the built-in Ghostery blocker |
-| UA | Keep Electron by default. Direct Google Accounts visits identify YARC. See section 3 for site-specific behavior. |
+| UA | Keep Electron by default. Fresh Google Accounts tabs identify YARC. See section 3 for site-specific behavior. |
 | Chrome Sync | Impossible. Offer import from the local Chrome profile instead |
 | Storage | `node:sqlite` (Node 24.22.1, SQLite 3.53.4, unflagged, RC); no native modules |
 | Packaging | NSIS oneClick per-user + `installer.nsh` browser registration; mac dmg + zip arm64+x64, `identity: "-"` + `mac.sign` hook (self-signed certificate from CI, else ad-hoc), `hardenedRuntime: false` |
