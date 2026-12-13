@@ -9,7 +9,7 @@ import { SessionCookies, type Cipher } from './session-cookies'
 import { SiteDecisions } from './site-permissions'
 import { swipeToNavigate } from './swipe-nav'
 import { servePractice } from './ui-origin'
-import { CHROME_IDENTITY_URLS, clientHintsFor, isGoogleAccounts, userAgentFor } from './useragent'
+import { CHROME_IDENTITY_URLS, clientHintsFor, userAgentFor } from './useragent'
 import { PERMISSION_KEYS, permissionOrigin } from '../../shared/permissions'
 import type { ID } from '../../shared/types'
 import { originOf } from '../../shared/url'
@@ -288,8 +288,7 @@ export function listenBeforeSendHeaders(ses: Session, extensions?: HeaderRewrite
   ses.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
     // Chrome sends its client hints before its other headers.
     const hints = clientHintsFor(details.url, process.versions.chrome, process.platform)
-    const headers = { ...hints, ...details.requestHeaders }
-    if (!isGoogleAccounts(details.url)) headers['User-Agent'] = userAgentFor(details.url, app.userAgentFallback)
+    const headers = { ...hints, ...details.requestHeaders, 'User-Agent': userAgentFor(details.url, app.userAgentFallback, details.requestHeaders['User-Agent']) }
     callback({ requestHeaders: extensions?.(details, headers) ?? headers })
   })
 }

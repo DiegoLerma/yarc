@@ -19,7 +19,10 @@ test('Teams gets the UA without Electron, so meeting links open its web app', ()
 test('Google Accounts gets the YARC name and real Chromium version without Chrome branding or synthetic hints', () => {
   for (const path of ['/o/oauth2/v2/auth', '/v3/signin/accountchooser?access_type=offline', '/signin', '/o/oauth2/approval']) {
     const url = 'https://accounts.google.com' + path
-    assert.equal(googleSignInAgent(url, browser), browser.replace('Electron/45.2.1', 'YARC'))
+    const direct = browser.replace('Electron/45.2.1', 'YARC')
+    assert.equal(googleSignInAgent(url, browser), direct)
+    assert.equal(userAgentFor(url, browser, direct), direct)
+    assert.equal(userAgentFor(url, browser, chrome), browser)
     assert.equal(userAgentFor(url, browser), browser)
     assert.deepEqual(clientHintsFor(url, '156.0.8078.109', 'linux'), {})
   }

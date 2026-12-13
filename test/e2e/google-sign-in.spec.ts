@@ -19,7 +19,7 @@ test('Google sees the usual browser on a website’s request and YARC on a sign-
   // The offline profile refuses DNS after Electron chooses the headers.
   await page.evaluate((url) => fetch(url).catch(() => undefined), accounts + '/embedded')
   const sent = () => app.evaluate(() => (globalThis as any).sentAgents)
-  expect((await sent()).xhr).toBe(await page.evaluate(() => navigator.userAgent))
+  await expect.poll(async () => (await sent()).xhr).toBe(await page.evaluate(() => navigator.userAgent))
   await app.evaluate((_electron, url) => (globalThis as any).arcBrowser.openExternalUrl(url), accounts + '/o/oauth2/v2/auth')
   await expect.poll(async () => (await sent()).mainFrame).toContain(' YARC ')
 })

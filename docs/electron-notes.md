@@ -310,21 +310,16 @@ The old advice ("strip `Electron/` and the app name") **is now what gets rejecte
 
 ### Google Accounts in YARC (Electron 45.7, December 2026)
 
-The Google Antigravity account chooser showed the narrow layout in YARC and reported
-an unsupported browser after account selection. The same link worked in Brave. Two
-signed-out requests to Google's public sign-in page reproduced the layout difference.
-With the same Linux and Chromium versions, the `Electron/45.7.0` product token selected
-the narrow layout and `YARC` selected the desktop layout with 1040 px width rules.
-This check did not include account selection or OAuth consent.
+Google Antigravity reported an unsupported browser after account selection.
+On Linux, signed-out requests to Google with the same Chromium version showed a
+narrow layout for `Electron/45.7.0` and the desktop layout for `YARC`.
+The comparison stopped before account selection and consent.
 
-For direct visits to `https://accounts.google.com`, including links opened from
-other apps, YARC passes its name to `loadURL` in place of the runtime token.
-It keeps the Chromium version and adds no client hints. The navigation hook
-preserves that choice through Google's sign-in steps. Google popups, embedded
-buttons and requests from other sites retain their original user agent.
-Rewriting all Google Accounts headers would give a popup a different identity
-on the wire from the one it sees in JavaScript (see below).
-Do not attach a debugger to auth tabs.
+Direct visits to `https://accounts.google.com` use `loadURL` with the YARC name,
+the real Chromium version and no added client hints. Keep that choice through
+sign-in. A global header rewrite would disagree with JavaScript in popups
+and embedded buttons. History navigation, tab restoration and returning from
+another site may use the default identity. Keep debuggers off sign-in pages.
 
 Other requirements for "Sign in with Google" and OAuth popups:
 

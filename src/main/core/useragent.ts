@@ -1,15 +1,12 @@
+/** Keep Electron by default. Google can reject a bare Chrome UA without Chrome's client hints. */
 export function browserUserAgent(fallback: string): string {
   return fallback.replace(/\(KHTML, like Gecko\) .*?Chrome\//, '(KHTML, like Gecko) Chrome/')
 }
 
-export function isGoogleAccounts(url: string): boolean {
-  const target = URL.parse(url)
-  return target?.protocol === 'https:' && target.origin === 'https://accounts.google.com'
-}
-
 /** Google serves its embedded sign-in page to Electron. A direct visit can name the browser and keep Chromium's version. */
 export function googleSignInAgent(url: string, ua: string): string | undefined {
-  return isGoogleAccounts(url) ? ua.replace(/ Electron\/\S+/, ' YARC') : undefined
+  const target = URL.parse(url)
+  return target?.protocol === 'https:' && target.origin === 'https://accounts.google.com' ? ua.replace(/ Electron\/\S+/, ' YARC') : undefined
 }
 
 /** Teams reads "Electron/" as its own desktop app: meeting links redirect to a path only the app serves. */
@@ -25,7 +22,8 @@ function wantsChromeIdentity(url: string): boolean {
   return TEAMS_HOSTS.includes(host) || EBAY_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`))
 }
 
-export function userAgentFor(url: string, ua: string): string {
+export function userAgentFor(url: string, ua: string, current?: string): string {
+  if (current && current === googleSignInAgent(url, ua)) return current
   return wantsChromeIdentity(url) ? ua.replace(/ Electron\/\S+/, '') : ua
 }
 
