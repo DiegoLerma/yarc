@@ -9,7 +9,7 @@ import { SessionCookies, type Cipher } from './session-cookies'
 import { SiteDecisions } from './site-permissions'
 import { swipeToNavigate } from './swipe-nav'
 import { servePractice } from './ui-origin'
-import { CHROME_IDENTITY_URLS, clientHintsFor, userAgentFor } from './useragent'
+import { USER_AGENT_URLS, clientHintsFor, userAgentFor } from './useragent'
 import { PERMISSION_KEYS, permissionOrigin } from '../../shared/permissions'
 import type { ID } from '../../shared/types'
 import { originOf } from '../../shared/url'
@@ -282,9 +282,9 @@ export class Profiles {
 
 type HeaderRewrite = (details: OnBeforeSendHeadersListenerDetails, headers: Record<string, string>) => Record<string, string> | undefined
 
-/** A session has one onBeforeSendHeaders listener: Chrome's identity for the sites that want it, plus extensions' header rules while they have any (they cost every request a trip to main). */
+/** A session has one onBeforeSendHeaders listener: site-specific user agents, plus extensions' header rules while they have any (they cost every request a trip to main). */
 export function listenBeforeSendHeaders(ses: Session, extensions?: HeaderRewrite): void {
-  const urls = extensions ? ['<all_urls>'] : CHROME_IDENTITY_URLS
+  const urls = extensions ? ['<all_urls>'] : USER_AGENT_URLS
   ses.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
     // Chrome sends its client hints before its other headers.
     const hints = clientHintsFor(details.url, process.versions.chrome, process.platform)
