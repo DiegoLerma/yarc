@@ -74,11 +74,13 @@ async function focusForTyping(wc: WebContents, ref: number, objectId?: string, a
         .catch(() => 'not-editable')
     : 'unknown'
   if (targetKind === 'not-editable') throw new Error(`ref ${ref} is not a text field. Use click or press_key instead.`)
-  const center = await centerOf(wc, ref).catch(() => undefined)
+  const center = await centerOf(wc, ref, assertActive).catch(() => { assertActive?.(); return undefined })
   const clicked = targetKind === 'editable' && !!center && (await clickReaches(wc, ref, center, true))
   if (center && clicked) {
-    assertActive?.()
-    for (const type of ['mousePressed', 'mouseReleased']) await send(wc, 'Input.dispatchMouseEvent', { type, x: center.x, y: center.y, button: 'left', clickCount: 1 })
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      assertActive?.()
+      await send(wc, 'Input.dispatchMouseEvent', { type, x: center.x, y: center.y, button: 'left', clickCount: 1 })
+    }
   }
   assertActive?.()
   await send(wc, 'DOM.focus', { backendNodeId: ref }).catch(async (error) => {
@@ -359,14 +361,16 @@ async function clearField(wc: WebContents, objectId: string | undefined, focusGu
   if (!selected) {
     await focusGuard.ensureSafe()
     await withTyping(wc, async () => {
+      assertActive?.()
       await send(wc, 'Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Unidentified', commands: ['selectAll'] }).catch(() => {})
       await focusGuard.verifySameDocument()
+      assertActive?.()
       await send(wc, 'Input.dispatchKeyEvent', { type: 'keyUp', key: 'Unidentified' }).catch(() => {})
     })
     await focusGuard.verifySameDocument()
   }
   await focusGuard.ensureSafe()
-  await withTyping(wc, () => dispatchNamedKey(wc, 'Backspace', () => focusGuard.verifySameDocument()))
+  await withTyping(wc, () => dispatchNamedKey(wc, 'Backspace', () => focusGuard.verifySameDocument(), assertActive))
   await focusGuard.verifySameDocument()
   if (objectId) {
     assertActive?.()
@@ -402,11 +406,11 @@ async function moveCaretToEnd(wc: WebContents, objectId: string, assertActive?: 
   }).catch(() => {})
 }
 
-async function typeKeystrokes(wc: WebContents, text: string, focused: boolean, focusGuard: FocusGuard): Promise<void> {
+async function typeKeystrokes(wc: WebContents, text: string, focused: boolean, focusGuard: FocusGuard, assertActive?: () => void): Promise<void> {
   if (!text.length) return
   if (!focused || text.length > 120 || /[\r\n\t]/.test(text)) {
     await focusGuard.ensureSafe()
-    await withTyping(wc, () => send(wc, 'Input.insertText', { text }))
+    await withTyping(wc, () => { assertActive?.(); return send(wc, 'Input.insertText', { text }) })
     await focusGuard.verifySameDocument()
     return
   }
@@ -416,24 +420,27 @@ async function typeKeystrokes(wc: WebContents, text: string, focused: boolean, f
         await focusGuard.ensureSafe()
         const meta = keyMeta(character)
         await withTyping(wc, async () => {
+          assertActive?.()
           await send(wc, 'Input.dispatchKeyEvent', { type: 'keyDown', key: character, text: character, unmodifiedText: character, ...meta })
           await focusGuard.verifySameDocument()
+          assertActive?.()
           await send(wc, 'Input.dispatchKeyEvent', { type: 'keyUp', key: character, ...meta })
         })
         await focusGuard.verifySameDocument()
       }
     } else {
       await focusGuard.ensureSafe()
-      await withTyping(wc, () => send(wc, 'Input.insertText', { text: run }))
+      await withTyping(wc, () => { assertActive?.(); return send(wc, 'Input.insertText', { text: run }) })
       await focusGuard.verifySameDocument()
     }
   }
 }
 
-async function commitField(wc: WebContents, commit: TypeOptions['commit'], objectId?: string): Promise<void> {
-  if (commit === 'tab') await dispatchNamedKey(wc, 'Tab')
-  else if (commit === 'enter') await dispatchNamedKey(wc, 'Enter')
+async function commitField(wc: WebContents, commit: TypeOptions['commit'], objectId: string | undefined, focusGuard: FocusGuard, assertActive?: () => void): Promise<void> {
+  if (commit === 'tab') await dispatchNamedKey(wc, 'Tab', () => focusGuard.verifySameDocument(), assertActive)
+  else if (commit === 'enter') await dispatchNamedKey(wc, 'Enter', () => focusGuard.verifySameDocument(), assertActive)
   else if (commit === 'blur' && objectId) {
+    assertActive?.()
     await send(wc, 'Runtime.callFunctionOn', { objectId, functionDeclaration: 'function () { this.blur?.() }', returnByValue: true }).catch(() => {})
   }
 }
@@ -473,10 +480,10 @@ export function typeInto(wc: WebContents, ref: number, text: string, options: Ty
       const targetObjectId = objectId
       if (options.clear) await clearField(wc, targetObjectId, focusGuard, checkActive)
       else if (targetObjectId && clicked) await withTyping(wc, () => moveCaretToEnd(wc, targetObjectId, checkActive))
-      await typeKeystrokes(wc, text, focused, focusGuard)
+      await typeKeystrokes(wc, text, focused, focusGuard, checkActive)
       if (options.commit) {
         await focusGuard.ensureSafe()
-        await withTyping(wc, () => commitField(wc, options.commit, focusGuard?.verifiedTargetId ?? objectId))
+        await withTyping(wc, () => commitField(wc, options.commit, focusGuard?.verifiedTargetId ?? objectId, focusGuard!, checkActive))
       }
     } finally {
       if (typeof wc.off === 'function') {

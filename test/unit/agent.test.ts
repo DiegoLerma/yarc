@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { agentConnectFormat, agentConnectSnippet, agentTabs, approvalNeeded, axLines, axSecretCandidates, siteOf, findInPage, historyReadable, matchesRoleAndText, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, readableArchive, rowLimit, noteBlocks, pageNotices, pageText, pageTree, readableItem, secretRefsFrom, untrusted, type AxNode } from '../../src/shared/agent.ts'
+import { actableItem, agentConnectFormat, agentConnectSnippet, agentSpaces, agentTabs, approvalNeeded, axLines, axSecretCandidates, siteOf, findInPage, historyReadable, matchesRoleAndText, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, readableArchive, rowLimit, noteBlocks, pageNotices, pageText, pageTree, readableItem, secretRefsFrom, spaceAccess, untrusted, type AgentSpaceScope, type AxNode } from '../../src/shared/agent.ts'
 import { isSupportedProtocolVersion, negotiatedProtocolVersion, PROTOCOL_VERSIONS, readOrCreateToken, refusal } from '../../src/main/net/agent-server.ts'
 import type { PersistedState, Space } from '../../src/shared/types.ts'
 
@@ -44,6 +44,34 @@ test('the archive shows only what was closed in a readable space', () => {
 test("history is offered only for a profile whose every space is readable", () => {
   assert.equal(historyReadable(state, 'p1'), false)
   assert.equal(historyReadable(state, 'p2'), true)
+})
+
+test('space scope restricts spaces, tabs, archive and history to one space regardless of external agentAccess', () => {
+  const workScope: AgentSpaceScope = { spaceId: 'none', access: () => 'act' }
+  const readOnlyScope: AgentSpaceScope = { spaceId: 'work', access: () => 'read' }
+  const revokedScope: AgentSpaceScope = { spaceId: 'work', access: () => undefined }
+
+  assert.equal(spaceAccess(state.spaces[0], workScope), undefined)
+  assert.equal(spaceAccess(state.spaces[1], workScope), 'act')
+  assert.deepEqual(agentSpaces(state, workScope).map((entry) => entry.id), ['none'])
+  assert.deepEqual(agentSpaces(state, revokedScope), [])
+
+  assert.equal(readableItem(state, 'none-today', workScope)?.space.id, 'none')
+  assert.equal(actableItem(state, 'none-today', workScope)?.space.id, 'none')
+  assert.equal(readableItem(state, 'read-today', workScope), undefined)
+  assert.equal(readableItem(state, 'fav', workScope), undefined)
+  assert.equal(actableItem(state, 'work-today', readOnlyScope), undefined)
+  assert.equal(readableItem(state, 'work-today', readOnlyScope)?.space.id, 'work')
+
+  const archived = (spaceId: string) => ({ id: `${spaceId}-gone`, url: 'https://example.com/', title: '', spaceId, archivedAt: 0 })
+  const withArchive = { ...state, archive: [archived('read'), archived('none'), archived('work')] } as unknown as PersistedState
+  assert.deepEqual(readableArchive(withArchive, workScope).map((entry) => entry.spaceId), ['none'])
+
+  // Profile p1 has two spaces ('read' and 'none'); a single-space scope cannot read both, so history stays closed.
+  assert.equal(historyReadable(state, 'p1', workScope), false)
+  // Profile p2 has only one space ('work'); when that space is in scope, its profile history is readable.
+  assert.equal(historyReadable(state, 'p2', readOnlyScope), true)
+  assert.equal(historyReadable(state, 'p2', revokedScope), false)
 })
 
 const nodes: AxNode[] = [

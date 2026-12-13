@@ -37,8 +37,9 @@ export async function withDebugger<T>(wc: WebContents, ask: () => Promise<T>): P
 
 /** Undefined when DevTools has the debugger; the release is a no-op once DevTools took it, so it cannot cut off a later hold. */
 export function holdDebugger(wc: WebContents): (() => void) | undefined {
-  if (!borrowers.has(wc) && wc.debugger.isAttached()) return undefined
+  if (!borrowers.has(wc) && !ownedDebugger.has(wc) && wc.debugger.isAttached()) return undefined
   if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
+  ownedDebugger.add(wc)
   forgetHoldsOnDetach(wc)
   borrowers.set(wc, (borrowers.get(wc) ?? 0) + 1)
   const attachment = detaches.get(wc) ?? 0
@@ -51,6 +52,7 @@ export function holdDebugger(wc: WebContents): (() => void) | undefined {
 }
 
 const detachWatched = new WeakSet<WebContents>()
+const ownedDebugger = new WeakSet<WebContents>()
 const detaches = new WeakMap<WebContents, number>()
 
 // Opening DevTools takes the debugger from YARC: every hold on it ends there.
@@ -59,6 +61,7 @@ function forgetHoldsOnDetach(wc: WebContents): void {
   detachWatched.add(wc)
   wc.debugger.on('detach', () => {
     borrowers.delete(wc)
+    ownedDebugger.delete(wc)
     schemeHeld.delete(wc)
     detaches.set(wc, (detaches.get(wc) ?? 0) + 1)
   })
@@ -69,13 +72,19 @@ function releaseDebugger(wc: WebContents): void {
   const left = borrowers.get(wc)! - 1
   if (left) return void borrowers.set(wc, left)
   borrowers.delete(wc)
-  if (!wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach()
+  try {
+    if (!wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach()
+  } catch {}
+  if (wc.isDestroyed() || !wc.debugger.isAttached()) ownedDebugger.delete(wc)
 }
 
 /** The middle of an element in CSS pixels, scrolled into view first. Call inside `withDebugger`. */
-export async function centerOf(wc: WebContents, ref: number): Promise<{ x: number; y: number }> {
+export async function centerOf(wc: WebContents, ref: number, assertActive?: () => void): Promise<{ x: number; y: number }> {
+  assertActive?.()
   await wc.debugger.sendCommand('DOM.getDocument', { depth: 0 })
+  assertActive?.()
   await wc.debugger.sendCommand('DOM.scrollIntoViewIfNeeded', { backendNodeId: ref })
+  assertActive?.()
   const { quads } = (await wc.debugger.sendCommand('DOM.getContentQuads', { backendNodeId: ref })) as { quads: number[][] }
   const quad = quads[0]
   if (!quad) throw new Error(`ref ${ref} isn't on the page any more, or takes no space. Read the page again.`)
