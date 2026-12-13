@@ -93,7 +93,7 @@ export interface InspectedNode {
 export interface ElementState {
   href?: string
   value?: string
-  checked?: boolean
+  checked?: boolean | 'mixed'
   disabled?: boolean
   placeholder?: string
 }
@@ -239,10 +239,11 @@ export function elementState(wc: WebContents, ref: number): Promise<ElementState
           if (link?.href) state.href = String(link.href).slice(0, 500)
           ${LIVE_SECRET_PREAMBLE}
           if (tag === 'input' && (inputType === 'checkbox' || inputType === 'radio')) {
-            state.checked = !!this.checked
+            state.checked = inputType === 'checkbox' && this.indeterminate ? 'mixed' : !!this.checked
           } else if (this.hasAttribute?.('aria-checked')) {
             const ariaChecked = attr('aria-checked')
             if (ariaChecked === 'true' || ariaChecked === 'false') state.checked = ariaChecked === 'true'
+            else if (ariaChecked === 'mixed') state.checked = 'mixed'
           } else if (!liveSecret && tag === 'select') {
             const selected = this.options?.[this.selectedIndex]
             const value = (selected?.text || this.value || '').trim()

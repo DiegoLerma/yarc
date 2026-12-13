@@ -48,7 +48,7 @@ async function withTyping<T>(wc: WebContents, action: () => Promise<T>): Promise
 const NON_TYPING_INPUT = '/^(button|submit|reset|image|checkbox|radio|hidden|file|range)$/'
 const NON_TYPING_ROLE = '/^(button|link|checkbox|radio|switch|tab|menuitem|menuitemcheckbox|menuitemradio|option|slider|treeitem)$/'
 const isNonTypingJs = (expr: string) =>
-  `((el) => { const tag = (el?.tagName || '').toLowerCase(); const type = String(el?.type || '').toLowerCase(); const role = String(el?.getAttribute?.('role') || '').toLowerCase(); return tag === 'button' || tag === 'a' || ${NON_TYPING_ROLE}.test(role) || (tag === 'input' && ${NON_TYPING_INPUT}.test(type)) })(${expr})`
+  `((el) => { const tag = (el?.tagName || '').toLowerCase(); const type = String(el?.type || '').toLowerCase(); const role = String(el?.getAttribute?.('role') || '').toLowerCase(); const readonly = !!el?.readOnly || String(el?.getAttribute?.('aria-readonly') || '').toLowerCase() === 'true'; const disabled = !!el?.disabled || String(el?.getAttribute?.('aria-disabled') || '').toLowerCase() === 'true'; return readonly || disabled || tag === 'button' || tag === 'a' || ${NON_TYPING_ROLE}.test(role) || (tag === 'input' && ${NON_TYPING_INPUT}.test(type)) })(${expr})`
 
 const EDITABLE_SHADOW_SELECTOR =
   'textarea, [contenteditable]:not([contenteditable="false" i]), [role="textbox" i], [role="searchbox" i], [role="combobox" i], [role="spinbutton" i], input:not([type="button" i]):not([type="submit" i]):not([type="reset" i]):not([type="image" i]):not([type="checkbox" i]):not([type="radio" i]):not([type="hidden" i]):not([type="file" i]):not([type="range" i])'
@@ -148,6 +148,10 @@ class FocusGuard {
     this.refObjectId = refObjectId
     this.confirmSecretFocus = confirmSecretFocus
     this.assertActive = assertActive
+  }
+
+  get verifiedTargetId(): string | undefined {
+    return this.targetObjectId
   }
 
   private releaseLater(objectId: string): void {
@@ -472,7 +476,7 @@ export function typeInto(wc: WebContents, ref: number, text: string, options: Ty
       await typeKeystrokes(wc, text, focused, focusGuard)
       if (options.commit) {
         await focusGuard.ensureSafe()
-        await withTyping(wc, () => commitField(wc, options.commit, objectId))
+        await withTyping(wc, () => commitField(wc, options.commit, focusGuard?.verifiedTargetId ?? objectId))
       }
     } finally {
       if (typeof wc.off === 'function') {
