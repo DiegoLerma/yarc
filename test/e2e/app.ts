@@ -88,6 +88,10 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
     if (req.url === '/agent-slow-page') return void setTimeout(() => res.end('<!doctype html><title>slow</title><p>agent-slow-page'), 3000)
     if (req.url === '/redirect-elsewhere') return redirectElsewhere()
     if (req.url === '/slow-redirect-elsewhere') return void setTimeout(redirectElsewhere, SLOW_REDIRECT_MS)
+    if (req.url?.startsWith('/oauth-redirect?')) {
+      const target = new URL(req.url, base).searchParams.get('to') ?? ''
+      return void res.writeHead(302, { Location: target }).end()
+    }
     if (req.url === '/feed.xml') {
       res.setHeader('content-type', 'application/rss+xml')
       return res.end(`<rss><channel>${feedPosts.map((post) => `<item><title>Post ${post}</title><link>${base}/post-${post}</link></item>`).join('')}</channel></rss>`)
