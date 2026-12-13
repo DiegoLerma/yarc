@@ -80,6 +80,7 @@ test('cancelling a navigation leaves the sign-in page’s identity unchanged', a
     window.addEventListener('beforeunload', (event) => event.preventDefault())
     return navigator.userAgent
   })
+  expect(before).toContain(' YARC ')
   // Chromium only honors a page's request to stay after a user gesture.
   await page.getByRole('heading').click()
   await app.evaluate((_electron, url) => {

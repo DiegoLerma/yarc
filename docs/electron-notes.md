@@ -319,17 +319,19 @@ The old advice ("strip `Electron/` and the app name") **is now what gets rejecte
 Google Antigravity reported an unsupported browser after account selection.
 On Linux, signed-out requests to Google with the same Chromium version showed a
 narrow layout for `Electron/45.7.0` and the desktop layout for `YARC`.
-The comparison stopped before account selection and consent.
+A separate manual test completed Antigravity sign-in on Linux with a real account.
 
 When YARC opens `https://accounts.google.com` in a new tab, Little Window or
 Peek, `loadURL` uses the YARC name, the real Chromium version and no added client
-hints. This includes direct Google Accounts links opened by other apps.
+hints. This includes direct Google Accounts links opened by other apps and
+YARC's own Google Drive sign-in from Settings → Sync.
 Keep that choice through sign-in, including subresources when extensions modify
 headers. A reused tab can keep YARC within Google Accounts but must never
 switch to it. Electron applies the `userAgent` option before the outgoing page
 can veto navigation. When leaving via the address bar, `extraHeaders` sets the
 first request's UA without changing the old page. The navigation listener sets
-the new page's UA once navigation starts.
+the new page's UA once navigation starts. If the user stops that load or the
+server returns HTTP 204, the old page can remain visible with the new UA.
 
 Popups and embedded buttons keep their usual identity. A server redirect can
 carry YARC through the callback. A link or script leaving Google can send the
