@@ -103,7 +103,7 @@ const profiles = new Map<string, Profile>()
 export async function openProfile(id: string, ui: TabHost): Promise<Profile> {
   const existing = profiles.get(id); if (existing) return existing
   const ses = session.fromPartition(`persist:profile-${id}`)
-  configureUserAgent(ses)                     // section 3, BEFORE any tab exists in this session
+  ses.setUserAgent(app.userAgentFallback)     // Set before creating any tabs in this session.
 
   const ext = new ElectronChromeExtensions({
     session: ses,
@@ -315,16 +315,20 @@ On Linux, signed-out requests to Google with the same Chromium version showed a
 narrow layout for `Electron/45.7.0` and the desktop layout for `YARC`.
 The comparison stopped before account selection and consent.
 
-When YARC opens `https://accounts.google.com` in a fresh tab or Little Window,
-`loadURL` uses the YARC name, the real Chromium version and no added client hints.
+When YARC opens `https://accounts.google.com` in a new tab, Little Window or
+Peek, `loadURL` uses the YARC name, the real Chromium version and no added client
+hints. This includes direct Google Accounts links opened by other apps.
 Keep that choice through sign-in, including subresources when extensions modify
 headers. Reusing a tab must not switch it to YARC. The outgoing page can read
 the new name before it unloads, even when the navigation is cancelled.
-Popups and embedded buttons keep their usual identity. A server redirect can carry YARC
-through the callback. A link clicked on the page can send the previous UA on
-its first request before the new page sees the default UA (as for Teams below).
-History navigation, tab restoration and returning from another site may use
-the default identity. Keep debuggers off sign-in pages.
+
+Popups and embedded buttons keep their usual identity. A server redirect can
+carry YARC through the callback. A link or script leaving Google can send the
+previous UA on the first request (as for Teams below). If that request redirects
+straight back to Google, the request can still say YARC while the page sees
+Electron. History navigation, tab restoration and a form submission back from
+an external identity provider may use the default UA. Keep debuggers off
+sign-in pages.
 
 Other requirements for "Sign in with Google" and OAuth popups:
 
