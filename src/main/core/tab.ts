@@ -18,6 +18,7 @@ import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateO
 import { wireChromeWebStoreTab } from './chrome-web-store'
 import { openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
+import { isAgentTyping } from './page-typing'
 import { perf } from './perf'
 import { IGNORE_APP_REGIONS, popupOptions, WEB_SCHEMES, wirePopup } from './popup'
 import { userAgentFor } from './useragent'
@@ -346,7 +347,10 @@ export class LiveTab {
       this.goingTo = details.url
       this.setPlaying(false)
     })
-    wc.on('before-input-event', (e, input) => this.host.onTabInput(this, e, input))
+    wc.on('before-input-event', (event, input) => {
+      if (isAgentTyping(wc)) return
+      this.host.onTabInput(this, event, input)
+    })
     wc.on('focus', () => this.host.onTabFocus(this))
     wc.on('context-menu', (_e, params) => this.host.showContextMenu(this, params))
     wc.on('found-in-page', (_e, result) => this.host.onFoundInPage(this, result))
@@ -366,6 +370,7 @@ export class LiveTab {
       this.setProblem({ kind: 'crashed', host: hostOf(wc.getURL()) })
     })
     wc.on('input-event', (_e, input) => {
+      if (isAgentTyping(wc)) return
       if (input.type === 'mouseUp') this.lastClick = Date.now()
       if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'touchEnd') this.lastActivation = Date.now()
     })

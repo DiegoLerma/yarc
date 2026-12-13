@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { agentConnectFormat, agentConnectSnippet, agentTabs, approvalNeeded, siteOf, findInPage, historyReadable, readableArchive, rowLimit, noteBlocks, pageText, pageTree, readableItem, untrusted, type AxNode } from '../../src/shared/agent.ts'
+import { agentConnectFormat, agentConnectSnippet, agentTabs, approvalNeeded, axLines, axSecretCandidates, siteOf, findInPage, historyReadable, matchesRoleAndText, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, readableArchive, rowLimit, noteBlocks, pageNotices, pageText, pageTree, readableItem, secretRefsFrom, untrusted, type AxNode } from '../../src/shared/agent.ts'
 import { isSupportedProtocolVersion, negotiatedProtocolVersion, PROTOCOL_VERSIONS, readOrCreateToken, refusal } from '../../src/main/net/agent-server.ts'
 import type { PersistedState, Space } from '../../src/shared/types.ts'
 
@@ -61,7 +61,11 @@ test('a page becomes a compact tree with refs on what can be used', () => {
   assert.equal(pageTree(nodes, 10_000), ['- heading "Welcome"', '- button "Sign in" [ref=42]', '- text "Hello there"'].join('\n'))
   assert.equal(pageText(nodes, 10_000), 'Welcome\nSign in\nHello there')
   assert.equal(findInPage(nodes, 'sign button'), '- button "Sign in" [ref=42]')
-  assert.match(pageTree(nodes, 10), /^- heading \n… cut at 10 characters/)
+  assert.match(pageTree(nodes, 10), /^- heading \n… cut at 10 characters \(\d+ total\); pass offset=10/)
+  assert.equal(pageText(nodes, 8, 0), 'Welcome\n\n… cut at 8 characters (27 total); pass offset=8 for the next part or a larger max_chars.')
+  assert.equal(pageText(nodes, 10, 8), 'Sign in\nHe\n… cut at 18 characters (27 total, showing 8–18); pass offset=18 for the next part or a larger max_chars.')
+  assert.equal(pageText(nodes, 20, 18), 'llo there')
+  assert.equal(pageText(nodes, 20, 99), '(end of page; 27 characters total)')
 })
 
 test('a heading keeps the link in it, without its words twice', () => {
@@ -92,6 +96,125 @@ test('a named list of choices keeps its options and their refs', () => {
     { nodeId: '3', role: { value: 'option' }, name: { value: 'Canada' }, backendDOMNodeId: 6 }
   ]
   assert.equal(pageTree(select, 10_000), ['- combobox "Country" [ref=5]', '  - option "Canada" [ref=6]'].join('\n'))
+})
+
+test('interactive controls show their current value and states, and searching includes link addresses', () => {
+  const form: AxNode[] = [
+    { nodeId: '1', role: { value: 'RootWebArea' }, childIds: ['2', '3', '4', '5', '6'] },
+    { nodeId: '2', role: { value: 'textbox' }, name: { value: 'Job Title' }, value: { value: 'Associate Professor' }, properties: [{ name: 'required', value: { value: true } }], backendDOMNodeId: 10 },
+    { nodeId: '3', role: { value: 'spinbutton' }, name: { value: 'Start Date' }, value: { value: '02/2025' }, properties: [{ name: 'invalid', value: { value: 'true' } }], backendDOMNodeId: 11 },
+    { nodeId: '4', role: { value: 'checkbox' }, name: { value: 'Current role' }, properties: [{ name: 'checked', value: { value: 'true' } }], backendDOMNodeId: 12 },
+    { nodeId: '5', role: { value: 'checkbox' }, name: { value: 'Remote' }, properties: [{ name: 'checked', value: { value: 'false' } }], backendDOMNodeId: 13 },
+    { nodeId: '6', role: { value: 'link' }, name: { value: 'LinkedIn' }, properties: [{ name: 'url', value: { value: 'https://linkedin.com/in/example' } }], backendDOMNodeId: 14 }
+  ]
+  assert.equal(
+    pageTree(form, 10_000),
+    [
+      '- textbox "Job Title" = "Associate Professor" [required] [ref=10]',
+      '- spinbutton "Start Date" = "02/2025" [invalid] [ref=11]',
+      '- checkbox "Current role" [checked] [ref=12]',
+      '- checkbox "Remote" [unchecked] [ref=13]',
+      '- link "LinkedIn" [ref=14]'
+    ].join('\n')
+  )
+  assert.equal(findInPage(form, 'linkedin'), '- link "LinkedIn" (https://linkedin.com/in/example) [ref=14]')
+  assert.equal(findInPage(form, '02/2025'), '- spinbutton "Start Date" = "02/2025" [invalid] [ref=11]')
+})
+
+test('alerts, status containers, and invalid field messages appear in the page tree and page notices', () => {
+  const withErrors: AxNode[] = [
+    { nodeId: '1', role: { value: 'RootWebArea' }, childIds: ['2', '3', '5'] },
+    {
+      nodeId: '2',
+      role: { value: 'textbox' },
+      name: { value: 'Email' },
+      value: { value: 'bad@' },
+      properties: [
+        { name: 'invalid', value: { value: 'true' } },
+        { name: 'errormessage', value: { relatedNodes: [{ text: 'Enter a valid\n  email address' }] } }
+      ],
+      backendDOMNodeId: 21
+    },
+    { nodeId: '3', role: { value: 'alert' }, childIds: ['4'] },
+    { nodeId: '4', role: { value: 'StaticText' }, name: { value: 'Please fix the highlighted fields' } },
+    { nodeId: '5', role: { value: 'status' }, childIds: ['6'] },
+    { nodeId: '6', role: { value: 'StaticText' }, name: { value: 'Draft saved' } }
+  ]
+  assert.equal(
+    pageTree(withErrors, 10_000),
+    [
+      '- textbox "Email" = "bad@" [invalid] error="Enter a valid email address" [ref=21]',
+      '- alert',
+      '  - text "Please fix the highlighted fields"',
+      '- status',
+      '  - text "Draft saved"'
+    ].join('\n')
+  )
+  assert.deepEqual(pageNotices(withErrors), [
+    'invalid textbox "Email" ("Enter a valid email address") [ref=21]',
+    'alert: "Please fix the highlighted fields"'
+  ])
+})
+
+test('secret fields stay hidden across reading and searching, fail closed on lookup errors, and unnamed dialogs match nested text', async () => {
+  const checkout: AxNode[] = [
+    { nodeId: '1', role: { value: 'RootWebArea' }, childIds: ['2', '3', '4', '6', '8', '10', '12'] },
+    { nodeId: '2', role: { value: 'textbox' }, name: { value: 'Card number' }, value: { value: '4242 4242 4242 4242' }, backendDOMNodeId: 30 },
+    { nodeId: '3', role: { value: 'textbox' }, name: { value: 'Name' }, value: { value: 'Alex' }, backendDOMNodeId: 31 },
+    { nodeId: '4', role: { value: 'dialog' }, childIds: ['5'] },
+    { nodeId: '5', role: { value: 'heading' }, name: { value: 'Confirm payment' } },
+    { nodeId: '6', role: { value: 'searchbox' }, backendDOMNodeId: 32, childIds: ['7'] },
+    { nodeId: '7', role: { value: 'StaticText' }, name: { value: '991234' } },
+    { nodeId: '8', role: { value: 'generic' }, ignored: true, backendDOMNodeId: 33, childIds: ['9'] },
+    { nodeId: '9', role: { value: 'option' }, name: { value: '09' }, backendDOMNodeId: 34 },
+    { nodeId: '10', role: { value: 'textbox' }, name: { value: 'Unverified' }, value: { value: 'hidden-val' }, childIds: ['11'] },
+    { nodeId: '11', role: { value: 'StaticText' }, name: { value: 'hidden-child' } },
+    {
+      nodeId: '12',
+      role: { value: 'textbox' },
+      name: { value: 'One-time code' },
+      description: { value: 'Invalid OTP 636363' },
+      properties: [{ name: 'invalid', value: { value: 'true' } }],
+      backendDOMNodeId: 35
+    }
+  ]
+  const candidates = axSecretCandidates(checkout)
+  assert.deepEqual(candidates, [30, 31, 32, 33, 35])
+  const secrets = await secretRefsFrom(candidates, async (backendNodeId) => {
+    if (backendNodeId === 30) return { attributes: ['autocomplete', 'cc-number'] }
+    if (backendNodeId === 31) return { attributes: ['type', 'text'] }
+    if (backendNodeId === 32) throw new Error('CDP failed')
+    if (backendNodeId === 35) return { attributes: ['autocomplete', 'one-time-code'] }
+    return { shadowRoots: [{ attributes: ['type', 'password'] }] }
+  })
+  assert.deepEqual([...secrets].sort((left, right) => left - right), [30, 32, 33, 35])
+  assert.deepEqual([...(await secretRefsFrom([40], async () => ({ localName: 'iframe' })))], [40])
+  assert.equal(nodeNeedsDeepSecretCheck({ children: [{ shadowRoots: [{ childNodeCount: 1 }] }] }), true)
+  assert.equal(nodeHasUnexpandedChildren({ children: [{ childNodeCount: 1 }] }), true)
+  assert.equal(nodeHasUnexpandedChildren({ shadowRoots: [{ childNodeCount: 1, children: [{ localName: 'input', childNodeCount: 0 }] }] }), false)
+  const tree = pageTree(checkout, 10_000, 0, secrets)
+  assert.equal(
+    tree,
+    [
+      '- textbox "Card number" [ref=30]',
+      '- textbox "Name" = "Alex" [ref=31]',
+      '- dialog',
+      '  - heading "Confirm payment"',
+      '- searchbox [ref=32]',
+      '- textbox "Unverified"',
+      '- textbox "One-time code" [invalid] [ref=35]'
+    ].join('\n')
+  )
+  assert.equal(findInPage(checkout, '4242', 50, secrets), 'Nothing on the page matches "4242".')
+  assert.equal(findInPage(checkout, '991234', 50, secrets), 'Nothing on the page matches "991234".')
+  assert.equal(findInPage(checkout, '09', 50, secrets), 'Nothing on the page matches "09".')
+  assert.equal(findInPage(checkout, 'hidden-val', 50, secrets), 'Nothing on the page matches "hidden-val".')
+  assert.equal(findInPage(checkout, 'hidden-child', 50, secrets), 'Nothing on the page matches "hidden-child".')
+  assert.equal(findInPage(checkout, '636363', 50, secrets), 'Nothing on the page matches "636363".')
+  assert.equal(pageNotices(checkout, 6, secrets).join('\n').includes('636363'), false)
+  assert.equal(matchesRoleAndText(axLines(checkout, secrets), 'textbox', '636363'), false)
+  assert.equal(matchesRoleAndText(axLines(checkout, secrets), 'dialog', 'confirm payment'), true)
+  assert.equal(matchesRoleAndText(axLines(checkout, secrets), 'dialog', 'missing'), false)
 })
 
 test('text mode keeps words that are a link', () => {
