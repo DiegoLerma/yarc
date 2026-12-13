@@ -93,7 +93,7 @@ async function connectApp(): Promise<AgentApp> {
 
 const shareSpace = async (access: Space['agentAccess'] | '') => dispatch({ type: 'updateSpace', id: (await space()).id, agentAccess: access })
 
-const refOf = (tree: string, role: string, name: string): number => Number(new RegExp(`${role} "${name}" \\[ref=(\\d+)\\]`).exec(tree)![1])
+const refOf = (tree: string, role: string, name: string): number => Number(new RegExp(`${role} "${name}"[^\\n]*\\[ref=(\\d+)\\]`).exec(tree)![1])
 
 const openedTabId = (result: ToolResult): string => /Opened tab ([\w-]+)/.exec(result.content[0].text!)![1]
 
@@ -633,6 +633,309 @@ test('an AI app finds a tab it closed in the archive, only while the space is sh
   expect(await agent.text('search_archive', { query: 'agent-organise-archived' })).toContain('/agent-organise-archived')
   await shareSpace('')
   expect(await agent.text('search_archive', { query: 'agent-organise-archived' })).not.toContain('/agent-organise-archived')
+})
+
+test('an AI app sees field values, states, and link addresses while password and card fields stay hidden', async () => {
+  const agent = await connectApp()
+  await shareSpace('act')
+  const tabId = await appOpensTab(agent, '/agent-form-secrets')
+  const page = await pageWithUrl('/agent-form-secrets')
+  await page.evaluate(() => {
+    document.body.innerHTML = `
+      <a href="https://linkedin.com/in/example-user">LinkedIn</a>
+      <label>Field <input id="field" value="Software" /></label>
+      <label>Current <input id="current" type="checkbox" checked /></label>
+      <label>Remote <input id="remote" type="checkbox" /></label>
+      <label>Secret <input id="pw" type="password" value="topsecret" /></label>
+      <label>Card <input id="card" autocomplete="cc-number" value="4242424242424242" /></label>
+      <label>Exp Month <select id="exp" autocomplete="cc-exp-month"><option selected>09</option></select></label>
+      <div id="shadow-host"></div>
+      <div id="focus-trap" role="textbox" tabindex="0" aria-label="Wrapped Secret"><div><div><input id="redirected-pw" type="password" value="" /></div></div></div>
+      <div id="closed-secret-host" role="textbox" aria-label="Closed Shadow Secret"></div>
+      <label>Step Field <input id="step-field" value="" /></label>
+      <input id="midtype-pw" type="password" value="" />
+      <form id="morph-form"><label>Morph Field <input id="morph-field" type="text" value="" /></label></form>
+      <label>Shift Field <input id="shift-field" type="text" value="" /></label>
+      <input id="shift-pw" type="password" value="" />
+      <label>Select Trap <input id="select-trap" type="text" value="old" /></label>
+      <input id="select-pw" type="password" value="keepme" />
+      <form id="stop-form"><label>Stop Field <input id="stop-field" type="text" value="" /></label></form>
+    `
+    const shadowRoot = document.getElementById('shadow-host')!.attachShadow({ mode: 'open' })
+    shadowRoot.innerHTML = '<input autocomplete="CC-NUMBER" value="5555111122223333" />'
+    document.getElementById('focus-trap')!.addEventListener('focus', () => {
+      ;(document.getElementById('redirected-pw') as HTMLInputElement).focus()
+    })
+    document.getElementById('step-field')!.addEventListener('input', () => {
+      ;(document.getElementById('midtype-pw') as HTMLInputElement).focus()
+    })
+    ;(window as any).__morphSubmitted = false
+    document.getElementById('morph-form')!.addEventListener('submit', (event) => {
+      event.preventDefault()
+      ;(window as any).__morphSubmitted = true
+    })
+    const morphField = document.getElementById('morph-field') as HTMLInputElement
+    morphField.addEventListener('input', () => {
+      morphField.type = 'password'
+    })
+    const shiftField = document.getElementById('shift-field') as HTMLInputElement
+    shiftField.addEventListener('input', () => {
+      shiftField.type = 'password'
+    })
+    const selectTrap = document.getElementById('select-trap') as HTMLInputElement
+    selectTrap.select = () => {
+      ;(document.getElementById('select-pw') as HTMLInputElement).focus()
+    }
+    ;(window as any).__stopSubmitted = false
+    document.getElementById('stop-form')!.addEventListener('submit', (event) => {
+      event.preventDefault()
+      ;(window as any).__stopSubmitted = true
+    })
+    const stopField = document.getElementById('stop-field') as HTMLInputElement
+    stopField.addEventListener('input', () => {
+      if (stopField.value.length === 1) void (window as any).__stopAgentMidType?.()
+    })
+    const closedShadow = document.getElementById('closed-secret-host')!.attachShadow({ mode: 'closed', delegatesFocus: true })
+    closedShadow.innerHTML = '<div><div><input type="password" value="" /></div></div>'
+    ;(window as any).__closedPasswordValue = () => (closedShadow.querySelector('input') as HTMLInputElement).value
+  })
+  await page.exposeFunction('__stopAgentMidType', () => app.evaluate(() => (globalThis as any).arcBrowser.agent.stop()))
+
+  const tree = await agent.text('read_page', { tab_id: tabId })
+  expect(tree).toContain('textbox "Field" = "Software"')
+  expect(tree).toContain('checkbox "Current" [checked]')
+  expect(tree).toContain('checkbox "Remote" [unchecked]')
+  expect(tree).not.toContain('topsecret')
+  expect(tree).not.toContain('4242424242424242')
+  expect(tree).not.toContain('5555111122223333')
+  expect(tree).not.toContain('option "09"')
+  expect(await agent.text('find', { tab_id: tabId, query: '42424242' })).toContain('Nothing on the page matches')
+  expect(await agent.text('find', { tab_id: tabId, query: '55551111' })).toContain('Nothing on the page matches')
+
+  const foundLink = await agent.text('find', { tab_id: tabId, query: 'linkedin' })
+  expect(foundLink).toContain('https://linkedin.com/in/example-user')
+
+  const linkRef = refOf(tree, 'link', 'LinkedIn')
+  expect(await agent.text('inspect', { tab_id: tabId, ref: linkRef })).toContain('href: https://linkedin.com/in/example-user')
+  const pwRef = refOf(tree, 'textbox', 'Secret')
+  expect(await agent.text('inspect', { tab_id: tabId, ref: pwRef })).not.toContain('topsecret')
+  const expRef = refOf(tree, 'combobox', 'Exp Month')
+  expect(await agent.text('inspect', { tab_id: tabId, ref: expRef })).not.toContain('value:')
+
+  const trapRef = refOf(tree, 'textbox', 'Wrapped Secret')
+  const trappedCall = agent.call('type', { tab_id: tabId, ref: trapRef, text: 'hunter2' })
+  await expect(await question()).toContainText(/password|card/i)
+  await answer('Deny')
+  expect((await trappedCall).isError).toBe(true)
+  expect(await page.evaluate(() => (document.getElementById('redirected-pw') as HTMLInputElement).value)).toBe('')
+
+  const closedRef = refOf(tree, 'textbox', 'Closed Shadow Secret')
+  const closedCall = agent.call('type', { tab_id: tabId, ref: closedRef, text: 'hunter2' })
+  await expect(await question()).toContainText(/password|card/i)
+  await answer('Deny')
+  expect((await closedCall).isError).toBe(true)
+  expect(await page.evaluate(() => (window as any).__closedPasswordValue())).toBe('')
+
+  const stepRef = refOf(tree, 'textbox', 'Step Field')
+  const midTypeCall = await agent.call('type', { tab_id: tabId, ref: stepRef, text: 'abc' })
+  expect(midTypeCall.isError).toBe(true)
+  expect(await page.evaluate(() => (document.getElementById('midtype-pw') as HTMLInputElement).value)).toBe('')
+
+  const morphRef = refOf(tree, 'textbox', 'Morph Field')
+  const morphCall = agent.call('type', { tab_id: tabId, ref: morphRef, text: 'abc', commit: 'enter' })
+  await expect(await question()).toContainText(/password|card/i)
+  await answer('Deny')
+  expect((await morphCall).isError).toBe(true)
+  expect(await page.evaluate(() => (document.getElementById('morph-field') as HTMLInputElement).value)).toBe('a')
+  expect(await page.evaluate(() => (window as any).__morphSubmitted)).toBe(false)
+
+  const shiftRef = refOf(tree, 'textbox', 'Shift Field')
+  const shiftCall = agent.call('type', { tab_id: tabId, ref: shiftRef, text: 'abc' })
+  await expect(await question()).toContainText(/password|card/i)
+  await page.evaluate(() => (document.getElementById('shift-pw') as HTMLInputElement).focus())
+  await answer('Allow Once')
+  expect((await shiftCall).isError).toBe(true)
+  expect(await page.evaluate(() => (document.getElementById('shift-pw') as HTMLInputElement).value)).toBe('')
+
+  const selectTrapRef = refOf(tree, 'textbox', 'Select Trap')
+  const selectTrapCall = await agent.call('type', { tab_id: tabId, ref: selectTrapRef, text: 'new', clear: true })
+  expect(selectTrapCall.isError).toBe(true)
+  expect(await page.evaluate(() => (document.getElementById('select-pw') as HTMLInputElement).value)).toBe('keepme')
+
+  const stopRef = refOf(tree, 'textbox', 'Stop Field')
+  const stopCall = agent
+    .call('type', { tab_id: tabId, ref: stopRef, text: 'a'.repeat(80), commit: 'enter' })
+    .then((result) => result.isError, () => 'cut off')
+  expect(await stopCall).toBeTruthy()
+  await expect.poll(async () => (await state()).settings.agentControl).toBe(false)
+  expect(await page.evaluate(() => (document.getElementById('stop-field') as HTMLInputElement).value.length)).toBeLessThan(80)
+  expect(await page.evaluate(() => (window as any).__stopSubmitted)).toBe(false)
+})
+
+test('an AI app replaces field text cleanly, confirms with Tab, and does not count as human activation', async () => {
+  const agent = await connectApp()
+  await shareSpace('act')
+  const tabId = await appOpensTab(agent, '/agent-form-typing')
+  const page = await pageWithUrl('/agent-form-typing')
+  await page.evaluate(() => {
+    document.body.innerHTML = `
+      <label>Field <input id="field" value="Software" /></label>
+      <label>Contact Email <input id="contact-email" type="email" value="old@example.com" /></label>
+      <label>Start Date <input id="date" value="" /></label>
+      <label>Volume <input id="volume" type="range" min="0" max="100" value="10" /></label>
+      <form id="btn-form"><button id="send-btn" type="submit">Send Order</button></form>
+      <form id="label-btn-form"><button id="label-send-btn" type="submit">Send Label</button></form>
+      <form id="combo-form"><div id="combo-box" role="combobox" aria-label="Combo Wrapper" tabindex="0" style="width:120px;height:36px;display:flex;align-items:center;justify-content:center"><button id="combo-submit" type="submit" style="width:120px;height:36px">Combo Submit</button></div></form>
+      <div id="label-combo" role="combobox" aria-label="Label Combo" tabindex="0" style="width:120px;height:36px;display:flex;align-items:center;justify-content:center"><label for="label-send-btn" style="display:block;width:120px;height:36px">Label Trigger</label></div>
+      <label>Jump Field <input id="jump-field" value="" /></label>
+      <label>Nav Field <input id="nav-field" value="" /></label>
+      <div id="status">pending</div>
+      <div id="shadow-host"></div>
+    `
+    const fieldKeys: string[] = []
+    document.getElementById('field')!.addEventListener('keydown', (event) => {
+      if (event.key.length === 1) fieldKeys.push(event.key)
+    })
+    ;(window as any).__fieldKeys = () => fieldKeys
+    const date = document.getElementById('date') as HTMLInputElement
+    let dateKeydowns = 0
+    date.addEventListener('keydown', (event) => {
+      if (event.key.length === 1) dateKeydowns++
+    })
+    date.addEventListener('blur', () => {
+      document.getElementById('status')!.textContent = dateKeydowns === 7 ? `committed:${date.value}` : `rejected:${dateKeydowns}`
+    })
+    const shadowRoot = document.getElementById('shadow-host')!.attachShadow({ mode: 'open' })
+    shadowRoot.innerHTML = '<label>Shadow City <input id="shadow-city" /></label>'
+    let shadowKeydowns = 0
+    shadowRoot.getElementById('shadow-city')!.addEventListener('keydown', (event) => {
+      if (event.key.length === 1) shadowKeydowns++
+    })
+    ;(window as any).__shadowKeydowns = () => shadowKeydowns
+    ;(window as any).__buttonSubmitted = false
+    document.getElementById('btn-form')!.addEventListener('submit', (event) => {
+      event.preventDefault()
+      ;(window as any).__buttonSubmitted = true
+    })
+    ;(window as any).__labelSubmitted = false
+    document.getElementById('label-btn-form')!.addEventListener('submit', (event) => {
+      event.preventDefault()
+      ;(window as any).__labelSubmitted = true
+    })
+    ;(window as any).__comboSubmitted = false
+    document.getElementById('combo-form')!.addEventListener('submit', (event) => {
+      event.preventDefault()
+      ;(window as any).__comboSubmitted = true
+    })
+    document.getElementById('jump-field')!.addEventListener('input', () => {
+      ;(document.getElementById('send-btn') as HTMLButtonElement).focus()
+    })
+    document.getElementById('nav-field')!.addEventListener('input', () => {
+      window.location.href = '/agent-after-nav'
+    })
+  })
+
+  const tree = await agent.text('read_page', { tab_id: tabId })
+  const fieldRef = refOf(tree, 'textbox', 'Field')
+  await agent.text('type', { tab_id: tabId, ref: fieldRef, text: 'Computer', clear: true })
+  expect(await agent.text('read_page', { tab_id: tabId })).toContain('textbox "Field" = "Computer"')
+  expect(await page.evaluate(() => (window as any).__fieldKeys().join(''))).toBe('Computer')
+
+  const emailRef = refOf(tree, 'textbox', 'Contact Email')
+  await agent.text('type', { tab_id: tabId, ref: emailRef, text: 'new@example.com', clear: true })
+  expect(await agent.text('read_page', { tab_id: tabId })).toContain('textbox "Contact Email" = "new@example.com"')
+
+  const dateRef = refOf(tree, 'textbox', 'Start Date')
+  await agent.text('type', { tab_id: tabId, ref: dateRef, text: '02/2025', clear: true, commit: 'tab' })
+  const afterDate = await agent.text('read_page', { tab_id: tabId })
+  expect(afterDate).toContain('textbox "Start Date" = "02/2025"')
+  expect(afterDate).toContain('committed:02/2025')
+
+  const shadowCityRef = refOf(tree, 'textbox', 'Shadow City')
+  await agent.text('type', { tab_id: tabId, ref: shadowCityRef, text: 'León', clear: true })
+  expect(await agent.text('read_page', { tab_id: tabId })).toContain('textbox "Shadow City" = "León"')
+  expect(await page.evaluate(() => (window as any).__shadowKeydowns())).toBe(3)
+
+  const activated = await app.evaluate((_electron, id: string) => (globalThis as any).arcBrowser.live.get(id)?.userActivated ?? false, tabId)
+  expect(activated).toBe(false)
+
+  const buttonRef = refOf(tree, 'button', 'Send Order')
+  const buttonType = await agent.call('type', { tab_id: tabId, ref: buttonRef, text: 'oops' })
+  expect(buttonType.isError).toBe(true)
+  expect(await page.evaluate(() => (window as any).__buttonSubmitted)).toBe(false)
+
+  const comboRef = refOf(tree, 'combobox', 'Combo Wrapper')
+  await agent.call('type', { tab_id: tabId, ref: comboRef, text: 'hello' })
+  expect(await page.evaluate(() => (window as any).__comboSubmitted)).toBe(false)
+
+  const labelComboRef = refOf(tree, 'combobox', 'Label Combo')
+  await agent.call('type', { tab_id: tabId, ref: labelComboRef, text: 'hello' })
+  expect(await page.evaluate(() => (window as any).__labelSubmitted)).toBe(false)
+
+  const missingRefType = agent.call('type', { tab_id: tabId, ref: 9999999, text: 'oops' })
+  await expect(await question()).toContainText(/password|card/i)
+  await answer('Allow Once')
+  const missingResult = await missingRefType
+  expect(missingResult.isError).toBe(true)
+  expect(missingResult.content[0].text).toMatch(/no longer on the page/i)
+
+  const rangeRef = refOf(tree, 'slider', 'Volume')
+  const rangeType = await agent.call('type', { tab_id: tabId, ref: rangeRef, text: '50' })
+  expect(rangeType.isError).toBe(true)
+  expect(await page.evaluate(() => (document.getElementById('volume') as HTMLInputElement).value)).toBe('10')
+
+  const jumpRef = refOf(tree, 'textbox', 'Jump Field')
+  const jumpType = await agent.call('type', { tab_id: tabId, ref: jumpRef, text: 'abc', commit: 'enter' })
+  expect(jumpType.isError).toBe(true)
+  expect(await page.evaluate(() => (window as any).__buttonSubmitted)).toBe(false)
+
+  const navRef = refOf(tree, 'textbox', 'Nav Field')
+  const navCall = await agent.call('type', { tab_id: tabId, ref: navRef, text: 'a'.repeat(40), commit: 'enter' })
+  expect(navCall.isError).toBe(true)
+  expect(navCall.content[0].text).toMatch(/navigat/i)
+})
+
+test('an AI app waits for list options and dialogs to appear and sees validation notices after acting', async () => {
+  const agent = await connectApp()
+  await shareSpace('act')
+  const tabId = await appOpensTab(agent, '/agent-form-notices')
+  const page = await pageWithUrl('/agent-form-notices')
+  await page.evaluate(() => {
+    document.body.innerHTML = `
+      <label>Study <input id="study" role="combobox" aria-autocomplete="list" /></label>
+      <div id="list" role="listbox"></div>
+      <label>Email <input id="email" aria-describedby="email-err" /></label>
+      <div id="email-err" role="alert"></div>
+      <div id="modal"></div>
+      <button id="validate" type="button">Check</button>
+    `
+    document.getElementById('study')!.addEventListener('input', () => {
+      setTimeout(() => {
+        document.getElementById('list')!.innerHTML = '<div role="option">Medicine</div><div role="option">Neurology</div>'
+      }, 150)
+    })
+    document.getElementById('validate')!.addEventListener('click', () => {
+      const email = document.getElementById('email') as HTMLInputElement
+      email.setAttribute('aria-invalid', 'true')
+      document.getElementById('email-err')!.textContent = 'Enter a valid email'
+      document.getElementById('modal')!.innerHTML = '<div role="dialog"><h3>Please review</h3></div>'
+    })
+  })
+
+  const tree = await agent.text('read_page', { tab_id: tabId })
+  const studyRef = refOf(tree, 'combobox', 'Study')
+  await agent.text('type', { tab_id: tabId, ref: studyRef, text: 'med' })
+  const waited = await agent.text('wait_for', { tab_id: tabId, role: 'option', text: 'medicine', timeout_ms: 5000 })
+  expect(waited).toContain('Found option matching')
+  expect(await agent.text('read_page', { tab_id: tabId })).toContain('option "Medicine"')
+
+  const checkRef = refOf(tree, 'button', 'Check')
+  const clickOut = await agent.text('click', { tab_id: tabId, ref: checkRef })
+  expect(clickOut).toContain('Notices on page:')
+  expect(clickOut).toContain('invalid textbox "Email" ("Enter a valid email")')
+  expect(clickOut).toContain('alert: "Enter a valid email"')
+  expect(await agent.text('wait_for', { tab_id: tabId, role: 'dialog', text: 'please review', timeout_ms: 3000 })).toContain('Found dialog matching')
+  expect(await agent.text('read_page', { tab_id: tabId })).toContain('textbox "Email" [invalid] error="Enter a valid email"')
 })
 
 test('AI Apps settings keeps the token masked in every format and copies each format with the real token', async () => {

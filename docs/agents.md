@@ -35,16 +35,16 @@ Set a space to **Act**, connect Claude Code, and ask it in plain words. Some pro
 |---|---|---|
 | `list_spaces` | Read | The spaces set to Read or Act, with their level |
 | `list_tabs` | Read | Their pinned tabs (with folder) and Today tabs: url, title, loaded, selected |
-| `read_page` | Read | A tab's page as a compact accessibility tree (controls carry a `ref`), or its text. A sleeping tab is loaded in the background, without selecting it |
-| `find` | Read | Elements whose role or text matches a query |
+| `read_page` | Read | A tab's page as a compact accessibility tree (controls carry a `ref`, current value, and states such as `checked`/`selected`/`disabled`/`invalid`; fields marked as passwords, payment (`cc-*`), or one-time codes (`one-time-code`) are redacted), or its text (with `offset` pagination). A sleeping tab is loaded in the background, without selecting it |
+| `find` | Read | Elements whose role, text, value, or link URL matches a query (links include their URL; fields marked as password, payment, or one-time-code are redacted) |
 | `screenshot` | Read | What a tab on screen shows. A tab that isn't in a window can't be captured yet |
 | `search_history` | Read | History of a profile whose every space is set to Read or Act, since history doesn't record which space a visit came from |
-| `inspect` | Read | Selectors for the element at a `ref` (from the zap picker, each with how many elements it matches) and the element with its ancestors: tag, id, classes, background and colour. What a Bend needs to name a part of a page |
-| `wait_for` | Read | Until the tab stops loading and, if given, shows a text |
+| `inspect` | Read | Live state (`href`, non-secret `value`, `checked`), selectors for the element at a `ref` (from the zap picker, each with how many elements it matches), and the element with its ancestors: tag, id, classes, background and colour |
+| `wait_for` | Read | Until the tab stops loading and, if given, shows `text` (case-insensitive) and/or an element with accessibility `role` (e.g. `option`, `listbox`, `dialog`) |
 | `list_bends`, `read_bend` | Read | The Bends that apply in a space set to Read or Act |
 | `open_tab` | Act | Opens an http(s) URL as a Today tab of an Act space and selects it |
 | `navigate` | Act | A URL, back, forward or reload |
-| `click`, `drag`, `type`, `press_key`, `scroll` | Act | Input by `ref` (or a point), through the DevTools protocol; `drag` holds the mouse down from one to the other with the moves in between, for sliders, lists, lines between dots and drag and drop. A tab the app acts in is selected first if no window shows it, so the user sees what happens (and a hidden page may not take input); keyboard focus stays with the user. `press_key` takes Enter, Tab, Escape, the arrows and a few more, never a shortcut |
+| `click`, `drag`, `type`, `press_key`, `scroll` | Act | Input by `ref` (or a point), through the DevTools protocol; `type` supports `clear` (replace existing text), real keystrokes for short inputs, and `commit` (`tab`/`enter`/`blur`); `drag` holds the mouse down from one to the other with the moves in between, for sliders, lists, lines between dots and drag and drop. A tab the app acts in is selected first if no window shows it, so the user sees what happens (and a hidden page may not take input); keyboard focus stays with the user. `press_key` takes Enter, Tab, Escape, the arrows and a few more, never a shortcut |
 | `write_bend` | Act | Makes a Bend for the Act spaces, or changes one whose spaces are all Act |
 | `search_archive` | Read | Tabs closed or archived from a space set to Read or Act (the archive knows each tab's space) |
 | `select_tab` | Act | Shows a tab in the user's window, switching to its space |
@@ -115,4 +115,4 @@ Found in review and left as they are for now:
 
 ## Code
 
-`net/agent-server.ts` (HTTP, token, JSON-RPC: a tools-only server written by hand, no SDK), `features/agent.ts` (sessions, pause, notes, the bar), `features/agent-tools.ts` and `agent-bends.ts` (the tools), `features/agent-approvals.ts` (what was allowed, the questions), `src/shared/agent.ts` (who may do what, when to ask, compacting a page), `core/page-devtools.ts` (reading a page) and `core/page-control.ts` (input and the request guard) through the DevTools protocol, `core/agent-bar-view.ts` (the bar), `features/agent-organise.ts` (tabs: select, close, pin, move, split, the archive). The level is `Space.agentAccess`, not synced: it is each computer's choice.
+`net/agent-server.ts` (HTTP, token, JSON-RPC: a tools-only server written by hand, no SDK), `features/agent.ts` (sessions, pause, notes, the bar), `features/agent-tools.ts` and `agent-bends.ts` (the tools), `features/agent-approvals.ts` (what was allowed, the questions), `src/shared/agent.ts` (who may do what, when to ask, compacting a page), `core/page-devtools.ts` (reading a page), `core/page-control.ts` (clicks, drags, scrolls, keys and the request guard) and `core/page-typing.ts` (focus-guarded typing) through the DevTools protocol, `core/agent-bar-view.ts` (the bar), `features/agent-organise.ts` (tabs: select, close, pin, move, split, the archive). The level is `Space.agentAccess`, not synced: it is each computer's choice.
