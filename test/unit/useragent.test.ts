@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { browserUserAgent, chromeBrands, clientHintsFor, USER_AGENT_URLS, userAgentFor, wantsChromeIdentity } from '../../src/main/core/useragent.ts'
+import { browserUserAgent, chromeBrands, clientHintsFor, googleSignInAgent, userAgentFor } from '../../src/main/core/useragent.ts'
 
 const electron = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) YARC/0.1.17 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36'
 const browser = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36'
@@ -17,18 +17,17 @@ test('Teams gets the UA without Electron, so meeting links open its web app', ()
 })
 
 test('Google Accounts gets the YARC name and real Chromium version without Chrome branding or synthetic hints', () => {
-  assert.ok(USER_AGENT_URLS.includes('https://accounts.google.com/*'))
   for (const path of ['/o/oauth2/v2/auth', '/v3/signin/accountchooser?access_type=offline', '/signin', '/o/oauth2/approval']) {
     const url = 'https://accounts.google.com' + path
-    assert.equal(userAgentFor(url, browser), browser.replace('Electron/45.2.1', 'YARC'))
-    assert.equal(wantsChromeIdentity(url), false)
+    assert.equal(googleSignInAgent(url, browser), browser.replace('Electron/45.2.1', 'YARC'))
+    assert.equal(userAgentFor(url, browser), browser)
     assert.deepEqual(clientHintsFor(url, '156.0.8078.109', 'linux'), {})
   }
 })
 
 test('the Google exception is limited to the HTTPS accounts origin', () => {
-  for (const origin of ['http://accounts.google.com', 'https://accounts.google.com:8443', 'https://accounts.google.com.example.org', 'https://sub.accounts.google.com', 'https://www.google.com']) {
-    assert.equal(userAgentFor(origin + '/signin', browser), browser)
+  for (const origin of ['blob:https://accounts.google.com', 'http://accounts.google.com', 'https://accounts.google.com:8443', 'https://accounts.google.com.example.org', 'https://sub.accounts.google.com', 'https://www.google.com']) {
+    assert.equal(googleSignInAgent(origin + '/signin', browser), undefined)
   }
 })
 

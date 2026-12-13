@@ -317,12 +317,13 @@ With the same Linux and Chromium versions, the `Electron/45.7.0` product token s
 the narrow layout and `YARC` selected the desktop layout with 1040 px width rules.
 This check did not include account selection or OAuth consent.
 
-For `https://accounts.google.com` only, `userAgentFor` replaces the runtime token with
-the browser name. It keeps the Chromium version and adds no client hints. The session
-header hook covers the initial request and redirects. The main-frame navigation hook
-sets the tab's user agent for direct visits, including links opened from other apps.
-Google popups keep their opener so that the initiating site can receive the result.
-A renderer-created window can retain the session's JavaScript user agent (see below).
+For direct visits to `https://accounts.google.com`, including links opened from
+other apps, YARC passes its name to `loadURL` in place of the runtime token.
+It keeps the Chromium version and adds no client hints. The navigation hook
+preserves that choice through Google's sign-in steps. Google popups, embedded
+buttons and requests from other sites retain their original user agent.
+Rewriting all Google Accounts headers would give a popup a different identity
+on the wire from the one it sees in JavaScript (see below).
 Do not attach a debugger to auth tabs.
 
 Other requirements for "Sign in with Google" and OAuth popups:
@@ -366,8 +367,8 @@ The override has two parts.
   (`src/main/core/profiles.ts`). This is the only `onBeforeSendHeaders` listener: none of the
   dependencies register one.
 
-Leaving Teams restores the destination's UA on the next navigation. The header hook
-also covers Google Accounts when the first request off Teams goes straight there.
+Leaving Teams switches back to Electron's UA on the next navigation. The first
+request off Teams may still carry the previous page's header.
 
 **`setUserAgent` doesn't reach a page opened through `createWindow`** [tested 2026-11-18, Electron
 45.3.3]. A Teams link clicked in another page (`target=_blank`, e.g. in Google Calendar or Gmail)
@@ -1040,7 +1041,7 @@ plus an extension's deepest file must stay under it (a test profile in a deep te
 | Web store | `electron-chrome-web-store@0.13.0`, **per-profile `extensionsPath`**, `autoUpdate: false` + own `updateExtensions(ses)` loop |
 | Extension APIs | Use `ses.extensions.*`, because `ses.loadExtension` is deprecated in 45 |
 | Ad blocking | Electron 45's DNR ignores static rulesets; YARC's own DNR makes uBO Lite block (section 11), next to the built-in Ghostery blocker |
-| UA | Keep `Electron/45.x`, strip only the app-name token, set it before creating views, no client-hint forging, no CDP, no webRequest UA rewriting |
+| UA | Keep Electron by default. Direct Google Accounts visits identify YARC. See section 3 for site-specific behavior. |
 | Chrome Sync | Impossible. Offer import from the local Chrome profile instead |
 | Storage | `node:sqlite` (Node 24.22.1, SQLite 3.53.4, unflagged, RC); no native modules |
 | Packaging | NSIS oneClick per-user + `installer.nsh` browser registration; mac dmg + zip arm64+x64, `identity: "-"` + `mac.sign` hook (self-signed certificate from CI, else ad-hoc), `hardenedRuntime: false` |

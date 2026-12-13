@@ -5,19 +5,23 @@ useApp()
 
 const accounts = 'https://accounts.google.com'
 
-test('a sign-in link from another app sends the YARC name on the first request', async () => {
+test('Google sees the usual browser on a website’s request and YARC on a sign-in link from another app', async () => {
   await openTab('/before-sign-in')
-  const sent = await app.evaluate((_electron, url) => {
-    const browser = (globalThis as any).arcBrowser
-    const { session } = browser.activeTab().wc as Electron.WebContents
-    // The offline test profile refuses DNS after Electron has chosen the request headers.
-    return new Promise<string>((resolve) => {
-      session.webRequest.onSendHeaders({ urls: ['https://accounts.google.com/*'] }, (details) => resolve(details.requestHeaders['User-Agent']))
-      browser.openExternalUrl(url)
+  const page = await pageWithUrl('/before-sign-in')
+  await app.evaluate(() => {
+    const { session } = (globalThis as any).arcBrowser.activeTab().wc as Electron.WebContents
+    const sent: Record<string, string> = {}
+    ;(globalThis as any).sentAgents = sent
+    session.webRequest.onSendHeaders({ urls: ['https://accounts.google.com/*'] }, (details) => {
+      sent[details.resourceType] = details.requestHeaders['User-Agent']
     })
-  }, accounts + '/o/oauth2/v2/auth')
-  expect(sent).toContain(' YARC ')
-  expect(sent).not.toContain('Electron/')
+  })
+  // The offline profile refuses DNS after Electron chooses the headers.
+  await page.evaluate((url) => fetch(url).catch(() => undefined), accounts + '/embedded')
+  const sent = () => app.evaluate(() => (globalThis as any).sentAgents)
+  expect((await sent()).xhr).toBe(await page.evaluate(() => navigator.userAgent))
+  await app.evaluate((_electron, url) => (globalThis as any).arcBrowser.openExternalUrl(url), accounts + '/o/oauth2/v2/auth')
+  await expect.poll(async () => (await sent()).mainFrame).toContain(' YARC ')
 })
 
 const mockGoogle = () =>
@@ -34,7 +38,7 @@ test('the account chooser sees YARC after the OAuth redirect and the next site g
   const page = await pageWithUrl('/before-sign-in')
   const normal = await page.evaluate(() => navigator.userAgent)
   await mockGoogle()
-  await app.evaluate((_electron, url) => (globalThis as any).arcBrowser.activeTab().wc.loadURL(url), accounts + '/o/oauth2/v2/auth')
+  await app.evaluate((_electron, url) => (globalThis as any).arcBrowser.activeTab().load(url), accounts + '/o/oauth2/v2/auth')
   await expect(page).toHaveURL(accounts + '/v3/signin/accountchooser')
   expect(normal).toContain(' Electron/')
   expect(await page.evaluate(() => navigator.userAgent)).toBe(normal.replace(/ Electron\/\S+/, ' YARC'))
@@ -49,4 +53,5 @@ test('a website opening Google sign-in without window features keeps the opener'
   expect(await page.evaluate((url) => !!window.open(url), accounts + '/signin')).toBe(true)
   const child = await pageWithUrl(accounts + '/signin')
   expect(await child.evaluate(() => !!window.opener)).toBe(true)
+  expect(await child.evaluate(() => navigator.userAgent)).toBe(await page.evaluate(() => navigator.userAgent))
 })

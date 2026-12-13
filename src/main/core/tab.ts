@@ -19,7 +19,7 @@ import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateO
 import { openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { perf } from './perf'
-import { wantsChromeIdentity } from './useragent'
+import { googleSignInAgent, userAgentFor } from './useragent'
 import { DARK_WINDOW_BG } from './window'
 
 export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window' | 'other'
@@ -150,7 +150,7 @@ export class LiveTab {
     if (url !== this.restoredUrl) this.restoredUrl = undefined
     this.wantedUrl = url
     try {
-      await this.wc.loadURL(url)
+      await this.wc.loadURL(url, { userAgent: googleSignInAgent(url, this.session.getUserAgent()) })
       this.loadAttempts = 0
       if (this.restoredUrl === url) this.restoredUrl = undefined
     } catch (err) {
@@ -398,8 +398,9 @@ export class LiveTab {
       if (disposition === 'new-window' && features) {
         return { action: 'allow', overrideBrowserWindowOptions: popupOptions(this.session) }
       }
-      // Teams needs loadURL for navigator.userAgent, but Google sign-in needs the opener even without window features.
-      if (wantsChromeIdentity(url)) {
+      // A window.open page keeps the session's UA in navigator.userAgent whatever setUserAgent says, so Teams opens with loadURL.
+      const ua = this.session.getUserAgent()
+      if (userAgentFor(url, ua) !== ua) {
         this.host.adoptOpenedPage(this, undefined, disposition as OpenDisposition, url)
         return { action: 'deny' }
       }
