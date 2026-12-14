@@ -8,6 +8,7 @@ import {
   detachedBounds,
   detachedOriginState,
   inAnyView,
+  isPointOutsideAllWindows,
   newView,
   stateForView,
   targetSpaceForTab,
@@ -334,4 +335,20 @@ test('with one monitor or three monitors without a drop point, a detached window
     detachedBounds({ originBounds: { x: 100, y: 80, width: 1000, height: 700 }, originWorkArea: first, workAreas: [first, second], dropPoint: { x: 3300, y: 10 } }),
     { x: 2360, y: 0, width: 1000, height: 700 }
   )
+})
+
+test('drop-outside detection requires being past the safety margin of every visible window', () => {
+  const first = { x: 100, y: 100, width: 800, height: 600 }
+  const second = { x: 1200, y: 100, width: 600, height: 500 }
+
+  assert.equal(isPointOutsideAllWindows({ x: 0, y: 0 }, []), false)
+  assert.equal(isPointOutsideAllWindows({ x: 500, y: 400 }, [first]), false)
+  assert.equal(isPointOutsideAllWindows({ x: 72, y: 400 }, [first]), false)
+  assert.equal(isPointOutsideAllWindows({ x: 928, y: 400 }, [first]), false)
+  assert.equal(isPointOutsideAllWindows({ x: 500, y: 72 }, [first]), false)
+  assert.equal(isPointOutsideAllWindows({ x: 500, y: 728 }, [first]), false)
+  assert.equal(isPointOutsideAllWindows({ x: 71, y: 400 }, [first]), true)
+  assert.equal(isPointOutsideAllWindows({ x: 1300, y: 300 }, [first, second]), false)
+  assert.equal(isPointOutsideAllWindows({ x: 1050, y: 300 }, [first, second]), true)
+  assert.equal(isPointOutsideAllWindows({ x: -300, y: 300 }, [first, second]), true)
 })

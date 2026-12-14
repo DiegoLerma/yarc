@@ -1,4 +1,4 @@
-import { nativeTheme, screen, WebContentsView, type BrowserWindow, type BrowserWindowConstructorOptions, type Point, type Rectangle, type View, type WebContents } from 'electron'
+import { BaseWindow, nativeTheme, screen, WebContentsView, type BrowserWindow, type BrowserWindowConstructorOptions, type Point, type Rectangle, type View, type WebContents } from 'electron'
 import { release } from 'node:os'
 import { IPC } from '../../shared/ipc'
 import { sameRect } from '../../shared/state-sync'
@@ -32,6 +32,18 @@ function onSomeDisplay(r: Rectangle): boolean {
     const h = Math.min(r.y + (r.height ?? 0), a.y + a.height) - Math.max(r.y, a.y)
     return w >= 100 && h >= 50
   })
+}
+
+/** On Wayland, `screen` knows neither the global cursor nor the window position. */
+export function supportsGlobalPointerBounds(): boolean {
+  if (process.platform !== 'linux') return true
+  return process.env.XDG_SESSION_TYPE !== 'wayland' && !process.env.WAYLAND_DISPLAY
+}
+
+export function visibleWindowBounds(): Rectangle[] {
+  return BaseWindow.getAllWindows()
+    .filter((win) => !win.isDestroyed() && win.isVisible() && !win.isMinimized())
+    .map((win) => win.getBounds())
 }
 
 export class MainWindow {
@@ -237,10 +249,22 @@ export class MainWindow {
     walk(this.win.contentView.children, () => ({ x: 0, y: 0 }))
   }
 
+  private stopPointerIn(view: View): void {
+    if (view instanceof WebContentsView) {
+      const stop = this.pointerStops.get(view.webContents)
+      if (stop) {
+        stop()
+        this.pointerStops.delete(view.webContents)
+      }
+    }
+    for (const child of view.children) this.stopPointerIn(child)
+  }
+
   detach(view: View): void {
+    this.stopPointerIn(view)
     if (this.shown.includes(view)) {
       this.win.contentView.removeChildView(view)
-      this.shown = this.shown.filter((v) => v !== view)
+      this.shown = this.shown.filter((child) => child !== view)
     }
   }
 

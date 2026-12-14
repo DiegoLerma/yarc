@@ -75,6 +75,8 @@ export type Action =
   | { type: 'flipSplit'; id: ID }
   /** Starts with an `id`, ends without one. */
   | { type: 'tabDrag'; id?: ID }
+  /** Drag ended without an accepted drop target; main checks whether the pointer left all windows. */
+  | { type: 'tabDragOut'; id: ID }
   | { type: 'toggleSidebar' }
   | { type: 'sidebarReveal'; show: boolean }
   | { type: 'showTitleBar' }

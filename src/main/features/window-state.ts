@@ -107,6 +107,19 @@ export function detachedOriginState(input: DetachedOriginInput): DetachedOriginR
   return { changed: true, splits, activeItemId: fallback }
 }
 
+export const DETACH_DROP_MARGIN = 28
+
+export function isPointOutsideAllWindows(point: ScreenPoint, windowRects: readonly Rect[], margin = DETACH_DROP_MARGIN): boolean {
+  if (windowRects.length === 0) return false
+  return windowRects.every(
+    (rect) =>
+      point.x < rect.x - margin ||
+      point.x > rect.x + rect.width + margin ||
+      point.y < rect.y - margin ||
+      point.y > rect.y + rect.height + margin
+  )
+}
+
 export function detachedBounds(params: { originBounds: Rect; originWorkArea: Rect; workAreas: readonly Rect[]; dropPoint?: ScreenPoint }): Rect {
   const { originBounds, originWorkArea, workAreas, dropPoint } = params
   if (dropPoint) {

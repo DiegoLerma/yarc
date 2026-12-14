@@ -4,7 +4,8 @@ import { findItem, spaceItems } from '../../shared/tree'
 import type { ID, OverlayMode } from '../../shared/types'
 import type { Browser, WindowSession } from '../browser'
 import { newId } from '../core/store'
-import { detachedBounds, detachedOriginState, newView, targetSpaceForTab, type ScreenPoint } from './window-state'
+import { supportsGlobalPointerBounds, visibleWindowBounds } from '../core/window'
+import { detachedBounds, detachedOriginState, isPointOutsideAllWindows, newView, targetSpaceForTab, type ScreenPoint } from './window-state'
 
 export interface DetachTabOptions {
   origin?: WindowSession
@@ -96,4 +97,19 @@ export function openTabInNewWindow(browser: Browser, tabId: ID, options: DetachT
   browser.store.save()
   browser.emitSoon()
   return created
+}
+
+export function detachDraggedTab(browser: Browser, tabId: ID): WindowSession | undefined {
+  const origin = browser.cur
+  const wasDraggingTab = origin.tabDrag === tabId
+  if (origin.tabDrag) browser.setTabDrag(undefined)
+  if (!wasDraggingTab || !canOpenTabInNewWindow(origin, tabId)) return undefined
+  if (!supportsGlobalPointerBounds()) return undefined
+  const dropPoint = screen.getCursorScreenPoint()
+  if (!isPointOutsideAllWindows(dropPoint, visibleWindowBounds())) return undefined
+  if (origin.sidebarReveal && origin.main.overlayMode.kind === 'sidebar') {
+    origin.sidebarReveal = false
+    browser.inWin(origin, () => browser.setOverlay({ kind: 'none' }, false))
+  }
+  return openTabInNewWindow(browser, tabId, { origin, dropPoint })
 }

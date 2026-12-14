@@ -23,6 +23,8 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const [dragId, setDragId] = useState<ID>()
   const swipe = useRef({ distance: 0, at: 0 })
   const newTabRow = useRef<HTMLDivElement>(null)
+  const draggedTabId = useRef<ID | undefined>(undefined)
+  const droppedInside = useRef(false)
 
   useEffect(() => arc.onEdit(setEdit), [])
   useEffect(() => {
@@ -64,19 +66,30 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       onContextMenu={(event) => {
         if (!event.defaultPrevented) dispatch({ type: 'sidebarMenu' })
       }}
+      onDropCapture={() => {
+        droppedInside.current = true
+      }}
       onDragStart={(event) => {
         setDragging(true)
         // The row's own handler has just set what's dragged.
         const id = readDrag(event)
         setDragId(id)
-        if (id && findTab(state, space, id)) dispatch({ type: 'tabDrag', id })
+        const tab = id ? findTab(state, space, id) : undefined
+        draggedTabId.current = tab?.id
+        droppedInside.current = false
+        if (tab) dispatch({ type: 'tabDrag', id: tab.id })
       }}
       onDragEnd={() => {
         // Fires however the drag ends, even with Escape or outside the window.
+        const id = draggedTabId.current
+        const dropped = droppedInside.current
+        draggedTabId.current = undefined
+        droppedInside.current = false
         setDragging(false)
         setDragId(undefined)
         setHint(undefined)
-        dispatch({ type: 'tabDrag' })
+        if (id && !dropped) dispatch({ type: 'tabDragOut', id })
+        else dispatch({ type: 'tabDrag' })
       }}
     >
       <ResizeHandle width={state.settings.sidebarWidth} right={right} />

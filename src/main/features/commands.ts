@@ -25,7 +25,7 @@ import { FLOATING_DEMO_URL } from './floating-demo'
 import { buildAppMenu, buildCanvasMenu, buildFolderMenu, buildItemMenu, buildSidebarMenu, buildSpaceMenu, buildSplitMenu } from './menus'
 import { runPageAction } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
-import { openTabInNewWindow } from './window-detach'
+import { detachDraggedTab, openTabInNewWindow } from './window-detach'
 
 const isMac = process.platform === 'darwin'
 
@@ -425,6 +425,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.splits.placeInSplit(action.id, action.target, action.side)
     case 'tabDrag':
       return browser.setTabDrag(action.id)
+    case 'tabDragOut':
+      return void detachDraggedTab(browser, action.id)
     case 'resizeSplit': {
       const split = space.splits.find((other) => other.id === action.splitId)
       const root = split && resizeGroup(split.root, action.path, action.sizes)

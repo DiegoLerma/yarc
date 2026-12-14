@@ -519,3 +519,90 @@ test('detaching a tab in an incognito window opens a second incognito window ins
   await app.evaluate(() => (globalThis as any).__testIncognito.wins[0].main.win.close())
   await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.everyController().length)).toBe(1)
 })
+
+test('dragging a tab outside all windows opens it in a new window and clears a revealed sidebar, while drops inside do not', async () => {
+  const stay = await openTab('/drag-stay')
+  const dragged = await openTab('/drag-out')
+  const originalWcId = await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id).wc.id, dragged)
+
+  // Position window 0 over the current pointer: tabDragOut must clear drag state without opening a window.
+  await app.evaluate(({ screen }) => {
+    const browser = (globalThis as any).arcBrowser
+    const cursor = screen.getCursorScreenPoint()
+    const area = screen.getDisplayNearestPoint(cursor).workArea
+    const width = Math.min(620, area.width)
+    const height = Math.min(460, area.height)
+    const x = Math.round(Math.min(Math.max(cursor.x - width / 2, area.x), area.x + area.width - width))
+    const y = Math.round(Math.min(Math.max(cursor.y - height / 2, area.y), area.y + area.height - height))
+    browser.wins[0].main.win.setBounds({ x, y, width, height })
+  })
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => {
+      void browser.dispatch({ type: 'tabDrag', id })
+      void browser.dispatch({ type: 'tabDragOut', id })
+    })
+  }, dragged)
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins[0].tabDrag)).toBeUndefined()
+
+  // Move window 0 away from the pointer so cursor is outside the 28px margin.
+  const movedAway = await app.evaluate(({ screen }) => {
+    const browser = (globalThis as any).arcBrowser
+    const cursor = screen.getCursorScreenPoint()
+    const area = screen.getDisplayNearestPoint(cursor).workArea
+    const width = 540
+    const height = 400
+    const candidates = [
+      { x: area.x + area.width - width - 10, y: area.y + area.height - height - 10 },
+      { x: area.x + 10, y: area.y + 10 },
+      { x: area.x + area.width - width - 10, y: area.y + 10 },
+      { x: area.x + 10, y: area.y + area.height - height - 10 }
+    ]
+    const spot = candidates.find(
+      (point) => cursor.x < point.x - 40 || cursor.x > point.x + width + 40 || cursor.y < point.y - 40 || cursor.y > point.y + height + 40
+    )
+    if (!spot) return false
+    browser.wins[0].main.win.setBounds({ x: spot.x, y: spot.y, width, height })
+    return true
+  })
+  expect(movedAway).toBe(true)
+
+  // A stray tabDragOut without an active tabDrag does nothing.
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => void browser.dispatch({ type: 'tabDragOut', id }))
+  }, dragged)
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
+
+  // Dragging out from a revealed floating sidebar detaches the live tab and dismisses the floating sidebar.
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => {
+      void browser.dispatch({ type: 'toggleSidebar' })
+      void browser.dispatch({ type: 'sidebarReveal', show: true })
+      void browser.dispatch({ type: 'tabDrag', id })
+      void browser.dispatch({ type: 'tabDragOut', id })
+    })
+  }, dragged)
+
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+  await expect.poll(() => whereShown(dragged)).toEqual(['none', 'live'])
+  await expect.poll(() => whereShown(stay)).toEqual(['live', 'none'])
+
+  const result = await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    return {
+      wcId: browser.live.get(id).wc.id,
+      tabDrag: browser.wins[0].tabDrag,
+      sidebarReveal: browser.wins[0].sidebarReveal,
+      overlayKind: browser.wins[0].main.overlayMode.kind
+    }
+  }, dragged)
+  expect(result).toEqual({
+    wcId: originalWcId,
+    tabDrag: undefined,
+    sidebarReveal: false,
+    overlayKind: 'none'
+  })
+})
