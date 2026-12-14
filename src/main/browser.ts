@@ -102,7 +102,7 @@ const SIDEBAR_REVEAL_GRACE_PX = 32
 const HIDE_ON_LEAVE_DELAY_MS = 300
 const TITLE_BAR_GRACE_PX = 16
 
-class WindowSession {
+export class WindowSession {
   peek: Peek | undefined
   sidebarReveal = false
   tabDrag: ID | undefined
@@ -1022,7 +1022,7 @@ export class Browser implements TabHost {
     this.changed()
   }
 
-  private focusWhatIsShown(): void {
+  focusWhatIsShown(): void {
     const tab = this.activeTab()
     if (tab) return tab.wc.focus()
     const canvasId = this.space.activeItemId

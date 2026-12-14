@@ -10,6 +10,7 @@ import type { Browser } from '../browser'
 import { chromeInstalled } from '../core/chrome'
 import type { LiveTab } from '../core/tab'
 import type { Settings } from '../../shared/types'
+import { canOpenTabInNewWindow, openTabInNewWindow } from './window-detach'
 
 const WEB_LINK = /^https?:/i
 
@@ -266,6 +267,7 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
   const live = browser.live.get(id)
   const url = live?.wc.getURL() || item.url
   const d = (a: Parameters<Browser['dispatch']>[0]) => () => void browser.dispatch(a)
+  const origin = browser.cur
   const space = browser.store.activeSpace
   const items: MenuItemConstructorOptions[] = []
   if (loc.kind === 'today') {
@@ -280,6 +282,7 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
   if (space.activeItemId && space.activeItemId !== id) items.push({ label: 'Open in Split View', click: d({ type: 'splitWith', id }) })
   if (space.splits.some((sp) => paneIds(sp.root).includes(id))) items.push({ label: 'Remove from Split View', click: d({ type: 'unsplit', id }) })
   items.push(
+    { label: 'Open in New Window', enabled: canOpenTabInNewWindow(origin, id), click: () => void openTabInNewWindow(browser, id, { origin }) },
     { label: 'Duplicate', click: d({ type: 'duplicate', id }) },
     { label: 'Copy URL', click: () => clipboard.writeText(url) },
     { label: 'Rename…', click: () => requestEdit(browser, { kind: 'rename', id }) }
@@ -302,6 +305,7 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
 export function buildSplitMenu(browser: Browser, id: string): Menu | undefined {
   const split = browser.store.activeSpace.splits.find((sp) => paneIds(sp.root).includes(id))
   if (!split) return undefined
+  const origin = browser.cur
   const m = splitMenuModel(split.root, id)
   const d = (a: Parameters<Browser['dispatch']>[0]) => () => void browser.dispatch(a)
   return Menu.buildFromTemplate([
@@ -312,6 +316,7 @@ export function buildSplitMenu(browser: Browser, id: string): Menu | undefined {
     { label: m.addBefore.label, enabled: m.canAdd, click: d({ type: 'addSplit', id, side: m.addBefore.side }) },
     { type: 'separator' },
     { label: 'Separate Tab from Split', click: d({ type: 'separateFromSplit', id }) },
+    { label: 'Open Tab in New Window', enabled: canOpenTabInNewWindow(origin, id), click: () => void openTabInNewWindow(browser, id, { origin }) },
     { label: m.convert, click: d({ type: 'flipSplit', id }) },
     { type: 'separator' },
     { label: 'Share Split View…', enabled: false }

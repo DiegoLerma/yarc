@@ -25,6 +25,7 @@ import { FLOATING_DEMO_URL } from './floating-demo'
 import { buildAppMenu, buildCanvasMenu, buildFolderMenu, buildItemMenu, buildSidebarMenu, buildSpaceMenu, buildSplitMenu } from './menus'
 import { runPageAction } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
+import { openTabInNewWindow } from './window-detach'
 
 const isMac = process.platform === 'darwin'
 
@@ -188,6 +189,11 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       return browser.setOverlay({ kind: 'command', target: 'current', editCurrent: true, initial: tab?.wc.getURL() ?? '' })
     case 'newWindow':
       return browser.openNewWindow()
+    case 'openTabInNewWindow':
+      if (browser.cur.peek) return browser.toast('Open Peek as a tab first')
+      if (browser.cur.fullscreenTab) return browser.toast('Exit full screen first')
+      if (!space.activeItemId || !findItem(browser.state, space.activeItemId)) return browser.toast('Open a tab first')
+      return void openTabInNewWindow(browser, space.activeItemId)
     case 'newIncognitoWindow':
       return void browser.openIncognito()
     case 'closeTab':

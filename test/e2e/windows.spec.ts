@@ -8,6 +8,8 @@ import {
   captureNextMenu,
   chooseFromCapturedMenu,
   dispatch,
+  inActiveTab,
+  openCommandBar,
   openTab,
   overlayKind,
   pageWithUrl,
@@ -15,6 +17,7 @@ import {
   scratchFolder,
   space,
   state,
+  toasts,
   useApp,
   userData
 } from './app'
@@ -267,4 +270,252 @@ test('on macOS, a Little Window can move its page into a new main window after t
 
   await expect.poll(async () => (await space()).today.some((tab) => tab.url.endsWith('/little-closed'))).toBe(true)
   await expect.poll(windowCount).toBe(1)
+})
+
+test('Open in New Window moves the live tab with its form input and scroll position, advances the origin window without a still, and survives a restart', async () => {
+  const firstTab = await openTab('/stay-in-origin')
+  const detachedTab = await openTab('/tall-detach')
+
+  const wcIdBefore = await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id).wc.id, detachedTab)
+  await inActiveTab(`(() => {
+    const input = document.createElement('input')
+    input.id = 'draft'
+    input.value = 'unsaved-note'
+    document.body.prepend(input)
+    window.scrollTo(0, 720)
+  })()`)
+  await expect.poll(() => inActiveTab<number>('window.scrollY')).toBeGreaterThan(500)
+
+  await captureNextMenu('detachMenu')
+  await dispatch({ type: 'itemMenu', id: detachedTab })
+  await chooseFromCapturedMenu('detachMenu', 'Open in New Window')
+
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+  await expect.poll(() => whereShown(detachedTab)).toEqual(['none', 'live'])
+  await expect.poll(() => whereShown(firstTab)).toEqual(['live', 'none'])
+
+  const preserved = await app.evaluate(
+    async (_electron, id) => {
+      const tab = (globalThis as any).arcBrowser.live.get(id)
+      const [draft, scrollY] = await tab.wc.mainFrame.executeJavaScript(`[document.getElementById('draft')?.value, window.scrollY]`)
+      return { wcId: tab.wc.id, draft, scrollY, overlay: (globalThis as any).arcBrowser.wins[1].main.overlayMode.kind }
+    },
+    detachedTab
+  )
+  expect(preserved.wcId).toBe(wcIdBefore)
+  expect(preserved.draft).toBe('unsaved-note')
+  expect(preserved.scrollY).toBeGreaterThan(500)
+  expect(preserved.overlay).toBe('none')
+
+  // Refocusing the origin window must not steal the detached tab back.
+  await app.evaluate(() => (globalThis as any).arcBrowser.wins[0].main.win.focus())
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() === (globalThis as any).arcBrowser.wins[0].main.win)).toBe(true)
+  expect(await whereShown(detachedTab)).toEqual(['none', 'live'])
+  expect(await whereShown(firstTab)).toEqual(['live', 'none'])
+
+  await restart()
+
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+  await expect.poll(() => whereShown(detachedTab)).toEqual(['none', 'live'])
+  await expect.poll(() => whereShown(firstTab)).toEqual(['live', 'none'])
+})
+
+test('Open Tab in New Window detaches a split pane (active or hidden) while keeping its partner live, and detaching a background tab leaves the origin active tab untouched', async () => {
+  const left = await openTab('/split-left')
+  const right = await openTab('/split-right')
+  await dispatch({ type: 'splitWith', id: left })
+  await expect.poll(() => whereShown(left)).toEqual(['live'])
+  await expect.poll(() => whereShown(right)).toEqual(['live'])
+
+  await captureNextMenu('splitDetachMenu')
+  await dispatch({ type: 'splitMenu', id: right, x: 100, y: 100 })
+  await chooseFromCapturedMenu('splitDetachMenu', 'Open Tab in New Window')
+
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+  await expect.poll(() => whereShown(right)).toEqual(['none', 'live'])
+  await expect.poll(() => whereShown(left)).toEqual(['live', 'none'])
+  const originSplits = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    return browser.wins[0].view.splits[browser.wins[0].view.activeSpaceId] ?? []
+  })
+  expect(originSplits).toEqual([])
+
+  // Hidden split in origin: detaching one pane while viewing another tab removes it from that hidden split so returning to its partner doesn't steal it back.
+  const hiddenPartner = await app.evaluate(
+    (_electron, url) => {
+      const browser = (globalThis as any).arcBrowser
+      let createdId = ''
+      browser.inWin(browser.wins[0], () => {
+        createdId = browser.tabs.newTab(url).id
+      })
+      return createdId
+    },
+    `${base}/hidden-split-partner`
+  )
+  await expect.poll(() => whereShown(hiddenPartner)).toEqual(['live', 'none'])
+  const hiddenDetached = await app.evaluate(
+    (_electron, url) => {
+      const browser = (globalThis as any).arcBrowser
+      let createdId = ''
+      browser.inWin(browser.wins[0], () => {
+        createdId = browser.tabs.newTab(url, { activate: false }).id
+        browser.splits.splitWith(createdId)
+      })
+      return createdId
+    },
+    `${base}/hidden-split-detached`
+  )
+  await expect.poll(() => whereShown(hiddenDetached)).toEqual(['live', 'none'])
+  // Switch window 0 away from that split to `left`, then detach `hiddenDetached` from window 0's sidebar.
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => browser.activate(id))
+  }, left)
+  await expect.poll(() => whereShown(left)).toEqual(['live', 'none'])
+
+  await captureNextMenu('hiddenSplitMenu')
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => void browser.dispatch({ type: 'itemMenu', id }))
+  }, hiddenDetached)
+  await chooseFromCapturedMenu('hiddenSplitMenu', 'Open in New Window')
+
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(3)
+  await expect.poll(() => whereShown(left)).toEqual(['live', 'none', 'none'])
+  await expect.poll(() => whereShown(hiddenDetached)).toEqual(['none', 'none', 'live'])
+
+  // Switching back to `hiddenPartner` in window 0 must NOT re-open `hiddenDetached` or turn window 2 into a still.
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => browser.activate(id))
+  }, hiddenPartner)
+  await expect.poll(() => whereShown(hiddenPartner)).toEqual(['live', 'none', 'none'])
+  expect(await whereShown(hiddenDetached)).toEqual(['none', 'none', 'live'])
+})
+
+test('Open Tab in New Window works from the command bar, keeps an active canvas selected when detaching a background tab, and refuses while Peek or full screen is open', async () => {
+  const stay = await openTab('/cmd-stay')
+  const detach = await openTab('/cmd-detach')
+
+  const bar = await openCommandBar()
+  await bar.locator('.command input').fill('Open Tab in New Window')
+  await bar.getByText('Open Tab in New Window').first().click()
+
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+  await expect.poll(() => whereShown(detach)).toEqual(['none', 'live'])
+  await expect.poll(() => whereShown(stay)).toEqual(['live', 'none'])
+
+  // Peek active: running the command shows a toast and does not open a third window.
+  await app.evaluate((_electron, url) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => browser.openPeek(browser.space.profileId, url))
+  }, `${base}/peek-page`)
+  await expect.poll(async () => app.evaluate(() => !!((globalThis as any).arcBrowser.wins[0].peek))).toBe(true)
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => browser.runCommand('openTabInNewWindow'))
+  })
+  await expect((await toasts()).getByText('Open Peek as a tab first')).toBeVisible()
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => browser.closePeek())
+  })
+
+  // Page full screen: menu item is disabled and command refuses with a toast.
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.wins[0].fullscreenTab = browser.live.get(id)
+  }, stay)
+  await captureNextMenu('fsMenu')
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => void browser.dispatch({ type: 'itemMenu', id }))
+  }, stay)
+  const enabledInFs = await app.evaluate(() => (globalThis as any).fsMenu.items.find((item: Electron.MenuItem) => item.label === 'Open in New Window').enabled)
+  expect(enabledInFs).toBe(false)
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => browser.runCommand('openTabInNewWindow'))
+  })
+  await expect((await toasts()).getByText('Exit full screen first')).toBeVisible()
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+  await app.evaluate(() => {
+    ;(globalThis as any).arcBrowser.wins[0].fullscreenTab = undefined
+  })
+
+  // Active canvas in window 0 stays selected when detaching a background tab from window 0.
+  const canvasId = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    let created = ''
+    browser.inWin(browser.wins[0], () => {
+      browser.newCanvas()
+      created = browser.space.activeItemId
+    })
+    return created
+  })
+  await captureNextMenu('canvasBgMenu')
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => void browser.dispatch({ type: 'itemMenu', id }))
+  }, stay)
+  await chooseFromCapturedMenu('canvasBgMenu', 'Open in New Window')
+
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(3)
+  const originActive = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    return browser.wins[0].view.selected[browser.wins[0].view.activeSpaceId]
+  })
+  expect(originActive).toBe(canvasId)
+})
+
+test('detaching a tab in an incognito window opens a second incognito window inside the same private controller', async () => {
+  const mainWindowsBefore = await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)
+  const incognitoInfo = await app.evaluate(
+    (_electron, [firstUrl, secondUrl]) => {
+      const main = (globalThis as any).arcBrowser
+      const incognito = main.openIncognito(firstUrl)
+      ;(globalThis as any).__testIncognito = incognito
+      const firstId = incognito.space.activeItemId
+      const secondId = incognito.tabs.newTab(secondUrl).id
+      return { firstId, secondId, wcId: incognito.live.get(secondId).wc.id }
+    },
+    [`${base}/incog-one`, `${base}/incog-two`] as const
+  )
+  await pageWithUrl('/incog-two')
+
+  await app.evaluate(() => {
+    const incognito = (globalThis as any).__testIncognito
+    incognito.runCommand('openTabInNewWindow')
+  })
+
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__testIncognito.wins.length)).toBe(2)
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(mainWindowsBefore)
+
+  const stateAfterDetach = await app.evaluate((_electron, secondId) => {
+    const incognito = (globalThis as any).__testIncognito
+    const live = incognito.live.get(secondId)
+    return {
+      incognito: incognito.incognito,
+      wcId: live.wc.id,
+      shownInFirst: incognito.wins[0].main.isShown(live.view),
+      shownInSecond: incognito.wins[1].main.isShown(live.view),
+      controllersCount: incognito.everyController().length
+    }
+  }, incognitoInfo.secondId)
+  expect(stateAfterDetach).toEqual({
+    incognito: true,
+    wcId: incognitoInfo.wcId,
+    shownInFirst: false,
+    shownInSecond: true,
+    controllersCount: 2
+  })
+
+  // Closing the first incognito window keeps the second alive; closing the last disposes the private controller.
+  await app.evaluate(() => (globalThis as any).__testIncognito.wins[0].main.win.close())
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__testIncognito.wins.length)).toBe(1)
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.everyController().length)).toBe(2)
+
+  await app.evaluate(() => (globalThis as any).__testIncognito.wins[0].main.win.close())
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.everyController().length)).toBe(1)
 })

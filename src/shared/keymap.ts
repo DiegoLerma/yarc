@@ -9,6 +9,7 @@ export type CommandId =
   | 'copyUrlMarkdown'
   | 'littleArc'
   | 'newWindow'
+  | 'openTabInNewWindow'
   | 'newIncognitoWindow'
   | 'closeTab'
   | 'reopenClosed'
@@ -101,6 +102,7 @@ export const BINDINGS: Binding[] = [
   { id: 'copyUrlMarkdown', title: 'Copy URL as Markdown', ...both('Mod+Shift+Alt+C'), palette: true },
   { id: 'littleArc', title: 'New Little Window', ...both('Mod+Alt+N'), palette: true },
   { id: 'newWindow', title: 'New Window', ...both('Mod+N'), palette: true },
+  { id: 'openTabInNewWindow', title: 'Open Tab in New Window', mac: [], other: [], palette: true, alias: 'detach move separate tear pop out' },
   { id: 'newIncognitoWindow', title: 'New Incognito Window', ...both('Mod+Shift+N'), palette: true },
   { id: 'closeTab', title: 'Close Tab', mac: ['Cmd+W'], other: ['Ctrl+W', 'Ctrl+F4'], palette: true },
   { id: 'reopenClosed', title: 'Reopen Closed Tab', ...both('Mod+Shift+T'), palette: true },
