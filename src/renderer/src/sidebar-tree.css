@@ -246,9 +246,11 @@
   padding: var(--spacing-3xs) var(--spacing-xs);
   border-radius: var(--radius-sm);
   color: var(--text-2);
+  transition: opacity var(--duration-fade);
 }
 
-.divider:hover button {
+.sidebar:hover .divider button,
+.divider button:focus-visible {
   opacity: 1;
 }
 
