@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process'
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join, posix, win32 } from 'node:path'
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   PROVIDER_EFFORTS,
   PROVIDER_MODELS,
@@ -13,6 +12,9 @@ import {
   type AiChatToolEvent,
   type AiChatUsage
 } from '../../shared/ai-chat.ts'
+import { childEnvFor, extendedPath } from './ai-chat-env.ts'
+
+export { childEnvFor, extendedPath }
 
 export interface AiChatSpawnOptions {
   binary: string
@@ -50,129 +52,6 @@ export interface AiChatProcess {
   cancel(): void
   answerPermission(id: string, allow: boolean): void
   dispose(): void
-}
-
-/**
- * Desktop launches (macOS Finder, Linux launchers, Windows shortcuts) often inherit a stripped PATH.
- * Some fallback directories are user-writable (same trust boundary as the user's shell PATH), so YARC surfaces the resolved executable path on first start and in provider info.
- */
-export function extendedPath(basePath = process.env.PATH ?? '', home = homedir(), platform = process.platform): string {
-  const sep = platform === 'win32' ? ';' : ':'
-  const isAbs = platform === 'win32' ? win32.isAbsolute : posix.isAbsolute
-  const dirs = basePath
-    .split(sep)
-    .filter((entry) => !!entry && entry !== '.' && entry !== './' && isAbs(entry))
-  const add = (dir: string): void => {
-    if (dir && !dirs.includes(dir) && existsSync(dir)) dirs.push(dir)
-  }
-  if (platform === 'win32') {
-    const localApp = process.env.LOCALAPPDATA
-    if (localApp) {
-      add(join(localApp, 'Programs', 'claude'))
-      add(join(localApp, 'Microsoft', 'WinGet', 'Links'))
-    }
-    add(join(home, '.local', 'bin'))
-    add(join(home, 'AppData', 'Roaming', 'npm'))
-  } else {
-    add(join(home, '.local', 'bin'))
-    add('/opt/homebrew/bin')
-    add('/usr/local/bin')
-    add(join(home, '.volta', 'bin'))
-    add(join(home, '.asdf', 'shims'))
-    add(join(home, '.bun', 'bin'))
-    const nvmDir = join(home, '.nvm', 'versions', 'node')
-    if (existsSync(nvmDir)) {
-      try {
-        for (const version of readdirSync(nvmDir).sort().reverse()) add(join(nvmDir, version, 'bin'))
-      } catch {
-        // An unreadable nvm folder should not block other PATH locations.
-      }
-    }
-  }
-  return dirs.join(sep)
-}
-
-const COMMON_ENV_ALLOWLIST = new Set([
-  'HOME',
-  'USER',
-  'LOGNAME',
-  'SHELL',
-  'TMPDIR',
-  'TMP',
-  'TEMP',
-  'LANG',
-  'LC_ALL',
-  'LC_CTYPE',
-  'TZ',
-  'TERM',
-  'NO_COLOR',
-  'COLORTERM',
-  'XDG_CONFIG_HOME',
-  'XDG_DATA_HOME',
-  'XDG_CACHE_HOME',
-  'XDG_STATE_HOME',
-  'XDG_RUNTIME_DIR',
-  'DBUS_SESSION_BUS_ADDRESS',
-  'HTTP_PROXY',
-  'HTTPS_PROXY',
-  'NO_PROXY',
-  'ALL_PROXY',
-  'http_proxy',
-  'https_proxy',
-  'no_proxy',
-  'all_proxy',
-  'SSL_CERT_FILE',
-  'SSL_CERT_DIR',
-  'NODE_EXTRA_CA_CERTS',
-  'REQUESTS_CA_BUNDLE'
-])
-
-const WINDOWS_ENV_ALLOWLIST = new Set([
-  'USERPROFILE',
-  'HOMEDRIVE',
-  'HOMEPATH',
-  'APPDATA',
-  'LOCALAPPDATA',
-  'PROGRAMDATA',
-  'SYSTEMROOT',
-  'WINDIR',
-  'COMSPEC',
-  'PATHEXT',
-  'NUMBER_OF_PROCESSORS',
-  'OS',
-  'PROCESSOR_ARCHITECTURE'
-])
-
-const PROVIDER_ENV_ALLOWLIST: Record<AiChatProvider, ReadonlySet<string>> = {
-  claude: new Set(['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN']),
-  codex: new Set(['CODEX_HOME', 'OPENAI_API_KEY', 'OPENAI_BASE_URL'])
-}
-
-/** Child CLIs get an allowlisted environment so unrelated secrets and loader overrides never leak across processes. */
-export function childEnvFor(
-  provider: AiChatProvider,
-  baseEnv: NodeJS.ProcessEnv = process.env,
-  pathValue?: string,
-  platform = process.platform
-): NodeJS.ProcessEnv {
-  const providerAllowed = PROVIDER_ENV_ALLOWLIST[provider]
-  const rawPath = baseEnv.PATH ?? (platform === 'win32' ? Object.entries(baseEnv).find(([envKey]) => envKey.toUpperCase() === 'PATH')?.[1] : undefined) ?? ''
-  const resolvedPath = pathValue ?? extendedPath(rawPath, homedir(), platform)
-  const out: NodeJS.ProcessEnv = {}
-  for (const [key, value] of Object.entries(baseEnv)) {
-    if (value === undefined) continue
-    const upper = key.toUpperCase()
-    if (upper === 'PATH') continue
-    if (platform === 'win32') {
-      if (COMMON_ENV_ALLOWLIST.has(upper) || COMMON_ENV_ALLOWLIST.has(key) || WINDOWS_ENV_ALLOWLIST.has(upper) || providerAllowed.has(upper)) {
-        out[key] = value
-      }
-    } else if (COMMON_ENV_ALLOWLIST.has(key) || providerAllowed.has(key)) {
-      out[key] = value
-    }
-  }
-  out.PATH = resolvedPath
-  return out
 }
 
 const CLAUDE_BASE_FLAGS = [

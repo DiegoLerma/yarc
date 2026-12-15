@@ -357,8 +357,8 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
       closed = true
       const hint = /unknown option|unrecognized option/i.test(cleanStderr)
         ? 'Your installed Claude Code CLI does not support a required flag. Update Claude Code and try again.'
-        : /login|auth|unauthorized/i.test(cleanStderr)
-          ? 'Sign in by running `claude login` in your terminal and try again.'
+        : /log\s*in|auth|unauthorized|invalid\s+api\s+key/i.test(cleanStderr)
+          ? 'Sign in with `claude auth login` (or configure your API key or cloud provider) in your terminal and try again.'
           : /rate.?limit|overloaded|429/i.test(cleanStderr)
             ? 'Claude Code reached a temporary usage limit. Please try again in a moment.'
             : cleanStderr.trim().split('\n').slice(-2).join(' ')
