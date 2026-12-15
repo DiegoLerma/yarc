@@ -25,6 +25,13 @@
   }
 }
 
+:root[data-reduce-motion] .spotlight-picture *,
+:root[data-reduce-motion] .spotlight-picture *::before,
+:root[data-reduce-motion] .spotlight-picture *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
 .mini-window {
   position: relative;
   width: 300px;

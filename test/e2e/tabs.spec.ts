@@ -294,13 +294,90 @@ test('a tab whose address can’t be an address says the site can’t be found',
   await expect((await sidebar()).getByRole('alert').getByRole('heading')).toHaveText('Can’t find the site')
 })
 
+test('under memory pressure the background tab used longest ago sleeps first, even when it is pinned', async () => {
+  const oldestPinned = await openTab('/oldest-pinned')
+  await dispatch({ type: 'togglePin', id: oldestPinned })
+  const middleToday = await openTab('/middle-today')
+  const recentToday = await openTab('/recent-today')
+  await openTab('/front')
+
+  const slept = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const start = Date.now()
+    browser.tabs.unloadHiddenTabs({ now: start, underPressure: true, maxHidden: 2 })
+    return browser.tabs.unloadHiddenTabs({ now: start + 15 * 60_000, underPressure: true, maxHidden: 2 })
+  })
+  expect(slept).toEqual([oldestPinned])
+  expect(await app.evaluate((_electron, ids) => ids.map((id: string) => (globalThis as any).arcBrowser.live.has(id)), [oldestPinned, middleToday, recentToday])).toEqual([false, true, true])
+})
+
+test('under memory pressure, a tab recently focused in split view stays loaded while an older hidden tab sleeps', async () => {
+  const leftId = await openTab('/split-left')
+  await dispatch({ type: 'open', url: `${base}/split-right`, where: 'split' })
+  await expect.poll(async () => (await state()).layout.views.length).toBe(2)
+  const rightId = (await space()).activeItemId!
+  const olderHiddenId = await openTab('/older-hidden')
+
+  await dispatch({ type: 'activate', id: rightId })
+  await expect.poll(async () => (await state()).layout.views.length).toBe(2)
+  const olderLastActive = (await space()).today.find((item) => item.id === olderHiddenId)!.lastActive
+  await expect.poll(() => app.evaluate(() => Date.now())).toBeGreaterThan(olderLastActive)
+
+  await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id).wc.focus(), leftId)
+  await expect.poll(async () => (await space()).activeItemId).toBe(leftId)
+  await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id).wc.focus(), rightId)
+  await expect.poll(async () => (await space()).activeItemId).toBe(rightId)
+
+  await dispatch({ type: 'unsplit' })
+  await expect.poll(async () => (await state()).layout.views.length).toBe(1)
+
+  const slept = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const start = Date.now()
+    browser.tabs.unloadHiddenTabs({ now: start, underPressure: true, maxHidden: 1 })
+    return browser.tabs.unloadHiddenTabs({ now: start + 15 * 60_000, underPressure: true, maxHidden: 1 })
+  })
+  expect(slept).toEqual([olderHiddenId])
+  expect(await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.has(id), leftId)).toBe(true)
+})
+
+test('a hidden tab with an active microphone grant stays loaded under memory pressure until the grant expires', async () => {
+  await restart({}, ['--use-fake-device-for-media-stream'])
+
+  const callTab = await openTab('/call-page')
+  await app.evaluate((_electron, origin) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.profiles.decisions(browser.space.profileId).set(origin, 'media:audio', 'allow')
+  }, base)
+  const granted = await (await pageWithUrl('/call-page')).evaluate(() =>
+    navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => stream.getTracks().length > 0)
+  )
+  expect(granted).toBe(true)
+  await expect.poll(() => app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.profiles.hasActiveMediaGrant((globalThis as any).arcBrowser.live.get(tabId).wc.id), callTab)).toBe(true)
+
+  const idleTab = await openTab('/idle-page')
+  await openTab('/front')
+
+  const sleptUnderPressure = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const start = Date.now()
+    browser.tabs.unloadHiddenTabs({ now: start, underPressure: false })
+    return browser.tabs.unloadHiddenTabs({ now: start + 20 * 60_000, underPressure: true, maxHidden: 0 })
+  })
+  expect(sleptUnderPressure).toEqual([idleTab])
+  expect(await app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.has(tabId), callTab)).toBe(true)
+
+  const sleptAfterExpiry = await app.evaluate(() => (globalThis as any).arcBrowser.tabs.unloadHiddenTabs({ now: Date.now() + 65 * 60_000, underPressure: false }))
+  expect(sleptAfterExpiry).toEqual([callTab])
+})
+
 const sleepHiddenTabs = async () => {
   const before = app.windows().length
   const slept = await app.evaluate(() => {
     const browser = (globalThis as any).arcBrowser
     const start = Date.now()
-    browser.tabs.unloadHiddenTabs(start)
-    return browser.tabs.unloadHiddenTabs(start + 3600_000)
+    browser.tabs.unloadHiddenTabs({ now: start, underPressure: false })
+    return browser.tabs.unloadHiddenTabs({ now: start + 3600_000, underPressure: false })
   })
   if (slept.length) await expect.poll(() => app.windows().length).toBeLessThanOrEqual(before - slept.length)
   return slept

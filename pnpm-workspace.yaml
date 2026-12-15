@@ -20,3 +20,5 @@ patchedDependencies:
   # Native messaging: a host path relative to its manifest (1Password on Windows), messages split or joined by the pipe,
   # a byte-length prefix, and a one-off message's host ending once it answers.
   electron-chrome-extensions: patches/electron-chrome-extensions.patch
+  # Scope "Chrome" -> appName branding to the item's main action buttons so it never rewrites "Install Chrome" or unrelated spans.
+  electron-chrome-web-store: patches/electron-chrome-web-store.patch

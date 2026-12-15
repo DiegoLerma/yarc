@@ -102,7 +102,7 @@ pnpm build
 node scripts/perf.mjs          # --tabs=100 --archive=1000 --history=20000 --favicon=700 --launches=3 --json
 ```
 
-[`scripts/perf.mjs`](../scripts/perf.mjs) fills a throwaway profile, starts the built app on it and prints what startup, loading 20 tabs, switching tabs, searching as letters are typed (main's side of it), resizing, saving, loading a 100-asset page and switching tabs with Library open cost, with each process's CPU time and memory. The defaults are the size of a profile in daily use. It answers only from its own local server. Run it before and after a change that should make something faster, on the same machine with little else running: the numbers compare runs, they aren't absolute (Playwright starts the app with a debugger attached).
+[`scripts/perf.mjs`](../scripts/perf.mjs) fills a throwaway profile, starts the built app on it and prints what startup, loading 20 tabs, switching tabs, searching as letters are typed (main's side of it), resizing, saving, loading a 100-asset page and switching tabs with Library open cost, with each process's CPU time and memory (including after a pressure-sleep pass). The defaults are the size of a profile in daily use. It answers only from its own local server. Run it before and after a change that should make something faster, on the same machine with little else running: the numbers compare runs, they aren't absolute (Playwright starts the app with a debugger attached).
 
 A new thing to time is one line where the work happens: `timed('name', () => work())`, `stopwatch('name')` around a longer stretch, or `perf?.mark('name')` for a step of startup.
 

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { agentTabs, approvalNeeded, siteOf, findInPage, historyReadable, readableArchive, rowLimit, noteBlocks, pageText, pageTree, readableItem, untrusted, type AxNode } from '../../src/shared/agent.ts'
-import { refusal } from '../../src/main/net/agent-server.ts'
+import { agentConnectFormat, agentConnectSnippet, agentTabs, approvalNeeded, siteOf, findInPage, historyReadable, readableArchive, rowLimit, noteBlocks, pageText, pageTree, readableItem, untrusted, type AxNode } from '../../src/shared/agent.ts'
+import { isSupportedProtocolVersion, negotiatedProtocolVersion, PROTOCOL_VERSIONS, readOrCreateToken, refusal } from '../../src/main/net/agent-server.ts'
 import type { PersistedState, Space } from '../../src/shared/types.ts'
 
 const tab = (id: string) => ({ id, url: `https://example.com/${id}`, title: id, lastActive: 0 })
@@ -140,4 +143,43 @@ test('a site is the domain a person would name, and the app asks before sending 
 
 test('an app asks for 1 to 200 rows, 30 when it says nothing useful', () => {
   assert.deepEqual([undefined, 'many', 0, -5, 1, 12.9, 200, 5000].map(rowLimit), [30, 30, 30, 1, 1, 12, 200, 200])
+})
+
+test('connect snippets format the address and token for Claude Code, JSON clients and raw headers', () => {
+  const address = 'http://127.0.0.1:47821/mcp'
+  assert.equal(agentConnectFormat('unknown').value, 'claude')
+  assert.equal(agentConnectSnippet(address, 'secret', 'claude'), `claude mcp add --transport http yarc ${address} --header "Authorization: Bearer secret"`)
+  assert.deepEqual(JSON.parse(agentConnectSnippet(address, 'secret', 'json')), {
+    mcpServers: { yarc: { type: 'http', url: address, headers: { Authorization: 'Bearer secret' } } }
+  })
+  assert.equal(agentConnectSnippet(address, 'secret', 'header'), 'Authorization: Bearer secret')
+})
+
+test('protocol version negotiation supports 2025-11-25 and falls back to the newest supported version', () => {
+  assert.equal(PROTOCOL_VERSIONS[0], '2025-11-25')
+  assert.equal(negotiatedProtocolVersion('2025-11-25'), '2025-11-25')
+  assert.equal(negotiatedProtocolVersion('2025-06-18'), '2025-06-18')
+  assert.equal(negotiatedProtocolVersion('2026-07-28'), '2025-11-25')
+  assert.equal(negotiatedProtocolVersion(undefined), '2025-11-25')
+  assert.equal(isSupportedProtocolVersion(undefined), true)
+  assert.equal(isSupportedProtocolVersion('2025-11-25'), true)
+  assert.equal(isSupportedProtocolVersion('2026-07-28'), false)
+  assert.equal(isSupportedProtocolVersion(['2025-11-25']), false)
+})
+
+test('a saved token is kept when valid and replaced when the file holds unexpected characters', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'yarc-agent-token-'))
+  try {
+    const file = join(dir, 'agent-token')
+    const valid = 'abcdefghijklmnopqrstuvwxyz0123456789_-AB'
+    writeFileSync(file, `${valid}\n`, { mode: 0o600 })
+    assert.equal(readOrCreateToken(file), valid)
+
+    writeFileSync(file, 'bad"$(whoami)`token-with-quotes-and-spaces-123456', { mode: 0o600 })
+    const replaced = readOrCreateToken(file)
+    assert.notEqual(replaced, 'bad"$(whoami)`token-with-quotes-and-spaces-123456')
+    assert.match(replaced, /^[A-Za-z0-9_-]{32,}$/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

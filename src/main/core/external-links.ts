@@ -40,6 +40,12 @@ function tableFor<K extends object, V>(store: WeakMap<K, Map<string, V>>, owner:
   return entries
 }
 
+export function isExternalGesture(input: { type: string; key?: string; isAutoRepeat?: boolean }): boolean {
+  if (input.type === 'mouseDown' || input.type === 'touchEnd') return true
+  if (input.type !== 'keyDown' && input.type !== 'rawKeyDown') return false
+  return input.key === 'Enter' && !input.isAutoRepeat
+}
+
 export async function openExternalLink(
   from: WebContents,
   url: string,

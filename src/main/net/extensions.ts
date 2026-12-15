@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import type { ID } from '../../shared/types'
 import type { Browser } from '../browser'
 import { NetRules } from './declarative-net-request'
+import { ExtensionApis } from './extension-apis'
 import { ExtensionGrants, type Grant } from './extension-grants'
 import { isInside, UnpackedFolders, unpackedProblem } from './unpacked-extensions'
 import { logInfo } from '../core/log'
@@ -60,10 +61,17 @@ export class Extensions {
       () => b.adblock.refresh(rt.session),
       (id) => grants.get(id)?.origins ?? []
     )
+    new ExtensionApis(rt.session, {
+      granted: (id) => grants.get(id),
+      shortcuts: () => b.state.settings.shortcuts
+    })
     // Before the library's preload, which freezes `chrome`.
     const dnrPreload = join(__dirname, '../preload/extension-dnr.js')
     rt.session.registerPreloadScript({ id: 'yarc-dnr', type: 'frame', filePath: dnrPreload })
     rt.session.registerPreloadScript({ id: 'yarc-dnr-sw', type: 'service-worker', filePath: dnrPreload })
+    const apisPreload = join(__dirname, '../preload/extension-apis.js')
+    rt.session.registerPreloadScript({ id: 'yarc-ext-apis', type: 'frame', filePath: apisPreload })
+    rt.session.registerPreloadScript({ id: 'yarc-ext-apis-sw', type: 'service-worker', filePath: apisPreload })
     const ext = new ElectronChromeExtensions({
       session: rt.session,
       createTab: async (details) => {
