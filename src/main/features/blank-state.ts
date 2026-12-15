@@ -190,6 +190,17 @@ export function projectMainState<T extends PersistedState>(
   }
 }
 
+export function visibleToFullIndex(list: readonly { id: ID }[], hidden: ReadonlySet<ID>, visibleIndex: number): number {
+  if (visibleIndex <= 0) return 0
+  let seen = 0
+  for (let index = 0; index < list.length; index++) {
+    if (hidden.has(list[index].id)) continue
+    if (seen === visibleIndex) return index
+    seen++
+  }
+  return list.length
+}
+
 export interface HitTestWindow {
   id: number
   bounds: Rect

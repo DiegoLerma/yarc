@@ -14,6 +14,21 @@ const SWIPE_GESTURE_GAP_MS = 400
 const SWIPE_DISTANCE = 120
 const SWIPE_COOLDOWN_MS = 500
 
+function acceptMoveDrag(event: DragEvent): void {
+  event.preventDefault()
+  event.dataTransfer.dropEffect = 'move'
+}
+
+function listDropIndex(container: HTMLElement, clientY: number, fallback: number): number {
+  for (const child of container.children) {
+    const rawIndex = child.getAttribute('data-drop-index')
+    if (rawIndex === null) continue
+    const rect = child.getBoundingClientRect()
+    if (clientY < rect.top + rect.height / 2) return Number(rawIndex)
+  }
+  return fallback
+}
+
 export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppState; floating?: boolean }) {
   const space = activeSpace(state)
   const profile = state.profiles.find((owner) => owner.id === space.profileId)
@@ -103,7 +118,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       )}
 
       {blank ? null : favorites.length > 0 ? (
-        <div className="favorites" onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDrop(event, { section: 'favorites', index: favorites.length })}>
+        <div className="favorites" onDragEnter={acceptMoveDrag} onDragOver={acceptMoveDrag} onDrop={(event) => onDrop(event, { section: 'favorites', index: favorites.length })}>
           {favorites.map((favorite, index) => (
             <FavoriteTile
               key={favorite.id}
@@ -121,8 +136,12 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       ) : dragging ? (
         <div
           className={cx('favorites-drop', hint && 'section' in hint && hint.section === 'favorites' && 'drop-into')}
+          onDragEnter={(event) => {
+            acceptMoveDrag(event)
+            setHint({ section: 'favorites' })
+          }}
           onDragOver={(event) => {
-            event.preventDefault()
+            acceptMoveDrag(event)
             setHint({ section: 'favorites' })
           }}
           onDrop={(event) => onDrop(event, { section: 'favorites', index: 0 })}
@@ -160,13 +179,19 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
             </div>
 
             <div
-              onDragOver={(event) => {
+              onDragEnter={(event) => {
                 if (space.pinned.length === 0) {
-                  event.preventDefault()
+                  acceptMoveDrag(event)
                   setHint({ section: 'pinned' })
                 }
               }}
-              onDrop={(event) => onDrop(event, { section: 'pinned', index: space.pinned.length })}
+              onDragOver={(event) => {
+                if (space.pinned.length === 0) {
+                  acceptMoveDrag(event)
+                  setHint({ section: 'pinned' })
+                }
+              }}
+              onDrop={(event) => onDrop(event, { section: 'pinned', index: listDropIndex(event.currentTarget, event.clientY, space.pinned.length) })}
             >
               {space.pinned.length === 0 && dragging ? (
                 <div className={cx('row empty-hint', hint && 'section' in hint && hint.section === 'pinned' && 'drop-into')}>Drop here to pin</div>
@@ -185,15 +210,31 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
           </>
         )}
 
-        <div ref={newTabRow} className={cx('row newtab', state.newTabOpen && 'active')} onClick={() => dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })}>
+        <div
+          ref={newTabRow}
+          className={cx('row newtab', state.newTabOpen && 'active', hint && 'section' in hint && hint.section === 'today-top' && 'drop-after')}
+          onClick={() => dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })}
+          onDragEnter={(event) => {
+            acceptMoveDrag(event)
+            event.stopPropagation()
+            setHint({ section: 'today-top' })
+          }}
+          onDragOver={(event) => {
+            acceptMoveDrag(event)
+            event.stopPropagation()
+            setHint({ section: 'today-top' })
+          }}
+          onDrop={(event) => onDrop(event, { section: 'today', index: 0 })}
+        >
           <Icon name="plus" size={15} />
           <span className="title">New Tab</span>
         </div>
 
         <div
           style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minHeight: 40 }}
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => onDrop(event, { section: 'today', index: space.today.length })}
+          onDragEnter={acceptMoveDrag}
+          onDragOver={acceptMoveDrag}
+          onDrop={(event) => onDrop(event, { section: 'today', index: listDropIndex(event.currentTarget, event.clientY, space.today.length) })}
         >
           <SidebarList list={space.today} ctx={ctx} section="today" onDrop={onDrop} />
         </div>
@@ -340,8 +381,12 @@ function BottomBar({ ctx }: { ctx: Ctx }) {
               title={space.name}
               onClick={() => dispatch(space.id === currentSpace.id ? { type: 'spaceMenu', id: space.id } : { type: 'switchSpace', id: space.id })}
               onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}
+              onDragEnter={(event) => {
+                acceptMoveDrag(event)
+                setHint({ section: `space:${space.id}` })
+              }}
               onDragOver={(event) => {
-                event.preventDefault()
+                acceptMoveDrag(event)
                 setHint({ section: `space:${space.id}` })
               }}
               onDrop={(event) => {

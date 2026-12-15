@@ -6,7 +6,7 @@ import { resolveInput } from '../../shared/url'
 import type { Browser } from '../browser'
 import { MAX_ARCHIVE, newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
-import { addHeldTab, removeHeldTab } from './blank-state'
+import { addHeldTab, removeHeldTab, visibleToFullIndex } from './blank-state'
 import { HiddenTabs, isUnderMemoryPressure } from './hidden-tabs'
 import { inAnyView } from './window-state'
 
@@ -308,7 +308,11 @@ export class Tabs {
     const group = fromList.filter((member) => ids.includes(member.id))
     const profileBefore = new Map(group.map((member) => [member.id, profileOfItem(this.browser.state, member.id)]))
     let index = to.index
-    if (fromList === target) index -= group.filter((member) => fromList.indexOf(member) < to.index).length
+    if (to.section === 'today') {
+      const held = this.browser.heldTabIds()
+      if (held.size > 0) index = visibleToFullIndex(space.today, held, to.index)
+    }
+    if (fromList === target) index -= group.filter((member) => fromList.indexOf(member) < index).length
     for (const member of group) fromList.splice(fromList.indexOf(member), 1)
     const moved = group.map((member) => {
       if (isFolder) return member

@@ -961,3 +961,55 @@ test('Blank Window resets navigated pinned tab on Ctrl+W, duplicates Space B tab
   )
   expect(duplicatedInSpaceB).toBe(2)
 })
+
+test('reordering Today tabs works onto top edge, onto New Tab row, and while another tab is held in a Blank Window', async () => {
+  const tabA = await openTab('/reorder-a')
+  const tabB = await openTab('/reorder-b')
+  const tabC = await openTab('/reorder-c')
+  const tabD = await openTab('/reorder-d')
+  const ui = await pageOfWindow('index.html', 'main', 0)
+  await expect(ui.locator('.scroll > div:last-child .row')).toHaveCount(4)
+
+  const todayIds = () => app.evaluate(() => (globalThis as any).arcBrowser.state.spaces[0].today.map((item: any) => item.id))
+  expect(await todayIds()).toEqual([tabD, tabC, tabB, tabA])
+
+  // Dragging last tab across middle of first row (split zone) and dropping on top edge (10%) reorders to index 0 with 0 splits.
+  await ui.evaluate(() => {
+    const rows = [...document.querySelectorAll('.scroll > div:last-child .row')]
+    const src = rows[3]
+    const dst = rows[0]
+    const transfer = new DataTransfer()
+    const srcRect = src.getBoundingClientRect()
+    const dstRect = dst.getBoundingClientRect()
+    src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, clientX: srcRect.left + 20, clientY: srcRect.top + 20, dataTransfer: transfer }))
+    dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: dstRect.left + 20, clientY: dstRect.top + dstRect.height * 0.5, dataTransfer: transfer }))
+    dst.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, clientX: dstRect.left + 20, clientY: dstRect.top + 3, dataTransfer: transfer }))
+    dst.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: dstRect.left + 20, clientY: dstRect.top + 3, dataTransfer: transfer }))
+    src.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+  })
+  await expect.poll(todayIds).toEqual([tabA, tabD, tabC, tabB])
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.state.spaces[0].splits.length)).toBe(0)
+  await expect(ui.locator('.scroll > div:last-child .row .title').first()).toHaveText('Page reorder-a')
+
+  // Dropping last tab onto "+ New Tab" row places it at index 0.
+  await ui.evaluate(() => {
+    const rows = [...document.querySelectorAll('.scroll > div:last-child .row')]
+    const src = rows[3]
+    const newTab = document.querySelector('.row.newtab')!
+    const transfer = new DataTransfer()
+    src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+    newTab.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+    newTab.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+    src.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+  })
+  await expect.poll(todayIds).toEqual([tabB, tabA, tabD, tabC])
+
+  // With tabB held in a Blank Window, moving visible last (tabC) to visible index 1 lands right after tabA (not before tabA).
+  await dispatch({ type: 'moveToBlankWindow', id: tabB })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows().length)).toBe(1)
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.mainWindows()[0], () => void browser.dispatch({ type: 'move', id, to: { section: 'today', index: 1 } }))
+  }, tabC)
+  await expect.poll(todayIds).toEqual([tabB, tabA, tabC, tabD])
+})

@@ -13,7 +13,8 @@ import {
   reconcileBlank,
   removeHeldTab,
   reorderHeldTab,
-  resolveWindowDropTarget
+  resolveWindowDropTarget,
+  visibleToFullIndex
 } from '../../src/main/features/blank-state.ts'
 import type { PersistedState, Split, TabItem } from '../../src/shared/types.ts'
 
@@ -168,4 +169,13 @@ test('blank window command and action allowlists fail closed for space/pin/clear
   assert.equal(isAllowedBlankAction({ type: 'addFavorite', id: 'a' }), false)
   assert.equal(isAllowedBlankAction({ type: 'deleteSpace', id: 's' }), false)
   assert.equal(isAllowedBlankAction({ type: 'undo' }), false)
+})
+
+test('visibleToFullIndex maps filtered main Today indices across hidden Blank Window tabs', () => {
+  const list = [tab('held1'), tab('visA'), tab('held2'), tab('visB'), tab('visC')]
+  const hidden = new Set(['held1', 'held2'])
+  assert.equal(visibleToFullIndex(list, hidden, 0), 0)
+  assert.equal(visibleToFullIndex(list, hidden, 1), 3)
+  assert.equal(visibleToFullIndex(list, hidden, 2), 4)
+  assert.equal(visibleToFullIndex(list, hidden, 3), 5)
 })

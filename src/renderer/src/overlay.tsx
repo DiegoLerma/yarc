@@ -214,18 +214,21 @@ function SplitDropZones({ state, overlayInWindow }: { state: AppState; overlayIn
   }
 
   const full = !!split && paneIds(split.root).length >= MAX_PANES && !paneIds(split.root).includes(dragged?.id ?? '')
+  const handleDrag = (event: React.DragEvent) => {
+    const next = zoneAt(event.clientX, event.clientY)
+    if (next) {
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'move'
+    }
+    if (next?.target !== zone?.target || next?.side !== zone?.side) setZone(next)
+  }
+
   return (
     <div
       className="split-drop"
       style={{ left: content.x - overlayInWindow.x, top: content.y - overlayInWindow.y, width: content.width, height: content.height }}
-      onDragOver={(event) => {
-        const next = zoneAt(event.clientX, event.clientY)
-        if (next) {
-          event.preventDefault()
-          event.dataTransfer.dropEffect = 'move'
-        }
-        if (next?.target !== zone?.target || next?.side !== zone?.side) setZone(next)
-      }}
+      onDragEnter={handleDrag}
+      onDragOver={handleDrag}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setZone(undefined)
       }}
