@@ -4,11 +4,9 @@ import { registerDefaultBrowserLinux, resolveLinuxDesktopEntry, type DefaultBrow
 
 export type { DefaultBrowserResult }
 
-let linuxDesktopSynced = false
-
-function syncLinuxDesktopEntry(): void {
-  if (process.platform !== 'linux' || linuxDesktopSynced) return
-  linuxDesktopSynced = true
+/** Points Electron's Linux protocol and desktop checks at the active launcher once at startup. */
+export function syncLinuxDesktopEntry(): void {
+  if (process.platform !== 'linux') return
   const desktopName = resolveLinuxDesktopEntry()
   if (desktopName) process.env.CHROME_DESKTOP = desktopName
 }
@@ -24,7 +22,6 @@ export async function becomeDefaultBrowser(): Promise<DefaultBrowserResult> {
     if (!desktopName) return 'no-desktop-entry'
     // Point Electron's in-process GLib protocol checks at the launcher we resolved, not just yarc.desktop.
     process.env.CHROME_DESKTOP = desktopName
-    linuxDesktopSynced = true
     return registerDefaultBrowserLinux({
       desktopName,
       setProtocolClient: (scheme) => app.setAsDefaultProtocolClient(scheme),
@@ -38,7 +35,6 @@ export async function becomeDefaultBrowser(): Promise<DefaultBrowserResult> {
 
 /** macOS names the app with its `.app`; asked again whenever a window comes to the front, since the user can change it in System Settings. */
 export function defaultBrowserState(): DefaultBrowserState {
-  syncLinuxDesktopEntry()
   const name = app.getApplicationNameForProtocol('https://').replace(/\.app$/i, '')
   const isYarc = name.toLowerCase() === app.getName().toLowerCase() || (process.platform === 'linux' && app.isDefaultProtocolClient('https'))
   return { name, isYarc }
