@@ -1,12 +1,11 @@
 import type { BrowserWindow, BrowserWindowConstructorOptions, Session } from 'electron'
 import { commandForInput, type Shortcuts } from '../../shared/keymap'
-import { isExternalGesture, openExternalLink } from './external-links'
+import { isMainFrameExternalNav, openExternalLink, trackExternalGestures } from './external-links'
 import type { SiteDecisions } from './site-permissions'
 
 export const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
 /** Sites mark drag regions for their own desktop apps (Linear covers its whole page); Electron would apply them to our window, swallowing clicks. */
 export const IGNORE_APP_REGIONS = '*, *::before, *::after { -webkit-app-region: no-drag !important; app-region: no-drag !important; }'
-const EXTERNAL_GESTURE_MS = 5000
 
 export interface PopupWiringOptions {
   allowUrl?: (url: string) => boolean
@@ -46,17 +45,14 @@ export function popupTitle(url: string): string {
 
 export function wirePopup(win: BrowserWindow, session: Session, options?: PopupWiringOptions): void {
   const wc = win.webContents
-  let lastExternalGesture = 0
-  let externalGestureSeq = 0
-  wc.on('input-event', (_event, input) => {
-    if (isExternalGesture(input)) {
-      lastExternalGesture = Date.now()
-      externalGestureSeq++
-    }
-  })
-  const openExternal = (targetUrl: string): void => {
-    const gestureId = Date.now() - lastExternalGesture < EXTERNAL_GESTURE_MS ? externalGestureSeq : 0
-    void openExternalLink(wc, targetUrl, gestureId, options?.siteDecisions?.(), options?.onSitePermissionsChanged)
+  const externalGestureId = trackExternalGestures(wc)
+  const openExternal = (targetUrl: string, fromOwnMainFrame: boolean): void => {
+    void openExternalLink(wc, targetUrl, {
+      gestureId: externalGestureId(),
+      fromOwnMainFrame,
+      decisions: options?.siteDecisions?.(),
+      onDecisionChanged: options?.onSitePermissionsChanged
+    })
   }
   const show = (): void => {
     const url = wc.getURL()
@@ -107,10 +103,10 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
       }
     })
   } else {
-    wc.on('will-navigate', (event, url) => {
-      if (WEB_SCHEMES.test(url)) return
-      event.preventDefault()
-      openExternal(url)
+    wc.on('will-navigate', (details) => {
+      if (WEB_SCHEMES.test(details.url)) return
+      details.preventDefault()
+      openExternal(details.url, isMainFrameExternalNav(wc, details))
     })
   }
 
@@ -118,7 +114,7 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
     if (options?.onCandidateUrl?.(url, true)) return { action: 'deny' }
     const allowed = options?.allowUrl ? options.allowUrl(url) : WEB_SCHEMES.test(url)
     if (!allowed) {
-      if (!options?.allowUrl) openExternal(url)
+      if (!options?.allowUrl) openExternal(url, false)
       return { action: 'deny' }
     }
     if (options?.allowChildPopup && !options.allowChildPopup(url)) return { action: 'deny' }

@@ -34,10 +34,17 @@ const BLOCKED = new Set([
   'yarc'
 ])
 
-const VALID_SCHEME = /^[a-z][a-z0-9+.-]{0,31}$/
+const STORABLE_SCHEME = /^[a-z][a-z0-9+.-]{0,31}$/
+const MAX_SCHEME_LENGTH = 256
 
 export function externalSchemeAllowed(scheme: string): boolean {
-  return VALID_SCHEME.test(scheme) && !BLOCKED.has(scheme)
+  return STORABLE_SCHEME.test(scheme) && !BLOCKED.has(scheme)
+}
+
+export function isExternalGesture(input: { type: string; key?: string; isAutoRepeat?: boolean }): boolean {
+  if (input.type === 'mouseDown' || input.type === 'touchEnd') return true
+  if (input.type !== 'keyDown' && input.type !== 'rawKeyDown') return false
+  return (input.key === 'Enter' || input.key === ' ') && !input.isAutoRepeat
 }
 
 export interface ExternalLinkInfo {
@@ -58,7 +65,7 @@ export function externalLinkInfo(url: string, pageUrl: string): ExternalLinkInfo
     app: externalAppName(scheme),
     origin: web ? page.origin : '',
     site: web ? page.host : '',
-    canAlwaysAllow: page?.protocol === 'https:',
-    blocked: !externalSchemeAllowed(scheme)
+    canAlwaysAllow: page?.protocol === 'https:' && externalSchemeAllowed(scheme),
+    blocked: !scheme || scheme.length > MAX_SCHEME_LENGTH || BLOCKED.has(scheme)
   }
 }

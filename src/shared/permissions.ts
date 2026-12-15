@@ -66,8 +66,12 @@ const EXTERNAL_APPS: Record<string, string> = {
 
 const EXTERNAL_KEY = /^external:([a-z][a-z0-9+.-]{0,31})$/
 
+const MAX_APP_SCHEME_LABEL = 48
+
 export function externalAppName(scheme: string): string {
-  return Object.hasOwn(EXTERNAL_APPS, scheme) ? EXTERNAL_APPS[scheme] : `the ${scheme}: app`
+  if (Object.hasOwn(EXTERNAL_APPS, scheme)) return EXTERNAL_APPS[scheme]
+  const label = scheme.length > MAX_APP_SCHEME_LABEL ? `${scheme.slice(0, MAX_APP_SCHEME_LABEL)}…` : scheme
+  return `the ${label}: app`
 }
 
 export function externalPermissionKey(scheme: string): string {

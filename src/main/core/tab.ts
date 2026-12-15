@@ -16,7 +16,7 @@ import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problem
 import { directChromeWebStoreUrl, hostOf, originOf } from '../../shared/url'
 import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateOf } from './certificate-exceptions'
 import { wireChromeWebStoreTab } from './chrome-web-store'
-import { isExternalGesture, openExternalLink } from './external-links'
+import { isMainFrameExternalNav, openExternalLink, trackExternalGestures } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { perf } from './perf'
 import { IGNORE_APP_REGIONS, popupOptions, WEB_SCHEMES, wirePopup } from './popup'
@@ -102,8 +102,6 @@ export class LiveTab {
   playing = false
   private lastClick = 0
   private lastActivation = 0
-  private lastExternalGesture = 0
-  private externalGestureSeq = 0
   private lastUnrequestedPopup = 0
   private restoring = false
   private restoredUrl: string | undefined
@@ -370,22 +368,23 @@ export class LiveTab {
       this.crashed = true
       this.setProblem({ kind: 'crashed', host: hostOf(wc.getURL()) })
     })
+    const externalGestureId = trackExternalGestures(wc)
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseUp') this.lastClick = Date.now()
       if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'touchEnd') this.lastActivation = Date.now()
-      if (isExternalGesture(input)) {
-        this.lastExternalGesture = Date.now()
-        this.externalGestureSeq++
-      }
     })
-    const openExternal = (targetUrl: string) => {
-      const gestureId = Date.now() - this.lastExternalGesture < USER_ACTIVATION_MS ? this.externalGestureSeq : 0
-      void openExternalLink(wc, targetUrl, gestureId, this.host.siteDecisions?.(this.profileId), () => this.host.onSitePermissionsChanged?.())
+    const openExternal = (targetUrl: string, fromOwnMainFrame: boolean) => {
+      void openExternalLink(wc, targetUrl, {
+        gestureId: externalGestureId(),
+        fromOwnMainFrame,
+        decisions: this.host.siteDecisions?.(this.profileId),
+        onDecisionChanged: () => this.host.onSitePermissionsChanged?.()
+      })
     }
     wc.on('will-navigate', (details) => {
       if (!WEB_SCHEMES.test(details.url)) {
         details.preventDefault()
-        openExternal(details.url)
+        openExternal(details.url, isMainFrameExternalNav(wc, details))
         return
       }
       const clicked = Date.now() - this.lastClick < LINK_CLICK_MS
@@ -399,7 +398,7 @@ export class LiveTab {
     })
     wc.setWindowOpenHandler(({ url, disposition, features, postBody }) => {
       if (!WEB_SCHEMES.test(url)) {
-        openExternal(url)
+        openExternal(url, false)
         return { action: 'deny' }
       }
       const directStoreUrl = directChromeWebStoreUrl(url)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { externalLinkInfo, externalSchemeAllowed } from '../../src/main/core/external-link-info.ts'
+import { externalLinkInfo, externalSchemeAllowed, isExternalGesture } from '../../src/main/core/external-link-info.ts'
 import { externalPermissionKey, externalSchemeOf, permissionLabel } from '../../src/shared/permissions.ts'
 
 test('names the app and the site asking', () => {
@@ -45,12 +45,36 @@ test('pages without a web origin (file:, about:) show no site and are never alwa
   assert.equal(info.blocked, false)
 })
 
-test('malformed links and overly long schemes are refused', () => {
+test('long reverse-DNS schemes still open with a one-time dialog but cannot be saved as always-allowed', () => {
+  const longScheme = 'com.googleusercontent.apps.123456789012-abcdefghijklmnopqrstuvwxyz'
+  const info = externalLinkInfo(`${longScheme}:/oauth2redirect`, 'https://accounts.google.com/o/oauth2')
+  assert.equal(info.scheme, longScheme)
+  assert.equal(info.app, `the ${longScheme.slice(0, 48)}…: app`)
+  assert.equal(info.blocked, false)
+  assert.equal(info.canAlwaysAllow, false)
+  assert.equal(externalSchemeAllowed(longScheme), false)
+  assert.equal(externalSchemeOf(`external:${longScheme}`), undefined)
+})
+
+test('malformed links, blocked schemes, and absurdly long schemes are refused', () => {
   assert.equal(externalLinkInfo('not a url', 'https://example.com/').blocked, true)
+  assert.equal(externalLinkInfo('not a url', 'https://example.com/').canAlwaysAllow, false)
+  assert.equal(externalLinkInfo(`${'a'.repeat(257)}://x`, 'https://example.com/').blocked, true)
   assert.equal(externalSchemeAllowed('a'.repeat(33)), false)
   assert.equal(externalSchemeAllowed('zoommtg'), true)
   assert.equal(externalSchemeAllowed('ms-msdt'), false)
   assert.equal(externalSchemeAllowed('Zoom'), false)
+})
+
+test('only real clicks, taps, and non-repeating Enter or Space count as external link gestures', () => {
+  assert.equal(isExternalGesture({ type: 'mouseDown' }), true)
+  assert.equal(isExternalGesture({ type: 'mouseUp' }), false)
+  assert.equal(isExternalGesture({ type: 'touchEnd' }), true)
+  assert.equal(isExternalGesture({ type: 'rawKeyDown', key: 'Enter', isAutoRepeat: false }), true)
+  assert.equal(isExternalGesture({ type: 'keyDown', key: ' ', isAutoRepeat: false }), true)
+  assert.equal(isExternalGesture({ type: 'rawKeyDown', key: 'Enter', isAutoRepeat: true }), false)
+  assert.equal(isExternalGesture({ type: 'rawKeyDown', key: ' ', isAutoRepeat: true }), false)
+  assert.equal(isExternalGesture({ type: 'rawKeyDown', key: 'a', isAutoRepeat: false }), false)
 })
 
 test('external link permission keys parse cleanly and format human-readable labels', () => {
