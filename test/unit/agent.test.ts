@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { agentConnectFormat, agentConnectSnippet, agentTabs, approvalNeeded, axLines, axSecretCandidates, siteOf, findInPage, historyReadable, matchesRoleAndText, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, readableArchive, rowLimit, noteBlocks, pageNotices, pageText, pageTree, readableItem, secretRefsFrom, untrusted, type AxNode } from '../../src/shared/agent.ts'
+import { agentConnectFormat, agentConnectSnippet, agentTabs, approvalNeeded, axLines, axSecretCandidates, hasSecretIdentifier, isSecretAttributes, nodeHasSecretAttributes, siteOf, findInPage, historyReadable, matchesRoleAndText, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, readableArchive, rowLimit, noteBlocks, pageNotices, pageText, pageTree, readableItem, secretRefsFrom, untrusted, type AxNode } from '../../src/shared/agent.ts'
+import { LIVE_SECRET_PREAMBLE, SECRET_DESCENDANT_SELECTOR } from '../../src/shared/agent-secrets.ts'
 import { isSupportedProtocolVersion, negotiatedProtocolVersion, PROTOCOL_VERSIONS, readOrCreateToken, refusal } from '../../src/main/net/agent-server.ts'
 import type { PersistedState, Space } from '../../src/shared/types.ts'
 
@@ -216,6 +217,53 @@ test('secret fields stay hidden across reading and searching, fail closed on loo
   assert.equal(matchesRoleAndText(axLines(checkout, secrets), 'textbox', '636363'), false)
   assert.equal(matchesRoleAndText(axLines(checkout, secrets), 'dialog', 'confirm payment'), true)
   assert.equal(matchesRoleAndText(axLines(checkout, secrets), 'dialog', 'missing'), false)
+})
+
+test('sensitive name and id tokens redact unmarked controls without flagging ordinary words or containers', () => {
+  for (const name of ['card', 'cardNumber', 'credit_card', 'cardnumber', 'cvv', 'cvv2', 'cvc', 'otp', 'otp1', 'totp', 'access_token', 'clientSecret', 'api-key', 'apiKey', 'APIKey', 'api_key', 'password']) {
+    assert.equal(hasSecretIdentifier(name), true, name)
+    assert.equal(isSecretAttributes(['name', name], 'input'), true, name)
+    assert.equal(isSecretAttributes(['id', name, 'readonly', ''], 'input'), true, name)
+  }
+  assert.equal(isSecretAttributes(['id', 'client_secret'], 'textarea'), true)
+  assert.equal(isSecretAttributes(['name', 'card_exp'], 'select'), true)
+  assert.equal(isSecretAttributes(['id', 'otp-box', 'contenteditable', ''], 'div'), true)
+  assert.equal(isSecretAttributes(['id', 'otp-box', 'role', 'textbox'], 'div'), true)
+
+  for (const safe of ['discard', 'postcard', 'cardinal', 'cardboard', 'tokenizer', 'secretariat', 'rapid_key', 'username', 'notes']) {
+    assert.equal(hasSecretIdentifier(safe), false, safe)
+    assert.equal(isSecretAttributes(['name', safe], 'input'), false, safe)
+  }
+  assert.equal(isSecretAttributes(['type', 'checkbox', 'id', 'save-card'], 'input'), false)
+  assert.equal(isSecretAttributes(['id', 'otp-box', 'contenteditable', 'false'], 'div'), false)
+  assert.equal(nodeHasSecretAttributes({ localName: 'div', attributes: ['id', 'product-card'], children: [{ localName: 'input', attributes: ['name', 'title'] }] }), false)
+  assert.equal(nodeHasSecretAttributes({ localName: 'div', attributes: ['id', 'wrapper'], children: [{ localName: 'input', attributes: ['id', 'api-key', 'readonly', ''] }] }), true)
+
+  const evalLiveSecret = new Function('shouldRedact', 'secretSelector', `${LIVE_SECRET_PREAMBLE}\nreturn liveSecret`) as (shouldRedact: boolean, secretSelector: string) => boolean
+  const mockElement = (tagName: string, attributes: string[]) => {
+    const map = new Map<string, string>()
+    for (let index = 0; index + 1 < attributes.length; index += 2) map.set(attributes[index].toLowerCase(), attributes[index + 1])
+    return {
+      nodeType: 1,
+      tagName: tagName.toUpperCase(),
+      getAttribute: (name: string) => map.get(name.toLowerCase()) ?? null,
+      hasAttribute: (name: string) => map.has(name.toLowerCase()),
+      querySelectorAll: () => []
+    }
+  }
+  const parityCases: [string, string[], boolean][] = [
+    ['input', ['type', 'button', 'role', 'combobox', 'name', 'token'], false],
+    ['input', ['type', 'checkbox', 'contenteditable', 'true', 'id', 'card'], false],
+    ['input', ['id', 'api-key', 'readonly', ''], true],
+    ['input', ['name', 'discard'], false],
+    ['div', ['id', 'otp-box', 'contenteditable', ''], true],
+    ['div', ['id', 'otp-box', 'contenteditable', 'false'], false],
+    ['div', ['id', 'product-card'], false]
+  ]
+  for (const [tagName, attributes, expected] of parityCases) {
+    assert.equal(isSecretAttributes(attributes, tagName), expected, `CDP ${tagName} ${attributes.join(',')}`)
+    assert.equal(evalLiveSecret.call(mockElement(tagName, attributes), false, SECRET_DESCENDANT_SELECTOR), expected, `DOM ${tagName} ${attributes.join(',')}`)
+  }
 })
 
 test('text mode keeps words that are a link', () => {

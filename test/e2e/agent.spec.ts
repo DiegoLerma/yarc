@@ -648,6 +648,9 @@ test('an AI app sees field values, states, and link addresses while password and
       <label>Remote <input id="remote" type="checkbox" /></label>
       <label>Secret <input id="pw" type="password" value="topsecret" /></label>
       <label>Card <input id="card" autocomplete="cc-number" value="4242424242424242" /></label>
+      <label>Unmarked Card <input name="credit_card" value="4111222233334444" /></label>
+      <label>API Key <input id="api-key" readonly value="sk_live_987654321" /></label>
+      <label>Discard Note <input name="discard" value="keep-visible" /></label>
       <label>Exp Month <select id="exp" autocomplete="cc-exp-month"><option selected>09</option></select></label>
       <div id="shadow-host"></div>
       <div id="focus-trap" role="textbox" tabindex="0" aria-label="Wrapped Secret"><div><div><input id="redirected-pw" type="password" value="" /></div></div></div>
@@ -703,13 +706,18 @@ test('an AI app sees field values, states, and link addresses while password and
 
   const tree = await agent.text('read_page', { tab_id: tabId })
   expect(tree).toContain('textbox "Field" = "Software"')
+  expect(tree).toContain('textbox "Discard Note" = "keep-visible"')
   expect(tree).toContain('checkbox "Current" [checked]')
   expect(tree).toContain('checkbox "Remote" [unchecked]')
   expect(tree).not.toContain('topsecret')
   expect(tree).not.toContain('4242424242424242')
+  expect(tree).not.toContain('4111222233334444')
+  expect(tree).not.toContain('sk_live_987654321')
   expect(tree).not.toContain('5555111122223333')
   expect(tree).not.toContain('option "09"')
   expect(await agent.text('find', { tab_id: tabId, query: '42424242' })).toContain('Nothing on the page matches')
+  expect(await agent.text('find', { tab_id: tabId, query: '41112222' })).toContain('Nothing on the page matches')
+  expect(await agent.text('find', { tab_id: tabId, query: 'sk_live_' })).toContain('Nothing on the page matches')
   expect(await agent.text('find', { tab_id: tabId, query: '55551111' })).toContain('Nothing on the page matches')
 
   const foundLink = await agent.text('find', { tab_id: tabId, query: 'linkedin' })
@@ -727,6 +735,16 @@ test('an AI app sees field values, states, and link addresses while password and
   expect(expInspect.isError).not.toBe(true)
   expect(expInspect.content[0].text ?? '').toContain('select')
   expect(expInspect.content[0].text ?? '').not.toContain('value:')
+  const apiKeyRef = refOf(tree, 'textbox', 'API Key')
+  const apiKeyInspect = await agent.call('inspect', { tab_id: tabId, ref: apiKeyRef })
+  expect(apiKeyInspect.isError).not.toBe(true)
+  expect(apiKeyInspect.content[0].text ?? '').toContain('input')
+  expect(apiKeyInspect.content[0].text ?? '').not.toContain('sk_live_987654321')
+  const unmarkedCardRef = refOf(tree, 'textbox', 'Unmarked Card')
+  const unmarkedCardType = agent.call('type', { tab_id: tabId, ref: unmarkedCardRef, text: '0000' })
+  await expect(await question()).toContainText(/password|card/i)
+  await answer('Deny')
+  expect((await unmarkedCardType).isError).toBe(true)
 
   const trapRef = refOf(tree, 'textbox', 'Wrapped Secret')
   const trappedCall = agent.call('type', { tab_id: tabId, ref: trapRef, text: 'hunter2' })

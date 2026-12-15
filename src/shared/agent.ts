@@ -1,5 +1,6 @@
 import { findItem, spaceItems, walkPinned } from './tree.ts'
 import type { AgentAccess, ArchivedTab, ID, PersistedState, Space, TabItem } from './types.ts'
+export { domAttribute, hasSecretIdentifier, isSecretAttributes, nodeHasSecretAttributes, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, secretRefsFrom, type DescribedDomNode } from './agent-secrets.ts'
 
 export const AGENT_DEFAULT_PORT = 47821
 export const AGENT_ACTIVE_MS = 60_000
@@ -151,81 +152,6 @@ function axStates(node: AxNode): string[] | undefined {
   const invalid = axProp(node, 'invalid')
   if (invalid && invalid !== 'false') states.push('invalid')
   return states.length ? states : undefined
-}
-
-const SECRET_AUTOCOMPLETE = /^cc-|^(current|new)-password$|^one-time-code$/
-
-export interface DescribedDomNode {
-  localName?: string
-  nodeName?: string
-  attributes?: string[]
-  childNodeCount?: number
-  children?: DescribedDomNode[]
-  shadowRoots?: DescribedDomNode[]
-  contentDocument?: DescribedDomNode
-}
-
-/** CDP lists a node's attributes as name, value, name, value… */
-export function domAttribute(attributes: string[] | undefined, name: string): string {
-  if (!attributes) return ''
-  const wanted = name.toLowerCase()
-  for (let index = 0; index + 1 < attributes.length; index += 2) {
-    if (attributes[index].toLowerCase() === wanted) return attributes[index + 1]
-  }
-  return ''
-}
-
-export function isSecretAttributes(attributes?: string[]): boolean {
-  const type = domAttribute(attributes, 'type').toLowerCase()
-  const tokens = domAttribute(attributes, 'autocomplete').toLowerCase().split(/\s+/)
-  return type === 'password' || tokens.some((token) => SECRET_AUTOCOMPLETE.test(token))
-}
-
-export function nodeHasSecretAttributes(node?: DescribedDomNode): boolean {
-  if (!node) return true
-  if (isSecretAttributes(node.attributes)) return true
-  const tag = (node.localName ?? '').toLowerCase()
-  if ((tag === 'iframe' || tag === 'frame') && !node.contentDocument) return true
-  const nested = [...(node.shadowRoots ?? []), ...(node.children ?? []), ...(node.contentDocument ? [node.contentDocument] : [])]
-  for (const child of nested) {
-    if (nodeHasSecretAttributes(child)) return true
-  }
-  return false
-}
-
-/** True when any node in `node`'s tree still has children omitted by a depth-limited CDP describe response. */
-export function nodeHasUnexpandedChildren(node?: DescribedDomNode): boolean {
-  if (!node) return true
-  if ((node.childNodeCount ?? 0) > (node.children?.length ?? 0)) return true
-  const nested = [...(node.shadowRoots ?? []), ...(node.children ?? []), ...(node.contentDocument ? [node.contentDocument] : [])]
-  return nested.some(nodeHasUnexpandedChildren)
-}
-
-/** True when a depth-2 describe response contains nested shadow roots or truncated subtrees that require a full-depth check. */
-export function nodeNeedsDeepSecretCheck(node?: DescribedDomNode): boolean {
-  if (!node) return true
-  if (node.shadowRoots?.length || (node.childNodeCount ?? 0) > (node.children?.length ?? 0)) return true
-  const nested = [...(node.shadowRoots ?? []), ...(node.children ?? []), ...(node.contentDocument ? [node.contentDocument] : [])]
-  return nested.some(nodeNeedsDeepSecretCheck)
-}
-
-/** Resolves which candidate refs must be redacted, failing closed whenever describing a node fails or returns nothing. */
-export async function secretRefsFrom(
-  candidateRefs: number[],
-  describeNode: (backendNodeId: number) => Promise<DescribedDomNode | undefined>
-): Promise<Set<number>> {
-  const secrets = new Set<number>()
-  await Promise.all(
-    candidateRefs.map(async (backendNodeId) => {
-      try {
-        const node = await describeNode(backendNodeId)
-        if (nodeHasSecretAttributes(node)) secrets.add(backendNodeId)
-      } catch {
-        secrets.add(backendNodeId)
-      }
-    })
-  )
-  return secrets
 }
 
 /** Backend DOM node IDs of controls that could expose a secret value or secret options (checked fail-closed via CDP). */

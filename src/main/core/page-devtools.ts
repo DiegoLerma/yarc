@@ -1,6 +1,8 @@
 // What YARC asks of a page through the DevTools protocol; nothing else attaches a debugger.
 import { WebContentsView, type WebContents } from 'electron'
 import { axErrorText, axSecretCandidates, domAttribute, nodeHasSecretAttributes, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, secretRefsFrom, type AgentPick, type AxNode, type DescribedDomNode } from '../../shared/agent'
+import { LIVE_SECRET_PREAMBLE, SECRET_DESCENDANT_SELECTOR } from '../../shared/agent-secrets'
+export { LIVE_SECRET_PREAMBLE, SECRET_DESCENDANT_SELECTOR }
 import { logError } from './log'
 import { zapTargetAt } from './page-scripts'
 
@@ -98,22 +100,7 @@ export interface ElementState {
   placeholder?: string
 }
 
-export const SECRET_DESCENDANT_SELECTOR =
-  'input[type="password" i], [autocomplete*="cc-" i], [autocomplete*="current-password" i], [autocomplete*="new-password" i], [autocomplete*="one-time-code" i]'
-
-export const LIVE_SECRET_PREAMBLE = `
-  const attr = (name) => this.getAttribute?.(name) || ''
-  const tag = (this.tagName || '').toLowerCase()
-  const inputType = String(attr('type') || this.type || '').toLowerCase()
-  const autocompleteTokens = String(attr('autocomplete') || this.autocomplete || '').toLowerCase().trim().split(/\\s+/)
-  const liveSecret =
-    shouldRedact ||
-    inputType === 'password' ||
-    autocompleteTokens.some((token) => /^cc-|^(current|new)-password$|^one-time-code$/.test(token)) ||
-    !!(this.querySelector?.(secretSelector) || this.shadowRoot?.querySelector?.(secretSelector))
-`
-
-/** True when `target` or any pierced shadow/descendant subtree is marked as password, payment, or OTP (fails closed on CDP errors or truncated subtrees). */
+/** True when `target` or any pierced shadow/descendant subtree is marked as password, payment, OTP, or a secret-named control (fails closed on CDP errors or truncated subtrees). */
 export async function describeNodeIsSecret(
   send: (method: string, params?: object) => Promise<unknown>,
   target: { backendNodeId: number } | { objectId: string }
@@ -221,7 +208,7 @@ export function secretFieldRefs(wc: WebContents, nodes: AxNode[]): Promise<Set<n
   }).catch(() => new Set(candidateRefs))
 }
 
-/** Live form/link state for `inspect`: href, checked, and non-secret value (fields marked as password/payment/OTP are omitted, fail-closed from main). */
+/** Live form/link state for `inspect`: href, checked, and non-secret value (fields marked as password, payment, OTP, or secret-named are omitted, fail-closed from main). */
 export function elementState(wc: WebContents, ref: number): Promise<ElementState> {
   return withDebugger(wc, async () => {
     const send = (method: string, params?: object) => wc.debugger.sendCommand(method, params)
