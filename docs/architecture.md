@@ -93,7 +93,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 | What's New, spotlights, boards | `features/whats-new.ts` (`browser.whatsNew`) |
 | Windows, which pages each shows, the overlay, live pages | `src/main/browser.ts` |
 | A question before something that can't be taken back | `features/questions.ts` (the questions), `browser.ask`, `core/question-view.ts` (its own view over the window), `src/renderer/src/question.tsx` (the card) |
-| What a tab says when its page can't load or crashed | `src/shared/page-problems.ts` (which problem, its words), `core/tab.ts` (when), `src/renderer/src/PageProblems.tsx` (the card, drawn by the window where the page would be) |
+| What a tab says when its page can't load or crashed | `src/shared/page-problems.ts` (which problem, its words), `core/tab.ts` (when), `src/renderer/src/PageProblems.tsx` (the card, drawn by the window where the page would be), `core/certificate-exceptions.ts` (Open Anyway on a bad certificate) |
 | Undoing a change to the sidebar | `src/shared/sidebar-undo.ts` (what a step is, taking it back), `features/sidebar-undo.ts` (`browser.sidebarUndo`: the steps), `UNDOABLE` in `features/commands.ts` (which actions) |
 | A call the UI makes and waits for | `src/main/ipc.ts`, channel in `src/shared/ipc.ts`, exposed in `src/preload/ui.ts`, typed in `src/renderer/src/api.ts` |
 | A message a web page sends | `PAGE_IPC` in `src/shared/ipc.ts`, handler through `core/page-ipc.ts`, sender in `src/preload/` |

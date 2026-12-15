@@ -19,6 +19,15 @@ export interface Spotlight {
 /** Newest first. */
 export const SPOTLIGHTS: Spotlight[] = [
   {
+    id: 'ai-hints',
+    title: 'Know when a site is written by AI',
+    text:
+      'Land on a site that is on a public list of AI content farms and a notice drops from the top of the page; its tab keeps a small AI badge. ' +
+      'Point at Says who? to see whose list it is, or switch the notice off for a site you read anyway. The list is downloaded once a day and checked on this computer: ' +
+      'nothing about what you visit is sent anywhere. Turn it off in Settings.',
+    actions: [{ label: 'Settings', command: 'settings' }]
+  },
+  {
     id: 'address-in-sidebar',
     title: 'The address in the sidebar is back',
     text:

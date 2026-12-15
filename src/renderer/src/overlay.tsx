@@ -17,6 +17,8 @@ function lazyPanel<M, P>(load: () => Promise<M>, pick: (panelModule: M) => Compo
 }
 
 const AdblockPopover = lazyPanel(() => import('./panels/AdblockPopover'), (panelModule) => panelModule.AdblockPopover)
+const AiNotice = lazyPanel(() => import('./panels/AiNotice'), (panelModule) => panelModule.AiNotice)
+const AiHintsPopover = lazyPanel(() => import('./panels/AiHintsPopover'), (panelModule) => panelModule.AiHintsPopover)
 const ExtensionsPopover = lazyPanel(() => import('./panels/ExtensionsPopover'), (panelModule) => panelModule.ExtensionsPopover)
 const UpdateReady = lazyPanel(() => import('./panels/Intro'), (panelModule) => panelModule.UpdateReady)
 const WhatsNew = lazyPanel(() => import('./panels/Intro'), (panelModule) => panelModule.WhatsNew)
@@ -69,6 +71,8 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
           {mode.text}
         </div>
       )
+    case 'ai-notice':
+      return <AiNotice key={freshOnEachOpen} itemId={mode.itemId} site={mode.site} close={close} />
     case 'switcher':
       return <Switcher state={state} order={mode.order} index={mode.index} />
     case 'command':
@@ -82,6 +86,8 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
       return <ExtensionsPopover key={freshOnEachOpen} state={state} profileId={mode.profileId} hiddenPins={mode.hiddenPins} anchor={mode.anchor} close={close} />
     case 'adblock':
       return <AdblockPopover key={freshOnEachOpen} state={state} itemId={mode.itemId} anchor={mode.anchor} close={close} />
+    case 'ai-hints':
+      return <AiHintsPopover key={freshOnEachOpen} state={state} itemId={mode.itemId} anchor={mode.anchor} close={close} />
     case 'settings':
       return (
         <>

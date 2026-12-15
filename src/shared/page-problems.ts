@@ -7,6 +7,8 @@ export interface PageProblem {
   kind: PageProblemKind
   host: string
   code?: string
+  /** Which site and certificate were refused, so Open Anyway accepts what its card showed and nothing that failed since. */
+  refusedCertificate?: string
 }
 
 /** Chromium's net error codes (net/base/net_error_list.h). */
@@ -37,7 +39,7 @@ export function problemOfFailedLoad(errorCode: number, errorDescription: string,
   return { kind: isCertificateError(errorCode) ? 'certificate' : (KINDS[errorCode] ?? 'failed'), host: hostOf(url), code: errorDescription || undefined }
 }
 
-export function problemText({ kind, host }: PageProblem): { title: string; advice: string; action: string } {
+export function problemText({ kind, host }: PageProblem): { title: string; advice: string; action: string; openAnyway?: string } {
   const site = host || 'the site'
   const tryAgain = 'Try Again'
   switch (kind) {
@@ -48,7 +50,7 @@ export function problemText({ kind, host }: PageProblem): { title: string; advic
     case 'unreachable':
       return { title: `Can’t reach ${site}`, advice: 'The site may be down, or the connection to it was interrupted.', action: tryAgain }
     case 'certificate':
-      return { title: `${site} isn’t safe to open`, advice: 'Its security certificate isn’t valid, so someone could be reading along. YARC didn’t load the page.', action: tryAgain }
+      return { title: `${site} isn’t safe to open`, advice: 'Its security certificate isn’t valid, so someone could be reading along. Open it anyway only if you know why, like a device on your own network.', action: tryAgain, openAnyway: 'Open Anyway' }
     case 'redirects':
       return { title: `${site} sent the page in circles`, advice: 'It redirected too many times. Clearing the site’s cookies may fix it.', action: tryAgain }
     case 'crashed':

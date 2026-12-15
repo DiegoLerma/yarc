@@ -3,7 +3,8 @@
 import { ElectronBlocker } from '@ghostery/adblocker-electron'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,10 +14,13 @@ import { screenOfThisWorker } from './screen'
 
 export let app: ElectronApplication
 export let base = ''
+/** The same pages as `base` over https, with a certificate no browser trusts. */
+export let selfSignedSite = ''
 export let userData = ''
 /** Every path the server was asked for during this test, in order. */
 export const hits: string[] = []
 let server: Server
+let secureServer: Server
 let feedPosts: string[] = []
 const downloads = new Map<string, string>()
 const launchedApps: ElectronApplication[] = []
@@ -52,14 +56,42 @@ const TINY_PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108
 export const SLOW_REDIRECT_MS = 11_000
 
 async function startServer(): Promise<void> {
-  server = createServer((req, res) => {
+  const selfSigned = (part: string) => readFileSync(join('test', 'e2e', `self-signed-site.${part}.pem`))
+  server = createServer(answer)
+  secureServer = createSecureServer({ key: selfSigned('key'), cert: selfSigned('cert') }, answer)
+  await Promise.all([server, secureServer].map((listener) => new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve))))
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  selfSignedSite = `https://127.0.0.1:${(secureServer.address() as AddressInfo).port}`
+}
+
+function answer(req: IncomingMessage, res: ServerResponse): unknown {
     hits.push(req.url ?? '')
     if (req.url === '/never-loads') return
     if (req.url === '/down-once' && hits.filter((hit) => hit === '/down-once').length === 1) return void req.socket.destroy()
+    if (req.url === '/down-on-wake') {
+      res.setHeader('cache-control', 'no-store')
+      const count = hits.filter((hit) => hit === '/down-on-wake').length
+      if (count === 2 || count === 3) return void req.socket.destroy()
+    }
+    if (req.url === '/truncated-on-wake') {
+      res.setHeader('cache-control', 'no-store')
+      if (hits.filter((hit) => hit === '/truncated-on-wake').length === 2) {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': '5000' })
+        return void res.write('<!doctype html><title>cut', () => req.socket.destroy())
+      }
+    }
+    if (req.url === '/redirect-on-wake') {
+      res.setHeader('cache-control', 'no-store')
+      if (hits.filter((hit) => hit === '/redirect-on-wake').length > 1) return void res.writeHead(302, { Location: `${base}/wake-redirected` }).end()
+    }
     const redirectElsewhere = () => res.writeHead(302, { Location: `${otherSite()}/agent-redirected` }).end()
     if (req.url === '/agent-slow-page') return void setTimeout(() => res.end('<!doctype html><title>slow</title><p>agent-slow-page'), 3000)
     if (req.url === '/redirect-elsewhere') return redirectElsewhere()
     if (req.url === '/slow-redirect-elsewhere') return void setTimeout(redirectElsewhere, SLOW_REDIRECT_MS)
+    if (req.url?.startsWith('/oauth-redirect?')) {
+      const target = new URL(req.url, base).searchParams.get('to') ?? ''
+      return void res.writeHead(302, { Location: target }).end()
+    }
     if (req.url === '/feed.xml') {
       res.setHeader('content-type', 'application/rss+xml')
       return res.end(`<rss><channel>${feedPosts.map((post) => `<item><title>Post ${post}</title><link>${base}/post-${post}</link></item>`).join('')}</channel></rss>`)
@@ -78,6 +110,10 @@ async function startServer(): Promise<void> {
       return res.end('quarterly numbers')
     }
     res.setHeader('content-type', 'text/html')
+    if (req.url?.startsWith('/tall-')) {
+      const name = req.url.slice(1)
+      return res.end(`<!doctype html><title>Page ${name}</title><body style="height:4000px"><h1>${name}</h1><a id="next" href="/tall-next">next</a><div style="margin-top:2400px">bottom</div></body>`)
+    }
     if (req.url === '/with-favicon') return res.end('<!doctype html><title>With favicon</title><link rel="icon" href="/favicon.png"><h1>with-favicon</h1>')
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${otherSite()}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
     if (req.url === '/agent-new-tab')
@@ -93,9 +129,6 @@ async function startServer(): Promise<void> {
     if (req.url === '/still-loading') return res.end('<!doctype html><title>Still loading</title><script>window.seenByPage = window.scriptlets ?? 0</script><img src="/never-loads">')
     if (req.url === '/dnr-page') return res.end('<!doctype html><title>dnr</title><script src="/dnr-static.js"></script><script src="/dnr-dynamic.js"></script><script src="/dnr-redirect.js"></script><script src="/dnr-kept.js"></script>')
     res.end(req.url === '/video-page' ? VIDEO_PAGE : page((req.url ?? '/').slice(1) || 'home'))
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 }
 
 function newUserData(): string {
@@ -104,6 +137,9 @@ function newUserData(): string {
   // Fresh, so the app doesn't download the real filter lists. The name is AdBlock's cache file in browser.ts.
   mkdirSync(join(dir, 'adblock'))
   writeFileSync(join(dir, 'adblock', 'lists.bin'), ElectronBlocker.parse("||doubleclick.net^\n||googlesyndication.com^\n/adblock-csp$csp=script-src 'self'").serialize())
+  // Fresh as well, so the list of AI-written sites isn't downloaded. The name is AiHints' list file in browser.ts.
+  mkdirSync(join(dir, 'ai-hints'))
+  writeFileSync(join(dir, 'ai-hints', 'sites.txt'), '# Reading file ./src/main.json\n*://*.127.0.0.1/written-by-ai/*\n')
   return dir
 }
 
@@ -112,13 +148,13 @@ function newUserData(): string {
 const OFFLINE = '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'
 
 /** `startWithin`: how long starting may take, for the warm-up; tests keep Playwright's defaults and 10 s for the window. */
-async function launch(env: Record<string, string> = {}, profileFolder = userData, startWithin?: number): Promise<ElectronApplication> {
+async function launch(env: Record<string, string> = {}, profileFolder = userData, startWithin?: number, extraArgs: string[] = []): Promise<ElectronApplication> {
   // YARC_EXE runs the suite against a packaged app (e.g. release/win-unpacked/YARC.exe).
   const exe = process.env.YARC_EXE
   const screen = await screenOfThisWorker()
   const { WAYLAND_DISPLAY: _onlyX, ...parentEnv } = process.env
   const launched = await electron.launch({
-    ...(exe ? { executablePath: exe, args: [OFFLINE] } : { args: ['out/main/index.js', OFFLINE] }),
+    ...(exe ? { executablePath: exe, args: [OFFLINE, ...extraArgs] } : { args: ['out/main/index.js', OFFLINE, ...extraArgs] }),
     // Playwright otherwise adds --no-sandbox on Linux, and service-worker preloads (extension APIs) don't run without the sandbox.
     chromiumSandbox: true,
     timeout: startWithin,
@@ -230,8 +266,10 @@ export function useApp(env: Record<string, string> = {}): void {
     await closeEverything()
   })
   test.afterAll(() => {
-    server?.closeAllConnections()
-    server?.close()
+    for (const listener of [server, secureServer]) {
+      listener?.closeAllConnections()
+      listener?.close()
+    }
   })
 }
 
@@ -239,9 +277,9 @@ export function useApp(env: Record<string, string> = {}): void {
 export const launchAnotherComputer = (env: Record<string, string> = {}): Promise<ElectronApplication> => launch(env, newUserData())
 
 /** Quits and starts the app again on the same profile. */
-export async function restart(env: Record<string, string> = {}): Promise<void> {
+export async function restart(env: Record<string, string> = {}, extraArgs: string[] = []): Promise<void> {
   await app.close()
-  app = await launch(env)
+  app = await launch(env, userData, undefined, extraArgs)
 }
 
 /** A folder holding an unpacked extension's files; objects are written as JSON. */

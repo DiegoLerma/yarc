@@ -1,0 +1,63 @@
+diff --git a/dist/chrome-web-store.preload.js b/dist/chrome-web-store.preload.js
+index 94fb2b4c5d240bc80aba0d8e72b526b12684daf9..bdc1ce5896a16283e35616fc6ad4bae948b62815 100644
+--- a/dist/chrome-web-store.preload.js
++++ b/dist/chrome-web-store.preload.js
+@@ -57,19 +57,49 @@
+   };
+ 
+   // src/renderer/chrome-web-store.preload.ts
++  var brandingObserver;
++  var brandingScheduled = false;
++  function replaceChromeText(node, appName) {
++    if (node.nodeType === Node.TEXT_NODE) {
++      if (node.nodeValue && node.nodeValue.includes("Chrome")) {
++        node.nodeValue = node.nodeValue.replace("Chrome", appName);
++      }
++      return;
++    }
++    for (const child of node.childNodes) replaceChromeText(child, appName);
++  }
++  function applyBranding(appName) {
++    if (!appName || appName.includes("Chrome")) return;
++    const headings = document.querySelectorAll("main section h1");
++    for (const heading of headings) {
++      const section = heading.closest("section");
++      if (!section) continue;
++      for (const button of section.querySelectorAll("button")) {
++        if (button.closest('[jscontroller="o2G9me"]') || button.getAttribute("jslog")?.startsWith("276336;")) continue;
++        replaceChromeText(button, appName);
++      }
++    }
++  }
+   function updateBranding(appName) {
+-    const update = () => {
++    if (!appName || appName.includes("Chrome")) return;
++    const schedule = () => {
++      if (brandingScheduled) return;
++      brandingScheduled = true;
+       requestAnimationFrame(() => {
+-        const chromeButtons = Array.from(document.querySelectorAll("span")).filter(
+-          (node) => node.innerText.includes("Chrome")
+-        );
+-        for (const button of chromeButtons) {
+-          button.innerText = button.innerText.replace("Chrome", appName);
+-        }
++        brandingScheduled = false;
++        applyBranding(appName);
++        brandingObserver?.takeRecords();
+       });
+     };
+-    update();
+-    setTimeout(update, 1e3 / 60);
++    const observe = () => {
++      if (brandingObserver || !document.documentElement) return;
++      brandingObserver = new MutationObserver(schedule);
++      brandingObserver.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
++    };
++    if (document.documentElement) observe();
++    else document.addEventListener("DOMContentLoaded", observe, { once: true });
++    schedule();
++    setTimeout(schedule, 1e3 / 60);
+   }
+   function getUAProductVersion(userAgent, product) {
+     const regex = new RegExp(`${product}/([\\d.]+)`);

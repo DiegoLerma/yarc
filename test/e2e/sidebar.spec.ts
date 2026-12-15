@@ -14,9 +14,11 @@ import {
   overlay,
   overlayKind,
   pressInActiveTab,
+  restart,
   sidebar,
   space,
   state,
+  toasts,
   useApp
 } from './app'
 
@@ -438,4 +440,91 @@ test("right-clicking a tab in the sidebar shows the tab's menu, not the sidebar'
   const menus = await shownMenus()
   expect(menus).toHaveLength(1)
   expect(menus[0]).not.toContain('New Space…')
+})
+
+test('Reduce motion in Settings turns off animations across the main window, overlay, toasts and incognito, pauses the start sea and survives a restart', async () => {
+  const durationSeconds = (page: Awaited<ReturnType<typeof sidebar>>, selector: string) =>
+    page.locator(selector).first().evaluate((element) => Number.parseFloat(getComputedStyle(element).animationDuration))
+  const hasReduceMotion = (page: Awaited<ReturnType<typeof sidebar>>) => page.evaluate(() => document.documentElement.hasAttribute('data-reduce-motion'))
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.focus())
+  const mainSidebar = await sidebar()
+  await expect.poll(async () => (await state()).seaMoving).toBe(true)
+  await expect(mainSidebar.locator('.sea[data-moving]')).toHaveCount(1)
+
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'general' } })
+  const settings = await overlay()
+  const toggle = settings.getByRole('switch', { name: 'Reduce motion' })
+  await expect(toggle).not.toBeChecked()
+
+  await toggle.click()
+
+  await expect.poll(async () => (await state()).settings.reduceMotion).toBe(true)
+  await expect.poll(async () => (await state()).seaMoving).toBe(false)
+  await expect(mainSidebar.locator('.sea[data-moving]')).toHaveCount(0)
+  await expect.poll(() => hasReduceMotion(mainSidebar)).toBe(true)
+  await expect.poll(() => hasReduceMotion(settings)).toBe(true)
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.toast('Instant toast'))
+  const toastPage = await toasts()
+  await expect(toastPage.locator('.toast', { hasText: 'Instant toast' })).toBeVisible()
+  expect(await hasReduceMotion(toastPage)).toBe(true)
+  expect(await durationSeconds(toastPage, '.toast')).toBeLessThan(0.001)
+
+  await app.evaluate(() => {
+    const downloads = (globalThis as any).arcBrowser.downloads
+    downloads.items.push({ id: 'dl-indeterminate', filename: 'stream.bin', path: '/tmp/stream.bin', url: 'https://example.com/stream.bin', state: 'progressing', received: 512, total: 0, startedAt: Date.now() })
+    ;(globalThis as any).arcBrowser.emitSoon()
+  })
+  await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'downloads' } })
+  const library = await overlay()
+  const indeterminateBar = library.locator('.progress.indeterminate > span')
+  await expect(indeterminateBar).toBeVisible()
+  expect(await indeterminateBar.evaluate((element) => getComputedStyle(element).animationIterationCount)).toBe('infinite')
+  expect(await durationSeconds(library, '.progress.indeterminate > span')).toBeGreaterThan(0.5)
+  await app.evaluate(() => {
+    const downloads = (globalThis as any).arcBrowser.downloads
+    downloads.items = downloads.items.filter((item: { id: string }) => item.id !== 'dl-indeterminate')
+    ;(globalThis as any).arcBrowser.emitSoon()
+  })
+
+  await closeOverlay()
+  await dispatch({ type: 'settings', patch: { sidebarVisible: false } })
+  await revealHiddenSidebar()
+  const floating = await overlay()
+  await expect(floating.locator('.sidebar.floating')).toBeVisible()
+  expect(await durationSeconds(floating, '.sidebar.floating')).toBeLessThan(0.001)
+
+  const openSidebars = () => app.windows().filter((page) => page.url().includes('index.html'))
+  await app.evaluate(() => {
+    ;(globalThis as any).incognitoReduceMotion = (globalThis as any).arcBrowser.openIncognito()
+  })
+  await expect.poll(() => openSidebars().length).toBe(2)
+  const incognitoSidebar = openSidebars().find((page) => page !== mainSidebar)!
+  await expect.poll(() => hasReduceMotion(incognitoSidebar)).toBe(true)
+
+  await app.evaluate(() => (globalThis as any).incognitoReduceMotion.dispatch({ type: 'settings', patch: { reduceMotion: false } }))
+  await expect.poll(async () => (await state()).settings.reduceMotion).toBe(false)
+  await expect.poll(() => hasReduceMotion(mainSidebar)).toBe(false)
+  await expect.poll(() => hasReduceMotion(incognitoSidebar)).toBe(false)
+  await app.evaluate(() => (globalThis as any).incognitoReduceMotion.window.win.close())
+  await expect.poll(() => openSidebars().length).toBe(1)
+
+  await dispatch({ type: 'settings', patch: { reduceMotion: true } })
+  await expect.poll(async () => (await state()).settings.reduceMotion).toBe(true)
+  await restart()
+  expect((await state()).settings.reduceMotion).toBe(true)
+  await expect.poll(async () => hasReduceMotion(await sidebar())).toBe(true)
+
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'general' } })
+  const reopened = await overlay()
+  await reopened.getByRole('switch', { name: 'Reduce motion' }).click()
+  await expect.poll(async () => (await state()).settings.reduceMotion).toBe(false)
+  await expect.poll(async () => hasReduceMotion(await sidebar())).toBe(false)
+  await expect.poll(() => hasReduceMotion(reopened)).toBe(false)
+  await app.evaluate(() => (globalThis as any).arcBrowser.toast('Normal toast'))
+  const normalToastPage = await toasts()
+  await normalToastPage.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect(normalToastPage.locator('.toast', { hasText: 'Normal toast' })).toBeVisible()
+  expect(await durationSeconds(normalToastPage, '.toast')).toBeGreaterThan(0.05)
 })

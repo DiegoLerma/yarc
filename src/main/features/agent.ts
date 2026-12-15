@@ -1,7 +1,7 @@
 import { app, clipboard, Notification, type PostBody, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { AGENT_ACTIVE_MS, AGENT_INSTRUCTIONS, noteBlocks, readableItem, type AgentBarOp, type AgentBarState, type AgentNote, type AgentPick } from '../../shared/agent'
+import { AGENT_ACTIVE_MS, AGENT_INSTRUCTIONS, agentConnectFormat, agentConnectSnippet, noteBlocks, readableItem, type AgentBarOp, type AgentBarState, type AgentConnectFormat, type AgentNote, type AgentPick } from '../../shared/agent'
 import { findItem } from '../../shared/tree'
 import type { AgentConnect, ID } from '../../shared/types'
 import { elementAt } from '../core/page-devtools'
@@ -112,10 +112,19 @@ export class Agent {
     return { listening: !!this.server && !this.error, error: this.error ?? this.warning, address: `http://127.0.0.1:${this.browser.state.settings.agentPort}/mcp` }
   }
 
-  copyCommand(): void {
-    if (!this.token) return
-    clipboard.writeText(`claude mcp add --transport http yarc ${this.connect().address} --header "Authorization: Bearer ${this.token}"`)
-    this.browser.toast('Copied. Paste it into a terminal.')
+  copyCommand(format?: AgentConnectFormat): void {
+    const connect = this.connect()
+    if (!this.token || !connect.listening) return
+    const chosen = agentConnectFormat(format)
+    clipboard.writeText(agentConnectSnippet(connect.address, this.token, chosen.value))
+    this.browser.toast(chosen.copied)
+  }
+
+  copyUrl(): void {
+    const connect = this.connect()
+    if (!connect.listening) return
+    clipboard.writeText(connect.address)
+    this.browser.toast('Copied MCP URL.')
   }
 
   actedOn(id: ID): boolean {

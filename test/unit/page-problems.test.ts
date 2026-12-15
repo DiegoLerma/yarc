@@ -30,6 +30,11 @@ describe('what a tab says when its page doesn’t show', () => {
       assert.equal(shownFor(errorCode, name)?.title, 'example.com isn’t safe to open')
   })
 
+  test('only a bad certificate offers to open the page anyway', () => {
+    assert.equal(shownFor(-202, 'ERR_CERT_AUTHORITY_INVALID')?.openAnyway, 'Open Anyway')
+    assert.equal(shownFor(-102, 'ERR_CONNECTION_REFUSED')?.openAnyway, undefined)
+  })
+
   test('a site that keeps redirecting says so', () => {
     assert.equal(shownFor(-310, 'ERR_TOO_MANY_REDIRECTS')?.title, 'example.com sent the page in circles')
   })

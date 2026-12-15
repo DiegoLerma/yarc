@@ -1,4 +1,4 @@
-import type { AgentNote } from './agent'
+import type { AgentConnectFormat, AgentNote } from './agent'
 import type { BendOp } from './bend-views'
 import type { Side } from './split'
 import type { CloudDrive } from './sync'
@@ -37,6 +37,7 @@ export type Action =
   | { type: 'forward'; id?: ID }
   | { type: 'reload'; hard?: boolean; id?: ID }
   | { type: 'stop'; id?: ID }
+  | { type: 'openDespiteCertificate'; id: ID; refusedCertificate: string }
   | { type: 'copyUrl'; markdown?: boolean; id?: ID }
   | { type: 'zoom'; delta: 1 | -1 | 0 }
   | { type: 'devtools'; id?: ID }
@@ -142,6 +143,15 @@ export type Action =
   | { type: 'adblockPopover'; anchor: Rect }
   | { type: 'adblockOff' }
   | { type: 'adblockOn'; turnedOff: number }
+  /** `anchor`: the tab's badge in the sidebar, in the coordinates of the view that sent it. */
+  | { type: 'aiHintsPopover'; id: ID; anchor: Rect }
+  /** The pointer came to or left the notice's Says who?. */
+  | { type: 'aiHintsExplain'; on: boolean }
+  | { type: 'aiHintsSiteOff'; id: ID }
+  /** No more notices on the tab's site; its badge stays. */
+  | { type: 'aiHintsQuietSite'; id: ID }
+  | { type: 'aiHintsOff' }
+  | { type: 'aiHintsOn'; turnedOff: number }
   /** No `sourceId` = cancel. `systemAudio` is Windows only. */
   | { type: 'sharePick'; id: string; sourceId?: string; systemAudio?: boolean }
   /** `reset` forgets the answer so the site asks again. */
@@ -153,7 +163,8 @@ export type Action =
   | { type: 'canvasMenu'; id: ID }
   | { type: 'hideWhatsNew' }
   | { type: 'agentNewToken' }
-  | { type: 'agentCopyCommand' }
+  | { type: 'agentCopyCommand'; format?: AgentConnectFormat }
+  | { type: 'agentCopyUrl' }
   | { type: 'agentNote'; itemId: ID; text: string; pick?: AgentNote['pick'] }
   /** The canvas made for a big feature (docs/whats-new-canvas.md). */
   | { type: 'openBoard'; spotlight: string }

@@ -21,8 +21,12 @@ export const SYNCED_SETTINGS = [
   'littleCloseAfterHours',
   'peekPinnedLinks',
   'theme',
+  'reduceMotion',
   'adblock',
   'adblockAllowlist',
+  'aiHints',
+  'aiHintsOff',
+  'aiHintsQuiet',
   'floatVideos',
   'linkRoutes',
   'shortcuts'

@@ -153,7 +153,7 @@ export async function settleReview(target: ReviewTarget, id: string, resultFile:
       review: latest,
       notes: [
         ...(ledger.exception ? [`**Exception** by ${ledger.exception.by}: ${ledger.exception.reason}`] : []),
-        ...(policy.reviewer.enabled ? [] : ['The AI review is switched off: no automated review of this release was made. Read the changes yourself before approving.'])
+        ...(policy.reviewer.enabled ? [] : ['The AI review is switched off: no automated review of this release was made.'])
       ],
       knownLines: gitReader('.', target.base, target.head).lineCount
     })

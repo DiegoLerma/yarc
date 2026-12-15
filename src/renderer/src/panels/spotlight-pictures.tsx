@@ -518,7 +518,27 @@ function AddressInSidebar() {
   )
 }
 
+function AiHints() {
+  return (
+    <div className="aih-scene">
+      <MiniWindow active={1}>
+        <div className="aih-notice">
+          <b>AI</b>
+          <i />
+        </div>
+        <div className="ais-page">
+          <i />
+          <i />
+          <i />
+        </div>
+      </MiniWindow>
+      <b className="aih-badge">AI</b>
+    </div>
+  )
+}
+
 const PICTURES: Record<string, () => ReactNode> = {
+  'ai-hints': AiHints,
   'address-in-sidebar': AddressInSidebar,
   sea: SeaPicture,
   'sea-turn-it-on': SeaTurnItOn,

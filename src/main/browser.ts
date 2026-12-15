@@ -46,6 +46,7 @@ import { addressAfterNavigation, hostOf } from '../shared/url'
 import { appearanceOf } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
+import { AiHints } from './features/ai-hints'
 import { BEND_SCREENS, Bends } from './features/bends'
 import { Canvases } from './features/canvas'
 import { DownloadList } from './core/download-list'
@@ -77,7 +78,7 @@ import { SharePicker } from './core/share-picker'
 import { setSwipeStage } from './core/swipe-nav'
 import { incognitoState, newId, Store } from './core/store'
 import { HistorySync } from './sync'
-import { adoptedTabView, LiveTab, type OpenDisposition, type TabHost } from './core/tab'
+import { adoptedTabView, LiveTab, type OpenDisposition, type SleepingSnapshot, type TabHost } from './core/tab'
 import { becomeDefaultBrowser, defaultBrowserState, type DefaultBrowserResult } from './core/default-browser'
 import { registerIpc } from './ipc'
 import { dispatch, handleDevtoolsInput, handleInput, runCommand } from './features/commands'
@@ -89,6 +90,7 @@ import { WhatsNew } from './features/whats-new'
 import { Practice } from './features/practice'
 import { Updater } from './update/updater'
 import { MainWindow, PAD, type ViewSlot } from './core/window'
+import { setUiReduceMotion } from './core/ui-view'
 import { StateTarget } from './features/state-sender'
 import { applyView, captureView, cascade, newView, stateForView, viewFromState } from './features/window-state'
 
@@ -130,6 +132,7 @@ export class Browser implements TabHost {
   readonly profiles: Profiles
   readonly extensions: Extensions
   readonly adblock: AdBlock
+  readonly aiHints: AiHints
   readonly updater: Updater
   /** History sync; only the main controller has it, so incognito windows never sync. */
   readonly historySync: HistorySync | undefined
@@ -142,6 +145,7 @@ export class Browser implements TabHost {
   cur!: WindowSession
   private reportedLost: WindowSession | undefined
   readonly live = new Map<ID, LiveTab>()
+  private readonly sleeping = new Map<ID, SleepingSnapshot>()
   readonly canvases = new Canvases(this)
   readonly devtools = new DockedDevtools(
     (tab) => this.inWin(this.winOf(tab), () => this.relayout()),
@@ -197,6 +201,7 @@ export class Browser implements TabHost {
       this.favicons = undefined
       this.store = new Store(undefined, incognitoState(main.state.settings))
       this.adblock = main.adblock
+      this.aiHints = main.aiHints
       this.updater = main.updater
       this.historySync = undefined
       this.agent = undefined
@@ -210,6 +215,7 @@ export class Browser implements TabHost {
     // engine.bin was built from Ghostery's stale copies of the lists.
     void rm(join(userData, 'adblock', 'engine.bin'), { force: true })
     this.adblock = new AdBlock(join(userData, 'adblock', 'lists.bin'), () => this.emitSlowly())
+    this.aiHints = new AiHints(join(userData, 'ai-hints', 'sites.txt'), () => this.emitAll())
     this.updater = new Updater(this)
     this.historySync = new HistorySync({
       get profileList() {
@@ -243,7 +249,9 @@ export class Browser implements TabHost {
     })
     this.adblock.sync(this.state.settings)
     void this.adblock.load()
+    this.aiHints.sync(this.state.settings.aiHints)
     nativeTheme.themeSource = this.store.state.settings.theme
+    setUiReduceMotion(this.store.state.settings.reduceMotion)
     this.ownBends = new Bends(this)
     this.agent = new Agent(this)
   }
@@ -324,7 +332,7 @@ export class Browser implements TabHost {
 
   pageInFront(): boolean {
     const mode = this.window.overlayMode
-    return mode.kind === 'none' || mode.kind === 'notice' || mode.kind === 'tour'
+    return mode.kind === 'none' || mode.kind === 'notice' || mode.kind === 'ai-notice' || mode.kind === 'tour'
   }
 
   panelInFront(): boolean {
@@ -601,11 +609,22 @@ export class Browser implements TabHost {
     }
   }
 
+  private sharePickerPage: WebContents | undefined
+
   readonly sharePicker = new SharePicker((mode, page) => {
+    this.sharePickerPage = page
     const tab = page && [...this.live.values()].find((live) => live.wc === page)
     if (tab) this.use(this.winOf(tab))
     this.setOverlay(mode)
   })
+
+  answerSharePick(id: string, sourceId?: string, systemAudio = false): boolean {
+    const page = this.sharePickerPage
+    if (!this.sharePicker.answer(id, sourceId, systemAudio)) return false
+    this.sharePickerPage = undefined
+    if (sourceId && page && !page.isDestroyed()) this.profiles.markCapturing(page)
+    return true
+  }
 
   private onProfileCreated(runtime: ProfileRuntime): void {
     this.downloads.watch(runtime.session, runtime.id)
@@ -688,6 +707,7 @@ export class Browser implements TabHost {
       const info = tab.info()
       info.blocked = this.adblock.count(tab.wc)
       info.shielded = this.adblock.enabled && !this.adblock.isAllowed(info.url)
+      info.aiListed = this.aiHints.hinted(info.url, this.state.settings) || undefined
       Object.assign(info, this.bends.summaryOf(tab.wc))
       info.agent = this.agent?.actedOn(id)
       live[id] = info
@@ -712,7 +732,7 @@ export class Browser implements TabHost {
       sidebarReveal: window.sidebarReveal,
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
-      seaMoving: open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
+      seaMoving: !this.state.settings.reduceMotion && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
       sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,
       peek: window.peek && !window.peek.tab.destroyed ? window.peek.tab.info() : undefined,
@@ -789,6 +809,21 @@ export class Browser implements TabHost {
     for (const browser of Browser.all) browser.emitSoon()
   }
 
+  /** The main controller and every incognito window's: each has its own copy of the settings. */
+  everyController(): Browser[] {
+    return [...Browser.all]
+  }
+
+  syncReduceMotion(on: boolean): void {
+    setUiReduceMotion(on)
+    for (const owner of this.everyController()) {
+      owner.state.settings.reduceMotion = on
+      if (owner === this) continue
+      if (!owner.main) owner.changed()
+      else owner.emitSoon()
+    }
+  }
+
   toast(text: string, extras: Omit<ToastMessage, 'text'> = {}): void {
     const window = this.cur
     const win = this.window?.win
@@ -828,10 +863,30 @@ export class Browser implements TabHost {
   private toastPressed(press: ToastPress): void {
     if (press?.kind === 'undo') return this.sidebarUndo.undoStep(Number(press.step))
     if (press?.kind === 'adblockOn') return void dispatch(this, { type: 'adblockOn', turnedOff: Number(press.turnedOff) })
+    if (press?.kind === 'aiHintsOn') return void dispatch(this, { type: 'aiHintsOn', turnedOff: Number(press.turnedOff) })
     if (press?.kind !== 'download') return
     const download = this.downloads.items.find((item) => item.id === press.id)
     if (download?.state === 'completed') void this.downloads.open(download.id, false, this.window.win)
     else this.setOverlay({ kind: 'library', tab: 'downloads' })
+  }
+
+  /** It closes itself after a while (AiNotice); main takes it away sooner when its tab leaves the site or the front. */
+  private showAiNotice(tab: LiveTab, site: string): void {
+    if (this.activeTab() !== tab || this.window.overlayMode.kind !== 'none') return
+    this.setOverlay({ kind: 'ai-notice', itemId: tab.itemId, site }, false)
+  }
+
+  private dropAiNoticeLeftBehind(): void {
+    const notice = this.window.overlayMode
+    if (notice.kind !== 'ai-notice') return
+    const tab = this.activeTab()
+    const stillAbout = tab?.itemId === notice.itemId && hostOf(tab.wc.getURL()) === notice.site && this.aiHints.hinted(tab.wc.getURL(), this.state.settings)
+    if (!stillAbout) this.setOverlay({ kind: 'none' }, false)
+  }
+
+  /** After hints were switched off, everywhere or for a site: a notice may be showing in any window. */
+  dropAiNoticesSwitchedOff(): void {
+    for (const window of this.wins) if (window.open) this.inWin(window, () => this.dropAiNoticeLeftBehind())
   }
 
   private showNotice(text: string, closeAfterMs: number): void {
@@ -874,11 +929,37 @@ export class Browser implements TabHost {
     existing?.destroy()
     const profileId = profileOfItem(this.state, item.id) ?? this.space.profileId
     const runtime = this.profiles.get(profileId)
-    const tab = new LiveTab(this, item.id, profileId, runtime.session, item.url)
+    const snapshot = this.takeSleepSnapshot(item, profileId)
+    const tab = new LiveTab(this, item.id, profileId, runtime.session, snapshot ? undefined : item.url, undefined, snapshot)
     tab.favicon = item.favicon
     this.live.set(item.id, tab)
     this.extensions.addTab(tab, this.window.win)
     return tab
+  }
+
+  private takeSleepSnapshot(item: TabItem, profileId: ID): SleepingSnapshot | undefined {
+    const snapshot = this.sleeping.get(item.id)
+    if (!snapshot) return undefined
+    this.sleeping.delete(item.id)
+    return snapshot.url === item.url && snapshot.profileId === profileId ? snapshot : undefined
+  }
+
+  forgetSleep(id: ID): void {
+    this.sleeping.delete(id)
+  }
+
+  pruneSleeping(): void {
+    for (const id of this.sleeping.keys()) if (!findItem(this.state, id)) this.sleeping.delete(id)
+  }
+
+  sleepLive(id: ID): boolean {
+    const tab = this.live.get(id)
+    if (!tab || tab.destroyed) return false
+    const snapshot = tab.captureSnapshot()
+    this.destroyLive(id)
+    if (snapshot) this.sleeping.set(id, snapshot)
+    else this.sleeping.delete(id)
+    return true
   }
 
   itemIdFor(wc: WebContents): ID | undefined {
@@ -895,9 +976,15 @@ export class Browser implements TabHost {
   }
 
   dropLive(id: ID): void {
+    this.sleeping.delete(id)
+    this.destroyLive(id)
+  }
+
+  private destroyLive(id: ID): void {
     const tab = this.live.get(id)
     if (!tab) return
     this.media.gone(id)
+    this.aiHints.tabClosed(id)
     this.live.delete(id)
     for (const window of this.wins) {
       if (window.open) window.main.detach(tab.view)
@@ -906,12 +993,23 @@ export class Browser implements TabHost {
     tab.destroy()
   }
 
+  stampActiveLeft(nextId?: ID, now = Date.now()): void {
+    const previousId = this.space.activeItemId
+    if (!previousId || previousId === nextId) return
+    const previousTab = findItem(this.state, previousId)?.item
+    if (previousTab) previousTab.lastActive = now
+    const previousCanvas = findCanvas(this.state, previousId)?.canvas
+    if (previousCanvas) previousCanvas.lastActive = now
+  }
+
   activate(id: ID, focus = true): void {
     const canvas = findCanvas(this.state, id)
     if (canvas) return this.activateCanvas(id, focus)
     const found = findItem(this.state, id)
     if (!found) return
     this.closePeek()
+    const now = Date.now()
+    this.stampActiveLeft(id, now)
     let space = this.space
     if (found.loc.kind === 'favorite') {
       const profileId = found.loc.profileId
@@ -921,7 +1019,7 @@ export class Browser implements TabHost {
     }
     this.state.activeSpaceId = space.id
     space.activeItemId = id
-    found.item.lastActive = Date.now()
+    found.item.lastActive = now
     this.tabs.used(id)
     const tab = this.liveFor(found.item)
     tab.loadIfEmpty()
@@ -943,9 +1041,11 @@ export class Browser implements TabHost {
     const hit = findCanvas(this.state, id)
     if (!hit) return
     this.closePeek()
+    const now = Date.now()
+    this.stampActiveLeft(id, now)
     this.state.activeSpaceId = hit.space.id
     hit.space.activeItemId = id
-    hit.canvas.lastActive = Date.now()
+    hit.canvas.lastActive = now
     const page = this.canvases.page(id)
     this.layout()
     if (focus && this.pageInFront()) page.wc.focus()
@@ -1044,6 +1144,7 @@ export class Browser implements TabHost {
     this.tabs.hidden.shown(views.map((view) => view.id))
     mainWindow.toasts?.place(pageArea ?? content)
     if (this.cur.peek) mainWindow.setTop(this.cur.peek.tab.view, peekRects(content).card)
+    this.dropAiNoticeLeftBehind()
     const mode = mainWindow.overlayMode.kind === 'peek' ? this.peekMode() : this.placed(mainWindow.overlayMode)
     if (mode.kind !== 'none') mainWindow.setOverlay(mode, overlayRect(mode, this.frame(), !!this.cur.tabDrag))
     this.syncPrompts()
@@ -1362,7 +1463,7 @@ export class Browser implements TabHost {
     this.favicons.prune(referenced)
   }
 
-  onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean }): void {
+  onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean; restored?: boolean }): void {
     if (tab.wc.isLoading()) this.practice.forget(tab.itemId)
     const item = findItem(this.state, tab.itemId)?.item
     if (!item) return
@@ -1381,8 +1482,13 @@ export class Browser implements TabHost {
       persist = true
     }
     if (change.navigated && change.url) {
-      this.recordHistory(tab, (history) => history.visit(change.url!, tab.wc.getTitle()))
+      if (!change.restored) this.recordHistory(tab, (history) => history.visit(change.url!, tab.wc.getTitle()))
       this.adblock.resetCount(tab.wc)
+      const aiSite = this.aiHints.arrivedAt(tab.itemId, change.url, this.state.settings)
+      this.inWin(this.winOf(tab), () => {
+        this.dropAiNoticeLeftBehind()
+        if (aiSite && !change.restored) this.showAiNotice(tab, aiSite)
+      })
     }
     if (persist) this.store.save()
     this.media.pageChanged(tab.itemId, change.navigated)
@@ -1392,6 +1498,7 @@ export class Browser implements TabHost {
   onTabDestroyed(tab: LiveTab): void {
     if (this.live.get(tab.itemId) !== tab) return
     this.media.gone(tab.itemId)
+    this.aiHints.tabClosed(tab.itemId)
     const found = findItem(this.state, tab.itemId)
     if (found?.loc.kind === 'today') this.tabs.close(tab.itemId)
     else {
@@ -1421,7 +1528,11 @@ export class Browser implements TabHost {
     if (space.activeItemId === tab.itemId) return
     const split = splitOf(space.splits, tab.itemId)
     if (split && paneIds(split.root).includes(space.activeItemId ?? '')) {
+      const now = Date.now()
+      this.stampActiveLeft(tab.itemId, now)
       space.activeItemId = tab.itemId
+      const item = findItem(this.state, tab.itemId)?.item
+      if (item) item.lastActive = now
       this.tabs.used(tab.itemId)
       this.relayout()
     }

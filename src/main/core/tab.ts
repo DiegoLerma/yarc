@@ -1,11 +1,11 @@
 import {
-  BrowserWindow,
   nativeTheme,
   WebContentsView,
   type BrowserWindowConstructorOptions,
   type ContextMenuParams,
   type Event,
   type Input,
+  type NavigationEntry,
   type PostBody,
   type Result,
   type Session,
@@ -13,17 +13,27 @@ import {
 } from 'electron'
 import type { ID, LiveInfo } from '../../shared/types'
 import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problems'
-import { hostOf, originOf } from '../../shared/url'
+import { directChromeWebStoreUrl, hostOf, originOf } from '../../shared/url'
+import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateOf } from './certificate-exceptions'
+import { wireChromeWebStoreTab } from './chrome-web-store'
 import { openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { perf } from './perf'
+import { IGNORE_APP_REGIONS, popupOptions, WEB_SCHEMES, wirePopup } from './popup'
 import { userAgentFor } from './useragent'
 import { DARK_WINDOW_BG } from './window'
 
 export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window' | 'other'
 
+export interface SleepingSnapshot {
+  entries: NavigationEntry[]
+  index: number
+  url: string
+  profileId: ID
+}
+
 export interface TabHost {
-  onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean }): void
+  onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean; restored?: boolean }): void
   storeFavicon(dataUrl: string): string
   /** The tab got a problem, or its problem went away: its page gives way to the window's card, or comes back. */
   onTabProblem?(tab: LiveTab): void
@@ -54,8 +64,8 @@ const PAINT_DELAY_MS = 200
 const SLOW_LOAD_MS = 30_000
 /** Chromium's net error for an address that can't be one: trying again won't change it. */
 const INVALID_URL = -300
-
-const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
+/** Chromium's net::ERR_ABORTED when the user stops or navigates away during a load. */
+const ABORTED = -3
 
 /** For a page a site opened itself: Chromium already made its webContents, with the opener's preferences. */
 export function adoptedTabView(options: BrowserWindowConstructorOptions): WebContentsView {
@@ -79,9 +89,6 @@ export function createTabView(session: Session): WebContentsView {
   return view
 }
 
-/** Sites mark drag regions for their own desktop apps (Linear covers its whole page); Electron would apply them to our window, swallowing clicks. */
-const IGNORE_APP_REGIONS = '*, *::before, *::after { -webkit-app-region: no-drag !important; app-region: no-drag !important; }'
-
 export class LiveTab {
   readonly view: WebContentsView
   /** Kept separately: a view drops its webContents reference once the page is destroyed. */
@@ -93,6 +100,8 @@ export class LiveTab {
   private lastClick = 0
   private lastActivation = 0
   private lastUnrequestedPopup = 0
+  private restoring = false
+  private restoredUrl: string | undefined
 
   get userActivated(): boolean {
     return Date.now() - this.lastActivation < USER_ACTIVATION_MS
@@ -104,13 +113,24 @@ export class LiveTab {
     readonly profileId: ID,
     readonly session: Session,
     url?: string,
-    adopt?: WebContentsView
+    adopt?: WebContentsView,
+    restore?: SleepingSnapshot
   ) {
     this.view = adopt ?? createTabView(session)
     this.wc = this.view.webContents
     this.view.setBorderRadius(8)
     this.wire()
-    if (url) void this.load(url)
+    if (restore) void this.restore(restore)
+    else if (url) void this.load(url)
+  }
+
+  captureSnapshot(): SleepingSnapshot | undefined {
+    if (this.destroyed || this.crashed || this.problem) return undefined
+    const entries = this.wc.navigationHistory.getAllEntries()
+    const index = this.wc.navigationHistory.getActiveIndex()
+    const current = index >= 0 && index < entries.length ? entries[index] : undefined
+    if (!current?.url || !/^https?:/i.test(current.url)) return undefined
+    return { entries, index, url: current.url, profileId: this.profileId }
   }
 
   get destroyed(): boolean {
@@ -119,22 +139,62 @@ export class LiveTab {
 
   private wantedUrl?: string
   private loadAttempts = 0
+  private navSeq = 0
 
-  async load(url: string): Promise<void> {
-    this.wantedUrl = url
+  async load(url: string, retryOnFailure = false): Promise<void> {
+    const targetUrl = directChromeWebStoreUrl(url) ?? url
+    this.restoring = false
+    if (targetUrl !== this.restoredUrl) this.restoredUrl = undefined
+    this.wantedUrl = targetUrl
     try {
-      await this.wc.loadURL(url)
+      await this.wc.loadURL(targetUrl)
       this.loadAttempts = 0
+      if (this.restoredUrl === targetUrl) this.restoredUrl = undefined
     } catch (err) {
       const { errno: code, code: name } = err as { errno?: number; code?: string }
       // Never the error's message: Electron puts the whole address in it. The site is named only while measuring (YARC_PERF), an incognito tab's never.
-      console.warn('[tab] load failed', code, name ?? '', perf && this.session.isPersistent() ? originOf(url) : '')
-      // Right after waking or unlocking, the Mac's network is often still coming back and the first load fails.
-      if (code !== INVALID_URL && this.neverLoaded && this.loadAttempts++ < LOAD_RETRIES) {
-        this.setProblem(undefined)
-        setTimeout(() => this.loadIfEmpty(), LOAD_RETRY_MS * this.loadAttempts)
+      if (!(code === ABORTED && this.wantedUrl !== targetUrl)) {
+        console.warn('[tab] load failed', code, name ?? '', perf && this.session.isPersistent() ? originOf(targetUrl) : '')
       }
+      // Right after waking or unlocking, the Mac's network is often still coming back and the first load fails.
+      if (code !== INVALID_URL && code !== ABORTED && (this.neverLoaded || retryOnFailure) && this.loadAttempts++ < LOAD_RETRIES) {
+        this.setProblem(undefined)
+        const seq = this.navSeq
+        setTimeout(() => (retryOnFailure ? this.retryLoad(targetUrl, seq) : this.loadIfEmpty()), LOAD_RETRY_MS * this.loadAttempts)
+        return
+      }
+      if (this.restoredUrl === targetUrl) this.restoredUrl = undefined
     }
+  }
+
+  private retryLoad(url: string, seq: number): void {
+    if (!this.wc.isDestroyed() && !this.wc.isLoading() && this.wantedUrl === url && this.navSeq === seq) void this.load(url, true)
+    else if (this.restoredUrl === url) this.restoredUrl = undefined
+  }
+
+  private async restore(snapshot: SleepingSnapshot): Promise<void> {
+    this.wantedUrl = snapshot.url
+    this.restoring = true
+    this.restoredUrl = snapshot.url
+    const startSeq = this.navSeq
+    try {
+      await this.wc.navigationHistory.restore({ entries: snapshot.entries, index: snapshot.index })
+      this.loadAttempts = 0
+    } catch (err) {
+      const { errno: code, code: name } = err as { errno?: number; code?: string }
+      // navigationHistory.restore() starts one main-frame navigation, incrementing navSeq once.
+      const stillOurRestore = this.restoring && this.navSeq <= startSeq + 1
+      this.restoring = false
+      if (code !== ABORTED && !this.wc.isDestroyed() && stillOurRestore) {
+        console.warn('[tab] restore failed, falling back to load', code, name ?? '')
+        this.setProblem(undefined)
+        this.restoredUrl = directChromeWebStoreUrl(snapshot.url) ?? snapshot.url
+        return this.load(snapshot.url, true)
+      }
+    } finally {
+      this.restoring = false
+    }
+    if (this.restoredUrl === snapshot.url) this.restoredUrl = undefined
   }
 
   /** The page a navigation is on its way to, until it arrives. */
@@ -161,8 +221,12 @@ export class LiveTab {
     queueMicrotask(() => this.host.onTabProblem?.(this))
   }
 
+  openDespiteCertificate(shownOnCard: string): void {
+    if (this.problem?.refusedCertificate === shownOnCard && acceptRefusedCertificate(this.wc, shownOnCard)) this.wc.reload()
+  }
+
   get neverLoaded(): boolean {
-    return !this.wc.isDestroyed() && this.wc.getURL() === '' && !this.wc.isLoading()
+    return !this.restoring && !this.wc.isDestroyed() && this.wc.getURL() === '' && !this.wc.isLoading()
   }
 
   loadIfEmpty(): void {
@@ -188,7 +252,8 @@ export class LiveTab {
       barColor: this.barColor,
       bends: 0,
       bendsAttention: false,
-      problem: this.problem
+      problem: this.problem,
+      unverified: this.problem?.kind === 'certificate' || openedDespiteCertificate(this.session, wc.getURL()) || undefined
     }
   }
 
@@ -233,6 +298,7 @@ export class LiveTab {
   private wire(): void {
     const wc = this.wc
     wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
+    wireChromeWebStoreTab(wc, this.session, (url) => void this.load(url))
     wc.on('page-title-updated', (_e, title) => this.host.onTabChanged(this, { title }))
     wc.on('page-favicon-updated', (_e, icons) => {
       const asked = ++this.latestFaviconRequest
@@ -259,11 +325,14 @@ export class LiveTab {
       this.goingTo = undefined
       this.crashed = false
       this.setProblem(undefined)
-      this.host.onTabChanged(this, { url, navigated: true })
+      const restored = this.restoredUrl !== undefined && url === this.restoredUrl
+      this.restoredUrl = undefined
+      this.host.onTabChanged(this, { url, navigated: true, restored })
     })
     wc.on('did-fail-load', (_e, errorCode, errorDescription, url, isMainFrame) => {
+      if (this.restoring && url === this.wantedUrl) return
       const problem = isMainFrame ? problemOfFailedLoad(errorCode, errorDescription, url) : undefined
-      if (problem) this.setProblem(problem)
+      if (problem) this.setProblem(problem.kind === 'certificate' ? { ...problem, refusedCertificate: refusedCertificateOf(wc) } : problem)
     })
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
       if (isMainFrame) this.host.onTabChanged(this, { url })
@@ -273,6 +342,7 @@ export class LiveTab {
     wc.on('media-paused', () => this.setPlaying(false))
     wc.on('did-start-navigation', (details) => {
       if (!details.isMainFrame || details.isSameDocument) return
+      this.navSeq++
       this.goingTo = details.url
       this.setPlaying(false)
     })
@@ -299,86 +369,56 @@ export class LiveTab {
       if (input.type === 'mouseUp') this.lastClick = Date.now()
       if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'touchEnd') this.lastActivation = Date.now()
     })
-    wc.on('will-navigate', (e, url) => {
-      if (!WEB_SCHEMES.test(url)) {
-        e.preventDefault()
-        void openExternalLink(wc, url, this.userActivated)
+    wc.on('will-navigate', (details) => {
+      if (!WEB_SCHEMES.test(details.url)) {
+        details.preventDefault()
+        void openExternalLink(wc, details.url, this.userActivated)
         return
       }
       const clicked = Date.now() - this.lastClick < LINK_CLICK_MS
-      if (clicked && this.host.interceptLink?.(this, url)) e.preventDefault()
+      const directStoreUrl = details.isMainFrame ? directChromeWebStoreUrl(details.url) : undefined
+      if (directStoreUrl) {
+        details.preventDefault()
+        if (!clicked || !this.host.interceptLink?.(this, directStoreUrl)) void this.load(directStoreUrl)
+        return
+      }
+      if (clicked && this.host.interceptLink?.(this, details.url)) details.preventDefault()
     })
     wc.setWindowOpenHandler(({ url, disposition, features, postBody }) => {
       if (!WEB_SCHEMES.test(url)) {
         void openExternalLink(wc, url, this.userActivated)
         return { action: 'deny' }
       }
+      const directStoreUrl = directChromeWebStoreUrl(url)
+      const targetUrl = directStoreUrl ?? url
       if (!this.userActivated) {
         if (Date.now() - this.lastUnrequestedPopup < UNREQUESTED_POPUP_MS) {
-          this.host.onPopupBlocked?.(this, url)
+          this.host.onPopupBlocked?.(this, targetUrl)
           return { action: 'deny' }
         }
         this.lastUnrequestedPopup = Date.now()
       }
-      if (this.host.openedByApp?.(this, url, postBody)) return { action: 'deny' }
+      if (this.host.openedByApp?.(this, targetUrl, postBody)) return { action: 'deny' }
       // Input events from a real mouse carry no modifiers; a featureless new window right after a click is a shift-click.
       const shiftClicked = disposition === 'new-window' && !features && Date.now() - this.lastClick < LINK_CLICK_MS
-      if (shiftClicked && this.host.peekLink?.(this, url)) return { action: 'deny' }
-      // Sized windows (OAuth/SSO) stay popups so window.opener works.
-      if (disposition === 'new-window' && features) {
+      if (shiftClicked && this.host.peekLink?.(this, targetUrl)) return { action: 'deny' }
+      // Sized windows (OAuth/SSO) stay popups so window.opener works, unless unwrapping a translated Chrome Web Store link.
+      if (disposition === 'new-window' && features && !directStoreUrl) {
         return { action: 'allow', overrideBrowserWindowOptions: popupOptions(this.session) }
       }
       // A window.open page keeps the session's UA in navigator.userAgent whatever setUserAgent says, so Teams opens with loadURL.
       const ua = this.session.getUserAgent()
-      if (userAgentFor(url, ua) !== ua) {
-        this.host.adoptOpenedPage(this, undefined, disposition as OpenDisposition, url)
+      if (directStoreUrl || userAgentFor(targetUrl, ua) !== ua) {
+        this.host.adoptOpenedPage(this, undefined, disposition as OpenDisposition, targetUrl)
         return { action: 'deny' }
       }
       return {
         action: 'allow',
-        createWindow: (options) => this.host.adoptOpenedPage(this, options, disposition as OpenDisposition, url)
+        createWindow: (options) => this.host.adoptOpenedPage(this, options, disposition as OpenDisposition, targetUrl)
       }
     })
     wc.on('did-create-window', (win) => wirePopup(win, this.session))
   }
-}
-
-function popupOptions(session: Session): BrowserWindowConstructorOptions {
-  return { autoHideMenuBar: true, width: 520, height: 680, webPreferences: { session, sandbox: true, contextIsolation: true } }
-}
-
-/** Never the page's own title: a popup has no address bar to check. */
-export function popupTitle(url: string): string {
-  const u = URL.parse(url)
-  if (u?.protocol === 'https:') return u.host
-  if (u?.protocol === 'http:') return `Not Secure – ${u.host}`
-  return url.length > 80 ? `${url.slice(0, 80)}…` : url
-}
-
-function wirePopup(win: BrowserWindow, session: Session): void {
-  const wc = win.webContents
-  const show = () => {
-    if (!win.isDestroyed()) win.setTitle(popupTitle(wc.getURL()))
-  }
-  wc.on('page-title-updated', (e) => {
-    e.preventDefault()
-    show()
-  })
-  wc.on('did-navigate', show)
-  wc.on('did-navigate-in-page', show)
-  wc.on('will-navigate', (e, url) => {
-    if (WEB_SCHEMES.test(url)) return
-    e.preventDefault()
-    void openExternalLink(wc, url)
-  })
-  wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
-  wc.setWindowOpenHandler(({ url }) => {
-    if (WEB_SCHEMES.test(url)) return { action: 'allow', overrideBrowserWindowOptions: popupOptions(session) }
-    void openExternalLink(wc, url)
-    return { action: 'deny' }
-  })
-  wc.on('did-create-window', (child) => wirePopup(child, session))
-  show()
 }
 
 /** With the tab's own session (in memory for incognito), so YARC's UI never loads anything from the network itself. */

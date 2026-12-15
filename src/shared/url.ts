@@ -64,3 +64,48 @@ const VIEW_SOURCE = 'view-source:'
 export function addressAfterNavigation(kept: string, reported: string): string {
   return kept.startsWith(VIEW_SOURCE) && !reported.startsWith(VIEW_SOURCE) ? VIEW_SOURCE + reported : reported
 }
+
+export const CHROME_WEB_STORE_ORIGIN = 'https://chromewebstore.google.com'
+const CHROME_WEB_STORE_HOST = 'chromewebstore.google.com'
+const TRANSLATE_WEB_STORE_HOST = 'chromewebstore-google-com.translate.goog'
+const GOOGLE_TRANSLATE_HOST = /^translate\.google\.(?:com|co\.[a-z]{2}|com\.[a-z]{2}|[a-z]{2,3})$/i
+const TRANSLATE_PROXY_PARAM = /^_x_tr_/i
+
+function decodeQueryKey(rawKey: string): string {
+  try {
+    return decodeURIComponent(rawKey)
+  } catch {
+    return rawKey
+  }
+}
+
+function cleanChromeWebStoreUrl(parsed: URL): string | undefined {
+  // Never pass pathname as a relative URL to `new URL(path, base)`: a leading `//` or `/\` would change the host.
+  const direct = new URL(CHROME_WEB_STORE_ORIGIN)
+  direct.pathname = parsed.pathname
+  direct.hash = parsed.hash
+  const kept = parsed.search
+    .slice(1)
+    .split('&')
+    .filter((entry) => entry.length > 0 && !TRANSLATE_PROXY_PARAM.test(decodeQueryKey(entry.split('=')[0])))
+  if (kept.length > 0) direct.search = kept.join('&')
+  return direct.origin === CHROME_WEB_STORE_ORIGIN ? direct.href : undefined
+}
+
+/** Google Search in non-English locales wraps Chrome Web Store links in translate.goog, where Chrome Web Store refuses extension installs. */
+export function directChromeWebStoreUrl(url: string): string | undefined {
+  const parsed = URL.parse(url)
+  if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')) return undefined
+  if (parsed.username || parsed.password || parsed.port) return undefined
+  const host = parsed.hostname.toLowerCase()
+  if (host === TRANSLATE_WEB_STORE_HOST) return cleanChromeWebStoreUrl(parsed)
+  if (GOOGLE_TRANSLATE_HOST.test(host) && parsed.pathname === '/translate') {
+    const wrapped = parsed.searchParams.get('u')
+    const target = wrapped ? URL.parse(wrapped) : null
+    if (!target || (target.protocol !== 'https:' && target.protocol !== 'http:')) return undefined
+    if (target.username || target.password || target.port) return undefined
+    if (target.hostname.toLowerCase() !== CHROME_WEB_STORE_HOST) return undefined
+    return cleanChromeWebStoreUrl(target)
+  }
+  return undefined
+}

@@ -147,8 +147,15 @@ export interface Settings {
   /** Links from pinned tabs and favorites to other sites open in Peek instead of replacing the page. */
   peekPinnedLinks: boolean
   theme: 'system' | 'light' | 'dark'
+  reduceMotion: boolean
   adblock: boolean
   adblockAllowlist: string[]
+  /** A badge on the tab of a site a list says is written by AI, and a notice over its page on arriving there (src/main/features/ai-hints.ts). */
+  aiHints: boolean
+  /** Sites the hints are switched off on, as `hostOf` names them. */
+  aiHintsOff: string[]
+  /** Sites whose notice at the top of the page is switched off: the badge on the tab stays. */
+  aiHintsQuiet: string[]
   autoUpdate: boolean
   floatVideos: boolean
   shortcuts: Shortcuts
@@ -262,6 +269,10 @@ export interface LiveInfo {
   agent?: boolean
   /** The page isn't showing: the window says why, where the page would be. */
   problem?: PageProblem
+  /** The site's certificate couldn't be checked: the page was refused, or opened anyway. */
+  unverified?: boolean
+  /** On the list of AI-written sites, while AI hints are on and not switched off for the site. */
+  aiListed?: boolean
 }
 
 export interface DownloadItemInfo {
@@ -386,6 +397,8 @@ export type OverlayMode =
   | { kind: 'share-picker'; id: string; site: string; sources: ShareSource[]; systemAudio: boolean }
   /** A short message over the top of the page that doesn't take the keyboard. */
   | { kind: 'notice'; text: string }
+  /** `explained`: the pointer is on Says who?, so the view has room for what it says under the notice. */
+  | { kind: 'ai-notice'; itemId: ID; site: string; explained?: boolean }
   | { kind: 'settings'; section?: SettingsSection }
   | { kind: 'library'; tab?: 'archive' | 'history' | 'downloads' | 'spaces' | 'bends' }
   | { kind: 'bends'; anchor: Rect }
@@ -401,6 +414,7 @@ export type OverlayMode =
   /** `anchor`: the puzzle button, in window coordinates. */
   | { kind: 'extensions'; profileId: ID; anchor: Rect; hiddenPins: string[] }
   | { kind: 'adblock'; itemId: ID; anchor: Rect }
+  | { kind: 'ai-hints'; itemId: ID; anchor: Rect }
   | { kind: 'switcher'; order: ID[]; index: number }
   /** The overlay draws the dimmed backdrop and Peek's buttons beside `card`. */
   | { kind: 'peek'; card: Rect }

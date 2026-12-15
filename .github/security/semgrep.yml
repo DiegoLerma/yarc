@@ -76,10 +76,13 @@ rules:
   - id: yarc-certificate-errors-accepted
     languages: [typescript]
     severity: ERROR
-    message: Accepting a certificate error lets anyone on the network read and change the page. Client certificates are chosen in src/main/core/client-certificates.ts; server errors are never waved through.
+    message: Accepting a certificate error lets anyone on the network read and change the page. Client certificates are chosen in src/main/core/client-certificates.ts; a server's error is only accepted in src/main/core/certificate-exceptions.ts, after the person chose Open Anyway for that site and certificate.
     pattern-either:
       - pattern: $SESSION.setCertificateVerifyProc(...)
       - pattern: $APP.on('certificate-error', ...)
+    paths:
+      exclude:
+        - "/src/main/core/certificate-exceptions.ts"
 
   - id: yarc-cookies-outside-session-code
     languages: [typescript]
