@@ -316,6 +316,7 @@ The old advice ("strip `Electron/` and the app name") **is now what gets rejecte
 
 ### Google Accounts in YARC (Electron 45.7, December 2026)
 
+YARC originally kept `Electron/` because Google had rejected Chrome-style user agents without Chrome's client hints.
 Google Antigravity reported an unsupported browser after account selection.
 On Linux, signed-out requests to Google with the same Chromium version showed a
 narrow layout for `Electron/45.7.0` and the desktop layout for `YARC`.
