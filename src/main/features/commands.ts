@@ -282,7 +282,7 @@ function sayClearToday(browser: Browser, step: number | undefined): void {
     const message = kept === 1 ? 'Kept 1 tab in use · Clear again to close it' : `Kept ${kept} tabs in use · Clear again to close all`
     return browser.toast(message, { key: 'clearToday', ms: CLEAR_ARMED_TOAST_MS, press: { kind: 'undo', step } })
   }
-  if (!browser.tabs.isClearArmed(browser.space.id)) return
+  if (!browser.tabs.isClearArmed(browser.state, browser.cur)) return
   const message = kept === 1 ? 'This tab is in use · Clear again to close it' : `All ${kept} tabs are in use · Clear again to close all`
   browser.toast(message, { key: 'clearToday', ms: CLEAR_ARMED_TOAST_MS })
 }
@@ -439,7 +439,6 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       const split = space.splits.find((other) => other.id === action.splitId)
       const root = split && resizeGroup(split.root, action.path, action.sizes)
       if (!split || !root) return
-      browser.tabs.disarmClear()
       split.root = root
       return browser.relayout()
     }

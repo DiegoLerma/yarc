@@ -37,14 +37,12 @@ export class SidebarUndo {
   }
 
   undoLast(): void {
-    this.browser.tabs.disarmClear()
     if (!this.steps.length) return this.browser.toast('Nothing to undo')
     this.takeBackLast()
   }
 
   /** From the toast that told of step `id`: only that step, and only while nothing came after it. */
   undoStep(id: number): void {
-    this.browser.tabs.disarmClear()
     if (this.steps.at(-1)?.id === id) return this.takeBackLast()
     if (this.steps.some((step) => step.id === id)) this.browser.toast('Other changes came after this one: undo those first')
   }
@@ -57,7 +55,6 @@ export class SidebarUndo {
     const browser = this.browser
     const step = this.steps.pop()
     if (!step) return
-    browser.tabs.disarmClear()
     const profileOf = (id: ID) => profileOfItem(browser.state, id)
     const profilesBefore = [...browser.live.keys()].map((id) => ({ id, profileId: profileOf(id) }))
     const canvasProfiles = () => browser.state.spaces.flatMap((space) => spaceCanvases(space).map((canvas) => ({ id: canvas.id, profileId: space.profileId })))
@@ -74,9 +71,8 @@ export class SidebarUndo {
     const returned = cameBack.flatMap((id) => findItem(browser.state, id) ?? [])
     for (const { item, loc } of returned) if (loc.kind === 'today') browser.tabs.cameBack(item, loc.spaceId)
     const here = returned.filter(({ loc }) => loc.kind === 'favorite' || loc.spaceId === browser.space.id).map(({ item }) => item.id)
-    const stillSelected = step.was.spaceId === browser.space.id && step.was.selected === browser.space.activeItemId
     const selectedThen = step.was.spaceId === browser.space.id ? here.find((id) => id === step.was.selected) : undefined
-    const toSelect = selectedThen ?? (!stillSelected && here.length === 1 ? here[0] : undefined)
+    const toSelect = selectedThen ?? (here.length === 1 ? here[0] : undefined)
     if (toSelect) browser.activate(toSelect)
     browser.relayout()
     // A canvas's files live in its profile's folder: back in a space of another profile, they go with it. Last, so a move that fails leaves the rest of the undo done.

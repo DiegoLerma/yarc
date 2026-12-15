@@ -249,7 +249,7 @@
   transition: opacity var(--duration-fade);
 }
 
-.sidebar:hover .divider button,
+.divider:hover button,
 .divider button.armed,
 .divider button:focus-visible {
   opacity: 1;

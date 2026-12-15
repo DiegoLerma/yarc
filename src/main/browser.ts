@@ -384,7 +384,6 @@ export class Browser implements TabHost {
       () => window.main.toasts?.raise()
     )
     win.on('focus', () => {
-      if (this.cur !== window) this.tabs.disarmClear()
       this.use(window)
       this.defaultBrowser = defaultBrowserState()
       this.saveAsLastFocused(window)
@@ -479,7 +478,6 @@ export class Browser implements TabHost {
   }
 
   private onWindowClosed(window: WindowSession): void {
-    this.tabs.disarmClear()
     this.wins = this.wins.filter((other) => other !== window)
     logInfo(`${this.incognito ? 'incognito ' : ''}window ${short(window.view.id)} closed, ${this.wins.length} left`)
     clearTimeout(window.hideOnLeave)
@@ -528,12 +526,6 @@ export class Browser implements TabHost {
     const focused = BrowserWindow.getFocusedWindow()
     const window = this.wins.find((candidate) => candidate.main.win === focused)
     if (window) this.use(window)
-  }
-
-  openWindowViews(): WindowView[] {
-    return this.wins
-      .filter((window) => window.open)
-      .map((window) => (window === this.cur ? viewFromState(this.state, window.view.id) : window.view))
   }
 
   captureCurrent(): void {
@@ -587,7 +579,6 @@ export class Browser implements TabHost {
   }
 
   private dispose(): void {
-    this.tabs.disarmClear()
     Browser.all.delete(this)
     for (const little of this.openLittles()) little.discard()
     for (const runtime of this.profiles.all()) {
@@ -735,7 +726,7 @@ export class Browser implements TabHost {
       sidebarReveal: window.sidebarReveal,
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
-      clearTodayArmed: this.tabs.isClearArmed(windowState.activeSpaceId) || undefined,
+      clearTodayArmed: this.tabs.isClearArmed(windowState, window) || undefined,
       seaMoving: !this.state.settings.reduceMotion && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
       sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,
@@ -903,6 +894,7 @@ export class Browser implements TabHost {
   }
 
   changed(): void {
+    this.tabs.pruneClearArmed()
     this.store.save()
     this.emitSoon()
     this.historySync?.sidebarChanged()
@@ -1011,7 +1003,6 @@ export class Browser implements TabHost {
     if (canvas) return this.activateCanvas(id, focus)
     const found = findItem(this.state, id)
     if (!found) return
-    this.tabs.disarmClear()
     this.closePeek()
     const now = Date.now()
     this.stampActiveLeft(id, now)
@@ -1045,7 +1036,6 @@ export class Browser implements TabHost {
   private activateCanvas(id: ID, focus = true): void {
     const hit = findCanvas(this.state, id)
     if (!hit) return
-    this.tabs.disarmClear()
     this.closePeek()
     const now = Date.now()
     this.stampActiveLeft(id, now)
@@ -1578,7 +1568,6 @@ export class Browser implements TabHost {
   }
 
   adoptOpenedPage(opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string): WebContents {
-    this.tabs.disarmClear()
     this.use(this.winOf(opener))
     const openerItem = findItem(this.state, opener.itemId)
     const spaceId = openerItem && openerItem.loc.kind !== 'favorite' ? openerItem.loc.spaceId : this.space.id
@@ -1718,7 +1707,6 @@ export class Browser implements TabHost {
 
   shutdown(): void {
     this.quitting = true
-    this.tabs.disarmClear()
     this.historySync?.shutdown()
     this.agent?.shutdown()
     this.ownBends?.flush()

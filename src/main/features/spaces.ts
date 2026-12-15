@@ -20,7 +20,6 @@ export class Spaces {
   switchSpace(id: ID): void {
     const space = this.browser.store.space(id)
     if (!space) return
-    this.browser.tabs.disarmClear()
     this.browser.closePeek()
     this.browser.stampActiveLeft(space.activeItemId)
     this.browser.state.activeSpaceId = id
@@ -58,7 +57,6 @@ export class Spaces {
   takeSynced(map: SidebarMap, links: Record<ID, ID>): void {
     const browser = this.browser
     const state = browser.state
-    browser.tabs.disarmClear()
     browser.captureCurrent()
     const spacesBefore = [...state.spaces]
     const itemsBefore = this.itemIds()

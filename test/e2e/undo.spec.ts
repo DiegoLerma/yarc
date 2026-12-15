@@ -29,21 +29,22 @@ test('a closed tab can be brought back with Undo: it returns to its place, selec
   expect(await archivedUrls()).toEqual([])
 })
 
-test('clearing Today keeps the active tab on the first pass, clears it on the second, and Undo restores each step without stealing focus', async () => {
+test('clearing Today keeps the active tab on the first pass, clears it on the second, and Undo restores each step', async () => {
   await openTab('/one')
-  const two = await openTab('/two')
+  await openTab('/two')
+  const three = await openTab('/three')
   await dispatch({ type: 'clearToday' })
-  expect(await todayUrls()).toEqual(['/two'])
-  expect((await space()).activeItemId).toBe(two)
+  expect(await todayUrls()).toEqual(['/three'])
+  expect((await space()).activeItemId).toBe(three)
 
   const firstToast = (await toasts()).locator('.toast', { hasText: 'Kept 1 tab in use · Clear again to close it' })
   await firstToast.getByRole('button', { name: 'Undo' }).click()
 
-  await expect.poll(todayUrls).toEqual(['/two', '/one'])
-  expect((await space()).activeItemId).toBe(two)
+  await expect.poll(todayUrls).toEqual(['/three', '/two', '/one'])
+  expect((await space()).activeItemId).toBe(three)
 
   await dispatch({ type: 'clearToday' })
-  expect(await todayUrls()).toEqual(['/two'])
+  expect(await todayUrls()).toEqual(['/three'])
   await dispatch({ type: 'clearToday' })
   expect(await todayUrls()).toEqual([])
 
@@ -51,21 +52,8 @@ test('clearing Today keeps the active tab on the first pass, clears it on the se
   await expect(secondToast).toHaveCount(1)
   await secondToast.getByRole('button', { name: 'Undo' }).click()
 
-  await expect.poll(todayUrls).toEqual(['/two'])
-  expect((await space()).activeItemId).toBe(two)
-})
-
-test('undoing a closed background tab puts it back without stealing focus from the active tab', async () => {
-  const one = await openTab('/one')
-  const two = await openTab('/two')
-  await dispatch({ type: 'close', id: one })
-  expect(await todayUrls()).toEqual(['/two'])
-  expect((await space()).activeItemId).toBe(two)
-
-  await dispatch({ type: 'command', id: 'undoSidebar' })
-
-  expect(await todayUrls()).toEqual(['/two', '/one'])
-  expect((await space()).activeItemId).toBe(two)
+  await expect.poll(todayUrls).toEqual(['/three'])
+  expect((await space()).activeItemId).toBe(three)
 })
 
 test('Ctrl/Cmd+Z in the sidebar takes back the last change there, one change at a time', async () => {

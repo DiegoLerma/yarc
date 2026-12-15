@@ -7,13 +7,13 @@ const todayUrls = async () => (await space()).today.map((tab) => tab.url.replace
 const inTab = <T>(id: string, code: string) =>
   app.evaluate((_electron, [tabId, source]) => (globalThis as any).arcBrowser.live.get(tabId).wc.executeJavaScript(source), [id, code] as const) as Promise<T>
 
-test('hovering the sidebar reveals Clear, and clicking it keeps the active tab while arming Clear all', async () => {
+test('clicking Clear keeps the active tab and arms Clear all', async () => {
   await openTab('/one')
   const two = await openTab('/two')
   const clearButton = (await sidebar()).getByRole('button', { name: /Clear/ })
 
   await expect(clearButton).toHaveText('↓ Clear')
-  await (await sidebar()).locator('.space-name').hover()
+  await (await sidebar()).locator('.divider').hover()
   await expect(clearButton).toHaveCSS('opacity', '1')
 
   await clearButton.click()
@@ -27,7 +27,7 @@ test('switching tabs or spaces disarms Clear all', async () => {
   const pinned = await openTab('/pinned')
   await dispatch({ type: 'togglePin', id: pinned })
   await openTab('/idle')
-  await openTab('/active')
+  const active = await openTab('/active')
   const firstSpaceId = (await space()).id
   await dispatch({ type: 'createSpace', name: 'Work', color: '#4f46e5' })
   const workSpaceId = (await space()).id
@@ -45,8 +45,10 @@ test('switching tabs or spaces disarms Clear all', async () => {
   await expect(clearButton).toHaveText('↓ Clear all')
 
   await dispatch({ type: 'activate', id: pinned })
+  await dispatch({ type: 'activate', id: active })
   await expect(clearButton).toHaveText('↓ Clear')
 
+  await dispatch({ type: 'activate', id: pinned })
   await dispatch({ type: 'clearToday' })
   expect(await todayUrls()).toEqual([])
   await expect((await toasts()).locator('.toast', { hasText: 'Today cleared' })).toBeVisible()
@@ -90,7 +92,7 @@ test('double-clicking Clear and holding the Clear shortcut do not bypass the fir
   const active = await openTab('/active')
   const clearButton = (await sidebar()).getByRole('button', { name: /Clear/ })
 
-  await (await sidebar()).locator('.space-name').hover()
+  await (await sidebar()).locator('.divider').hover()
   await clearButton.dblclick()
   await expect((await toasts()).locator('.toast', { hasText: 'Kept 1 tab in use · Clear again to close it' })).toBeVisible()
   expect(await todayUrls()).toEqual(['/active'])
@@ -178,6 +180,12 @@ test('first Clear still protects a pane displayed in another window after its sp
   await dispatch({ type: 'activate', id: thirdTab })
 
   await dispatch({ type: 'close', id: firstTab })
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins[0].layout.views.map((pane: { id: string }) => pane.id)))
+    .toContain((await space()).today.find((tab) => tab.url.endsWith('/second'))!.id)
   await dispatch({ type: 'clearToday' })
   expect(await todayUrls()).toEqual(['/third', '/second'])
+
+  await dispatch({ type: 'clearToday' })
+  expect(await todayUrls()).toEqual([])
 })

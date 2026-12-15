@@ -1,13 +1,13 @@
 import type { DropTarget } from '../../shared/actions'
 import { paneIds, removeFromSplits, splitOf } from '../../shared/split'
 import { containsNode, findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceItems, stripKind, walkPinned } from '../../shared/tree'
-import type { ID, PinnedNode, PinnedTab, Space, SplitAt, TabItem } from '../../shared/types'
+import type { ID, PersistedState, PinnedNode, PinnedTab, Space, SplitAt, TabItem } from '../../shared/types'
 import { resolveInput } from '../../shared/url'
 import type { Browser } from '../browser'
 import { MAX_ARCHIVE, newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
 import { HiddenTabs, isUnderMemoryPressure } from './hidden-tabs'
-import { inAnyView, shownInSpace } from './window-state'
+import { inAnyView, shownInSpace, stateForView, viewFromState } from './window-state'
 
 interface ClosedTab {
   url: string
@@ -17,12 +17,29 @@ interface ClosedTab {
 
 const CLEAR_ARM_MS = 10_000
 
+interface ClearArmed {
+  spaceId: ID
+  window: Browser['cur']
+  keptIds: string
+  selected?: ID
+  splitsKey: string
+  timer: ReturnType<typeof setTimeout>
+}
+
+function clearSnapshot(space: Space): { keptIds: string; selected?: ID; splitsKey: string } {
+  return {
+    keptIds: space.today.map((item) => item.id).join('\0'),
+    selected: space.activeItemId,
+    splitsKey: JSON.stringify(space.splits)
+  }
+}
+
 /** The tabs of the sidebar: opening, closing, archiving, pinning and moving them. */
 export class Tabs {
   /** Most recently used first. */
   mru: ID[] = []
   private closedTabs: ClosedTab[] = []
-  private clearArmed?: { spaceId: ID; timer: ReturnType<typeof setTimeout> }
+  private clearArmed?: ClearArmed
   readonly hidden = new HiddenTabs()
   private readonly browser: Browser
 
@@ -35,7 +52,6 @@ export class Tabs {
   }
 
   takeInAsTodayTab(tab: LiveTab, space: Space): ID {
-    this.disarmClear()
     const item: TabItem = { id: newId(), url: tab.wc.getURL(), title: tab.wc.getTitle(), favicon: tab.favicon, lastActive: Date.now() }
     space.today.unshift(item)
     tab.itemId = item.id
@@ -44,7 +60,6 @@ export class Tabs {
   }
 
   newTab(url: string, opts: { activate?: boolean; spaceId?: ID } = {}): TabItem {
-    this.disarmClear()
     const space = (opts.spaceId && this.browser.store.space(opts.spaceId)) || this.browser.space
     const item: TabItem = { id: newId(), url, title: url, lastActive: Date.now() }
     space.today.unshift(item)
@@ -78,7 +93,6 @@ export class Tabs {
   }
 
   close(id: ID): void {
-    this.disarmClear()
     const canvas = findCanvas(this.browser.state, id)
     if (canvas) {
       // Closing a canvas only deselects it; Delete Canvas is in its menu.
@@ -149,10 +163,7 @@ export class Tabs {
       }
       space.today = keep
     }
-    if (any) {
-      this.disarmClear()
-      this.browser.changed()
-    }
+    if (any) this.browser.changed()
   }
 
   unloadHiddenTabs(options?: { now?: number; underPressure?: boolean; maxHidden?: number }): ID[] {
@@ -182,32 +193,49 @@ export class Tabs {
     return slept
   }
 
-  isClearArmed(spaceId: ID): boolean {
-    if (this.clearArmed?.spaceId !== spaceId) return false
-    return (this.browser.store.space(spaceId)?.today.length ?? 0) > 0
+  isClearArmed(state: PersistedState, window: Browser['cur']): boolean {
+    const armed = this.clearArmed
+    if (!armed || !armed.window.open || armed.window !== window || state.activeSpaceId !== armed.spaceId) return false
+    const space = state.spaces.find((candidate) => candidate.id === armed.spaceId)
+    if (!space || !space.today.length) return false
+    const current = clearSnapshot(space)
+    return current.keptIds === armed.keptIds && current.selected === armed.selected && current.splitsKey === armed.splitsKey
   }
 
-  disarmClear(): void {
+  pruneClearArmed(): void {
+    const armed = this.clearArmed
+    if (!armed) return
+    if (!armed.window.open) return this.disarmClear()
+    const state = armed.window === this.browser.cur ? this.browser.state : stateForView(this.browser.state, armed.window.view)
+    if (!this.isClearArmed(state, armed.window)) this.disarmClear()
+  }
+
+  private disarmClear(): void {
     if (!this.clearArmed) return
     clearTimeout(this.clearArmed.timer)
     this.clearArmed = undefined
-    if (this.browser.wins.some((window) => window.open)) this.browser.emitSoon()
   }
 
-  private armClear(spaceId: ID): void {
+  private armClear(space: Space, window: Browser['cur']): void {
     if (this.clearArmed) clearTimeout(this.clearArmed.timer)
     const timer = setTimeout(() => {
       if (this.clearArmed?.timer !== timer) return
       this.clearArmed = undefined
-      if (this.browser.wins.some((window) => window.open)) this.browser.emitSoon()
+      if (this.browser.wins.some((candidate) => candidate.open)) this.browser.emitSoon()
     }, CLEAR_ARM_MS)
     timer.unref?.()
-    this.clearArmed = { spaceId, timer }
+    this.clearArmed = { spaceId: space.id, window, ...clearSnapshot(space), timer }
   }
 
   private protectedTodayIds(space: Space, now = Date.now()): Set<ID> {
-    const protectedIds = shownInSpace(this.browser.state, this.browser.openWindowViews(), space.id)
-    for (const window of this.browser.wins) if (window.open) for (const pane of window.layout.views) protectedIds.add(pane.id)
+    const openViews = this.browser.wins
+      .filter((window) => window.open)
+      .map((window) => (window === this.browser.cur ? viewFromState(this.browser.state, window.view.id) : window.view))
+    const protectedIds = shownInSpace(this.browser.state, openViews, space.id)
+    for (const window of this.browser.wins) {
+      if (!window.open) continue
+      for (const pane of window.layout.views) protectedIds.add(pane.id)
+    }
     for (const item of space.today) {
       if (protectedIds.has(item.id)) continue
       if (this.browser.media.keepsLoaded(item.id) || this.browser.agent?.actedOn(item.id)) {
@@ -225,14 +253,15 @@ export class Tabs {
 
   clearToday(): void {
     const space = this.browser.space
-    if (!space.today.length) return this.disarmClear()
-    const armed = this.clearArmed?.spaceId === space.id
+    if (!space.today.length) return
+    const window = this.browser.cur
+    const armed = this.isClearArmed(this.browser.state, window)
     const protectedIds = armed ? undefined : this.protectedTodayIds(space)
     const remove: TabItem[] = []
     const keep: TabItem[] = []
     for (const item of space.today) (protectedIds?.has(item.id) ? keep : remove).push(item)
     if (!remove.length) {
-      this.armClear(space.id)
+      this.armClear(space, window)
       this.browser.emitSoon()
       return
     }
@@ -245,8 +274,8 @@ export class Tabs {
     const survivingPartner = survivingPartnerIn(space.splits, space.activeItemId)
     const otherPartners = new Map(
       this.browser.wins
-        .filter((other) => other !== this.browser.cur && other.open && other.layout.views.some((pane) => removedIds.has(pane.id)))
-        .map((other) => [other, survivingPartnerIn(other.view.splits[space.id] ?? [], other.view.selected[space.id])])
+        .filter((other) => other !== window && other.open && other.layout.views.some((pane) => removedIds.has(pane.id)))
+        .map((other) => [other, other.view.activeSpaceId === space.id ? survivingPartnerIn(other.view.splits[space.id] ?? [], other.view.selected[space.id]) : undefined])
     )
     for (const item of remove) {
       this.archiveClosed(item, space.id)
@@ -255,10 +284,10 @@ export class Tabs {
     }
     this.mru = this.mru.filter((recent) => !removedIds.has(recent))
     space.today = keep
-    if (keep.length) this.armClear(space.id)
-    else this.disarmClear()
     const wasActiveRemoved = !!(space.activeItemId && removedIds.has(space.activeItemId))
     if (wasActiveRemoved) space.activeItemId = survivingPartner
+    if (keep.length) this.armClear(space, window)
+    else this.disarmClear()
     for (const [other, partner] of otherPartners) {
       this.browser.inWin(other, () => (partner ? this.browser.activate(partner, false) : this.browser.layout()))
     }
@@ -267,7 +296,6 @@ export class Tabs {
   }
 
   showStart(): void {
-    this.disarmClear()
     const space = this.browser.space
     if (!space.activeItemId) return
     this.browser.stampActiveLeft()
@@ -283,7 +311,6 @@ export class Tabs {
   }
 
   togglePin(id: ID): void {
-    this.disarmClear()
     const found = findItem(this.browser.state, id)
     if (!found) return
     this.browser.tourEvent('togglePin')
@@ -303,7 +330,6 @@ export class Tabs {
   }
 
   addFavorite(id: ID): void {
-    this.disarmClear()
     const found = findItem(this.browser.state, id)
     if (!found || found.loc.kind === 'favorite') return
     const space = this.browser.store.space(found.loc.spaceId)!
@@ -316,7 +342,6 @@ export class Tabs {
   }
 
   move(id: ID, to: DropTarget): void {
-    this.disarmClear()
     const space = this.browser.space
     const profile = this.browser.store.profile(space.profileId)!
     let node: PinnedNode | TabItem | undefined
@@ -368,7 +393,6 @@ export class Tabs {
   }
 
   moveToSpace(id: ID, spaceId: ID): void {
-    this.disarmClear()
     const canvas = findCanvas(this.browser.state, id)
     if (canvas) return this.moveCanvasToSpace(id, spaceId)
     const found = findItem(this.browser.state, id)
@@ -412,7 +436,6 @@ export class Tabs {
   }
 
   unload(id: ID): void {
-    this.disarmClear()
     const item = findItem(this.browser.state, id)?.item
     this.browser.dropLive(id)
     if (item?.savedUrl) item.url = item.savedUrl
