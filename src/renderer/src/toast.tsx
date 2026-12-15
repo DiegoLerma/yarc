@@ -48,7 +48,13 @@ function Card({ toast, paused, onDone }: { toast: Toast; paused: boolean; onDone
       {toast.text}
       {/* Its mouse-down stays with it: the card closes on one, and would be gone before the click. */}
       {actionLabel ? (
-        <button type="button" className="toast-action" onMouseDown={(event) => event.stopPropagation()} onClick={pressed}>
+        <button
+          key={press?.kind === 'openPopup' ? press.id : undefined}
+          type="button"
+          className="toast-action"
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={pressed}
+        >
           {actionLabel}
         </button>
       ) : null}
@@ -71,7 +77,7 @@ function App() {
         if (showing < 0) return [...current, { ...message, id: nextId++, lastShownAt: Date.now() }]
         // The same key or the same words again tell of something newer: its text and what pressing it does are the ones that count.
         const lastShownAt = (toast: Toast) => (showing < MAX_SHOWN ? Date.now() : toast.lastShownAt)
-        return current.map((toast, index) => (index === showing ? { ...toast, ...message, lastShownAt: lastShownAt(toast) } : toast))
+        return current.map((toast, index) => (index === showing ? { ...message, id: toast.id, lastShownAt: lastShownAt(toast) } : toast))
       })
     )
     const offWidth = arc.onToastRoom(setPageWidth)

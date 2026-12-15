@@ -340,6 +340,7 @@
   font-size: var(--type-xs);
   color: var(--text-2);
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .settings .set-seg button:hover:not(.on) {

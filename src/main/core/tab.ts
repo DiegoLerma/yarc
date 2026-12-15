@@ -1,5 +1,4 @@
 import {
-  BrowserWindow,
   nativeTheme,
   WebContentsView,
   type BrowserWindowConstructorOptions,
@@ -12,14 +11,16 @@ import {
   type Session,
   type WebContents
 } from 'electron'
-import { commandForInput, type Shortcuts } from '../../shared/keymap'
+import type { Shortcuts } from '../../shared/keymap'
 import type { ID, LiveInfo } from '../../shared/types'
 import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problems'
-import { hostOf, originOf } from '../../shared/url'
+import { directChromeWebStoreUrl, hostOf, originOf } from '../../shared/url'
 import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateOf } from './certificate-exceptions'
+import { wireChromeWebStoreTab } from './chrome-web-store'
 import { openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { perf } from './perf'
+import { IGNORE_APP_REGIONS, isActivationInput, popupOptions, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
 import { userAgentFor } from './useragent'
 import { DARK_WINDOW_BG } from './window'
 
@@ -55,7 +56,6 @@ export interface TabHost {
   shortcuts?(): Shortcuts
 }
 
-const USER_ACTIVATION_MS = 5000
 const LINK_CLICK_MS = 1000
 /** One unrequested window is always allowed: clicks in a cross-site frame ("Sign in with Google") don't reach the tab's input events. */
 const UNREQUESTED_POPUP_MS = 30_000
@@ -67,8 +67,6 @@ const SLOW_LOAD_MS = 30_000
 const INVALID_URL = -300
 /** Chromium's net::ERR_ABORTED when the user stops or navigates away during a load. */
 const ABORTED = -3
-
-const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
 
 /** For a page a site opened itself: Chromium already made its webContents, with the opener's preferences. */
 export function adoptedTabView(options: BrowserWindowConstructorOptions): WebContentsView {
@@ -91,9 +89,6 @@ export function createTabView(session: Session): WebContentsView {
   view.setBorderRadius(8)
   return view
 }
-
-/** Sites mark drag regions for their own desktop apps (Linear covers its whole page); Electron would apply them to our window, swallowing clicks. */
-const IGNORE_APP_REGIONS = '*, *::before, *::after { -webkit-app-region: no-drag !important; app-region: no-drag !important; }'
 
 export class LiveTab {
   readonly view: WebContentsView
@@ -148,25 +143,28 @@ export class LiveTab {
   private navSeq = 0
 
   async load(url: string, retryOnFailure = false): Promise<void> {
+    const targetUrl = directChromeWebStoreUrl(url) ?? url
     this.restoring = false
-    if (url !== this.restoredUrl) this.restoredUrl = undefined
-    this.wantedUrl = url
+    if (targetUrl !== this.restoredUrl) this.restoredUrl = undefined
+    this.wantedUrl = targetUrl
     try {
-      await this.wc.loadURL(url)
+      await this.wc.loadURL(targetUrl)
       this.loadAttempts = 0
-      if (this.restoredUrl === url) this.restoredUrl = undefined
+      if (this.restoredUrl === targetUrl) this.restoredUrl = undefined
     } catch (err) {
       const { errno: code, code: name } = err as { errno?: number; code?: string }
       // Never the error's message: Electron puts the whole address in it. The site is named only while measuring (YARC_PERF), an incognito tab's never.
-      console.warn('[tab] load failed', code, name ?? '', perf && this.session.isPersistent() ? originOf(url) : '')
+      if (!(code === ABORTED && this.wantedUrl !== targetUrl)) {
+        console.warn('[tab] load failed', code, name ?? '', perf && this.session.isPersistent() ? originOf(targetUrl) : '')
+      }
       // Right after waking or unlocking, the Mac's network is often still coming back and the first load fails.
       if (code !== INVALID_URL && code !== ABORTED && (this.neverLoaded || retryOnFailure) && this.loadAttempts++ < LOAD_RETRIES) {
         this.setProblem(undefined)
         const seq = this.navSeq
-        setTimeout(() => (retryOnFailure ? this.retryLoad(url, seq) : this.loadIfEmpty()), LOAD_RETRY_MS * this.loadAttempts)
+        setTimeout(() => (retryOnFailure ? this.retryLoad(targetUrl, seq) : this.loadIfEmpty()), LOAD_RETRY_MS * this.loadAttempts)
         return
       }
-      if (this.restoredUrl === url) this.restoredUrl = undefined
+      if (this.restoredUrl === targetUrl) this.restoredUrl = undefined
     }
   }
 
@@ -191,7 +189,7 @@ export class LiveTab {
       if (code !== ABORTED && !this.wc.isDestroyed() && stillOurRestore) {
         console.warn('[tab] restore failed, falling back to load', code, name ?? '')
         this.setProblem(undefined)
-        this.restoredUrl = snapshot.url
+        this.restoredUrl = directChromeWebStoreUrl(snapshot.url) ?? snapshot.url
         return this.load(snapshot.url, true)
       }
     } finally {
@@ -310,6 +308,7 @@ export class LiveTab {
   private wire(): void {
     const wc = this.wc
     wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
+    wireChromeWebStoreTab(wc, this.session, (url) => void this.load(url))
     wc.on('page-title-updated', (_e, title) => this.host.onTabChanged(this, { title }))
     wc.on('page-favicon-updated', (_e, icons) => {
       const asked = ++this.latestFaviconRequest
@@ -378,130 +377,69 @@ export class LiveTab {
     })
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseUp') this.lastClick = Date.now()
-      if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'touchEnd') this.lastActivation = Date.now()
+      if (isActivationInput(input)) this.lastActivation = Date.now()
     })
-    wc.on('will-navigate', (e, url) => {
-      if (!WEB_SCHEMES.test(url)) {
-        e.preventDefault()
-        void openExternalLink(wc, url, this.userActivated)
+    wc.on('will-navigate', (details) => {
+      if (!WEB_SCHEMES.test(details.url)) {
+        details.preventDefault()
+        void openExternalLink(wc, details.url, this.userActivated)
         return
       }
       const clicked = Date.now() - this.lastClick < LINK_CLICK_MS
-      if (clicked && this.host.interceptLink?.(this, url)) e.preventDefault()
+      const directStoreUrl = details.isMainFrame ? directChromeWebStoreUrl(details.url) : undefined
+      if (directStoreUrl) {
+        details.preventDefault()
+        if (!clicked || !this.host.interceptLink?.(this, directStoreUrl)) void this.load(directStoreUrl)
+        return
+      }
+      if (clicked && this.host.interceptLink?.(this, details.url)) details.preventDefault()
     })
     wc.setWindowOpenHandler(({ url, disposition, features, postBody }) => {
       if (!WEB_SCHEMES.test(url)) {
         void openExternalLink(wc, url, this.userActivated)
         return { action: 'deny' }
       }
-      if (!this.userActivated && !this.allowUnrequestedPopup(url)) return { action: 'deny' }
-      if (this.host.openedByApp?.(this, url, postBody)) return { action: 'deny' }
+      const directStoreUrl = directChromeWebStoreUrl(url)
+      const targetUrl = directStoreUrl ?? url
+      if (!this.userActivated && !this.allowUnrequestedPopup(targetUrl)) return { action: 'deny' }
+      if (this.host.openedByApp?.(this, targetUrl, postBody)) return { action: 'deny' }
       // Input events from a real mouse carry no modifiers; a featureless new window right after a click is a shift-click.
       const shiftClicked = disposition === 'new-window' && !features && Date.now() - this.lastClick < LINK_CLICK_MS
-      if (shiftClicked && this.host.peekLink?.(this, url)) return { action: 'deny' }
-      // Sized windows (OAuth/SSO) stay popups so window.opener works.
-      if (disposition === 'new-window' && features) {
+      if (shiftClicked && this.host.peekLink?.(this, targetUrl)) return { action: 'deny' }
+      // Sized windows (OAuth/SSO) stay popups so window.opener works, unless unwrapping a translated Chrome Web Store link.
+      if (disposition === 'new-window' && features && !directStoreUrl) {
         return { action: 'allow', overrideBrowserWindowOptions: popupOptions(this.session) }
       }
       // A window.open page keeps the session's UA in navigator.userAgent whatever setUserAgent says, so Teams opens with loadURL.
       const ua = this.session.getUserAgent()
-      if (userAgentFor(url, ua) !== ua) {
-        this.host.adoptOpenedPage(this, undefined, disposition as OpenDisposition, url)
+      if (directStoreUrl || userAgentFor(targetUrl, ua) !== ua) {
+        this.host.adoptOpenedPage(this, undefined, disposition as OpenDisposition, targetUrl)
         return { action: 'deny' }
       }
       return {
         action: 'allow',
-        createWindow: (options) => this.host.adoptOpenedPage(this, options, disposition as OpenDisposition, url)
+        createWindow: (options) => this.host.adoptOpenedPage(this, options, disposition as OpenDisposition, targetUrl)
       }
     })
-    wc.on('did-create-window', (win) => wirePopup(win, this))
+    wc.on('did-create-window', (win) => {
+      const openerOrigin = originOf(wc.getURL())
+      let lastPopup = this.lastUnrequestedPopup
+      wirePopup(win, this.session, {
+        shortcuts: () => this.host.shortcuts?.(),
+        allowChildPopup: (url, { userActivated, fromUrl }) => {
+          if (userActivated) return true
+          if (this.destroyed || originOf(wc.getURL()) !== openerOrigin) {
+            if (Date.now() - lastPopup < UNREQUESTED_POPUP_MS) return false
+            lastPopup = Date.now()
+            return true
+          }
+          const allowed = this.allowUnrequestedPopup(url, fromUrl)
+          lastPopup = this.lastUnrequestedPopup
+          return allowed
+        }
+      })
+    })
   }
-}
-
-function popupOptions(session: Session): BrowserWindowConstructorOptions {
-  return { autoHideMenuBar: true, width: 520, height: 680, webPreferences: { session, sandbox: true, contextIsolation: true } }
-}
-
-/** Never the page's own title: a popup has no address bar to check. */
-export function popupTitle(url: string): string {
-  const u = URL.parse(url)
-  if (u?.protocol === 'https:') return u.host
-  if (u?.protocol === 'http:') return `Not Secure – ${u.host}`
-  return url.length > 80 ? `${url.slice(0, 80)}…` : url
-}
-
-function wirePopup(win: BrowserWindow, opener: LiveTab): void {
-  const wc = win.webContents
-  let lastActivation = 0
-  let statusTitle: string | undefined
-  const userActivated = () => Date.now() - lastActivation < USER_ACTIVATION_MS
-  const show = () => {
-    if (!win.isDestroyed()) win.setTitle(statusTitle ?? popupTitle(wc.getURL()))
-  }
-  wc.on('input-event', (_e, input) => {
-    if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'touchEnd') {
-      lastActivation = Date.now()
-    }
-  })
-  wc.on('before-input-event', (event, input) => {
-    const command = commandForInput(input, process.platform === 'darwin', opener.host.shortcuts?.())
-    if (command === 'reload') {
-      event.preventDefault()
-      wc.reload()
-    } else if (command === 'hardReload') {
-      event.preventDefault()
-      wc.reloadIgnoringCache()
-    } else if (command === 'closeTab') {
-      event.preventDefault()
-      if (!win.isDestroyed()) win.close()
-    }
-  })
-  wc.on('page-title-updated', (e) => {
-    e.preventDefault()
-    show()
-  })
-  wc.on('did-start-navigation', (details) => {
-    if (!details.isMainFrame || details.isSameDocument || !WEB_SCHEMES.test(details.url)) return
-    statusTitle = undefined
-    show()
-  })
-  wc.on('did-navigate', () => {
-    statusTitle = undefined
-    show()
-  })
-  wc.on('did-navigate-in-page', (_e, _url, isMainFrame) => {
-    if (!isMainFrame) return
-    statusTitle = undefined
-    show()
-  })
-  wc.on('did-fail-load', (_e, errorCode, _errorDescription, url, isMainFrame) => {
-    if (!isMainFrame || errorCode === ABORTED || win.isDestroyed()) return
-    const site = hostOf(url) || hostOf(wc.getURL())
-    statusTitle = site ? `Couldn’t load – ${site}` : 'Couldn’t load'
-    show()
-  })
-  wc.on('render-process-gone', (_e, details) => {
-    if (details.reason === 'clean-exit' || win.isDestroyed()) return
-    const site = hostOf(wc.getURL())
-    statusTitle = site ? `Page stopped working – ${site}` : 'Page stopped working'
-    show()
-  })
-  wc.on('will-navigate', (e, url) => {
-    if (WEB_SCHEMES.test(url)) return
-    e.preventDefault()
-    void openExternalLink(wc, url, userActivated())
-  })
-  wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
-  wc.setWindowOpenHandler(({ url }) => {
-    if (!WEB_SCHEMES.test(url)) {
-      void openExternalLink(wc, url, userActivated())
-      return { action: 'deny' }
-    }
-    if (!userActivated() && !opener.allowUnrequestedPopup(url, wc.getURL())) return { action: 'deny' }
-    return { action: 'allow', overrideBrowserWindowOptions: popupOptions(opener.session) }
-  })
-  wc.on('did-create-window', (child) => wirePopup(child, opener))
-  show()
 }
 
 /** With the tab's own session (in memory for incognito), so YARC's UI never loads anything from the network itself. */

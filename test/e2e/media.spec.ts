@@ -108,3 +108,17 @@ test('a video paused before you leave its tab gets no player and no card', async
 
   expect((await state()).media).toEqual({ cards: [], floating: undefined, videos: [] })
 })
+
+test('a page can keep the screen awake and release the lock', async () => {
+  await openTab('/wake-lock')
+  expect(await inActiveTab<string>(`navigator.permissions.query({ name: 'screen-wake-lock' }).then((permission) => permission.state)`)).toBe('granted')
+  const result = await inActiveTab<{ type: string; active: boolean; releasedAfter: boolean; eventFired: boolean }>(`(async () => {
+    const lock = await navigator.wakeLock.request('screen')
+    let eventFired = false
+    lock.addEventListener('release', () => { eventFired = true })
+    const active = !lock.released
+    await lock.release()
+    return { type: lock.type, active, releasedAfter: lock.released, eventFired }
+  })()`)
+  expect(result).toEqual({ type: 'screen', active: true, releasedAfter: true, eventFired: true })
+})

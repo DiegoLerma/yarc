@@ -56,7 +56,8 @@ export const IPC = {
   bendPick: 'arc:bend-pick',
   agentPick: 'arc:agent-pick',
   agentBar: 'arc:agent-bar',
-  agentBarOp: 'arc:agent-bar-op'
+  agentBarOp: 'arc:agent-bar-op',
+  reduceMotion: 'arc:reduce-motion'
 } as const
 
 /** What web pages and extensions can send on (src/main/core/page-ipc.ts); Ghostery's preload fixes the names of its two. */
@@ -67,6 +68,7 @@ export const PAGE_IPC = {
   cosmeticFilters: '@ghostery/adblocker/inject-cosmetic-filters',
   mutationObserverEnabled: '@ghostery/adblocker/is-mutation-observer-enabled',
   netRules: 'yarc-dnr',
+  extensionApi: 'yarc:extension-api',
   bends: 'yarc:bends',
   bendsChanged: 'yarc:bends-changed',
   bendsProbe: 'yarc:bends-probe',
@@ -138,7 +140,7 @@ export type ToastPress =
   | { kind: 'adblockOn'; turnedOff: number }
   | { kind: 'aiHintsOn'; turnedOff: number }
   | { kind: 'download'; id: string }
-  | { kind: 'openPopup'; tabId: string }
+  | { kind: 'openPopup'; tabId: string; id: number }
 
 /** `key`: a later toast with the same key takes this one's place, as "Downloaded" does of "Downloading". */
 export interface ToastMessage {
@@ -163,6 +165,8 @@ export interface LittleAnchor {
 
 export interface ArcApi {
   platform: NodeJS.Platform
+  reduceMotion: boolean
+  onReduceMotion(cb: (on: boolean) => void): () => void
   getState(): Promise<AppState>
   getOverlay(): Promise<OverlayMode>
   /** A toast sent before this screen listened, while it would still show. */
