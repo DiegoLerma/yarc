@@ -31,6 +31,7 @@ export interface Ctx {
   setHint: (hint: DropHint | undefined) => void
   dragging: boolean
   dragTab: TabItem | undefined
+  detachedIds: ReadonlySet<ID>
 }
 
 function itemTitle(state: AppState, item: TabItem): string {
@@ -45,6 +46,7 @@ export const FavoriteTile = memo(function FavoriteTile({
   item,
   live,
   active,
+  detached,
   dropPos,
   index,
   setHint,
@@ -53,6 +55,7 @@ export const FavoriteTile = memo(function FavoriteTile({
   item: TabItem
   live: LiveInfo | undefined
   active: boolean
+  detached: boolean
   dropPos: RowDrop | undefined
   index: number
   setHint: (hint: DropHint | undefined) => void
@@ -60,9 +63,9 @@ export const FavoriteTile = memo(function FavoriteTile({
 }) {
   return (
     <div
-      className={cx('favorite', active && 'active', live && 'live', dropPos && 'drop-into')}
-      title={liveTabTitle(item, live?.title)}
-      draggable
+      className={cx('favorite', active && 'active', live && 'live', detached && 'detached', dropPos && 'drop-into')}
+      title={detached ? `${liveTabTitle(item, live?.title)} — Open in Blank Window` : liveTabTitle(item, live?.title)}
+      draggable={!detached}
       onDragStart={(event) => startDrag(event, item.id)}
       onDragOver={(event) => {
         event.preventDefault()
@@ -72,10 +75,15 @@ export const FavoriteTile = memo(function FavoriteTile({
       }}
       onDrop={(event) => onDrop(event, { section: 'favorites', index: dropPos === 'after' ? index + 1 : index })}
       onClick={() => dispatch({ type: 'activate', id: item.id })}
-      onAuxClick={(event) => event.button === 1 && dispatch({ type: 'close', id: item.id })}
+      onAuxClick={(event) => !detached && event.button === 1 && dispatch({ type: 'close', id: item.id })}
       onContextMenu={openMenu({ type: 'itemMenu', id: item.id })}
     >
       <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
+      {detached ? (
+        <span className="detached-dot" aria-label="Open in Blank Window">
+          <Icon name="external" size={10} />
+        </span>
+      ) : null}
     </div>
   )
 })
@@ -85,7 +93,7 @@ export function PinnedList({ nodes, ctx, onDrop, folderId }: { nodes: PinnedNode
 }
 
 export function SidebarList({ list, ctx, section, folderId, onDrop }: { list: (PinnedNode | TabItem)[]; ctx: Ctx; section: 'pinned' | 'today'; folderId?: ID; onDrop: OnDrop }) {
-  const { state, space, edit, setEdit, hint, setHint, dragTab } = ctx
+  const { state, space, edit, setEdit, hint, setHint, dragTab, detachedIds } = ctx
   const { rows, hidden } = splitRows(space.splits, list)
   const activeId = space.activeItemId
   const activeSplitIds = new Set<ID>()
@@ -113,6 +121,7 @@ export function SidebarList({ list, ctx, section, folderId, onDrop }: { list: (P
               live={state.live[node.id]}
               active={activeId === node.id}
               inSplit={activeSplitIds.has(node.id)}
+              detached={detachedIds.has(node.id)}
               editing={edit?.kind === 'rename' && edit.id === node.id}
               dropPos={dropPos}
               canSplitDrop={!!dragTab && dragTab.id !== node.id}

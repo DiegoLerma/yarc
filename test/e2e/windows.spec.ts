@@ -288,7 +288,7 @@ test('Open in New Window moves the live tab with its form input and scroll posit
 
   await captureNextMenu('detachMenu')
   await dispatch({ type: 'itemMenu', id: detachedTab })
-  await chooseFromCapturedMenu('detachMenu', 'Open in New Window')
+  await chooseFromCapturedMenu('detachMenu', 'Move to Blank Window')
 
   await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
   await expect.poll(() => whereShown(detachedTab)).toEqual(['none', 'live'])
@@ -296,9 +296,17 @@ test('Open in New Window moves the live tab with its form input and scroll posit
 
   const preserved = await app.evaluate(
     async (_electron, id) => {
-      const tab = (globalThis as any).arcBrowser.live.get(id)
+      const browser = (globalThis as any).arcBrowser
+      const tab = browser.live.get(id)
       const [draft, scrollY] = await tab.wc.mainFrame.executeJavaScript(`[document.getElementById('draft')?.value, window.scrollY]`)
-      return { wcId: tab.wc.id, draft, scrollY, overlay: (globalThis as any).arcBrowser.wins[1].main.overlayMode.kind }
+      return {
+        wcId: tab.wc.id,
+        draft,
+        scrollY,
+        overlay: browser.wins[1].main.overlayMode.kind,
+        isBlank: !!browser.wins[1].blank,
+        persistedWindowCount: browser.state.windows.length
+      }
     },
     detachedTab
   )
@@ -306,18 +314,50 @@ test('Open in New Window moves the live tab with its form input and scroll posit
   expect(preserved.draft).toBe('unsaved-note')
   expect(preserved.scrollY).toBeGreaterThan(500)
   expect(preserved.overlay).toBe('none')
+  expect(preserved.isBlank).toBe(true)
+  expect(preserved.persistedWindowCount).toBe(1)
+
+  // Clear Today in the main window must NOT archive or destroy a Today tab held in a Blank Window.
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => browser.tabs.clearToday())
+  })
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+  expect(await whereShown(detachedTab)).toEqual(['none', 'live'])
 
   // Refocusing the origin window must not steal the detached tab back.
   await app.evaluate(() => (globalThis as any).arcBrowser.wins[0].main.win.focus())
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() === (globalThis as any).arcBrowser.wins[0].main.win)).toBe(true)
   expect(await whereShown(detachedTab)).toEqual(['none', 'live'])
-  expect(await whereShown(firstTab)).toEqual(['live', 'none'])
+
+  // Returning the tab via Return button / action brings the exact same WebContents back live and closes the empty Blank Window.
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[1], () => void browser.dispatch({ type: 'returnFromBlank', id }))
+  }, detachedTab)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
+  await expect.poll(() => whereShown(detachedTab)).toEqual(['live'])
+  const returned = await app.evaluate(
+    async (_electron, id) => {
+      const tab = (globalThis as any).arcBrowser.live.get(id)
+      const draft = await tab.wc.mainFrame.executeJavaScript(`document.getElementById('draft')?.value`)
+      return { wcId: tab.wc.id, draft }
+    },
+    detachedTab
+  )
+  expect(returned).toEqual({ wcId: wcIdBefore, draft: 'unsaved-note' })
+
+  // Move to Blank Window again and restart: Blank Windows are temporary, so only the main window restores and the tab stays safe in its space.
+  await captureNextMenu('detachBeforeRestart')
+  await dispatch({ type: 'itemMenu', id: detachedTab })
+  await chooseFromCapturedMenu('detachBeforeRestart', 'Move to Blank Window')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
 
   await restart()
 
-  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
-  await expect.poll(() => whereShown(detachedTab)).toEqual(['none', 'live'])
-  await expect.poll(() => whereShown(firstTab)).toEqual(['live', 'none'])
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
+  const stillInSpace = await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.state.spaces[0].today.some((item: any) => item.id === id), detachedTab)
+  expect(stillInSpace).toBe(true)
 })
 
 test('Open Tab in New Window detaches a split pane (active or hidden) while keeping its partner live, and detaching a background tab leaves the origin active tab untouched', async () => {
@@ -329,7 +369,7 @@ test('Open Tab in New Window detaches a split pane (active or hidden) while keep
 
   await captureNextMenu('splitDetachMenu')
   await dispatch({ type: 'splitMenu', id: right, x: 100, y: 100 })
-  await chooseFromCapturedMenu('splitDetachMenu', 'Open Tab in New Window')
+  await chooseFromCapturedMenu('splitDetachMenu', 'Move Tab to Blank Window')
 
   await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
   await expect.poll(() => whereShown(right)).toEqual(['none', 'live'])
@@ -378,7 +418,7 @@ test('Open Tab in New Window detaches a split pane (active or hidden) while keep
     const browser = (globalThis as any).arcBrowser
     browser.inWin(browser.wins[0], () => void browser.dispatch({ type: 'itemMenu', id }))
   }, hiddenDetached)
-  await chooseFromCapturedMenu('hiddenSplitMenu', 'Open in New Window')
+  await chooseFromCapturedMenu('hiddenSplitMenu', 'Move to Blank Window')
 
   await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(3)
   await expect.poll(() => whereShown(left)).toEqual(['live', 'none', 'none'])
@@ -398,8 +438,8 @@ test('Open Tab in New Window works from the command bar, keeps an active canvas 
   const detach = await openTab('/cmd-detach')
 
   const bar = await openCommandBar()
-  await bar.locator('.command input').fill('Open Tab in New Window')
-  await bar.getByText('Open Tab in New Window').first().click()
+  await bar.locator('.command input').fill('Move Tab to Blank Window')
+  await bar.getByText('Move Tab to Blank Window').first().click()
 
   await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
   await expect.poll(() => whereShown(detach)).toEqual(['none', 'live'])
@@ -432,7 +472,7 @@ test('Open Tab in New Window works from the command bar, keeps an active canvas 
     const browser = (globalThis as any).arcBrowser
     browser.inWin(browser.wins[0], () => void browser.dispatch({ type: 'itemMenu', id }))
   }, stay)
-  const enabledInFs = await app.evaluate(() => (globalThis as any).fsMenu.items.find((item: Electron.MenuItem) => item.label === 'Open in New Window').enabled)
+  const enabledInFs = await app.evaluate(() => (globalThis as any).fsMenu.items.find((item: Electron.MenuItem) => item.label === 'Move to Blank Window').enabled)
   expect(enabledInFs).toBe(false)
   await app.evaluate(() => {
     const browser = (globalThis as any).arcBrowser
@@ -459,7 +499,7 @@ test('Open Tab in New Window works from the command bar, keeps an active canvas 
     const browser = (globalThis as any).arcBrowser
     browser.inWin(browser.wins[0], () => void browser.dispatch({ type: 'itemMenu', id }))
   }, stay)
-  await chooseFromCapturedMenu('canvasBgMenu', 'Open in New Window')
+  await chooseFromCapturedMenu('canvasBgMenu', 'Move to Blank Window')
 
   await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(3)
   const originActive = await app.evaluate(() => {
@@ -605,4 +645,319 @@ test('dragging a tab outside all windows opens it in a new window and clears a r
     sidebarReveal: false,
     overlayKind: 'none'
   })
+
+  // Dragging the only tab of a Blank Window back over the main window returns it live and closes the Blank Window.
+  await app.evaluate(({ screen }) => {
+    const browser = (globalThis as any).arcBrowser
+    const cursor = screen.getCursorScreenPoint()
+    const area = screen.getDisplayNearestPoint(cursor).workArea
+    const width = 560
+    const height = 420
+    const x = Math.round(Math.min(Math.max(cursor.x - width / 2, area.x), area.x + area.width - width))
+    const y = Math.round(Math.min(Math.max(cursor.y - height / 2, area.y), area.y + area.height - height))
+    browser.wins[0].main.win.setBounds({ x, y, width, height })
+    // Place Blank Window away from cursor so cursor lies inside main window 0, outside blank window 1.
+    const blankX = x + width + 40 <= area.x + area.width - width ? x + width + 40 : area.x + 10
+    browser.wins[1].main.win.setBounds({ x: blankX, y, width: 520, height: 380 })
+  })
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[1], () => {
+      void browser.dispatch({ type: 'tabDrag', id })
+      void browser.dispatch({ type: 'tabDragOut', id })
+    })
+  }, dragged)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
+  await expect.poll(() => whereShown(dragged)).toEqual(['live'])
+  expect(await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id).wc.id, dragged)).toBe(originalWcId)
+})
+
+test('Blank Window protects pinned tabs, supports local splits, and returns all tabs without archiving when closed with ×', async () => {
+  const stay = await openTab('/blank-stay')
+  const pinnedTab = await openTab('/blank-pinned')
+  await dispatch({ type: 'togglePin', id: pinnedTab })
+  const pinnedWcBefore = await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id).wc.id, pinnedTab)
+
+  await dispatch({ type: 'moveToBlankWindow', id: pinnedTab })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+
+  // Clicking the pinned tab in the main window focuses the Blank Window instead of stealing it with a still.
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[0], () => browser.activate(id))
+  }, pinnedTab)
+  expect(await whereShown(pinnedTab)).toEqual(['none', 'live'])
+  expect(await whereShown(stay)).toEqual(['live', 'none'])
+
+  // Open a second tab inside the Blank Window and split it locally: main space splits remain untouched.
+  const secondInBlank = await app.evaluate(
+    (_electron, url) => {
+      const browser = (globalThis as any).arcBrowser
+      let createdId = ''
+      browser.inWin(browser.wins[1], () => {
+        createdId = browser.tabs.newTab(url).id
+        browser.splits.splitWith(browser.wins[1].blank.held.find((id: string) => id !== createdId))
+      })
+      return createdId
+    },
+    `${base}/blank-second`
+  )
+  await expect.poll(() => whereShown(secondInBlank)).toEqual(['none', 'live'])
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.state.spaces[0].splits.length)).toBe(0)
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins[1].blank.splits.length)).toBe(1)
+
+  // Closing the Blank Window with × (Decision 2B) returns BOTH tabs to the main window without archiving.
+  const archiveCountBefore = await app.evaluate(() => (globalThis as any).arcBrowser.state.archive.length)
+  await app.evaluate(() => (globalThis as any).arcBrowser.wins[1].main.win.close())
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
+
+  const afterClose = await app.evaluate(
+    (_electron, [pinId, secondId]) => {
+      const browser = (globalThis as any).arcBrowser
+      const space = browser.state.spaces[0]
+      return {
+        archiveCount: browser.state.archive.length,
+        hasSecondInToday: space.today.some((item: any) => item.id === secondId),
+        pinnedWcId: browser.live.get(pinId)?.wc.id,
+        heldCount: browser.heldTabIds().size
+      }
+    },
+    [pinnedTab, secondInBlank] as const
+  )
+  expect(afterClose).toEqual({
+    archiveCount: archiveCountBefore,
+    hasSecondInToday: true,
+    pinnedWcId: pinnedWcBefore,
+    heldCount: 0
+  })
+})
+
+test('Blank Window survives addressInSidebar reopen with its live page and bounds intact', async () => {
+  test.skip(process.platform === 'darwin', 'addressInSidebar reopen only applies on Linux and Windows')
+  const tabId = await openTab('/reopen-blank')
+  const wcBefore = await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id).wc.id, tabId)
+
+  await dispatch({ type: 'moveToBlankWindow', id: tabId })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.wins[1].main.win.setBounds({ x: 90, y: 80, width: 720, height: 520 })
+  })
+  const boundsBefore = await app.evaluate(() => (globalThis as any).arcBrowser.wins[1].main.win.getNormalBounds())
+
+  const prevAddressInSidebar = await app.evaluate(() => (globalThis as any).arcBrowser.state.settings.addressInSidebar)
+  await dispatch({ type: 'settings', patch: { addressInSidebar: !prevAddressInSidebar } })
+
+  await expect
+    .poll(() =>
+      app.evaluate(() => {
+        const browser = (globalThis as any).arcBrowser
+        return {
+          total: browser.wins.length,
+          blankCount: browser.blankWindows().length,
+          replacedCount: browser.wins.filter((win: any) => win.replaced).length
+        }
+      })
+    )
+    .toEqual({ total: 2, blankCount: 1, replacedCount: 0 })
+
+  const afterReopen = await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    const blankWin = browser.blankWindows()[0]
+    const live = browser.live.get(id)
+    return {
+      wcId: live?.wc.id,
+      shownInBlank: !!live && blankWin.main.isShown(live.view),
+      bounds: blankWin.main.win.getNormalBounds()
+    }
+  }, tabId)
+
+  expect(afterReopen.wcId).toBe(wcBefore)
+  expect(afterReopen.shownInBlank).toBe(true)
+  expect(afterReopen.bounds.width).toBe(boundsBefore.width)
+  expect(afterReopen.bounds.height).toBe(boundsBefore.height)
+
+  // Restore setting so later tests start from the default chrome.
+  await dispatch({ type: 'settings', patch: { addressInSidebar: prevAddressInSidebar } })
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.filter((win: any) => win.replaced).length))
+    .toBe(0)
+})
+
+test('openExternalUrl targets the focused main window rather than the newest main window', async () => {
+  await openTab('/ext-first')
+  await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.mainWindows().length)).toBe(2)
+
+  // Focus the first main window and put it on Space 0, second main window on a second Space.
+  const secondSpaceId = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.spaces.createSpace({ name: 'SecondMain', emoji: '🧭', color: '#4f46e5', profileId: browser.state.spaces[0].profileId })
+    const created = browser.state.spaces.at(-1)
+    browser.inWin(browser.wins[1], () => browser.spaces.switchSpace(created.id))
+    browser.inWin(browser.wins[0], () => browser.spaces.switchSpace(browser.state.spaces[0].id))
+    browser.wins[0].main.win.focus()
+    browser.use(browser.wins[0])
+    return created.id
+  })
+
+  await app.evaluate((_electron, url) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.state.settings.littleArcForExternalLinks = false
+    browser.openExternalUrl(url)
+  }, `${base}/from-external`)
+
+  const openedInSpace = await app.evaluate((_electron, url) => {
+    const browser = (globalThis as any).arcBrowser
+    const owner = browser.state.spaces.find((space: any) => space.today.some((item: any) => item.url === url))
+    return owner?.id
+  }, `${base}/from-external`)
+
+  expect(openedInSpace).not.toBe(secondSpaceId)
+  expect(openedInSpace).toBe(await app.evaluate(() => (globalThis as any).arcBrowser.state.spaces[0].id))
+})
+
+test('returning a tab from Blank Window when no main window is open reopens a main window live', async () => {
+  const tabId = await openTab('/sole-return')
+  const wcBefore = await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id).wc.id, tabId)
+
+  await dispatch({ type: 'moveToBlankWindow', id: tabId })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+
+  // Close the only main window so only the Blank Window stays open.
+  await app.evaluate(() => (globalThis as any).arcBrowser.mainWindows()[0].main.win.close())
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.mainWindows().length)).toBe(0)
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.blankWindows().length)).toBe(1)
+
+  // Explicit return must open a main window and hand over the live tab instead of exiting the app.
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.blankWindows()[0], () => void browser.dispatch({ type: 'returnFromBlank' }))
+  })
+
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.mainWindows().length)).toBe(1)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows().length)).toBe(0)
+
+  const afterReturn = await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    const mainWin = browser.mainWindows()[0]
+    const live = browser.live.get(id)
+    return {
+      wcId: live?.wc.id,
+      shownInMain: !!live && mainWin.main.isShown(live.view)
+    }
+  }, tabId)
+  expect(afterReturn).toEqual({ wcId: wcBefore, shownInMain: true })
+})
+
+test('Blank Window resets navigated pinned tab on Ctrl+W, duplicates Space B tabs into Space B, and clears two main windows', async () => {
+  const firstTab = await openTab('/two-main-shared')
+  const pinnedTab = await openTab('/pin-origin')
+  await dispatch({ type: 'togglePin', id: pinnedTab })
+
+  // Navigate pinned tab away from its saved URL before moving to Blank Window.
+  await app.evaluate(
+    async (_electron, [id, nextUrl]) => {
+      const browser = (globalThis as any).arcBrowser
+      const live = browser.live.get(id)
+      await live.wc.loadURL(nextUrl)
+    },
+    [pinnedTab, `${base}/pin-away`] as const
+  )
+
+  // Open a second main window showing firstTab, then move firstTab to Blank Window: both main windows must clear it.
+  await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.mainWindows().length)).toBe(2)
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.mainWindows()[0], () => browser.activate(id))
+    browser.inWin(browser.mainWindows()[1], () => browser.activate(id))
+  }, firstTab)
+
+  await dispatch({ type: 'moveToBlankWindow', id: firstTab })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows().length)).toBe(1)
+
+  const mainMirrors = await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    return browser.mainWindows().map((win: any) => win.layout.views.some((pane: any) => pane.id === id))
+  }, firstTab)
+  expect(mainMirrors).toEqual([false, false])
+
+  // Move the navigated pinned tab into the same Blank Window and close it with closeTab (Ctrl+W): must reset to savedUrl.
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    const blankWin = browser.blankWindows()[0]
+    browser.inWin(blankWin, () => void browser.dispatch({ type: 'move', id, to: { section: 'today', index: 0 } }))
+  }, pinnedTab)
+  await expect.poll(() => app.evaluate((_electron, id) => !!(globalThis as any).arcBrowser.blankWindowHolding(id), pinnedTab)).toBe(true)
+
+  // With Peek open in Blank Window, returnTabToSpace must yield with a toast instead of returning the underlying tab.
+  const peekGuarded = await app.evaluate((_electron, [id, peekUrl]) => {
+    const browser = (globalThis as any).arcBrowser
+    const blankWin = browser.blankWindows()[0]
+    browser.inWin(blankWin, () => {
+      browser.peekLink(browser.live.get(id), peekUrl)
+      browser.runCommand('returnTabToSpace')
+    })
+    const stillHeld = !!browser.blankWindowHolding(id)
+    browser.inWin(blankWin, () => browser.closePeek())
+    return stillHeld
+  }, [pinnedTab, `${base}/peek-page`] as const)
+  expect(peekGuarded).toBe(true)
+
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.blankWindows()[0], () => void browser.dispatch({ type: 'close', id }))
+  }, pinnedTab)
+
+  const pinAfterClose = await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    const space = browser.state.spaces[0]
+    const item = space.pinned.find((entry: any) => entry.kind === 'tab' && entry.id === id)
+    return {
+      url: item?.url,
+      savedUrl: item?.savedUrl,
+      liveExists: browser.live.has(id),
+      stillHeld: !!browser.blankWindowHolding(id)
+    }
+  }, pinnedTab)
+  expect(pinAfterClose).toEqual({
+    url: `${base}/pin-origin`,
+    savedUrl: `${base}/pin-origin`,
+    liveExists: false,
+    stillHeld: false
+  })
+
+  // Create Space B in the same profile with a tab, drag it into Blank Window, and duplicate it: copy must live in Space B.
+  const { spaceBId, tabBId } = await app.evaluate((_electron, url) => {
+    const browser = (globalThis as any).arcBrowser
+    const profileId = browser.state.spaces[0].profileId
+    browser.spaces.createSpace({ name: 'SpaceB', emoji: '🧪', color: '#0ea5e9', profileId })
+    const createdSpace = browser.state.spaces.at(-1)
+    let createdTab = ''
+    browser.inWin(browser.mainWindows()[0], () => {
+      browser.spaces.switchSpace(createdSpace.id)
+      createdTab = browser.tabs.newTab(url).id
+    })
+    browser.inWin(browser.blankWindows()[0], () => {
+      void browser.dispatch({ type: 'move', id: createdTab, to: { section: 'today', index: 0 } })
+    })
+    return { spaceBId: createdSpace.id, tabBId: createdTab }
+  }, `${base}/space-b-tab`)
+
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.blankWindows()[0], () => void browser.dispatch({ type: 'duplicate', id }))
+  }, tabBId)
+
+  const duplicatedInSpaceB = await app.evaluate(
+    (_electron, [spaceId, url]) => {
+      const browser = (globalThis as any).arcBrowser
+      const spaceB = browser.state.spaces.find((space: any) => space.id === spaceId)
+      return spaceB.today.filter((item: any) => item.url === url).length
+    },
+    [spaceBId, `${base}/space-b-tab`] as const
+  )
+  expect(duplicatedInSpaceB).toBe(2)
 })

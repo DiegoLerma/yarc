@@ -107,7 +107,12 @@ export class Bends implements BendHost {
     const browser = this.browser
     const itemId = browser.itemIdFor(page)
     const found = itemId ? findItem(browser.state, itemId) : undefined
-    const space = (found && found.loc.kind !== 'favorite' && browser.store.space(found.loc.spaceId)) || browser.space
+    const holder = itemId ? browser.blankWindowHolding(itemId) : undefined
+    const favoriteSpaceId = holder?.blank && itemId ? holder.blank.favoriteOrigins.get(itemId) ?? holder.blank.homeSpaceId : undefined
+    const space =
+      (found && found.loc.kind !== 'favorite' && browser.store.space(found.loc.spaceId)) ||
+      (favoriteSpaceId && browser.store.space(favoriteSpaceId)) ||
+      browser.space
     const dark = (space.appearance ?? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light')) === 'dark'
     return { spaceId: space.id, dark, incognito: false, colors: { color: space.color, color2: space.color2, dark } }
   }

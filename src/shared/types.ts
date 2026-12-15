@@ -303,6 +303,10 @@ export interface AppState extends PersistedState {
   fullscreen: boolean
   /** True while the collapsed sidebar is temporarily shown over the page. */
   sidebarReveal: boolean
+  /** Present when this window is a temporary Blank Window without Spaces. */
+  blankWindow?: { returnSpaceName: string; tabCount: number }
+  /** Pinned or Favorite tabs currently open in a Blank Window (clicking focuses that window). */
+  detachedTabs?: ID[]
   /** While set, the page area shows split drop zones. */
   tabDrag?: ID
   /** The command bar is open to make a new tab, so the sidebar highlights "New Tab". */

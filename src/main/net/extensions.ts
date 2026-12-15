@@ -8,8 +8,9 @@ import type { Browser } from '../browser'
 import { NetRules } from './declarative-net-request'
 import { ExtensionApis } from './extension-apis'
 import { ExtensionGrants, type Grant } from './extension-grants'
+import { rehomeInLibraryStore, rehomeWindowInLibraryStore, type ExtensionLibraryStore } from './extension-rehome'
 import { isInside, UnpackedFolders, unpackedProblem } from './unpacked-extensions'
-import { logInfo } from '../core/log'
+import { logInfo, logProblem } from '../core/log'
 import { perf } from '../core/perf'
 import { listenBeforeSendHeaders, type ProfileRuntime } from '../core/profiles'
 import type { LiveTab } from '../core/tab'
@@ -17,8 +18,11 @@ import type { LiveTab } from '../core/tab'
 const UPDATE_EVERY = 5 * 3600_000
 const BACKGROUNDS_SETTLED_AFTER = 10_000
 
-/** electron-chrome-extensions 4.10 keeps runtime grants in a private map; reaching it is the only way to restore them. */
-type LibraryInternals = { api?: { permissions?: { permissionMap?: Map<string, Grant> } } }
+/** electron-chrome-extensions 4.10 keeps runtime grants and tab-to-window bindings in private fields; reaching them avoids destructive remove/re-add. */
+type LibraryInternals = {
+  api?: { permissions?: { permissionMap?: Map<string, Grant> } }
+  ctx?: { store?: ExtensionLibraryStore }
+}
 /** The library's PopupView, which it doesn't export. */
 type Popup = { parent?: BaseWindow; on(event: 'will-move', listener: (position: Point) => void): void }
 type ActionMenu = { menu: Menu; extensionId: string; anchorRect: Rectangle; sender?: WebContents }
@@ -75,9 +79,15 @@ export class Extensions {
     const ext = new ElectronChromeExtensions({
       session: rt.session,
       createTab: async (details) => {
-        const item = b.tabs.newTab(details.url || 'about:blank', { activate: details.active !== false })
-        const tab = b.liveFor(item)
-        return [tab.wc, b.window.win]
+        const target = b.windowByElectronId(details.windowId) ?? b.focusedWindow() ?? b.cur
+        let tab!: LiveTab
+        const run = (): void => {
+          const item = b.tabs.newTab(details.url || 'about:blank', { activate: details.active !== false })
+          tab = b.liveFor(item)
+        }
+        if (target?.open) b.inWin(target, run)
+        else run()
+        return [tab.wc, (target?.open ? target : b.cur).main.win]
       },
       // Also an echo of our own selectTab: acting on it recursed until the stack overflowed when the tab's window had closed.
       selectTab: (wc) => {
@@ -87,7 +97,7 @@ export class Extensions {
       },
       removeTab: (wc) => {
         const id = b.itemIdFor(wc)
-        if (id) b.tabs.close(id)
+        if (id) b.closeTabById(id)
       },
       createWindow: async (details) => {
         const url = Array.isArray(details.url) ? details.url[0] : details.url
@@ -239,12 +249,45 @@ export class Extensions {
     }
   }
 
-  /** Call it before YARC knows the tab as an item: the library's removeTab callback closes the item. */
-  moveTab(tab: LiveTab, win: BaseWindow): void {
+  private reportedUnsupportedStore = false
+
+  rehomeTab(tab: LiveTab, win: BaseWindow): void {
+    if (tab.destroyed || win.isDestroyed()) return
     const ext = this.byProfile.get(tab.profileId)?.library
     if (!ext) return
-    ext.removeTab(tab.wc)
-    ext.addTab(tab.wc, win)
+    const store = (ext as unknown as LibraryInternals).ctx?.store
+    const result = rehomeInLibraryStore(store, tab.wc, win, () => {
+      this.selecting = true
+      try {
+        store?.setActiveTab?.(tab.wc)
+      } finally {
+        this.selecting = false
+      }
+    })
+    if (result === 'untracked') this.addTab(tab, win)
+    else if (result === 'unsupported' && !this.reportedUnsupportedStore) {
+      this.reportedUnsupportedStore = true
+      logProblem('electron-chrome-extensions store layout changed; skipping tab rehome')
+    }
+  }
+
+  rehomeWindowTabs(closingWin: BaseWindow, fallbackWin: BaseWindow): void {
+    if (closingWin === fallbackWin || fallbackWin.isDestroyed()) return
+    for (const profile of this.byProfile.values()) {
+      const store = (profile.library as unknown as LibraryInternals).ctx?.store
+      rehomeWindowInLibraryStore(store, closingWin, fallbackWin, (wc) => {
+        this.selecting = true
+        try {
+          store?.setActiveTab?.(wc)
+        } finally {
+          this.selecting = false
+        }
+      })
+    }
+  }
+
+  moveTab(tab: LiveTab, win: BaseWindow): void {
+    this.rehomeTab(tab, win)
   }
 
   contextMenuItems(tab: LiveTab, params: ContextMenuParams): MenuItem[] {

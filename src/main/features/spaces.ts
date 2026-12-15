@@ -82,7 +82,8 @@ export class Spaces {
     // A page keeps its profile's session: one whose space moved to another profile reopens there.
     for (const id of itemsBefore) if (!itemsNow.has(id) || profileOfItem(state, id) !== profileBefore.get(id)) browser.dropLive(id)
     browser.tabs.mru = browser.tabs.mru.filter((id) => itemsNow.has(id))
-    if (browser.cur) applyView(state, browser.cur.view)
+    browser.reconcileBlankWindows()
+    if (browser.cur && !browser.cur.blank) applyView(state, browser.cur.view)
     browser.adblock.sync(state.settings)
     browser.aiHints.sync(state.settings.aiHints)
     nativeTheme.themeSource = state.settings.theme
@@ -131,6 +132,7 @@ export class Spaces {
       void this.browser.profiles.remove(space.profileId)
       this.browser.historySync?.profilesChanged()
     }
+    this.browser.reconcileBlankWindows()
     if (this.browser.state.activeSpaceId === id) this.switchSpace(this.browser.state.spaces[0].id)
     else this.browser.changed()
   }
@@ -179,6 +181,7 @@ export class Spaces {
       for (const item of spaceItems(this.browser.state, space)) this.browser.dropLive(item.id)
       space.profileId = action.profileId
       space.splits = []
+      this.browser.reconcileBlankWindows()
       if (space.id === this.browser.space.id && space.activeItemId) return this.browser.activate(space.activeItemId)
     }
     this.browser.relayout()

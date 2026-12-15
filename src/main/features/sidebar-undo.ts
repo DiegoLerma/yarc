@@ -68,6 +68,7 @@ export class SidebarUndo {
       for (const id of left) space.splits = removeFromSplits(space.splits, id)
       if (space.activeItemId && left.includes(space.activeItemId)) space.activeItemId = undefined
     }
+    browser.reconcileBlankWindows()
     const returned = cameBack.flatMap((id) => findItem(browser.state, id) ?? [])
     for (const { item, loc } of returned) if (loc.kind === 'today') browser.tabs.cameBack(item, loc.spaceId)
     const here = returned.filter(({ loc }) => loc.kind === 'favorite' || loc.spaceId === browser.space.id).map(({ item }) => item.id)

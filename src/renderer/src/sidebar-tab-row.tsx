@@ -118,6 +118,7 @@ export const TabRow = memo(function TabRow({
   live,
   active,
   inSplit,
+  detached,
   editing,
   dropPos,
   canSplitDrop,
@@ -134,6 +135,7 @@ export const TabRow = memo(function TabRow({
   live: LiveInfo | undefined
   active: boolean
   inSplit: boolean
+  detached?: boolean
   editing: boolean
   dropPos: RowDrop | undefined
   canSplitDrop: boolean
@@ -168,8 +170,8 @@ export const TabRow = memo(function TabRow({
 
   return (
     <div
-      className={cx('row', active && 'active', inSplit && 'in-split', !live && 'unloaded', cls)}
-      draggable={!editing}
+      className={cx('row', active && 'active', inSplit && 'in-split', detached && 'detached', !live && 'unloaded', cls)}
+      draggable={!editing && !detached}
       onDragStart={(event) => startDrag(event, item.id)}
       onDragOver={onDragOver}
       onDrop={(event) => {
@@ -185,13 +187,13 @@ export const TabRow = memo(function TabRow({
       onClick={(event: MouseEvent) => {
         // A double-click's second click starts a rename; activating again would give the page the keyboard.
         if (event.detail > 1) return
-        if (event.shiftKey && !active) dispatch({ type: 'splitWith', id: item.id })
+        if (event.shiftKey && !active && !detached) dispatch({ type: 'splitWith', id: item.id })
         else dispatch({ type: 'activate', id: item.id })
       }}
-      onAuxClick={(event) => event.button === 1 && dispatch({ type: 'close', id: item.id })}
-      onDoubleClick={() => setEdit({ kind: 'rename', id: item.id })}
+      onAuxClick={(event) => !detached && event.button === 1 && dispatch({ type: 'close', id: item.id })}
+      onDoubleClick={() => !detached && setEdit({ kind: 'rename', id: item.id })}
       onContextMenu={openMenu({ type: 'itemMenu', id: item.id })}
-      title={live?.url ?? item.url}
+      title={detached ? `${live?.url ?? item.url} — Open in Blank Window` : (live?.url ?? item.url)}
     >
       <span className={cx('favicon-wrap', away && 'away')}>
         <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
@@ -244,16 +246,22 @@ export const TabRow = memo(function TabRow({
       {(dropPos === 'split-left' || dropPos === 'split-right') && dragTab ? (
         <SplitPreview liveById={{ [item.id]: live, [dragTab.id]: dragLive }} items={[item]} beside={item.id} dragged={dragTab} side={dropPos === 'split-left' ? 'left' : 'right'} />
       ) : null}
-      <button
-        className="icon-btn close"
-        title={section === 'today' ? 'Close tab' : 'Close (keep in sidebar)'}
-        onClick={(event) => {
-          event.stopPropagation()
-          dispatch({ type: 'close', id: item.id })
-        }}
-      >
-        <Icon name={section === 'today' ? 'x' : 'minus'} size={14} />
-      </button>
+      {detached ? (
+        <span className="detached-mark" title="Open in Blank Window — click to focus">
+          <Icon name="external" size={12} />
+        </span>
+      ) : (
+        <button
+          className="icon-btn close"
+          title={section === 'today' ? 'Close tab' : 'Close (keep in sidebar)'}
+          onClick={(event) => {
+            event.stopPropagation()
+            dispatch({ type: 'close', id: item.id })
+          }}
+        >
+          <Icon name={section === 'today' ? 'x' : 'minus'} size={14} />
+        </button>
+      )}
     </div>
   )
 })

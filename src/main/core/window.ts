@@ -40,10 +40,19 @@ export function supportsGlobalPointerBounds(): boolean {
   return process.env.XDG_SESSION_TYPE !== 'wayland' && !process.env.WAYLAND_DISPLAY
 }
 
-export function visibleWindowBounds(): Rectangle[] {
+export interface VisibleWindowEntry {
+  id: number
+  bounds: Rectangle
+}
+
+export function visibleWindows(): VisibleWindowEntry[] {
   return BaseWindow.getAllWindows()
     .filter((win) => !win.isDestroyed() && win.isVisible() && !win.isMinimized())
-    .map((win) => win.getBounds())
+    .map((win) => ({ id: win.id, bounds: win.getBounds() }))
+}
+
+export function visibleWindowBounds(): Rectangle[] {
+  return visibleWindows().map((entry) => entry.bounds)
 }
 
 export class MainWindow {

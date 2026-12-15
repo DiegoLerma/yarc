@@ -75,8 +75,11 @@ export type Action =
   | { type: 'flipSplit'; id: ID }
   /** Starts with an `id`, ends without one. */
   | { type: 'tabDrag'; id?: ID }
-  /** Drag ended without an accepted drop target; main checks whether the pointer left all windows. */
+  /** Drag ended without an accepted drop target; main checks whether the pointer left all windows or hit another YARC window. */
   | { type: 'tabDragOut'; id: ID }
+  | { type: 'moveToBlankWindow'; id: ID }
+  /** Returns a tab (or all tabs) from a Blank Window back to its Space in the main window. */
+  | { type: 'returnFromBlank'; id?: ID; all?: boolean }
   | { type: 'toggleSidebar' }
   | { type: 'sidebarReveal'; show: boolean }
   | { type: 'showTitleBar' }

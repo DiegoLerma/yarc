@@ -32,8 +32,10 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   }, [state.newTabOpen])
 
   const dragTab = dragId ? findTab(state, space, dragId) : undefined
-  const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab }
-  const favorites = profile?.favorites ?? []
+  const detachedIds = new Set(state.detachedTabs ?? [])
+  const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab, detachedIds }
+  const blank = state.blankWindow
+  const favorites = blank ? [] : (profile?.favorites ?? [])
   const right = state.settings.sidebarRight && !floating
 
   const switchSpaceOnSwipe = (event: React.WheelEvent) => {
@@ -64,7 +66,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       style={{ width: state.settings.sidebarWidth, [right ? 'right' : 'left']: 0 }}
       onWheel={switchSpaceOnSwipe}
       onContextMenu={(event) => {
-        if (!event.defaultPrevented) dispatch({ type: 'sidebarMenu' })
+        if (!event.defaultPrevented && !blank) dispatch({ type: 'sidebarMenu' })
       }}
       onDropCapture={() => {
         droppedInside.current = true
@@ -100,7 +102,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         </>
       )}
 
-      {favorites.length > 0 ? (
+      {blank ? null : favorites.length > 0 ? (
         <div className="favorites" onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDrop(event, { section: 'favorites', index: favorites.length })}>
           {favorites.map((favorite, index) => (
             <FavoriteTile
@@ -108,6 +110,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
               item={favorite}
               live={state.live[favorite.id]}
               active={space.activeItemId === favorite.id}
+              detached={detachedIds.has(favorite.id)}
               dropPos={hint && 'id' in hint && hint.id === favorite.id ? hint.pos : undefined}
               index={index}
               setHint={setHint}
@@ -129,34 +132,58 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       ) : null}
 
       <div className="scroll">
-        <div className="space-name" onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}>
-          {space.emoji ? <span>{space.emoji}</span> : null}
-          {space.name}
-        </div>
-
-        <div
-          onDragOver={(event) => {
-            if (space.pinned.length === 0) {
-              event.preventDefault()
-              setHint({ section: 'pinned' })
-            }
-          }}
-          onDrop={(event) => onDrop(event, { section: 'pinned', index: space.pinned.length })}
-        >
-          {space.pinned.length === 0 && dragging ? (
-            <div className={cx('row empty-hint', hint && 'section' in hint && hint.section === 'pinned' && 'drop-into')}>Drop here to pin</div>
-          ) : null}
-          <PinnedList nodes={space.pinned} ctx={ctx} onDrop={onDrop} />
-        </div>
-
-        <div className="divider">
-          <hr />
-          {space.today.length > 0 ? (
-            <button onClick={() => dispatch({ type: 'clearToday' })} title={withShortcut('Clear unpinned tabs', 'clearToday')}>
-              ↓ Clear
+        {blank ? (
+          <div className="blank-return">
+            <button
+              className="blank-return-main"
+              title={`Return active tab to ${blank.returnSpaceName} (${isMac ? '⌘O' : 'Ctrl+O'})`}
+              onClick={() => dispatch({ type: 'returnFromBlank' })}
+            >
+              <Icon name="back" size={14} />
+              <span>Return to {blank.returnSpaceName}</span>
             </button>
-          ) : null}
-        </div>
+            {blank.tabCount > 1 ? (
+              <button
+                className="blank-return-all"
+                title={`Return all ${blank.tabCount} tabs to the main window`}
+                onClick={() => dispatch({ type: 'returnFromBlank', all: true })}
+              >
+                All
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <>
+            <div className="space-name" onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}>
+              {space.emoji ? <span>{space.emoji}</span> : null}
+              {space.name}
+            </div>
+
+            <div
+              onDragOver={(event) => {
+                if (space.pinned.length === 0) {
+                  event.preventDefault()
+                  setHint({ section: 'pinned' })
+                }
+              }}
+              onDrop={(event) => onDrop(event, { section: 'pinned', index: space.pinned.length })}
+            >
+              {space.pinned.length === 0 && dragging ? (
+                <div className={cx('row empty-hint', hint && 'section' in hint && hint.section === 'pinned' && 'drop-into')}>Drop here to pin</div>
+              ) : null}
+              <PinnedList nodes={space.pinned} ctx={ctx} onDrop={onDrop} />
+            </div>
+
+            <div className="divider">
+              <hr />
+              {space.today.length > 0 ? (
+                <button onClick={() => dispatch({ type: 'clearToday' })} title={withShortcut('Clear unpinned tabs', 'clearToday')}>
+                  ↓ Clear
+                </button>
+              ) : null}
+            </div>
+          </>
+        )}
 
         <div ref={newTabRow} className={cx('row newtab', state.newTabOpen && 'active')} onClick={() => dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })}>
           <Icon name="plus" size={15} />
@@ -173,10 +200,10 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       </div>
 
       <MediaCards state={state} />
-      <SignInPill sync={state.historySync} />
-      <UpdatePill update={state.update} />
-      {state.whatsNew && (state.update.state === 'none' || state.update.state === 'downloading') ? <WhatsNewPill boards={state.whatsNew.boards} /> : null}
-      <BottomBar ctx={ctx} />
+      {blank ? null : <SignInPill sync={state.historySync} />}
+      {blank ? null : <UpdatePill update={state.update} />}
+      {!blank && state.whatsNew && (state.update.state === 'none' || state.update.state === 'downloading') ? <WhatsNewPill boards={state.whatsNew.boards} /> : null}
+      {blank ? null : <BottomBar ctx={ctx} />}
     </div>
   )
 })
