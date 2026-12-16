@@ -76,19 +76,22 @@ function AiChatApp() {
   }, [openMenu])
 
   useEffect(() => {
-    const id = state?.permission?.kind === 'page-approval' ? state.permission.id : undefined
+    const id = state?.permission?.id
     if (!id) return
     setAllowReadyId(undefined)
     const timer = window.setTimeout(() => setAllowReadyId(id), 500)
+    return () => window.clearTimeout(timer)
+  }, [state?.permission?.id])
+
+  useEffect(() => {
+    const id = state?.permission?.id
+    if (!id || zoomShot || openMenu || popoverOpen) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') sendOp({ kind: 'answerPermission', id, allow: false })
+      if (event.key === 'Escape' && !event.defaultPrevented) sendOp({ kind: 'answerPermission', id, allow: false })
     }
     window.addEventListener('keydown', onKey)
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [state?.permission?.id, state?.permission?.kind])
+    return () => window.removeEventListener('keydown', onKey)
+  }, [state?.permission?.id, zoomShot, openMenu, popoverOpen])
 
   useEffect(() => {
     if (!zoomShot) return

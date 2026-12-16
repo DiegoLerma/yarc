@@ -34,6 +34,7 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   write_bend: ['Creating Bend', 'Created Bend'],
   search_archive: ['Searching archive', 'Searched archive'],
   search_history: ['Searching history', 'Searched history'],
+  request_access: ['Requesting permission', 'Requested permission'],
   Bash: ['Running command', 'Ran command'],
   Edit: ['Editing files', 'Edited files']
 }
@@ -177,6 +178,7 @@ export function describeToolDetail(tool: AiChatToolEvent): string | undefined {
     return `From ${Math.round(parsed.offset).toLocaleString('en-US')} chars`
   }
   if (short === 'write_bend' && typeof parsed.name === 'string') return `“${parsed.name.slice(0, 36)}”`
+  if (short === 'request_access') return parsed.level === 'computer' ? 'Files & terminal' : 'Act in Space'
   return undefined
 }
 

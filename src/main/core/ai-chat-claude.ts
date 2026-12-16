@@ -185,47 +185,35 @@ export function parseClaudeStreamEvents(line: string): ParsedClaudeLine[] {
 
 const INTERRUPT_GRACE_MS = 4000
 
+export function claudeArgs(options: Pick<AiChatSpawnOptions, 'mode' | 'effort' | 'model' | 'systemPrompt'>, mcpConfigFile?: string): string[] {
+  const args: string[] = ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--no-session-persistence', '--effort', options.effort]
+  if (options.mode === 'browser-only') {
+    args.push('--tools', '', '--strict-mcp-config', '--permission-mode', 'manual', '--permission-prompts', 'none')
+  } else {
+    args.push('--permission-mode', 'manual', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio')
+  }
+  if (mcpConfigFile) args.push('--mcp-config', mcpConfigFile, '--allowedTools', `mcp__${CLAUDE_PANEL_MCP_NAME}__*`)
+  if (options.model && options.model !== 'default') args.push('--model', options.model)
+  if (options.systemPrompt) args.push('--append-system-prompt', options.systemPrompt)
+  return args
+}
+
+function summarizeControlInput(toolName: string, input: Record<string, unknown> | undefined): string {
+  if (toolName === 'Bash' && typeof input?.command === 'string' && input.command.trim()) return input.command.trim().slice(0, 220)
+  if (typeof input?.file_path === 'string' && input.file_path.trim()) return input.file_path.trim().slice(0, 220)
+  return input && Object.keys(input).length ? JSON.stringify(input).slice(0, 220) : toolName
+}
+
 export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAdapterEvents): AiChatProcess {
   let mcpConfigFile: string | undefined
   if (options.mcp) {
     mcpConfigFile = join(options.configDir, `mcp-${randomUUID()}.json`)
-    const payload = {
-      mcpServers: {
-        [CLAUDE_PANEL_MCP_NAME]: {
-          type: 'http',
-          url: options.mcp.url,
-          headers: { Authorization: `Bearer ${options.mcp.token}` }
-        }
-      }
-    }
+    const payload = { mcpServers: { [CLAUDE_PANEL_MCP_NAME]: { type: 'http', url: options.mcp.url, headers: { Authorization: `Bearer ${options.mcp.token}` } } } }
     writeFileSync(mcpConfigFile, JSON.stringify(payload), { mode: 0o600 })
     if (process.platform !== 'win32') chmodSync(mcpConfigFile, 0o600)
   }
 
-  const args: string[] = [
-    '-p',
-    '--verbose',
-    '--input-format',
-    'stream-json',
-    '--output-format',
-    'stream-json',
-    '--include-partial-messages',
-    '--permission-prompts',
-    'host',
-    '--no-session-persistence',
-    '--effort',
-    options.effort
-  ]
-  if (options.mode === 'browser-only') {
-    args.push('--tools', '', '--strict-mcp-config')
-  } else {
-    args.push('--permission-mode', 'manual')
-  }
-  if (mcpConfigFile) {
-    args.push('--mcp-config', mcpConfigFile, '--allowedTools', `mcp__${CLAUDE_PANEL_MCP_NAME}__*`)
-  }
-  if (options.model && options.model !== 'default') args.push('--model', options.model)
-  if (options.systemPrompt) args.push('--append-system-prompt', options.systemPrompt)
+  const args = claudeArgs(options, mcpConfigFile)
 
   const child: ChildProcessWithoutNullStreams = spawn(options.binary, args, {
     cwd: options.cwd,
@@ -355,8 +343,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
         } else if (options.mode === 'browser-only') {
           replyControl(parsed.requestId, false)
         } else {
-          const summary = Object.keys(parsed.input ?? {}).length ? JSON.stringify(parsed.input).slice(0, 220) : parsed.toolName
-          events.onPermission({ id: parsed.requestId, kind: 'tool', provider: 'claude', toolName: parsed.toolName, summary })
+          events.onPermission({ id: parsed.requestId, kind: 'tool', provider: 'claude', toolName: parsed.toolName, summary: summarizeControlInput(parsed.toolName, parsed.input) })
         }
       } else if (parsed.kind === 'notice' && parsed.text) {
         events.onNotice?.(parsed.text)

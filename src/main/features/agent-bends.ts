@@ -63,7 +63,13 @@ export class AgentBends {
     const acting = agentSpaces(this.browser.state, scope).filter((space) => spaceAccess(space, scope) === 'act' && (!wantedSpace || space.id === wantedSpace))
     const before = args.id ? library.get(String(args.id)) : undefined
     if (args.id && (!before || !this.within(before, 'act', scope))) throw new Error('No such Bend that you may change: every space it applies in must allow acting.')
-    if (!before && !acting.length) throw new Error('No space you may act in. The user can allow it per space in YARC’s Settings → AI Apps.')
+    if (!before && !acting.length) {
+      throw new Error(
+        scope
+          ? 'No Act permission in this Space. Call request_access({ level: "act", reason }) or ask the user to switch Space access to Act in the ⋯ menu at the top-right of the chat panel.'
+          : 'No space you may act in. The user can allow it per space in YARC’s Settings → AI Apps.'
+      )
+    }
     const base = before ?? { ...newBend(randomUUID(), '', library.nextOrder()), network: [], when: { spaces: acting.map((space) => space.id), appearance: 'any' as const, frames: false, incognito: false } }
     const code = (args.script as { code?: unknown } | null)?.code
     if (args.script !== undefined && (typeof code !== 'string' || !code.trim())) throw new Error('A script needs its code: {code, runAt}.')

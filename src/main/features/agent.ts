@@ -8,7 +8,8 @@ import { elementAt } from '../core/page-devtools'
 import { AgentServer, readOrCreateToken, type AgentCallContext, type AgentContent, type AgentTool } from '../net/agent-server'
 import type { Browser } from '../browser'
 import { AgentApprovals } from './agent-approvals'
-import { AGENT_TOOLS, AgentTools, isActTool, panelActionLabel } from './agent-tools'
+import { isPanelOnlyTool, PANEL_ONLY_TOOLS, panelActionLabel } from './agent-panel-tools'
+import { AGENT_TOOLS, AgentTools, isActTool } from './agent-tools'
 
 export class Agent {
   private server: AgentServer | undefined
@@ -112,7 +113,7 @@ export class Agent {
         if (!this.panelActivities.size && !this.hasLiveWaitingPanel()) this.setPaused(false)
       } else {
         this.setPaused(false)
-        this.approvals.reset()
+        this.approvals.resetExternal()
         this.closeServer()
       }
       return this.browser.emitAll()
@@ -143,10 +144,10 @@ export class Agent {
 
   revokePanelToken(token: string): void {
     if (!this.server) return
-    this.server.revokePanelToken(token)
+    const spaceId = this.server.revokePanelToken(token)
+    if (spaceId && !this.server.hasPanelTokensForSpace(spaceId)) this.approvals.endPanelSession(spaceId)
     if (!this.browser.state.settings.agentControl && !this.server.hasPanelTokens) {
       this.closeServer()
-      this.approvals.reset()
       this.browser.emitAll()
     }
   }
@@ -274,30 +275,38 @@ export class Agent {
     setTimeout(() => this.browser.emitAll(), AGENT_ACTIVE_MS + 100)
   }
 
-  tools(): AgentTool[] {
-    return AGENT_TOOLS
+  tools(kind?: 'external' | 'panel'): AgentTool[] {
+    return kind === 'panel' ? [...AGENT_TOOLS, ...PANEL_ONLY_TOOLS] : AGENT_TOOLS
   }
 
   /** A question the user isn't looking at stalls the app and the user both: the Dock bounces, the taskbar flashes, a notification names it. */
   private callIfAway(): void {
     const approval = this.approvals.current
+    this.notifyAway(approval?.id, approval ? `${approval.client} wants to ${approval.action}. It waits for your answer.` : undefined)
+  }
+
+  notifyAway(alertId: string | undefined, body: string | undefined): void {
     const windows = this.browser.wins.filter((window) => window.open && !window.main.win.isDestroyed()).map((window) => window.main.win)
-    if (this.alerted && this.alerted.approvalId !== approval?.id) {
+    if (this.alerted && this.alerted.approvalId !== alertId) {
       if (this.alerted.bounce !== undefined) app.dock?.cancelBounce(this.alerted.bounce)
       for (const win of windows) win.flashFrame(false)
       this.alerted = undefined
     }
-    if (!approval || this.alerted || windows.some((win) => win.isFocused())) return
-    this.alerted = { approvalId: approval.id, bounce: app.dock?.bounce('critical') }
+    if (!alertId || !body || this.alerted || windows.some((win) => win.isFocused())) return
+    this.alerted = { approvalId: alertId, bounce: app.dock?.bounce('critical') }
     for (const win of windows) win.flashFrame(true)
     if (!Notification.isSupported()) return
-    const notice = new Notification({ title: 'YARC', body: `${approval.client} wants to ${approval.action}. It waits for your answer.` })
+    const notice = new Notification({ title: 'YARC', body })
     notice.on('click', () => this.browser.focusWindow())
     notice.show()
   }
 
   panelApprovalFor(spaceId: ID): AgentApproval | undefined {
     return this.approvals.forPanel(spaceId)
+  }
+
+  panelApprovalCountFor(spaceId: ID): number {
+    return this.approvals.countForPanel(spaceId)
   }
 
   answerApproval(id: string, answer: AgentAnswer): void {
@@ -377,6 +386,13 @@ export class Agent {
       await new Promise<void>((resolve) => this.waiting.push({ resolve, bucket, isLive }))
     }
     if (!isLive()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
+    if (isPanelOnlyTool(name)) {
+      if (context.kind !== 'panel' || !context.spaceScope) throw new Error('This tool is only available inside YARC’s chat panel.')
+      if (!this.browser.aiChat?.effectiveSpaceAccess(context.spaceScope)) throw new Error('The assistant has no access in this Space.')
+      const reply = await this.browser.aiChat?.handlePanelAccessRequest(context.spaceScope, name, args, isLive)
+      if (!reply) throw new Error('The chat panel is not ready to handle access requests.')
+      return [{ type: 'text', text: reply }]
+    }
     let scope: AgentSpaceScope | undefined
     let releaseOnce: (() => void) | undefined
     if (context.kind === 'panel' && context.spaceScope) {

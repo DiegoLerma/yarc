@@ -101,6 +101,17 @@ export class AiChatHost {
     return impl.requestActUpgrade(spaceId, toolName, args, isLive)
   }
 
+  async handlePanelAccessRequest(
+    spaceId: ID,
+    name: string,
+    args: Record<string, unknown>,
+    isLive: () => boolean
+  ): Promise<string | undefined> {
+    const impl = await this.load(true)
+    if (this.disposed || !impl) return undefined
+    return impl.handlePanelAccessRequest(spaceId, name, args, isLive)
+  }
+
   cancelSpace(spaceId: ID): void {
     this.impl?.cancelSpace(spaceId)
   }

@@ -10,7 +10,8 @@ import {
   type DraftMention
 } from './ai-chat-format'
 import { AttachMenu, EffortMenu, ModelMenu } from './ai-chat-menus'
-import { PermissionDock, ProviderIcon } from './ai-chat-messages'
+import { ProviderIcon } from './ai-chat-messages'
+import { PermissionDock } from './ai-chat-permission-dock'
 
 export type ComposerMenu = 'model' | 'effort' | 'attach'
 

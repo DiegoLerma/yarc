@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { DEFAULT_AI_CHAT_RECIPES, PROVIDER_EFFORTS, PROVIDER_MODELS, expandAiChatPrompt } from '../../src/shared/ai-chat.ts'
 import { AI_CHAT_WIDTH, aiChatWidthWithin, dockedAiChatLayout } from '../../src/shared/ai-chat-layout.ts'
-import { isAllowedYarcTool, parseClaudeStreamEvents, spawnClaudeProcess, unexpectedInitTools } from '../../src/main/core/ai-chat-claude.ts'
+import { claudeArgs, isAllowedYarcTool, parseClaudeStreamEvents, spawnClaudeProcess, unexpectedInitTools } from '../../src/main/core/ai-chat-claude.ts'
 import { CODEX_PANEL_MCP_NAME, codexSpawnArgs, codexThreadStartParams, parseCodexAppServerLine, spawnCodexProcess } from '../../src/main/core/ai-chat-codex.ts'
 import { findBinary } from '../../src/main/core/ai-chat-runner.ts'
-import { authorizeRequest } from '../../src/main/net/agent-server.ts'
+import { AgentServer, authorizeRequest, objectSchema } from '../../src/main/net/agent-server.ts'
 
 test('docked AI chat layout splits page and panel and hides temporarily when the window is too narrow', () => {
   const wide = dockedAiChatLayout({ x: 260, y: 32, width: 900, height: 700 }, 380, false)
@@ -361,5 +361,73 @@ test('Claude adapter tears down and notifies onExit once when a child closes std
     assert.match(exitMessage ?? '', /Failed to communicate with Claude Code/i)
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('claudeArgs configures stdio permission prompts in full-access and disables prompts in browser-only', () => {
+  const browser = claudeArgs({ mode: 'browser-only', effort: 'medium', model: 'default', systemPrompt: 'sys' }, '/tmp/mcp.json')
+  assert.ok(browser.includes('--tools') && browser[browser.indexOf('--tools') + 1] === '')
+  assert.ok(browser.includes('--strict-mcp-config'))
+  assert.equal(browser[browser.indexOf('--permission-mode') + 1], 'manual')
+  assert.equal(browser[browser.indexOf('--permission-prompts') + 1], 'none')
+  assert.equal(browser.includes('--permission-prompt-tool'), false)
+  assert.equal(browser[browser.indexOf('--allowedTools') + 1], 'mcp__yarc_panel__*')
+
+  const full = claudeArgs({ mode: 'full-access', effort: 'high', model: 'opus', systemPrompt: 'sys' }, '/tmp/mcp.json')
+  assert.equal(full.includes('--tools'), false)
+  assert.equal(full.includes('--strict-mcp-config'), false)
+  assert.equal(full[full.indexOf('--permission-mode') + 1], 'manual')
+  assert.equal(full[full.indexOf('--permission-prompts') + 1], 'host')
+  assert.equal(full[full.indexOf('--permission-prompt-tool') + 1], 'stdio')
+  assert.equal(full[full.indexOf('--model') + 1], 'opus')
+})
+
+test('AgentServer exposes panel-only tools exclusively to panel sessions and rejects external callers', async () => {
+  const publicTools = [{ name: 'list_spaces', description: 'List', inputSchema: objectSchema({}) }]
+  const panelTools = [...publicTools, { name: 'request_access', description: 'Ask', inputSchema: objectSchema({}) }]
+  const calls: string[] = []
+  const port = 49152 + Math.floor(Math.random() * 10000)
+  const externalToken = 'a'.repeat(40)
+  const server = new AgentServer(
+    {
+      tools: (kind) => (kind === 'panel' ? panelTools : publicTools),
+      call: async (name, _args, ctx) => {
+        calls.push(`${ctx.kind}:${name}`)
+        return [{ type: 'text', text: 'ok' }]
+      },
+      sessionsChanged: () => {}
+    },
+    port,
+    externalToken,
+    'test'
+  )
+  await server.listen()
+  try {
+    const panelToken = server.grantPanelToken('space-1', 'Claude Code (Panel)')
+    const rpc = async (token: string, sessionId: string | undefined, payload: object) => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+      if (sessionId) headers['Mcp-Session-Id'] = sessionId
+      const res = await fetch(`http://127.0.0.1:${port}/mcp`, { method: 'POST', headers, body: JSON.stringify(payload) })
+      return { status: res.status, sessionId: res.headers.get('mcp-session-id') ?? undefined, body: await res.json() as any }
+    }
+
+    const extInit = await rpc(externalToken, undefined, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } })
+    const extList = await rpc(externalToken, extInit.sessionId, { jsonrpc: '2.0', id: 2, method: 'tools/list' })
+    assert.deepEqual(extList.body.result.tools.map((tool: { name: string }) => tool.name), ['list_spaces'])
+    const extCall = await rpc(externalToken, extInit.sessionId, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'request_access', arguments: {} } })
+    assert.equal(extCall.body.error.code, -32602)
+
+    const panelInit = await rpc(panelToken, undefined, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } })
+    const panelList = await rpc(panelToken, panelInit.sessionId, { jsonrpc: '2.0', id: 2, method: 'tools/list' })
+    assert.deepEqual(panelList.body.result.tools.map((tool: { name: string }) => tool.name), ['list_spaces', 'request_access'])
+    const panelCall = await rpc(panelToken, panelInit.sessionId, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'request_access', arguments: {} } })
+    assert.equal(panelCall.body.result.content[0].text, 'ok')
+    assert.deepEqual(calls, ['panel:request_access'])
+
+    assert.equal(server.hasPanelTokensForSpace('space-1'), true)
+    assert.equal(server.revokePanelToken(panelToken), 'space-1')
+    assert.equal(server.hasPanelTokensForSpace('space-1'), false)
+  } finally {
+    server.close()
   }
 })

@@ -76,13 +76,16 @@ export interface AiChatThreadSummary {
 
 export interface AiChatPermissionRequest {
   id: string
-  kind?: 'tool' | 'act-upgrade' | 'page-approval'
+  kind?: 'tool' | 'act-upgrade' | 'computer-upgrade' | 'page-approval'
   provider: AiChatProvider
   toolName: string
   summary: string
+  reason?: string
   spaceName?: string
   site?: string
+  pageSite?: string
   sensitive?: boolean
+  allowOnce?: boolean
 }
 
 export interface AiChatTabRef {
@@ -151,7 +154,7 @@ export type AiChatOp =
   | { kind: 'clearSelection' }
   | { kind: 'clearQueue' }
   | { kind: 'grantSpace'; access: AgentAccess | '' }
-  | { kind: 'answerPermission'; id: string; allow: boolean; scope?: 'once' | 'space' | 'site' | 'everything' }
+  | { kind: 'answerPermission'; id: string; allow: boolean; scope?: 'once' | 'space' | 'site' | 'page' | 'everything' }
   | { kind: 'copyText'; text: string }
   | { kind: 'openUrl'; url: string }
 
