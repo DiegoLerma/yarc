@@ -536,7 +536,6 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   const firstTodayRow = ui.locator('.scroll > div:last-child .row').first()
   await expect(firstTodayRow).toBeVisible()
 
-  // External drags without YARC's drag payload must never open empty drop slots.
   await ui.evaluate(() => {
     const ext = new DataTransfer()
     ext.setData('text/uri-list', 'https://example.com')
@@ -547,7 +546,6 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
 
   const initialY = await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)
 
-  // Wait for the DOM to reflect the active drag state before asserting zero shift.
   await ui.evaluate(() => {
     const row = document.querySelectorAll('.scroll > div:last-child .row')[1]
     const transfer = new DataTransfer()
@@ -558,7 +556,6 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   expect(await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(initialY)
   await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
 
-  // Entering the upper zone with neither Favorites nor Pinned reveals both slots so Favorites stays discoverable while Pin is active.
   await ui.evaluate(() => {
     const pinBand = document.querySelector('.pin-band')!
     pinBand.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
@@ -580,7 +577,6 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   expect(bothGeom.pinTop).toBeGreaterThanOrEqual(bothGeom.nameBottom)
   expect(bothGeom.pinBottom).toBeLessThanOrEqual(bothGeom.dividerTop)
 
-  // Leaving the upper zone collapses both slots cleanly.
   await ui.evaluate(() => {
     const pinBand = document.querySelector('.pin-band')!
     pinBand.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, relatedTarget: document.querySelector('.row.newtab') }))
@@ -597,9 +593,8 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   await expect.poll(async () => (await state()).spaces[0].pinned.length).toBe(1)
   await expect(ui.locator('.pin-band .row')).toHaveCount(1)
 
-  // Switch to addressInSidebar mode so Linux/Windows CI exercises .sidebar-chrome and urlbar clearance too.
-  const prevAddressInSidebar = (await state()).settings.addressInSidebar
-  if (!prevAddressInSidebar) {
+  // Linux/Windows default to the top toolbar; enable addressInSidebar so CI exercises .sidebar-chrome too.
+  if (!(await state()).settings.addressInSidebar) {
     await dispatch({ type: 'settings', patch: { addressInSidebar: true } })
     await expect.poll(() => ui.isClosed()).toBe(true)
   }
@@ -618,7 +613,6 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   expect(await remainingRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(remainingY)
   await expect(sidebarWithAddress.locator('.drop-slot.open')).toHaveCount(0)
 
-  // With a pinned tab present, hovering .space-name opens Favorites, stays droppable on subsequent dragover, closes on dragleave, and accepts drop.
   await sidebarWithAddress.evaluate(() => {
     const name = document.querySelector('.space-name')!
     name.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
@@ -634,6 +628,15 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
     return over.defaultPrevented
   })
   expect(stillAccepted).toBe(true)
+
+  // Crossing between .space-name and the expanded Favorites slot fires dragenter on the slot then dragleave on .space-name.
+  await sidebarWithAddress.evaluate(() => {
+    const slot = document.querySelector('.favorites-drop-slot')!
+    const name = document.querySelector('.space-name')!
+    slot.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
+    name.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, relatedTarget: slot }))
+  })
+  await expect(favSlot).toHaveCount(1)
 
   const favGeom = await sidebarWithAddress.evaluate(() => {
     const urlbar = document.querySelector('.sidebar-chrome .urlbar')!.getBoundingClientRect()
@@ -658,5 +661,4 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
     row.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
   })
   await expect.poll(async () => (await state()).profiles[0].favorites.length).toBe(1)
-  await dispatch({ type: 'settings', patch: { addressInSidebar: prevAddressInSidebar } })
 })
