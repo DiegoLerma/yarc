@@ -8,8 +8,12 @@ import {
   reconcileLibraryActiveTabs,
   rehomeInLibraryStore,
   rehomeWindowInLibraryStore,
+  type ExtensionLibraryRouter,
   type ExtensionLibraryStore,
-  type ExtensionLibraryTabsApi
+  type ExtensionLibraryTabsApi,
+  type ExtensionQueryEvent,
+  type ExtensionQueryInfo,
+  type ExtensionTabDetails
 } from '../../src/main/net/extension-rehome.ts'
 
 function fakeWindow(id: number, destroyed = false): BaseWindow & { destroyFake: () => void } {
@@ -31,6 +35,7 @@ const fakeWc = (id: number, destroyed = false): WebContents => ({ id, isDestroye
 test('rehomeInLibraryStore updates window ownership and cache in place without removing or re-adding the tab', () => {
   const firstWin = fakeWindow(1)
   const secondWin = fakeWindow(2)
+  const destroyedWin = fakeWindow(3, true)
   const tabWc = fakeWc(10)
   const addedWindows: BaseWindow[] = []
   let activations = 0
@@ -42,6 +47,9 @@ test('rehomeInLibraryStore updates window ownership and cache in place without r
     tabDetailsCache: new Map([[10, { windowId: 1 }]]),
     addWindow: (win) => addedWindows.push(win)
   }
+
+  // Destroyed destination returns 'destroyed' rather than misreporting an unsupported library layout.
+  assert.equal(rehomeInLibraryStore(store, tabWc, destroyedWin, () => activations++), 'destroyed')
 
   // Missing internal store reports unsupported so caller will not duplicate addTab observers.
   assert.equal(rehomeInLibraryStore(undefined, tabWc, secondWin, () => activations++), 'unsupported')
@@ -71,13 +79,19 @@ test('rehomeInLibraryStore updates window ownership and cache in place without r
   assert.equal(store.windowToActiveTab?.get(firstWin), otherWc)
   assert.equal(store.tabDetailsCache?.get(10)?.windowId, 1)
   assert.equal(activations, 1)
+
+  // Rehoming with activate omitted (syncActive: false) moves tabToWindow without setting windowToActiveTab prematurely.
+  assert.equal(rehomeInLibraryStore(store, tabWc, secondWin), 'rehomed')
+  assert.equal(store.tabToWindow?.get(tabWc), secondWin)
+  assert.equal(store.windowToActiveTab?.get(secondWin), undefined)
+  assert.equal(store.tabDetailsCache?.get(10)?.windowId, 2)
 })
 
 test('installed electron-chrome-extensions bundle still exposes expected internal store and tabs API fields', () => {
   const require = createRequire(import.meta.url)
   const entry = require.resolve('electron-chrome-extensions')
   const source = readFileSync(entry, 'utf8')
-  for (const field of ['tabToWindow', 'windowToActiveTab', 'tabDetailsCache', 'addWindow', 'setActiveTab', 'onActivated']) {
+  for (const field of ['tabToWindow', 'windowToActiveTab', 'tabDetailsCache', 'addWindow', 'setActiveTab', 'onActivated', 'tabs.query']) {
     assert.ok(source.includes(field), `electron-chrome-extensions no longer contains expected member: ${field}`)
   }
 })
@@ -176,7 +190,7 @@ test('reconcileLibraryActiveTabs guards destroyed windows, keeps background tabs
   assert.equal(store.tabDetailsCache?.get(104)?.active, false)
 })
 
-test('installPerWindowActiveSync reconciles synchronously after extension-driven TabsAPI.onActivated wipes active globally', () => {
+test('installPerWindowActiveSync suppresses background activation broadcasts, preserves real broadcasts, and filters currentWindow queries', () => {
   const mainWin = fakeWindow(1)
   const blankWin = fakeWindow(2)
   const tab100 = fakeWc(100)
@@ -195,10 +209,11 @@ test('installPerWindowActiveSync reconciles synchronously after extension-driven
       [mainWin, tab101]
     ]),
     tabDetailsCache: new Map([
-      [100, { windowId: 2, active: true }],
-      [101, { windowId: 1, active: true }],
-      [102, { windowId: 1, active: false }]
-    ])
+      [100, { windowId: 2, active: true, index: 0 }],
+      [101, { windowId: 1, active: true, index: 1 }],
+      [102, { windowId: 1, active: false, index: 2 }]
+    ]),
+    lastFocusedWindowId: 1
   }
 
   const expectedActive = new Map<BaseWindow, WebContents>([
@@ -206,32 +221,76 @@ test('installPerWindowActiveSync reconciles synchronously after extension-driven
     [mainWin, tab101]
   ])
   const managedWindows = new Set<BaseWindow>([blankWin, mainWin])
+  const broadcastActivated: number[] = []
+  let suppressedId: number | undefined
 
-  // Simulate electron-chrome-extensions TabsAPI.onActivated: updates YARC selection via setActiveTab, then wipes every other tab's active flag.
   const tabsApi: ExtensionLibraryTabsApi = {
     onActivated(tabId: number) {
       const target = [...store.tabs!].find((wc) => wc.id === tabId)!
       const win = store.tabToWindow!.get(target)!
+      if (store.windowToActiveTab!.get(win)?.id === tabId) return
       store.windowToActiveTab!.set(win, target)
       expectedActive.set(win, target)
       store.tabDetailsCache!.forEach((info, id) => {
         info.active = id === tabId
       })
+      broadcastActivated.push(tabId)
+    },
+    // Mirrors electron-chrome-extensions 4.10 ignoring currentWindow/lastFocusedWindow.
+    query(_event, info = {}) {
+      return [...store.tabDetailsCache!.entries()]
+        .filter(([, details]) => (info.active === undefined || details.active === info.active) && (info.windowId === undefined || details.windowId === info.windowId))
+        .map(([, details]) => details)
     }
   }
 
-  assert.equal(installPerWindowActiveSync(undefined, () => {}), false)
+  const registeredHandlers = new Map<string, (event: ExtensionQueryEvent | undefined, info?: ExtensionQueryInfo) => ExtensionTabDetails[]>()
+  const router: ExtensionLibraryRouter = {
+    handle(name, callback) {
+      registeredHandlers.set(name, callback)
+    }
+  }
+
+  assert.equal(installPerWindowActiveSync(undefined, store, router, { reconcile: () => {} }), false)
   assert.equal(
-    installPerWindowActiveSync(tabsApi, () => reconcileLibraryActiveTabs(store, expectedActive, managedWindows)),
+    installPerWindowActiveSync(tabsApi, store, router, {
+      reconcile: () => reconcileLibraryActiveTabs(store, expectedActive, managedWindows),
+      shouldSuppressActivation: (tabId) => suppressedId === tabId,
+      isLiveWindowId: (id) => id === 1 || id === 2,
+      fallbackFocusedWindowId: () => 1
+    }),
     true
   )
 
-  // Extension calls chrome.tabs.update(102, { active: true }) -> invokes tabsApi.onActivated(102).
+  // Background observeTab activation for tab102 is suppressed before broadcasting.
+  suppressedId = 102
   tabsApi.onActivated!(102)
+  suppressedId = undefined
+  assert.deepEqual(broadcastActivated, [])
+  assert.equal(store.windowToActiveTab?.get(mainWin), tab101)
+  assert.equal(store.tabDetailsCache?.get(102)?.active, false)
 
-  const queryActiveIn = (winId: number) =>
-    [...(store.tabDetailsCache?.entries() ?? [])].filter(([, info]) => info.windowId === winId && info.active).map(([id]) => id)
+  // Real activation A -> B -> A broadcasts every transition while keeping blankWin active.
+  tabsApi.onActivated!(102)
+  tabsApi.onActivated!(101)
+  assert.deepEqual(broadcastActivated, [102, 101])
+  assert.equal(store.tabDetailsCache?.get(100)?.active, true)
+  assert.equal(store.tabDetailsCache?.get(101)?.active, true)
+  assert.equal(store.tabDetailsCache?.get(102)?.active, false)
 
-  assert.deepEqual(queryActiveIn(1), [102])
-  assert.deepEqual(queryActiveIn(2), [100])
+  // Router-registered tabs.query respects currentWindow (service worker uses lastFocusedWindowId, tab frame uses sender's window).
+  const queryHandler = registeredHandlers.get('tabs.query')!
+  assert.equal(queryHandler({ type: 'service-worker' }, { active: true }).length, 2)
+  assert.deepEqual(
+    queryHandler({ type: 'service-worker' }, { active: true, currentWindow: true }).map((tab) => tab.windowId),
+    [1]
+  )
+  assert.deepEqual(
+    queryHandler({ type: 'frame', sender: tab100 }, { active: true, currentWindow: true }).map((tab) => tab.windowId),
+    [2]
+  )
+  assert.deepEqual(
+    queryHandler({ type: 'service-worker' }, { active: true, currentWindow: false }).map((tab) => tab.windowId),
+    [2]
+  )
 })

@@ -357,11 +357,11 @@ export class Browser implements TabHost {
   syncReplacementTab(item: TabItem, window: WindowSession): void {
     const live = this.liveFor(item)
     live.loadIfEmpty()
-    this.extensions.rehomeTab(live, window.main.win)
+    this.extensions.rehomeTab(live, window.main.win, { syncActive: false })
     this.extensions.selectTab(live)
   }
 
-  /** Authoritative active extension WebContents per open window for `profileId`, plus all live managed windows. */
+  /** Used to restore per-window active state after electron-chrome-extensions clears it globally. */
   extensionWindowState(profileId: ID): { expectedActive: Map<BaseWindow, WebContents>; managedWindows: Set<BaseWindow> } {
     const expectedActive = new Map<BaseWindow, WebContents>()
     const managedWindows = new Set<BaseWindow>()
@@ -1188,7 +1188,7 @@ export class Browser implements TabHost {
       this.tabs.used(id)
       const tab = this.liveFor(found.item)
       tab.loadIfEmpty()
-      this.extensions.rehomeTab(tab, this.window.win)
+      this.extensions.rehomeTab(tab, this.window.win, { syncActive: false })
       this.extensions.selectTab(tab)
       this.layout()
       if (focus && this.pageInFront()) tab.wc.focus()
@@ -1221,7 +1221,7 @@ export class Browser implements TabHost {
     this.tabs.used(id)
     const tab = this.liveFor(found.item)
     tab.loadIfEmpty()
-    this.extensions.rehomeTab(tab, this.window.win)
+    this.extensions.rehomeTab(tab, this.window.win, { syncActive: false })
     this.extensions.selectTab(tab)
     this.layout()
     if (focus && this.pageInFront()) tab.wc.focus()
@@ -1290,10 +1290,12 @@ export class Browser implements TabHost {
     const views: AppState['layout']['views'] = []
     let splitId: ID | undefined
     const devtools: NonNullable<AppState['layout']['devtools']> = []
+    const shownTabs: LiveTab[] = []
     let pageArea: Rectangle | undefined
     if (fullscreen && !fullscreen.destroyed) {
       fullscreen.view.setBorderRadius(0)
       this.show([{ view: fullscreen.view, rect: content }])
+      shownTabs.push(fullscreen)
       views.push({ id: fullscreen.itemId, rect: content })
     } else {
       const heldElsewhere = this.cur.blank ? undefined : this.heldTabIds()
@@ -1327,11 +1329,17 @@ export class Browser implements TabHost {
             const { x, y, width, height } = area
             const bar = { x, y, width, height: PANE_BAR }
             const rect = { x, y: y + PANE_BAR, width, height: Math.max(0, height - PANE_BAR) }
-            if (!tab.problem) slots.push({ view: tab.view, rect })
+            if (!tab.problem) {
+              slots.push({ view: tab.view, rect })
+              shownTabs.push(tab)
+            }
             views.push({ id: pane.id, rect, bar })
             tab.sampleBarColor()
           } else {
-            if (!tab.problem) slots.push({ view: tab.view, rect: area })
+            if (!tab.problem) {
+              slots.push({ view: tab.view, rect: area })
+              shownTabs.push(tab)
+            }
             views.push({ id: pane.id, rect: area })
             pageArea = area
           }
@@ -1342,6 +1350,9 @@ export class Browser implements TabHost {
         }
         this.show(slots)
       }
+    }
+    for (const shown of shownTabs) {
+      if (mainWindow.isShown(shown.view)) this.extensions.rehomeTab(shown, mainWindow.win, { syncActive: false })
     }
     this.cur.layout = { content: pageArea ?? content, views, splitId, devtools }
     this.tabs.hidden.shown(views.map((view) => view.id))
@@ -1576,7 +1587,7 @@ export class Browser implements TabHost {
     this.cur.peek = undefined
     if (!this.window.win.isDestroyed()) this.window.setTop(undefined)
     peek.destroy()
-    this.extensions.reconcile(peek.tab.profileId)
+    this.extensions.reconcileAll()
     this.emitSoon()
   }
 

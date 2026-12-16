@@ -360,13 +360,18 @@ async function importArc(browser: Browser, path?: string, profiles?: Set<string>
   )
   const { profileIds, spaceIds } = added
 
-  const archived: ArchivedTab[] = (parsed.archive ?? []).filter((a) => !profiles || !a.spaceArcId || spaceIds.has(a.spaceArcId)).map((a) => ({
-    id: newId(),
-    url: a.url,
-    title: a.title,
-    spaceId: (a.spaceArcId && spaceIds.get(a.spaceArcId)) || added.spaces[0].id,
-    archivedAt: a.archivedAt
-  }))
+  const spaceProfiles = new Map(added.spaces.map((space) => [space.id, space.profileId]))
+  const archived: ArchivedTab[] = (parsed.archive ?? []).filter((a) => !profiles || !a.spaceArcId || spaceIds.has(a.spaceArcId)).map((a) => {
+    const spaceId = (a.spaceArcId && spaceIds.get(a.spaceArcId)) || added.spaces[0].id
+    return {
+      id: newId(),
+      url: a.url,
+      title: a.title,
+      spaceId,
+      profileId: spaceProfiles.get(spaceId),
+      archivedAt: a.archivedAt
+    }
+  })
   if (archived.length) {
     state.archive = [...state.archive, ...archived].sort((a, b) => b.archivedAt - a.archivedAt).slice(0, MAX_ARCHIVE)
   }

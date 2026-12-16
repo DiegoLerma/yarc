@@ -123,6 +123,7 @@ export class Spaces {
     if (this.browser.state.spaces.length <= 1) return this.browser.toast('You need at least one space')
     const space = this.browser.store.space(id)
     if (!space) return
+    this.browser.tabs.freezeSpaceProfile(space.id, space.profileId)
     for (const canvas of spaceCanvases(space)) this.browser.canvases.delete(canvas.id)
     for (const item of spaceItems(this.browser.state, space)) if (!this.browser.state.profiles.some((profile) => profile.favorites.includes(item))) this.browser.dropLive(item.id)
     this.browser.state.spaces = this.browser.state.spaces.filter((other) => other.id !== id)

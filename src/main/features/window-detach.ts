@@ -276,7 +276,7 @@ export function moveTabToBlankWindow(
   addHeldTab(target.blank, tabId, { activate: true, favoriteOriginSpaceId, index: options.index })
 
   const liveTab = browser.live.get(tabId)
-  if (liveTab && !liveTab.destroyed) browser.extensions.rehomeTab(liveTab, target.main.win)
+  if (liveTab && !liveTab.destroyed) browser.extensions.rehomeTab(liveTab, target.main.win, { syncActive: false })
 
   browser.inWin(target, () => browser.activate(tabId))
   target.main.win.focus()
@@ -315,7 +315,7 @@ export function returnTabFromBlank(
 
   const liveTab = browser.live.get(resolvedId)
   if (targetMain && found) {
-    if (liveTab && !liveTab.destroyed) browser.extensions.rehomeTab(liveTab, targetMain.main.win)
+    if (liveTab && !liveTab.destroyed) browser.extensions.rehomeTab(liveTab, targetMain.main.win, { syncActive: false })
     const shouldFocus = options.focus !== false
     browser.inWin(targetMain, () => {
       if (options.spaceId && (found.loc.kind === 'today' || (options.movePinned && found.loc.kind === 'pinned')) && found.loc.spaceId !== options.spaceId) {
@@ -373,9 +373,10 @@ export function returnAllFromBlank(
     targetMain = browser.preferredMainWindow()
   }
   if (targetMain) {
+    const syncActive = options.focus === false
     for (const id of returnedIds) {
       const liveTab = browser.live.get(id)
-      if (liveTab && !liveTab.destroyed) browser.extensions.rehomeTab(liveTab, targetMain.main.win)
+      if (liveTab && !liveTab.destroyed) browser.extensions.rehomeTab(liveTab, targetMain.main.win, { syncActive })
     }
     const activeFound = activeId ? findItem(browser.state, activeId) : undefined
     if (activeFound && options.focus !== false) {

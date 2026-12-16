@@ -1,49 +1,64 @@
 import type { BaseWindow, WebContents } from 'electron'
 
+export interface ExtensionTabDetails {
+  windowId?: number
+  active?: boolean
+  index?: number
+}
+
 /** Shape of `electron-chrome-extensions`'s internal `ctx.store`, used to move a tab between windows without firing `removeTab` or duplicating observers. */
 export interface ExtensionLibraryStore {
   tabs?: Set<WebContents>
   tabToWindow?: WeakMap<WebContents, BaseWindow>
   windowToActiveTab?: WeakMap<BaseWindow, WebContents>
-  tabDetailsCache?: Map<number, { windowId?: number; active?: boolean }>
+  tabDetailsCache?: Map<number, ExtensionTabDetails>
+  lastFocusedWindowId?: number
   addWindow?: (win: BaseWindow) => void
   setActiveTab?: (tab: WebContents) => void
 }
 
-/** Shape of `electron-chrome-extensions`'s internal `api.tabs` surface used to preserve per-window active state after global `onActivated` wipes. */
-export interface ExtensionLibraryTabsApi {
-  onActivated?: (tabId: number) => void
+export interface ExtensionQueryEvent {
+  type?: string
+  sender?: WebContents
 }
 
-export type RehomeResult = 'rehomed' | 'untracked' | 'unsupported'
+export interface ExtensionQueryInfo {
+  windowId?: number
+  currentWindow?: boolean
+  lastFocusedWindow?: boolean
+  [key: string]: unknown
+}
+
+/** Shape of `electron-chrome-extensions`'s internal `api.tabs` surface used to preserve per-window active state and normalize `currentWindow` queries. */
+export interface ExtensionLibraryTabsApi {
+  onActivated?: (tabId: number) => void
+  query?: (event: ExtensionQueryEvent | undefined, info?: ExtensionQueryInfo) => ExtensionTabDetails[]
+}
+
+export interface ExtensionLibraryRouter {
+  handle?: (name: string, callback: (event: ExtensionQueryEvent | undefined, info?: ExtensionQueryInfo) => ExtensionTabDetails[]) => void
+}
+
+export type RehomeResult = 'rehomed' | 'untracked' | 'destroyed' | 'unsupported'
 
 function liveWindow(win: BaseWindow | undefined): BaseWindow | undefined {
   return win && !win.isDestroyed() ? win : undefined
 }
 
-/** Reconciles `windowToActiveTab` and `tabDetailsCache` per live window against YARC's window state, since `electron-chrome-extensions`'s `onActivated` clears `active` across all windows and `addTab` can activate background tabs. */
+/** electron-chrome-extensions clears `active` across every window on `onActivated` and can activate background tabs on `addTab`. */
 export function reconcileLibraryActiveTabs(
   store: ExtensionLibraryStore | undefined,
   expectedActiveByWin?: ReadonlyMap<BaseWindow, WebContents>,
   managedWindows?: ReadonlySet<BaseWindow>
 ): void {
   if (!store?.tabs || !store.tabToWindow || !store.windowToActiveTab) return
-  if (managedWindows) {
-    for (const candidate of managedWindows) {
+  const windowsToSync = managedWindows ?? expectedActiveByWin?.keys()
+  if (windowsToSync) {
+    for (const candidate of windowsToSync) {
       const win = liveWindow(candidate)
       if (!win) continue
       const expected = expectedActiveByWin?.get(win)
       if (expected && !expected.isDestroyed() && store.tabs.has(expected) && store.tabToWindow.get(expected) === win) {
-        store.windowToActiveTab.set(win, expected)
-      } else {
-        store.windowToActiveTab.delete(win)
-      }
-    }
-  } else if (expectedActiveByWin) {
-    for (const [candidate, expected] of expectedActiveByWin) {
-      const win = liveWindow(candidate)
-      if (!win) continue
-      if (!expected.isDestroyed() && store.tabs.has(expected) && store.tabToWindow.get(expected) === win) {
         store.windowToActiveTab.set(win, expected)
       } else {
         store.windowToActiveTab.delete(win)
@@ -65,26 +80,71 @@ export function reconcileLibraryActiveTabs(
   }
 }
 
-/** Wraps `api.tabs.onActivated` once so both YARC and extension-driven activations (`chrome.tabs.update`, `chrome.tabs.create`, `observeTab`) reconcile per-window active state synchronously. */
-export function installPerWindowActiveSync(tabsApi: ExtensionLibraryTabsApi | undefined, reconcile: () => void): boolean {
+export interface PerWindowSyncHooks {
+  reconcile: () => void
+  shouldSuppressActivation?: (tabId: number) => boolean
+  isLiveWindowId?: (windowId: number) => boolean
+  fallbackFocusedWindowId?: () => number | undefined
+}
+
+/** electron-chrome-extensions 4.10 wipes `tabDetailsCache.active` globally in `onActivated`, fires `onActivated` on background `addTab`, and ignores `currentWindow`/`lastFocusedWindow` in `tabs.query`. */
+export function installPerWindowActiveSync(
+  tabsApi: ExtensionLibraryTabsApi | undefined,
+  store: ExtensionLibraryStore | undefined,
+  router: ExtensionLibraryRouter | undefined,
+  hooks: PerWindowSyncHooks
+): boolean {
   if (!tabsApi || typeof tabsApi.onActivated !== 'function') return false
-  const original = tabsApi.onActivated.bind(tabsApi)
+  const originalOnActivated = tabsApi.onActivated.bind(tabsApi)
   tabsApi.onActivated = (tabId: number): void => {
     try {
-      original(tabId)
+      if (!hooks.shouldSuppressActivation?.(tabId)) originalOnActivated(tabId)
     } finally {
-      reconcile()
+      hooks.reconcile()
     }
+  }
+  if (typeof tabsApi.query !== 'function' || !store) return false
+  const originalQuery = tabsApi.query.bind(tabsApi)
+  const normalizedQuery = (event: ExtensionQueryEvent | undefined, info?: ExtensionQueryInfo): ExtensionTabDetails[] => {
+    const query = info ?? {}
+    const tabs = originalQuery(event, query) ?? []
+    if (query.currentWindow === undefined && query.lastFocusedWindow === undefined) return tabs
+    const storedFocused = store.lastFocusedWindowId
+    const lastFocusedId =
+      typeof storedFocused === 'number' && (!hooks.isLiveWindowId || hooks.isLiveWindowId(storedFocused))
+        ? storedFocused
+        : hooks.fallbackFocusedWindowId?.()
+    const senderWin = event?.type === 'frame' && event.sender ? liveWindow(store.tabToWindow?.get(event.sender)) : undefined
+    const currentId = senderWin ? senderWin.id : lastFocusedId
+    const filtered = tabs.filter((tab) => {
+      if (query.currentWindow !== undefined && currentId !== undefined) {
+        if (query.currentWindow ? tab.windowId !== currentId : tab.windowId === currentId) return false
+      }
+      if (query.lastFocusedWindow !== undefined && lastFocusedId !== undefined) {
+        if (query.lastFocusedWindow ? tab.windowId !== lastFocusedId : tab.windowId === lastFocusedId) return false
+      }
+      return true
+    })
+    filtered.forEach((tab, index) => {
+      tab.index = index
+    })
+    return filtered
+  }
+  tabsApi.query = normalizedQuery
+  if (router) {
+    if (typeof router.handle !== 'function') return false
+    router.handle('tabs.query', normalizedQuery)
   }
   return true
 }
 
-export function rehomeInLibraryStore(store: ExtensionLibraryStore | undefined, wc: WebContents, win: BaseWindow, activate: () => void): RehomeResult {
-  if (!store?.tabs || !store.tabToWindow || win.isDestroyed()) return 'unsupported'
+export function rehomeInLibraryStore(store: ExtensionLibraryStore | undefined, wc: WebContents, win: BaseWindow, activate?: () => void): RehomeResult {
+  if (win.isDestroyed()) return 'destroyed'
+  if (!store?.tabs || !store.tabToWindow) return 'unsupported'
   if (!store.tabs.has(wc)) return 'untracked'
   const previous = store.tabToWindow.get(wc)
   if (previous === win) {
-    reconcileLibraryActiveTabs(store)
+    if (activate) reconcileLibraryActiveTabs(store)
     return 'rehomed'
   }
   const livePrevious = liveWindow(previous)
@@ -93,8 +153,10 @@ export function rehomeInLibraryStore(store: ExtensionLibraryStore | undefined, w
   store.addWindow?.(win)
   const cached = store.tabDetailsCache?.get(wc.id)
   if (cached) cached.windowId = win.id
-  if (!store.windowToActiveTab?.get(win)) activate()
-  reconcileLibraryActiveTabs(store)
+  if (activate) {
+    if (!store.windowToActiveTab?.get(win)) activate()
+    reconcileLibraryActiveTabs(store)
+  }
   return 'rehomed'
 }
 

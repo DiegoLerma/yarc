@@ -93,12 +93,12 @@ export class Tabs {
       this.mru = this.mru.filter((recent) => recent !== id)
       if (found) {
         if (found.loc.kind === 'today') {
+          found.loc.list.splice(found.loc.index, 1)
           const originSpace = this.browser.store.space(found.loc.spaceId)
           if (originSpace) {
             originSpace.splits = removeFromSplits(originSpace.splits, id)
             if (originSpace.splits.length) Object.assign(originSpace, gatherAllSplits(originSpace))
           }
-          found.loc.list.splice(found.loc.index, 1)
           this.archiveClosed(found.item, found.loc.spaceId)
         } else if (found.item.savedUrl) {
           found.item.url = found.item.savedUrl
@@ -475,7 +475,7 @@ export class Tabs {
       this.browser.toast('Create a Space in that profile to restore this tab')
       return
     }
-    if (this.browser.state.profiles.length <= 1) {
+    if (!profileId && this.browser.state.profiles.length <= 1) {
       this.browser.state.archive = this.browser.state.archive.filter((archived) => archived.id !== id)
       this.browser.setOverlay({ kind: 'none' }, false)
       if (blank) {

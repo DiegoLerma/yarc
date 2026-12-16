@@ -332,12 +332,12 @@ export function gatherSplit(space: Pick<Space, 'today' | 'pinned' | 'splits'>, i
   return { today: gather(space.today, ids), pinned: inFolders(space.pinned) }
 }
 
-/** Keeps every split in `space` contiguous in `today` and `pinned` (including inside folders), so sidebar split rows stay adjacent after panes join, leave, or reorder. */
+/** Sidebar split rows assume every split's tabs stay adjacent in the underlying list. */
 export function gatherAllSplits(space: Pick<Space, 'today' | 'pinned' | 'splits'>): Pick<Space, 'today' | 'pinned'> {
   let today = space.today
   let pinned = space.pinned
   const inFolders = (list: PinnedNode[], ids: ID[]): PinnedNode[] =>
-    gather(list, ids).map((n) => (n.kind === 'folder' ? { ...n, children: inFolders(n.children, ids) } : n))
+    gather(list, ids).map((node) => (node.kind === 'folder' ? { ...node, children: inFolders(node.children, ids) } : node))
   for (const split of space.splits) {
     const ids = paneIds(split.root)
     today = gather(today, ids)

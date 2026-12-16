@@ -204,6 +204,15 @@ test('a tab selected in a new window moves there, the first window shows a still
 
   await expect.poll(() => whereShown(id)).toEqual(['live', 'none'])
   expect(await app.evaluate(() => (globalThis as any).arcBrowser.mirror.subs.size), 'no window is sent stills of it any more').toBe(0)
+  const reclaimedExt = await app.evaluate((_electron, tabId) => {
+    const browser = (globalThis as any).arcBrowser
+    const profileId = browser.state.spaces[0].profileId
+    const ext = browser.extensions.byProfile.get(profileId)?.library
+    const wc = browser.live.get(tabId)?.wc
+    const details = ext && wc ? ext.api.tabs.getTabDetails(wc) : undefined
+    return { windowMatch: details?.windowId === browser.wins[0].main.win.id, active: details?.active }
+  }, id)
+  expect(reclaimedExt).toEqual({ windowMatch: true, active: true })
 })
 
 test('spaces, pinned tabs and favorites survive a restart', async () => {
@@ -1414,8 +1423,33 @@ test('unified invariants: main split stays contiguous after middle-pane detach, 
     afterDrag: [tabA, tabC, tabD, tabB]
   })
 
-  // 2. Extensions per-window active reconciliation: background tab stays inactive, extension-driven onActivated keeps both windows active, and Little Window close never throws.
+  // 2. Closing a detached Today tab in Blank Window while origin Space still has an active split [A, C] removes it cleanly from originSpace.today and archives it once.
   await dispatch({ type: 'moveToBlankWindow', id: tabB })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows().length)).toBe(1)
+  const afterCloseInBlank = await app.evaluate(
+    (_electron, [a, b, c, d]) => {
+      const browser = (globalThis as any).arcBrowser
+      const blankWin = browser.blankWindows()[0]
+      const archiveBefore = browser.state.archive.length
+      browser.inWin(blankWin, () => void browser.dispatch({ type: 'close', id: b }))
+      return {
+        todayIds: browser.state.spaces[0].today.map((item: any) => item.id),
+        expectedToday: [a, c, d],
+        archivedDelta: browser.state.archive.length - archiveBefore
+      }
+    },
+    [tabA, tabB, tabC, tabD] as const
+  )
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows().length)).toBe(0)
+  expect(afterCloseInBlank).toEqual({
+    todayIds: afterCloseInBlank.expectedToday,
+    expectedToday: afterCloseInBlank.expectedToday,
+    archivedDelta: 1
+  })
+
+  // 3. Extensions per-window active reconciliation: background addTab emits 0 activations, tab switches emit real tabs.onActivated + active-tab-changed, currentWindow query returns 1 tab, and Little Window close never throws.
+  const tabBlankExt = await openTab('/ext-blank')
+  await dispatch({ type: 'moveToBlankWindow', id: tabBlankExt })
   await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows().length)).toBe(1)
 
   const extState = await app.evaluate(
@@ -1424,61 +1458,135 @@ test('unified invariants: main split stays contiguous after middle-pane detach, 
       const mainWin = browser.mainWindows()[0]
       const blankWin = browser.blankWindows()[0]
       const profileId = browser.state.spaces[0].profileId
-      let bgId = ''
-      browser.inWin(mainWin, () => {
-        browser.activate(mainActiveId, false)
-        const bgItem = browser.tabs.newTab(bgUrl, { activate: false })
-        bgId = bgItem.id
-        browser.liveFor(bgItem)
-      })
       const ext = browser.extensions.byProfile.get(profileId)?.library
       const store = ext?.ctx?.store
-      const mainWc = browser.live.get(mainActiveId)?.wc
-      const blankWc = browser.live.get(blankActiveId)?.wc
-      const bgWc = browser.live.get(bgId)?.wc
-      const getDetails = (wc: any) => (ext && wc ? ext.api.tabs.getTabDetails(wc) : undefined)
-      const afterBgAdd = {
-        mainActive: getDetails(mainWc)?.active,
-        mainWinMatch: getDetails(mainWc)?.windowId === mainWin.main.win.id,
-        blankActive: getDetails(blankWc)?.active,
-        blankWinMatch: getDetails(blankWc)?.windowId === blankWin.main.win.id,
-        bgActive: getDetails(bgWc)?.active
+      const router = ext?.ctx?.router
+      const broadcasted: { tabId: number; windowId: number }[] = []
+      const activeChanged: number[] = []
+      const origBroadcast = router.broadcastEvent.bind(router)
+      router.broadcastEvent = (name: string, ...args: any[]) => {
+        if (name === 'tabs.onActivated' && args[0]) broadcasted.push(args[0])
+        return origBroadcast(name, ...args)
       }
+      const onActiveChanged = (wc: any) => activeChanged.push(wc.id)
+      store.on('active-tab-changed', onActiveChanged)
 
-      // Simulate extension-initiated chrome.tabs.update(bgWc.id, { active: true }) calling api.tabs.onActivated directly.
-      if (ext && bgWc) ext.api.tabs.onActivated(bgWc.id)
-      const afterExtActivate = {
-        mainActive: getDetails(mainWc)?.active,
-        blankActive: getDetails(blankWc)?.active,
-        bgActive: getDetails(bgWc)?.active,
-        bgWinMatch: getDetails(bgWc)?.windowId === mainWin.main.win.id
+      let bgId = ''
+      let afterBgAdd: any
+      let afterSwitches: any
+      let afterExtActivate: any
+      let queryCounts: any
+      try {
+        browser.inWin(mainWin, () => {
+          browser.activate(mainActiveId, false)
+        })
+        broadcasted.length = 0
+        activeChanged.length = 0
+
+        browser.inWin(mainWin, () => {
+          const bgItem = browser.tabs.newTab(bgUrl, { activate: false })
+          bgId = bgItem.id
+          browser.liveFor(bgItem)
+        })
+        const mainWc = browser.live.get(mainActiveId)?.wc
+        const blankWc = browser.live.get(blankActiveId)?.wc
+        const bgWc = browser.live.get(bgId)?.wc
+        const getDetails = (wc: any) => (ext && wc ? ext.api.tabs.getTabDetails(wc) : undefined)
+        afterBgAdd = {
+          mainActive: getDetails(mainWc)?.active,
+          mainWinMatch: getDetails(mainWc)?.windowId === mainWin.main.win.id,
+          blankActive: getDetails(blankWc)?.active,
+          blankWinMatch: getDetails(blankWc)?.windowId === blankWin.main.win.id,
+          bgActive: getDetails(bgWc)?.active,
+          bgBroadcastCount: broadcasted.length
+        }
+
+        // Switching loaded tabs mainActive -> bg -> mainActive must emit real tabs.onActivated + active-tab-changed each time.
+        browser.inWin(mainWin, () => browser.activate(bgId, false))
+        browser.inWin(mainWin, () => browser.activate(mainActiveId, false))
+        afterSwitches = {
+          broadcastIds: broadcasted.map((ev) => ev.tabId),
+          expectedBroadcastIds: [bgWc.id, mainWc.id],
+          activeChangedIds: [...activeChanged],
+          blankStillActive: getDetails(blankWc)?.active
+        }
+
+        // Simulate extension-initiated chrome.tabs.update(bgWc.id, { active: true }) calling api.tabs.onActivated directly.
+        ext.api.tabs.onActivated(bgWc.id)
+        afterExtActivate = {
+          mainActive: getDetails(mainWc)?.active,
+          blankActive: getDetails(blankWc)?.active,
+          bgActive: getDetails(bgWc)?.active,
+          bgWinMatch: getDetails(bgWc)?.windowId === mainWin.main.win.id
+        }
+
+        // Real router handler for chrome.tabs.query({ active: true, currentWindow: true }) must return exactly 1 tab for the queried window.
+        store.lastFocusedWindowId = mainWin.main.win.id
+        const queryHandler = router.getHandler('tabs.query').callback
+        queryCounts = {
+          allActive: queryHandler({ type: 'service-worker' }, { active: true }).length,
+          currentMain: queryHandler({ type: 'service-worker' }, { active: true, currentWindow: true }).map((t: any) => t.id),
+          expectedMain: [bgWc.id],
+          currentBlankFrame: queryHandler({ type: 'frame', sender: blankWc }, { active: true, currentWindow: true }).map((t: any) => t.id),
+          expectedBlank: [blankWc.id]
+        }
+      } finally {
+        router.broadcastEvent = origBroadcast
+        store.off('active-tab-changed', onActiveChanged)
       }
 
       // Opening and closing a Little Window + reconciling must never throw on destroyed BaseWindow.id.
       const little = browser.openLittle(littleUrl, profileId)
       little.discard()
       browser.extensions.reconcile(profileId)
-      return { hasExt: !!ext && !!store, afterBgAdd, afterExtActivate }
+      return { hasExt: !!ext && !!store, afterBgAdd, afterSwitches, afterExtActivate, queryCounts }
     },
-    [tabD, tabB, `${base}/ext-bg`, `${base}/ext-little`] as const
+    [tabD, tabBlankExt, `${base}/ext-bg`, `${base}/ext-little`] as const
   )
   expect(extState).toEqual({
     hasExt: true,
-    afterBgAdd: { mainActive: true, mainWinMatch: true, blankActive: true, blankWinMatch: true, bgActive: false },
-    afterExtActivate: { mainActive: false, blankActive: true, bgActive: true, bgWinMatch: true }
+    afterBgAdd: { mainActive: true, mainWinMatch: true, blankActive: true, blankWinMatch: true, bgActive: false, bgBroadcastCount: 0 },
+    afterSwitches: {
+      broadcastIds: extState.afterSwitches.expectedBroadcastIds,
+      expectedBroadcastIds: extState.afterSwitches.expectedBroadcastIds,
+      activeChangedIds: extState.afterSwitches.expectedBroadcastIds,
+      blankStillActive: true
+    },
+    afterExtActivate: { mainActive: false, blankActive: true, bgActive: true, bgWinMatch: true },
+    queryCounts: {
+      allActive: 2,
+      currentMain: extState.queryCounts.expectedMain,
+      expectedMain: extState.queryCounts.expectedMain,
+      currentBlankFrame: extState.queryCounts.expectedBlank,
+      expectedBlank: extState.queryCounts.expectedBlank
+    }
   })
 
-  // 3. restoreArchived: if targetSpace switches profile while confirmation dialog is open, refuse cross-profile restore and keep the archive entry intact.
+  // 4. restoreArchived: refuses mid-dialog profile change, freezes legacy entries on deleteSpace, and still asks when an archived entry's deleted profile differs from the sole remaining profile.
   const restoreRace = await app.evaluate(
-    async (_electron, [orphanUrl, zeroSpaceUrl]) => {
+    async (_electron, [orphanUrl, zeroSpaceUrl, singleRemainingUrl, deletedSpaceLegacyUrl]) => {
       const browser = (globalThis as any).arcBrowser
       const mainWin = browser.mainWindows()[0]
       const profA = browser.state.spaces[0].profileId
       browser.spaces.createSpace({ name: 'TargetSpace', emoji: '🎯', color: '#14b8a6', profileId: profA })
       const targetSpace = browser.state.spaces.at(-1)
+      browser.spaces.createSpace({ name: 'SpaceToDelete', emoji: '🗑️', color: '#64748b', profileId: profA })
+      const spaceToDelete = browser.state.spaces.at(-1)
       browser.spaces.createSpace({ name: 'OtherProfSpace', emoji: '🛡️', color: '#f97316', newProfile: true })
       const otherProfSpace = browser.state.spaces.at(-1)
       const profB = otherProfSpace.profileId
+
+      // Legacy entry in SpaceToDelete (without profileId) must freeze profA before deleteSpace removes SpaceToDelete.
+      const legacyDeletedSpaceId = 'archived-legacy-deleted-space'
+      browser.state.archive.unshift({
+        id: legacyDeletedSpaceId,
+        url: deletedSpaceLegacyUrl,
+        title: 'LegacyDeletedSpace',
+        spaceId: spaceToDelete.id,
+        archivedAt: Date.now()
+      })
+      browser.spaces.deleteSpace(spaceToDelete.id)
+      const frozenProfileAfterDelete = browser.state.archive.find((entry: any) => entry.id === legacyDeletedSpaceId)?.profileId
 
       // Archive entry whose profile exists (profEmpty) but has 0 spaces: must stay archived without opening.
       const profEmptyId = 'prof-empty-zero-spaces'
@@ -1494,11 +1602,16 @@ test('unified invariants: main split stays contiguous after middle-pane detach, 
       browser.state.archive.unshift({ id: orphanId, url: orphanUrl, title: 'Orphan', spaceId: 'deleted-space', profileId: 'deleted-profile', archivedAt: Date.now() })
       const originalAsk = browser.ask.bind(browser)
       let resolveAsk!: (value: boolean) => void
-      browser.ask = () =>
-        new Promise<boolean>((resolve) => {
+      let askCalls = 0
+      browser.ask = () => {
+        askCalls++
+        return new Promise<boolean>((resolve) => {
           resolveAsk = resolve
         })
+      }
       let restorePromise: Promise<void> | undefined
+      let singleRemainingAskCalls = 0
+      let singleRemainingKept = false
       try {
         browser.inWin(mainWin, () => {
           browser.spaces.switchSpace(targetSpace.id)
@@ -1508,24 +1621,56 @@ test('unified invariants: main split stays contiguous after middle-pane detach, 
         browser.spaces.updateSpace({ type: 'updateSpace', id: targetSpace.id, profileId: profB })
         resolveAsk(true)
         await restorePromise
+
+        // Even when only 1 profile remains, an archived entry carrying an explicit deleted profileId must still prompt instead of silently opening.
+        browser.state.profiles = browser.state.profiles.filter((profile: any) => profile.id === profB)
+        browser.state.spaces = browser.state.spaces.filter((space: any) => space.profileId === profB)
+        const singleId = 'archived-deleted-with-single-left'
+        browser.state.archive.unshift({
+          id: singleId,
+          url: singleRemainingUrl,
+          title: 'DeletedProfSingle',
+          spaceId: 'gone-space',
+          profileId: profA,
+          archivedAt: Date.now()
+        })
+        askCalls = 0
+        browser.inWin(mainWin, () => {
+          browser.spaces.switchSpace(otherProfSpace.id)
+          restorePromise = browser.tabs.restoreArchived(singleId)
+        })
+        singleRemainingAskCalls = askCalls
+        resolveAsk(false)
+        await restorePromise
+        singleRemainingKept = browser.state.archive.some((entry: any) => entry.id === singleId)
       } finally {
         browser.ask = originalAsk
       }
       return {
+        frozenProfileAfterDelete,
+        expectedProfA: profA,
         zeroKept,
         zeroOpenedAnywhere,
         orphanKept: browser.state.archive.some((entry: any) => entry.id === orphanId),
         orphanOpenedInTarget: targetSpace.today.some((item: any) => item.url === orphanUrl),
-        orphanOpenedAnywhere: browser.state.spaces.some((space: any) => space.today.some((item: any) => item.url === orphanUrl))
+        orphanOpenedAnywhere: browser.state.spaces.some((space: any) => space.today.some((item: any) => item.url === orphanUrl)),
+        singleRemainingAskCalls,
+        singleRemainingKept,
+        singleRemainingOpened: otherProfSpace.today.some((item: any) => item.url === singleRemainingUrl)
       }
     },
-    [`${base}/orphan-race`, `${base}/zero-space-prof`] as const
+    [`${base}/orphan-race`, `${base}/zero-space-prof`, `${base}/single-remaining-prof`, `${base}/deleted-space-legacy`] as const
   )
   expect(restoreRace).toEqual({
+    frozenProfileAfterDelete: restoreRace.expectedProfA,
+    expectedProfA: restoreRace.expectedProfA,
     zeroKept: true,
     zeroOpenedAnywhere: false,
     orphanKept: true,
     orphanOpenedInTarget: false,
-    orphanOpenedAnywhere: false
+    orphanOpenedAnywhere: false,
+    singleRemainingAskCalls: 1,
+    singleRemainingKept: true,
+    singleRemainingOpened: false
   })
 })
