@@ -8,7 +8,7 @@ import type { Browser } from '../browser'
 import { NetRules } from './declarative-net-request'
 import { ExtensionApis } from './extension-apis'
 import { ExtensionGrants, type Grant } from './extension-grants'
-import { rehomeInLibraryStore, rehomeWindowInLibraryStore, type ExtensionLibraryStore } from './extension-rehome'
+import { rehomeInLibraryStore, rehomeWindowInLibraryStore, syncActiveCachePerWindow, type ExtensionLibraryStore } from './extension-rehome'
 import { isInside, UnpackedFolders, unpackedProblem } from './unpacked-extensions'
 import { logInfo, logProblem } from '../core/log'
 import { perf } from '../core/perf'
@@ -246,9 +246,12 @@ export class Extensions {
 
   /** The library makes a tab it adds the active one when its own active tab is gone; YARC selects tabs itself (`activate`). */
   addTab(tab: LiveTab, win: BaseWindow): void {
+    const ext = this.byProfile.get(tab.profileId)?.library
+    if (!ext) return
     this.selecting = true
     try {
-      this.byProfile.get(tab.profileId)?.library.addTab(tab.wc, win)
+      ext.addTab(tab.wc, win)
+      syncActiveCachePerWindow((ext as unknown as LibraryInternals).ctx?.store)
     } finally {
       this.selecting = false
     }
@@ -260,6 +263,7 @@ export class Extensions {
     this.selecting = true
     try {
       ext.selectTab(tab.wc)
+      syncActiveCachePerWindow((ext as unknown as LibraryInternals).ctx?.store)
     } finally {
       this.selecting = false
     }

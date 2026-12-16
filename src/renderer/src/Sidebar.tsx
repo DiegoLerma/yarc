@@ -155,11 +155,11 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
           <div className="blank-return">
             <button
               className="blank-return-main"
-              title={`Return active tab to ${blank.returnSpaceName} (${isMac ? '⌘O' : 'Ctrl+O'})`}
+              title={`Return active tab to ${blank.activeSpaceName} (${isMac ? '⌘O' : 'Ctrl+O'})`}
               onClick={() => dispatch({ type: 'returnFromBlank' })}
             >
               <Icon name="back" size={14} />
-              <span>Return to {blank.returnSpaceName}</span>
+              <span>Return to {blank.activeSpaceName}</span>
             </button>
             {blank.tabCount > 1 ? (
               <button

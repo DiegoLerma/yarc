@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import type { BaseWindow, WebContents } from 'electron'
-import { rehomeInLibraryStore, rehomeWindowInLibraryStore, type ExtensionLibraryStore } from '../../src/main/net/extension-rehome.ts'
+import { rehomeInLibraryStore, rehomeWindowInLibraryStore, syncActiveCachePerWindow, type ExtensionLibraryStore } from '../../src/main/net/extension-rehome.ts'
 
 const fakeWindow = (id: number): BaseWindow => ({ id } as unknown as BaseWindow)
 const fakeWc = (id: number, destroyed = false): WebContents => ({ id, isDestroyed: () => destroyed } as unknown as WebContents)
@@ -94,4 +94,45 @@ test('rehomeWindowInLibraryStore moves only live tabs owned by the closing windo
   assert.equal(store.tabDetailsCache?.get(11)?.windowId, 2)
   assert.equal(store.tabDetailsCache?.get(13)?.windowId, 3)
   assert.deepEqual(activated, [liveInClosing])
+})
+
+test('syncActiveCachePerWindow keeps both windows active in tabDetailsCache after onActivated wipes cache globally', () => {
+  const mainWin = fakeWindow(1)
+  const blankWin = fakeWindow(2)
+  const tab100 = fakeWc(100)
+  const tab101 = fakeWc(101)
+
+  const store: ExtensionLibraryStore = {
+    tabs: new Set([tab100, tab101]),
+    tabToWindow: new WeakMap([
+      [tab100, mainWin],
+      [tab101, mainWin]
+    ]),
+    windowToActiveTab: new WeakMap([[mainWin, tab100]]),
+    tabDetailsCache: new Map([
+      [100, { windowId: 1, active: true }],
+      [101, { windowId: 1, active: false }]
+    ]),
+    addWindow: () => {}
+  }
+
+  // 1. Detach active tab 100 into blankWin.
+  rehomeInLibraryStore(store, tab100, blankWin, () => {
+    store.windowToActiveTab?.set(blankWin, tab100)
+  })
+  // 2. Simulate electron-chrome-extensions TabsAPI.onActivated(101) when mainWin promotes replacement tab 101:
+  //    the library sets windowToActiveTab(mainWin) = 101, then globally wipes active on every other cached tab.
+  store.windowToActiveTab?.set(mainWin, tab101)
+  store.tabDetailsCache?.forEach((info, id) => {
+    info.active = id === 101
+  })
+  assert.equal(store.tabDetailsCache?.get(100)?.active, false)
+
+  // 3. Reconcile per window: both windows report their own active tab simultaneously.
+  syncActiveCachePerWindow(store)
+  const queryActiveIn = (winId: number) =>
+    [...(store.tabDetailsCache?.entries() ?? [])].filter(([, info]) => info.windowId === winId && info.active).map(([id]) => id)
+
+  assert.deepEqual(queryActiveIn(1), [101])
+  assert.deepEqual(queryActiveIn(2), [100])
 })

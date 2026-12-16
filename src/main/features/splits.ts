@@ -3,7 +3,7 @@ import { findItem, spaceItems } from '../../shared/tree'
 import type { ID, Space, Split, SplitAt } from '../../shared/types'
 import type { Browser } from '../browser'
 import { newId } from '../core/store'
-import { gatherBlankSplit } from './blank-state'
+import { gatherAllBlankSplits } from './blank-state'
 
 export class Splits {
   private readonly browser: Browser
@@ -22,7 +22,7 @@ export class Splits {
       if (at && blank.held.includes(at.target) && at.target !== id) return this.placeInSplit(id, at.target, at.side)
       if (!active || active === id || !blank.held.includes(active)) return this.browser.activate(id)
       blank.splits = appendPaneIn(blank.splits, active, id, newId())
-      gatherBlankSplit(blank, id)
+      gatherAllBlankSplits(blank)
       this.browser.activate(id)
       this.browser.tourEvent('split')
       return
@@ -46,7 +46,7 @@ export class Splits {
       const splits = placePaneIn(blank.splits, target, id, side, newId())
       if (!splits) return
       blank.splits = splits
-      gatherBlankSplit(blank, id)
+      gatherAllBlankSplits(blank)
       this.browser.activate(id)
       this.browser.tourEvent('split')
       return
@@ -89,11 +89,15 @@ export class Splits {
     if (blank) {
       if (!splitOf(blank.splits, id)) return
       blank.splits = removeFromSplits(blank.splits, id)
+      gatherAllBlankSplits(blank)
       return this.browser.activate(id)
     }
     const space = this.browser.space
-    if (!splitOf(space.splits, id)) return
+    const existing = splitOf(space.splits, id)
+    if (!existing) return
+    const partner = paneIds(existing.root).find((paneId) => paneId !== id)
     space.splits = removeFromSplits(space.splits, id)
+    if (partner && splitOf(space.splits, partner)) Object.assign(space, gatherSplit(space, partner))
     this.browser.activate(id)
   }
 

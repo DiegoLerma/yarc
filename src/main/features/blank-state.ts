@@ -69,6 +69,7 @@ export function removeHeldTab(
   const partner = split ? paneIds(split.root).find((paneId) => paneId !== id) : undefined
   blank.splits = split ? removeFromSplits(blank.splits, id) : blank.splits
   blank.held.splice(index, 1)
+  if (split) gatherAllBlankSplits(blank)
   blank.favoriteOrigins.delete(id)
   if (blank.activeItemId !== id) return { removed: true, nextActiveId: blank.activeItemId }
   const remaining = new Set(blank.held)
@@ -90,6 +91,13 @@ export function gatherBlankSplit(blank: BlankWorkspace, id: ID): void {
     else if (heldId === members[0]) out.push(...members)
   }
   blank.held = out
+}
+
+export function gatherAllBlankSplits(blank: BlankWorkspace): void {
+  for (const split of blank.splits) {
+    const first = paneIds(split.root)[0]
+    if (first) gatherBlankSplit(blank, first)
+  }
 }
 
 export function reorderHeldTab(blank: BlankWorkspace, id: ID, targetIndex: number): boolean {
@@ -152,6 +160,7 @@ export function reconcileBlank(
     if (!root || paneIds(root).length < 2) return []
     return root === split.root ? [split] : [{ ...split, root }]
   })
+  gatherAllBlankSplits(blank)
   if (blank.activeItemId && !heldSet.has(blank.activeItemId)) blank.activeItemId = blank.held[0]
   return { removedIds, empty: blank.held.length === 0 }
 }

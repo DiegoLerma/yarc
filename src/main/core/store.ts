@@ -80,13 +80,22 @@ export function normalize(raw: Partial<PersistedState>): PersistedState {
     splits: (s.splits ?? []).flatMap((sp) => upgradeSplit(sp) ?? []),
     profileId: profiles.some((p) => p.id === s.profileId) ? s.profileId : profiles[0].id
   }))
+  const spaceProfile = new Map(spaces.map((s) => [s.id, s.profileId]))
+  const archive =
+    profiles.length > 1
+      ? (raw.archive ?? []).map((entry) => {
+          if (entry.profileId) return entry
+          const inferred = spaceProfile.get(entry.spaceId)
+          return inferred ? { ...entry, profileId: inferred } : entry
+        })
+      : (raw.archive ?? [])
   return {
     version: 1,
     profiles: profiles.map((p) => ({ ...p, favorites: p.favorites ?? [] })),
     spaces,
     activeSpaceId: spaces.some((s) => s.id === raw.activeSpaceId) ? raw.activeSpaceId! : spaces[0].id,
     settings: { ...DEFAULT_SETTINGS, ...raw.settings },
-    archive: raw.archive ?? [],
+    archive,
     littleArc: { size: raw.littleArc?.size, profileByHost: raw.littleArc?.profileByHost ?? {} },
     lastSeenVersion: raw.lastSeenVersion,
     seenSpotlights: Array.isArray(raw.seenSpotlights) ? raw.seenSpotlights.filter((id) => typeof id === 'string') : undefined,

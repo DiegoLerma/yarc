@@ -310,16 +310,15 @@ export function returnTabFromBlank(
     targetMain = browser.preferredMainWindow()
   }
 
-  if (found && options.spaceId && (found.loc.kind === 'today' || (options.movePinned && found.loc.kind === 'pinned')) && found.loc.spaceId !== options.spaceId) {
-    const destSpace = browser.store.space(options.spaceId)
-    if (destSpace && destSpace.profileId === holder.blank.profileId) browser.tabs.moveToSpace(resolvedId, destSpace.id)
-  }
-
   const liveTab = browser.live.get(resolvedId)
   if (targetMain && found) {
     if (liveTab && !liveTab.destroyed) browser.extensions.rehomeTab(liveTab, targetMain.main.win)
     const shouldFocus = options.focus !== false
     browser.inWin(targetMain, () => {
+      if (options.spaceId && (found.loc.kind === 'today' || (options.movePinned && found.loc.kind === 'pinned')) && found.loc.spaceId !== options.spaceId) {
+        const destSpace = browser.store.space(options.spaceId)
+        if (destSpace && destSpace.profileId === holder.blank!.profileId) browser.tabs.moveToSpace(resolvedId, destSpace.id)
+      }
       const candidateSpace = options.spaceId ? browser.store.space(options.spaceId) : undefined
       const targetSpace = (candidateSpace && candidateSpace.profileId === holder.blank!.profileId ? candidateSpace : undefined) ?? browser.store.space(originSpaceId)
       if (targetSpace && found.loc.kind === 'favorite' && browser.state.activeSpaceId !== targetSpace.id) browser.state.activeSpaceId = targetSpace.id
@@ -338,10 +337,14 @@ export function returnTabFromBlank(
 export function returnAllFromBlank(
   browser: Browser,
   blankWindow: WindowSession,
-  options: { target?: WindowSession; focus?: boolean; closeWindow?: boolean; openMainIfMissing?: boolean } = {}
+  options: { target?: WindowSession; focus?: boolean; closeWindow?: boolean; openMainIfMissing?: boolean; allowFullscreen?: boolean } = {}
 ): void {
   const blank = blankWindow.blank
   if (!blank) return
+  if (!options.allowFullscreen && blankWindow.fullscreenTab) {
+    browser.inWin(blankWindow, () => browser.toast('Exit full screen first'))
+    return
+  }
   if (blank.held.length === 0) {
     if (options.closeWindow && blankWindow.open) blankWindow.main.win.close()
     return

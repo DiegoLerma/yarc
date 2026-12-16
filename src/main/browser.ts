@@ -537,7 +537,7 @@ export class Browser implements TabHost {
     // Detach the pages before the window goes, so they stay alive for the other windows.
     win.on('close', () => {
       if (window.blank && !window.replaced) {
-        returnAllFromBlank(this, window, { focus: !this.quitting })
+        returnAllFromBlank(this, window, { focus: !this.quitting, allowFullscreen: true })
       }
       if (!window.replaced) {
         const survivor =

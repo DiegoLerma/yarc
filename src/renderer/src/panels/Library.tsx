@@ -21,12 +21,13 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 ]
 
 export function Library({ state, close, initialTab }: { state: AppState; close: () => void; initialTab?: Tab }) {
-  const tabs = state.blankWindow ? TABS.filter((entry) => entry.id !== 'spaces') : TABS
+  const isBlank = !!state.blankWindow
+  const tabs = isBlank ? TABS.filter((entry) => entry.id !== 'spaces') : TABS
   const defaultTab = (candidate?: Tab): Tab => (candidate && tabs.some((entry) => entry.id === candidate) ? candidate : 'archive')
   const [tab, setTab] = useState<Tab>(() => defaultTab(initialTab))
   useEffect(() => {
     if (initialTab) setTab(defaultTab(initialTab))
-  }, [initialTab, state.blankWindow])
+  }, [initialTab, isBlank])
   const counts: Partial<Record<Tab, number>> = { archive: state.archive.length, downloads: state.downloads.length, spaces: state.spaces.length, bends: state.bends?.rows?.length }
   const arrowed = useRef(false)
   const onNavKey = (event: KeyboardEvent) => {

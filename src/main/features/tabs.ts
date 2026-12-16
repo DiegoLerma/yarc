@@ -151,6 +151,33 @@ export class Tabs {
     this.closedTabs.push({ url: item.url, title: item.title, spaceId, profileId })
   }
 
+  freezeAllArchiveProfiles(soleProfileId?: ID): void {
+    const spaceProfile = new Map(this.browser.state.spaces.map((space) => [space.id, space.profileId]))
+    for (const entry of this.browser.state.archive) {
+      if (entry.profileId) continue
+      const inferred = spaceProfile.get(entry.spaceId) ?? soleProfileId
+      if (inferred) entry.profileId = inferred
+    }
+    for (const entry of this.closedTabs) {
+      if (entry.profileId) continue
+      const inferred = spaceProfile.get(entry.spaceId) ?? soleProfileId
+      if (inferred) entry.profileId = inferred
+    }
+  }
+
+  freezeSpaceProfile(spaceId: ID, profileId: ID): void {
+    for (const entry of this.browser.state.archive) {
+      if (entry.spaceId === spaceId && !entry.profileId) entry.profileId = profileId
+    }
+    for (const entry of this.closedTabs) {
+      if (entry.spaceId === spaceId && !entry.profileId) entry.profileId = profileId
+    }
+  }
+
+  pruneClosedForProfile(profileId: ID): void {
+    this.closedTabs = this.closedTabs.filter((entry) => entry.profileId !== profileId)
+  }
+
   private resolveHistorySpace(entry: { spaceId: ID; profileId?: ID }): { space?: Space; profileId?: ID } {
     const space = this.browser.store.space(entry.spaceId)
     const profileId = entry.profileId ?? space?.profileId
@@ -249,6 +276,7 @@ export class Tabs {
   }
 
   reopenClosed(): void {
+    this.closedTabs = this.closedTabs.filter((entry) => !entry.profileId || !!this.browser.store.profile(entry.profileId))
     const blank = this.browser.cur?.blank
     if (blank) {
       const index = this.closedTabs.findLastIndex((entry) => {
@@ -262,11 +290,15 @@ export class Tabs {
       this.newTab(last.url, { spaceId: space.id, inBlank: true })
       return
     }
-    const index = this.closedTabs.findLastIndex((entry) => !entry.profileId || !!this.resolveHistorySpace(entry).space)
+    const index = this.closedTabs.findLastIndex((entry) => {
+      const resolved = this.resolveHistorySpace(entry)
+      if (resolved.space) return true
+      return !entry.profileId && this.browser.state.profiles.length <= 1
+    })
     if (index < 0) return
     const [last] = this.closedTabs.splice(index, 1)
     const { space } = this.resolveHistorySpace(last)
-    const targetSpace = space ?? (!last.profileId ? this.browser.space : undefined)
+    const targetSpace = space ?? (!last.profileId && this.browser.state.profiles.length <= 1 ? this.browser.space : undefined)
     if (!targetSpace) return
     this.browser.state.activeSpaceId = targetSpace.id
     this.newTab(last.url, { spaceId: targetSpace.id })
@@ -414,36 +446,67 @@ export class Tabs {
     this.browser.relayout()
   }
 
-  restoreArchived(id: ID): void {
+  restoreArchived(id: ID): void | Promise<void> {
     const entry = this.browser.state.archive.find((archived) => archived.id === id)
     if (!entry) return
     const { space: entrySpace, profileId } = this.resolveHistorySpace(entry)
     const blank = this.browser.cur?.blank
-    if (blank) {
-      if (!entrySpace) {
-        if (profileId) return
-        this.browser.state.archive = this.browser.state.archive.filter((archived) => archived.id !== id)
-        this.browser.setOverlay({ kind: 'none' }, false)
-        this.browser.ensureWindow()
-        this.newTab(entry.url)
-        this.browser.focusWindow()
-        return
-      }
+    if (entrySpace) {
       this.browser.state.archive = this.browser.state.archive.filter((archived) => archived.id !== id)
       this.browser.setOverlay({ kind: 'none' }, false)
-      if (entrySpace.profileId !== blank.profileId) {
+      if (blank && entrySpace.profileId !== blank.profileId) {
         this.browser.ensureWindow()
         this.newTab(entry.url, { spaceId: entrySpace.id, inBlank: false })
         this.browser.focusWindow()
         return
       }
-      this.newTab(entry.url, { spaceId: entrySpace.id, inBlank: true })
+      this.newTab(entry.url, { spaceId: entrySpace.id, inBlank: !!blank })
       return
     }
-    if (!entrySpace && profileId) return
-    this.browser.state.archive = this.browser.state.archive.filter((archived) => archived.id !== id)
-    this.browser.setOverlay({ kind: 'none' }, false)
-    this.newTab(entry.url, { spaceId: entrySpace?.id })
+    if (profileId && this.browser.store.profile(profileId)) {
+      this.browser.toast('Create a Space in that profile to restore this tab')
+      return
+    }
+    if (this.browser.state.profiles.length <= 1) {
+      this.browser.state.archive = this.browser.state.archive.filter((archived) => archived.id !== id)
+      this.browser.setOverlay({ kind: 'none' }, false)
+      if (blank) {
+        this.browser.ensureWindow()
+        this.newTab(entry.url, { inBlank: false })
+        this.browser.focusWindow()
+        return
+      }
+      this.newTab(entry.url)
+      return
+    }
+    const originWindow = this.browser.cur
+    const targetSpace = this.browser.spaceOfActiveTab()
+    const targetSpaceId = targetSpace.id
+    const targetSpaceName = targetSpace.name
+    const url = entry.url
+    return this.browser
+      .ask({
+        message: 'Restore archived tab here?',
+        detail: `This tab came from a removed Space. Open it in “${targetSpaceName}”?`,
+        button: `Open in ${targetSpaceName}`
+      })
+      .then((confirmed) => {
+        if (!confirmed) return
+        this.browser.resumeIn(originWindow, () => {
+          if (!this.browser.state.archive.some((archived) => archived.id === id)) return
+          const destination = this.browser.store.space(targetSpaceId)
+          if (!destination) return
+          this.browser.state.archive = this.browser.state.archive.filter((archived) => archived.id !== id)
+          this.browser.setOverlay({ kind: 'none' }, false)
+          if (this.browser.cur?.blank && destination.profileId !== this.browser.cur.blank.profileId) {
+            this.browser.ensureWindow()
+            this.newTab(url, { spaceId: destination.id, inBlank: false })
+            this.browser.focusWindow()
+            return
+          }
+          this.newTab(url, { spaceId: destination.id, inBlank: !!this.browser.cur?.blank })
+        })
+      })
   }
 
   moveCanvasToSpace(id: ID, spaceId: ID): void {

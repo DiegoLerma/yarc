@@ -1253,7 +1253,7 @@ test('Blank Window isolates hidden and Little Window popups, preserves favorites
   expect(favAfterSpaceProfileChange.hasStaleOrigin).toBe(false)
   expect(favAfterSpaceProfileChange.resolvedSpaceId).toBe(favAfterSpaceProfileChange.expectedHomeId)
 
-  // 5. Fullscreen tab in Blank Window refuses returnTabToSpace without clearing ownership.
+  // 5. Fullscreen tab in Blank Window refuses both single returnTabToSpace and collective returnFromBlank(all) without clearing ownership.
   const fullscreenGuarded = await app.evaluate((_electron, heldId) => {
     const browser = (globalThis as any).arcBrowser
     const blankWin = browser.blankWindows()[0]
@@ -1261,12 +1261,14 @@ test('Blank Window isolates hidden and Little Window popups, preserves favorites
       browser.activate(heldId, false)
       blankWin.fullscreenTab = browser.live.get(heldId)
       browser.runCommand('returnTabToSpace')
+      void browser.dispatch({ type: 'returnFromBlank', all: true })
     })
     const stillHeld = !!browser.blankWindowHolding(heldId)
+    const heldCount = blankWin.blank.held.length
     blankWin.fullscreenTab = undefined
-    return stillHeld
+    return { stillHeld, heldCount }
   }, tabBlank)
-  expect(fullscreenGuarded).toBe(true)
+  expect(fullscreenGuarded).toEqual({ stillHeld: true, heldCount: 2 })
 
   // 6. Dropping a Blank Window tab onto a same-profile Space dot (moveToSpace) clears tabDrag and moves it to that Space; cross-profile Space dot is ignored safely.
   const spaceDotDrop = await app.evaluate(
@@ -1321,9 +1323,9 @@ test('Blank Window isolates hidden and Little Window popups, preserves favorites
   })
   expect(libraryCheck).toEqual({ blankOverlay: 'none', mainOverlay: 'space-editor' })
 
-  // 8. Closed and archived tabs keep their original profileId even after their space switches profiles.
+  // 8. Closed and archived tabs (including legacy entries without profileId) keep their original profileId even after their space switches profiles.
   const historyIsolation = await app.evaluate(
-    (_electron, [spaceB, secretUrl]) => {
+    (_electron, [spaceB, secretUrl, legacyUrl]) => {
       const browser = (globalThis as any).arcBrowser
       const mainWin = browser.mainWindows()[0]
       const profA = browser.state.spaces[0].profileId
@@ -1337,21 +1339,30 @@ test('Blank Window isolates hidden and Little Window popups, preserves favorites
         browser.tabs.close(tabId)
         archivedId = browser.state.archive[0]?.id ?? ''
       })
+      const legacyId = 'legacy-archive-entry'
+      browser.state.archive.unshift({ id: legacyId, url: legacyUrl, title: 'Legacy', spaceId: spaceA4.id, archivedAt: Date.now() })
       const archivedProfileId = browser.state.archive.find((entry: any) => entry.id === archivedId)?.profileId
-      // Move SpaceA4 to Profile B.
+      // Move SpaceA4 to Profile B; freezeSpaceProfile must stamp Profile A on the legacy entry too.
       browser.spaces.updateSpace({ type: 'updateSpace', id: spaceA4.id, profileId: profB })
-      // Restore from archive must open in a Profile A space (never SpaceA4 which is now Profile B).
-      browser.inWin(mainWin, () => browser.tabs.restoreArchived(archivedId))
-      const inSpaceA4Now = spaceA4.today.some((item: any) => item.url === secretUrl)
+      const legacyFrozenProfile = browser.state.archive.find((entry: any) => entry.id === legacyId)?.profileId
+      // Restore both from archive: both must open in a Profile A space (never SpaceA4 which is now Profile B).
+      browser.inWin(mainWin, () => {
+        void browser.tabs.restoreArchived(archivedId)
+        void browser.tabs.restoreArchived(legacyId)
+      })
+      const inSpaceA4Now = spaceA4.today.some((item: any) => item.url === secretUrl || item.url === legacyUrl)
       const inProfASpace = browser.state.spaces.some((space: any) => space.profileId === profA && space.today.some((item: any) => item.url === secretUrl))
-      return { archivedProfileId, expectedProfA: profA, inSpaceA4Now, inProfASpace }
+      const legacyInProfASpace = browser.state.spaces.some((space: any) => space.profileId === profA && space.today.some((item: any) => item.url === legacyUrl))
+      return { archivedProfileId, legacyFrozenProfile, expectedProfA: profA, inSpaceA4Now, inProfASpace, legacyInProfASpace }
     },
-    [spaceBId, `${base}/profile-a-archived`] as const
+    [spaceBId, `${base}/profile-a-archived`, `${base}/profile-a-legacy`] as const
   )
   expect(historyIsolation).toEqual({
     archivedProfileId: historyIsolation.expectedProfA,
+    legacyFrozenProfile: historyIsolation.expectedProfA,
     expectedProfA: historyIsolation.expectedProfA,
     inSpaceA4Now: false,
-    inProfASpace: true
+    inProfASpace: true,
+    legacyInProfASpace: true
   })
 })

@@ -37,11 +37,12 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
   const openInTab = (url: string, where: 'tab' | 'background' | 'split') => {
     const isLittleWindow = tab.host !== browser && !browser.wins.some((window) => window.open && window.peek?.tab === tab)
     if (!isLittleWindow) return browser.tabs.open(url, where)
-    const targetSpace = browser.spaceForProfile(tab.profileId)
-    if (!targetSpace) return
+    if (!browser.spaceForProfile(tab.profileId)) return
     const open = () => {
+      const targetSpace = browser.spaceForProfile(tab.profileId)
+      if (!targetSpace) return
       if (where === 'split') {
-        if (browser.space.profileId !== tab.profileId) browser.state.activeSpaceId = targetSpace.id
+        if (browser.space.profileId !== tab.profileId) browser.spaces.switchSpace(targetSpace.id)
         const item = browser.tabs.newTab(url, { activate: false, spaceId: browser.space.id, inBlank: false })
         return browser.splits.splitWith(item.id)
       }

@@ -5,6 +5,7 @@ import {
   allHeldIds,
   blankHolding,
   createBlankWorkspace,
+  gatherAllBlankSplits,
   gatherBlankSplit,
   isAllowedBlankAction,
   isAllowedBlankCommand,
@@ -214,4 +215,28 @@ test('gatherBlankSplit and reorderHeldTab keep local splits contiguous when reor
   // Dragging the split row below b (index = 4) moves both panes contiguously to the end.
   assert.equal(reorderHeldTab(blank, 'a', 4), true)
   assert.deepEqual(blank.held, ['d', 'b', 'a', 'c'])
+})
+
+test('separating a middle pane from a 3-pane Blank Window split keeps remaining panes contiguous for drag reordering', () => {
+  const blank = createBlankWorkspace('blank-1', 'prof-1', 'space-home', 'd')
+  addHeldTab(blank, 'c', { activate: false })
+  addHeldTab(blank, 'b', { activate: false })
+  addHeldTab(blank, 'a', { activate: true })
+  blank.splits = [
+    {
+      id: 'sp-abc',
+      root: { dir: 'row', children: [{ itemId: 'a' }, { itemId: 'b' }, { itemId: 'c' }], sizes: [1 / 3, 1 / 3, 1 / 3] }
+    }
+  ]
+  gatherAllBlankSplits(blank)
+  assert.deepEqual(blank.held, ['a', 'b', 'c', 'd'])
+
+  // Separate middle pane `b` from the 3-pane split, leaving split [a, c].
+  blank.splits = [{ id: 'sp-abc', root: { dir: 'row', children: [{ itemId: 'a' }, { itemId: 'c' }], sizes: [0.5, 0.5] } }]
+  gatherAllBlankSplits(blank)
+  assert.deepEqual(blank.held, ['a', 'c', 'b', 'd'])
+
+  // Dragging `d` directly below [a+c] (index 2) now lands between [a+c] and `b`.
+  assert.equal(reorderHeldTab(blank, 'd', 2), true)
+  assert.deepEqual(blank.held, ['a', 'c', 'd', 'b'])
 })
