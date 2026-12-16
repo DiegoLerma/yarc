@@ -1,4 +1,4 @@
-import { appendPaneIn, flipSplit, gatherSplit, movePane, paneIds, placePaneIn, removeFromSplits, splitOf, type Side } from '../../shared/split'
+import { appendPaneIn, flipSplit, gatherAllSplits, movePane, paneIds, placePaneIn, removeFromSplits, splitOf, type Side } from '../../shared/split'
 import { findItem, spaceItems } from '../../shared/tree'
 import type { ID, Space, Split, SplitAt } from '../../shared/types'
 import type { Browser } from '../browser'
@@ -62,7 +62,7 @@ export class Splits {
 
   showSplit(space: Space, splits: Split[], id: ID): void {
     space.splits = splits
-    Object.assign(space, gatherSplit(space, id))
+    Object.assign(space, gatherAllSplits(space))
     this.browser.activate(id)
     this.browser.tourEvent('split')
   }
@@ -93,11 +93,9 @@ export class Splits {
       return this.browser.activate(id)
     }
     const space = this.browser.space
-    const existing = splitOf(space.splits, id)
-    if (!existing) return
-    const partner = paneIds(existing.root).find((paneId) => paneId !== id)
+    if (!splitOf(space.splits, id)) return
     space.splits = removeFromSplits(space.splits, id)
-    if (partner && splitOf(space.splits, partner)) Object.assign(space, gatherSplit(space, partner))
+    if (space.splits.length) Object.assign(space, gatherAllSplits(space))
     this.browser.activate(id)
   }
 

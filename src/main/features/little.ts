@@ -7,7 +7,8 @@ import {
   type ContextMenuParams,
   type Event,
   type Input,
-  type Rectangle
+  type Rectangle,
+  type WebContents
 } from 'electron'
 import { IPC, type LittleAnchor, type LittleOp, type LittleState } from '../../shared/ipc'
 import { matches } from '../../shared/keymap'
@@ -113,6 +114,10 @@ export class LittleWindow implements TabHost {
 
   get pageId(): number | undefined {
     return this.tab && !this.tab.destroyed && !this.released ? this.tab.wc.id : undefined
+  }
+
+  get activeWebContents(): WebContents | undefined {
+    return this.tab && !this.tab.destroyed && !this.released ? this.tab.wc : undefined
   }
 
   get targetSpace(): Space {

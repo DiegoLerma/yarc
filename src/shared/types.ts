@@ -306,7 +306,6 @@ export interface AppState extends PersistedState {
   sidebarReveal: boolean
   /** Present when this window is a temporary Blank Window without Spaces. */
   blankWindow?: {
-    returnSpaceName: string
     activeSpaceId: ID
     activeSpaceName: string
     tabCount: number

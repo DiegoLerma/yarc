@@ -1,5 +1,6 @@
 import { screen } from 'electron'
 import type { DropTarget } from '../../shared/actions'
+import { gatherAllSplits } from '../../shared/split'
 import { sameRect } from '../../shared/state-sync'
 import { findItem, profileOfItem, spaceItems } from '../../shared/tree'
 import type { ID, OverlayMode } from '../../shared/types'
@@ -65,6 +66,7 @@ function clearTabFromAllMainWindows(browser: Browser, tabId: ID, excludedIds: Re
         if (!plan.changed) continue
         anyChanged = true
         space.splits = plan.splits
+        if (space.splits.length) Object.assign(space, gatherAllSplits(space))
         space.activeItemId = plan.activeItemId
         if (space.id === browser.state.activeSpaceId && plan.activeItemId) {
           const replacement = findItem(browser.state, plan.activeItemId)?.item
@@ -143,6 +145,7 @@ function openTabInIncognitoWindow(browser: Browser, tabId: ID, options: DetachTa
       const space = browser.store.space(spaceIdToUpdate)
       if (!space) return
       space.splits = nextSplits
+      if (space.splits.length) Object.assign(space, gatherAllSplits(space))
       space.activeItemId = nextActiveId
       if (nextActiveId) {
         const replacement = findItem(browser.state, nextActiveId)?.item

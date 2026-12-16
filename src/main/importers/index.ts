@@ -284,6 +284,8 @@ function addSpaces(browser: Browser, from: string, profiles: SourceProfile[], sp
     state.spaces = []
     state.profiles = []
     if (old.has(state.settings.littleArcProfileId)) state.settings.littleArcProfileId = ''
+  } else if (state.profiles.length === 1 && profiles.length > 0) {
+    browser.tabs.freezeAllArchiveProfiles(state.profiles[0].id)
   }
 
   const profileIds = new Map<string, string>()

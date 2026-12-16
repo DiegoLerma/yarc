@@ -361,6 +361,38 @@ export class Browser implements TabHost {
     this.extensions.selectTab(live)
   }
 
+  /** Authoritative active extension WebContents per open window for `profileId`, plus all live managed windows. */
+  extensionWindowState(profileId: ID): { expectedActive: Map<BaseWindow, WebContents>; managedWindows: Set<BaseWindow> } {
+    const expectedActive = new Map<BaseWindow, WebContents>()
+    const managedWindows = new Set<BaseWindow>()
+    const heldIds = this.heldTabIds()
+    for (const window of this.wins) {
+      if (!window.open || window.replaced || window.main.win.isDestroyed()) continue
+      managedWindows.add(window.main.win)
+      if (window.peek && !window.peek.tab.destroyed) {
+        if (window.peek.tab.profileId === profileId) expectedActive.set(window.main.win, window.peek.tab.wc)
+        continue
+      }
+      const activeId = window.blank
+        ? window.blank.activeItemId
+        : window === this.cur
+          ? this.space.activeItemId
+          : window.view.selected[window.view.activeSpaceId]
+      if (!activeId || (!window.blank && heldIds.has(activeId))) continue
+      const liveTab = this.live.get(activeId)
+      if (liveTab && !liveTab.destroyed && liveTab.profileId === profileId) {
+        expectedActive.set(window.main.win, liveTab.wc)
+      }
+    }
+    for (const little of this.openLittles()) {
+      managedWindows.add(little.win)
+      if (little.profile.id === profileId && little.activeWebContents) {
+        expectedActive.set(little.win, little.activeWebContents)
+      }
+    }
+    return { expectedActive, managedWindows }
+  }
+
   get sidebarVisible(): boolean {
     return this.cur?.blank ? this.cur.view.sidebarVisible : this.state.settings.sidebarVisible
   }
@@ -1321,6 +1353,7 @@ export class Browser implements TabHost {
     this.syncPrompts()
     this.syncMirrors()
     this.media.sync(this.tabsInSight())
+    this.extensions.reconcileAll()
     this.emitSoon()
     laidOut()
     for (const other of this.wins) if (other !== this.cur && this.waitsForPage(other)) this.inWin(other, () => this.layout())
@@ -1513,6 +1546,7 @@ export class Browser implements TabHost {
   openPeek(profileId: ID, url: string): void {
     this.dropPeek()
     this.cur.peek = new Peek(this, this.profiles.get(profileId), url)
+    this.extensions.selectTab(this.cur.peek.tab)
     this.window.setTop(this.cur.peek.tab.view, peekRects(this.peekArea()).card)
     this.setOverlay(this.peekMode())
     this.cur.peek.tab.wc.focus()
@@ -1542,6 +1576,7 @@ export class Browser implements TabHost {
     this.cur.peek = undefined
     if (!this.window.win.isDestroyed()) this.window.setTop(undefined)
     peek.destroy()
+    this.extensions.reconcile(peek.tab.profileId)
     this.emitSoon()
   }
 
@@ -1723,6 +1758,7 @@ export class Browser implements TabHost {
       const item = findItem(this.state, tab.itemId)?.item
       if (item) item.lastActive = now
       this.tabs.used(tab.itemId)
+      this.extensions.selectTab(tab)
       this.relayout()
     }
   }
@@ -1826,6 +1862,7 @@ export class Browser implements TabHost {
     const little = new LittleWindow(this, this.profiles.get(profileId), url, bounds)
     this.tourEvent('littleArc')
     this.littles.add(little)
+    this.extensions.reconcile(profileId)
     little.win.on('closed', () => this.littles.delete(little))
     return little
   }

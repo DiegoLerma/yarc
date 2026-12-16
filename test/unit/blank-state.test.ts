@@ -18,6 +18,7 @@ import {
   resolveWindowDropTarget,
   visibleToFullIndex
 } from '../../src/main/features/blank-state.ts'
+import { gatherAllSplits } from '../../src/shared/split.ts'
 import type { PersistedState, Split, TabItem } from '../../src/shared/types.ts'
 
 const tab = (id: string, extra: Partial<TabItem> = {}): TabItem => ({ id, url: `https://${id}.example`, title: id, lastActive: 0, ...extra })
@@ -85,7 +86,6 @@ test('blank projection shows only held tabs without spaces or favorites, while m
   assert.deepEqual(blankSnap.profiles[0].pinnedExtensions, ['ext-1'])
   assert.equal(blankSnap.settings.sidebarVisible, false)
   assert.deepEqual(blankSnap.blankWindow, {
-    returnSpaceName: 'Home',
     activeSpaceId: 'space-home',
     activeSpaceName: 'Home',
     tabCount: 3,
@@ -239,4 +239,28 @@ test('separating a middle pane from a 3-pane Blank Window split keeps remaining 
   // Dragging `d` directly below [a+c] (index 2) now lands between [a+c] and `b`.
   assert.equal(reorderHeldTab(blank, 'd', 2), true)
   assert.deepEqual(blank.held, ['a', 'c', 'd', 'b'])
+})
+
+test('gatherAllSplits keeps every remaining split contiguous in main-window today and pinned lists', () => {
+  const space = {
+    today: [tab('a'), tab('b'), tab('c'), tab('d')],
+    pinned: [
+      { kind: 'tab' as const, ...tab('p1') },
+      { kind: 'tab' as const, ...tab('p2') },
+      { kind: 'tab' as const, ...tab('p3') }
+    ],
+    splits: [
+      { id: 'sp-today', root: { dir: 'row' as const, children: [{ itemId: 'a' }, { itemId: 'c' }], sizes: [0.5, 0.5] } },
+      { id: 'sp-pin', root: { dir: 'row' as const, children: [{ itemId: 'p1' }, { itemId: 'p3' }], sizes: [0.5, 0.5] } }
+    ]
+  }
+  const gathered = gatherAllSplits(space)
+  assert.deepEqual(
+    gathered.today.map((item) => item.id),
+    ['a', 'c', 'b', 'd']
+  )
+  assert.deepEqual(
+    gathered.pinned.map((item) => item.id),
+    ['p1', 'p3', 'p2']
+  )
 })

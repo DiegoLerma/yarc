@@ -8,7 +8,14 @@ import type { Browser } from '../browser'
 import { NetRules } from './declarative-net-request'
 import { ExtensionApis } from './extension-apis'
 import { ExtensionGrants, type Grant } from './extension-grants'
-import { rehomeInLibraryStore, rehomeWindowInLibraryStore, syncActiveCachePerWindow, type ExtensionLibraryStore } from './extension-rehome'
+import {
+  installPerWindowActiveSync,
+  reconcileLibraryActiveTabs,
+  rehomeInLibraryStore,
+  rehomeWindowInLibraryStore,
+  type ExtensionLibraryStore,
+  type ExtensionLibraryTabsApi
+} from './extension-rehome'
 import { isInside, UnpackedFolders, unpackedProblem } from './unpacked-extensions'
 import { logInfo, logProblem } from '../core/log'
 import { perf } from '../core/perf'
@@ -20,7 +27,7 @@ const BACKGROUNDS_SETTLED_AFTER = 10_000
 
 /** electron-chrome-extensions 4.10 keeps runtime grants and tab-to-window bindings in private fields; reaching them avoids destructive remove/re-add. */
 type LibraryInternals = {
-  api?: { permissions?: { permissionMap?: Map<string, Grant> } }
+  api?: { permissions?: { permissionMap?: Map<string, Grant> }; tabs?: ExtensionLibraryTabsApi }
   ctx?: { store?: ExtensionLibraryStore }
 }
 /** The library's PopupView, which it doesn't export. */
@@ -103,13 +110,17 @@ export class Extensions {
           b.ensureWindow()
           run()
         }
+        this.reconcile(rt.id)
         return [tab.wc, (target?.open ? target : b.cur).main.win]
       },
       // Also an echo of our own selectTab: acting on it recursed until the stack overflowed when the tab's window had closed.
-      selectTab: (wc) => {
+      selectTab: (wc, win) => {
         if (this.selecting) return
         const id = b.itemIdFor(wc)
-        if (id) b.activate(id)
+        if (!id) return
+        const target = win && !win.isDestroyed() ? b.windowByElectronId(win.id) : undefined
+        if (target?.open && !target.blank && !b.blankWindowHolding(id)) b.inWin(target, () => b.activate(id))
+        else b.activate(id)
       },
       removeTab: (wc) => {
         const id = b.itemIdFor(wc)
@@ -145,6 +156,7 @@ export class Extensions {
       menu.popup({ window: clickedWindow.win, x: Math.floor(anchorRect.x + origin.x), y: Math.floor(anchorRect.y + anchorRect.height + origin.y) })
     })
     this.byProfile.set(rt.id, { library: ext, session: rt.session, folder, grants, rules, unpacked })
+    installPerWindowActiveSync((ext as unknown as LibraryInternals).api?.tabs, () => this.reconcile(rt.id))
     // After the library's preload (registered above), so `chrome` already has its APIs to copy.
     const filePath = join(__dirname, '../preload/extension-browser.js')
     rt.session.registerPreloadScript({ id: 'yarc-browser-namespace', type: 'frame', filePath })
@@ -244,26 +256,39 @@ export class Extensions {
     await profile.session.clearStorageData({ origin: `chrome-extension://${extensionId}` })
   }
 
+  reconcile(profileId: ID): void {
+    const ext = this.byProfile.get(profileId)?.library
+    if (!ext) return
+    const { expectedActive, managedWindows } = this.browser.extensionWindowState(profileId)
+    reconcileLibraryActiveTabs((ext as unknown as LibraryInternals).ctx?.store, expectedActive, managedWindows)
+  }
+
+  reconcileAll(): void {
+    for (const profileId of this.byProfile.keys()) this.reconcile(profileId)
+  }
+
   /** The library makes a tab it adds the active one when its own active tab is gone; YARC selects tabs itself (`activate`). */
   addTab(tab: LiveTab, win: BaseWindow): void {
+    if (tab.destroyed || win.isDestroyed()) return
     const ext = this.byProfile.get(tab.profileId)?.library
     if (!ext) return
     this.selecting = true
     try {
       ext.addTab(tab.wc, win)
-      syncActiveCachePerWindow((ext as unknown as LibraryInternals).ctx?.store)
+      this.reconcile(tab.profileId)
     } finally {
       this.selecting = false
     }
   }
 
   selectTab(tab: LiveTab): void {
+    if (tab.destroyed) return
     const ext = this.byProfile.get(tab.profileId)?.library
     if (!ext) return
     this.selecting = true
     try {
       ext.selectTab(tab.wc)
-      syncActiveCachePerWindow((ext as unknown as LibraryInternals).ctx?.store)
+      this.reconcile(tab.profileId)
     } finally {
       this.selecting = false
     }
@@ -276,7 +301,9 @@ export class Extensions {
     const ext = this.byProfile.get(tab.profileId)?.library
     if (!ext) return
     const store = (ext as unknown as LibraryInternals).ctx?.store
+    const { expectedActive } = this.browser.extensionWindowState(tab.profileId)
     const result = rehomeInLibraryStore(store, tab.wc, win, () => {
+      if (expectedActive.get(win) !== tab.wc) return
       this.selecting = true
       try {
         store?.setActiveTab?.(tab.wc)
@@ -285,6 +312,7 @@ export class Extensions {
       }
     })
     if (result === 'untracked') this.addTab(tab, win)
+    else if (result === 'rehomed') this.reconcile(tab.profileId)
     else if (result === 'unsupported' && !this.reportedUnsupportedStore) {
       this.reportedUnsupportedStore = true
       logProblem('electron-chrome-extensions store layout changed; skipping tab rehome')
@@ -293,9 +321,11 @@ export class Extensions {
 
   rehomeWindowTabs(closingWin: BaseWindow, fallbackWin: BaseWindow): void {
     if (closingWin === fallbackWin || fallbackWin.isDestroyed()) return
-    for (const profile of this.byProfile.values()) {
+    for (const [profileId, profile] of this.byProfile) {
       const store = (profile.library as unknown as LibraryInternals).ctx?.store
+      const { expectedActive } = this.browser.extensionWindowState(profileId)
       rehomeWindowInLibraryStore(store, closingWin, fallbackWin, (wc) => {
+        if (expectedActive.get(fallbackWin) !== wc) return
         this.selecting = true
         try {
           store?.setActiveTab?.(wc)
@@ -303,6 +333,7 @@ export class Extensions {
           this.selecting = false
         }
       })
+      this.reconcile(profileId)
     }
   }
 

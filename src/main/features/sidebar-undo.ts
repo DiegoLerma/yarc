@@ -1,6 +1,6 @@
 import { arrangementOf, faviconsIn, sameArrangement, takeBack, type SidebarArrangement, type SidebarStep } from '../../shared/sidebar-undo'
 import type { ID } from '../../shared/types'
-import { removeFromSplits } from '../../shared/split'
+import { gatherAllSplits, removeFromSplits } from '../../shared/split'
 import { findItem, profileOfItem, spaceCanvases } from '../../shared/tree'
 import type { Browser } from '../browser'
 
@@ -66,6 +66,7 @@ export class SidebarUndo {
     for (const id of left) browser.forgetSleep(id)
     for (const space of browser.state.spaces) {
       for (const id of left) space.splits = removeFromSplits(space.splits, id)
+      if (space.splits.length) Object.assign(space, gatherAllSplits(space))
       if (space.activeItemId && left.includes(space.activeItemId)) space.activeItemId = undefined
     }
     browser.reconcileBlankWindows()

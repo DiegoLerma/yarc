@@ -202,7 +202,6 @@ export function projectBlankState<T extends PersistedState>(
     profiles: state.profiles.map((profile) => ({ ...profile, favorites: [] })),
     settings: { ...state.settings, sidebarVisible },
     blankWindow: {
-      returnSpaceName: home?.name ?? 'Main',
       activeSpaceId: activeOrigin?.id ?? blank.homeSpaceId,
       activeSpaceName: activeOrigin?.name ?? home?.name ?? 'Main',
       tabCount: space.today.length,

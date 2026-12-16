@@ -3,9 +3,29 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import type { BaseWindow, WebContents } from 'electron'
-import { rehomeInLibraryStore, rehomeWindowInLibraryStore, syncActiveCachePerWindow, type ExtensionLibraryStore } from '../../src/main/net/extension-rehome.ts'
+import {
+  installPerWindowActiveSync,
+  reconcileLibraryActiveTabs,
+  rehomeInLibraryStore,
+  rehomeWindowInLibraryStore,
+  type ExtensionLibraryStore,
+  type ExtensionLibraryTabsApi
+} from '../../src/main/net/extension-rehome.ts'
 
-const fakeWindow = (id: number): BaseWindow => ({ id } as unknown as BaseWindow)
+function fakeWindow(id: number, destroyed = false): BaseWindow & { destroyFake: () => void } {
+  let isGone = destroyed
+  return {
+    get id() {
+      if (isGone) throw new TypeError('Object has been destroyed')
+      return id
+    },
+    isDestroyed: () => isGone,
+    destroyFake: () => {
+      isGone = true
+    }
+  } as unknown as BaseWindow & { destroyFake: () => void }
+}
+
 const fakeWc = (id: number, destroyed = false): WebContents => ({ id, isDestroyed: () => destroyed } as unknown as WebContents)
 
 test('rehomeInLibraryStore updates window ownership and cache in place without removing or re-adding the tab', () => {
@@ -53,12 +73,12 @@ test('rehomeInLibraryStore updates window ownership and cache in place without r
   assert.equal(activations, 1)
 })
 
-test('installed electron-chrome-extensions bundle still exposes expected internal store fields', () => {
+test('installed electron-chrome-extensions bundle still exposes expected internal store and tabs API fields', () => {
   const require = createRequire(import.meta.url)
   const entry = require.resolve('electron-chrome-extensions')
   const source = readFileSync(entry, 'utf8')
-  for (const field of ['tabToWindow', 'windowToActiveTab', 'tabDetailsCache', 'addWindow', 'setActiveTab']) {
-    assert.ok(source.includes(field), `electron-chrome-extensions no longer contains expected store member: ${field}`)
+  for (const field of ['tabToWindow', 'windowToActiveTab', 'tabDetailsCache', 'addWindow', 'setActiveTab', 'onActivated']) {
+    assert.ok(source.includes(field), `electron-chrome-extensions no longer contains expected member: ${field}`)
   }
 })
 
@@ -96,43 +116,122 @@ test('rehomeWindowInLibraryStore moves only live tabs owned by the closing windo
   assert.deepEqual(activated, [liveInClosing])
 })
 
-test('syncActiveCachePerWindow keeps both windows active in tabDetailsCache after onActivated wipes cache globally', () => {
+test('reconcileLibraryActiveTabs guards destroyed windows, keeps background tabs inactive, and preserves per-window active state', () => {
   const mainWin = fakeWindow(1)
   const blankWin = fakeWindow(2)
+  const startPageWin = fakeWindow(3)
+  const closedLittleWin = fakeWindow(4)
   const tab100 = fakeWc(100)
   const tab101 = fakeWc(101)
+  const bgTab102 = fakeWc(102)
+  const startBgTab103 = fakeWc(103)
+  const littleTab104 = fakeWc(104)
 
   const store: ExtensionLibraryStore = {
-    tabs: new Set([tab100, tab101]),
+    tabs: new Set([tab100, tab101, bgTab102, startBgTab103, littleTab104]),
     tabToWindow: new WeakMap([
-      [tab100, mainWin],
-      [tab101, mainWin]
+      [tab100, blankWin],
+      [tab101, mainWin],
+      [bgTab102, mainWin],
+      [startBgTab103, startPageWin],
+      [littleTab104, closedLittleWin]
     ]),
-    windowToActiveTab: new WeakMap([[mainWin, tab100]]),
+    // Simulate library falsely marking bgTab102 and startBgTab103 active on addTab.
+    windowToActiveTab: new WeakMap([
+      [blankWin, tab100],
+      [mainWin, bgTab102],
+      [startPageWin, startBgTab103],
+      [closedLittleWin, littleTab104]
+    ]),
     tabDetailsCache: new Map([
-      [100, { windowId: 1, active: true }],
-      [101, { windowId: 1, active: false }]
+      [100, { windowId: 2, active: false }],
+      [101, { windowId: 1, active: false }],
+      [102, { windowId: 1, active: true }],
+      [103, { windowId: 3, active: true }],
+      [104, { windowId: 4, active: true }]
     ]),
     addWindow: () => {}
   }
 
-  // 1. Detach active tab 100 into blankWin.
-  rehomeInLibraryStore(store, tab100, blankWin, () => {
-    store.windowToActiveTab?.set(blankWin, tab100)
-  })
-  // 2. Simulate electron-chrome-extensions TabsAPI.onActivated(101) when mainWin promotes replacement tab 101:
-  //    the library sets windowToActiveTab(mainWin) = 101, then globally wipes active on every other cached tab.
-  store.windowToActiveTab?.set(mainWin, tab101)
-  store.tabDetailsCache?.forEach((info, id) => {
-    info.active = id === 101
-  })
-  assert.equal(store.tabDetailsCache?.get(100)?.active, false)
+  // Little Window destroyed asynchronously before its WebContents emits 'destroyed'.
+  closedLittleWin.destroyFake()
 
-  // 3. Reconcile per window: both windows report their own active tab simultaneously.
-  syncActiveCachePerWindow(store)
+  const expectedActive = new Map<BaseWindow, WebContents>([
+    [mainWin, tab101],
+    [blankWin, tab100]
+  ])
+  const managedWindows = new Set<BaseWindow>([mainWin, blankWin, startPageWin])
+
+  // Must not throw on destroyed BaseWindow.id and must reconcile every window accurately.
+  reconcileLibraryActiveTabs(store, expectedActive, managedWindows)
+
+  assert.equal(store.windowToActiveTab?.get(mainWin), tab101)
+  assert.equal(store.windowToActiveTab?.get(blankWin), tab100)
+  assert.equal(store.windowToActiveTab?.get(startPageWin), undefined)
+
+  assert.equal(store.tabDetailsCache?.get(100)?.active, true)
+  assert.equal(store.tabDetailsCache?.get(101)?.active, true)
+  assert.equal(store.tabDetailsCache?.get(102)?.active, false)
+  assert.equal(store.tabDetailsCache?.get(103)?.active, false)
+  assert.equal(store.tabDetailsCache?.get(104)?.active, false)
+})
+
+test('installPerWindowActiveSync reconciles synchronously after extension-driven TabsAPI.onActivated wipes active globally', () => {
+  const mainWin = fakeWindow(1)
+  const blankWin = fakeWindow(2)
+  const tab100 = fakeWc(100)
+  const tab101 = fakeWc(101)
+  const tab102 = fakeWc(102)
+
+  const store: ExtensionLibraryStore = {
+    tabs: new Set([tab100, tab101, tab102]),
+    tabToWindow: new WeakMap([
+      [tab100, blankWin],
+      [tab101, mainWin],
+      [tab102, mainWin]
+    ]),
+    windowToActiveTab: new WeakMap([
+      [blankWin, tab100],
+      [mainWin, tab101]
+    ]),
+    tabDetailsCache: new Map([
+      [100, { windowId: 2, active: true }],
+      [101, { windowId: 1, active: true }],
+      [102, { windowId: 1, active: false }]
+    ])
+  }
+
+  const expectedActive = new Map<BaseWindow, WebContents>([
+    [blankWin, tab100],
+    [mainWin, tab101]
+  ])
+  const managedWindows = new Set<BaseWindow>([blankWin, mainWin])
+
+  // Simulate electron-chrome-extensions TabsAPI.onActivated: updates YARC selection via setActiveTab, then wipes every other tab's active flag.
+  const tabsApi: ExtensionLibraryTabsApi = {
+    onActivated(tabId: number) {
+      const target = [...store.tabs!].find((wc) => wc.id === tabId)!
+      const win = store.tabToWindow!.get(target)!
+      store.windowToActiveTab!.set(win, target)
+      expectedActive.set(win, target)
+      store.tabDetailsCache!.forEach((info, id) => {
+        info.active = id === tabId
+      })
+    }
+  }
+
+  assert.equal(installPerWindowActiveSync(undefined, () => {}), false)
+  assert.equal(
+    installPerWindowActiveSync(tabsApi, () => reconcileLibraryActiveTabs(store, expectedActive, managedWindows)),
+    true
+  )
+
+  // Extension calls chrome.tabs.update(102, { active: true }) -> invokes tabsApi.onActivated(102).
+  tabsApi.onActivated!(102)
+
   const queryActiveIn = (winId: number) =>
     [...(store.tabDetailsCache?.entries() ?? [])].filter(([, info]) => info.windowId === winId && info.active).map(([id]) => id)
 
-  assert.deepEqual(queryActiveIn(1), [101])
+  assert.deepEqual(queryActiveIn(1), [102])
   assert.deepEqual(queryActiveIn(2), [100])
 })

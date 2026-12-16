@@ -10,36 +10,91 @@ export interface ExtensionLibraryStore {
   setActiveTab?: (tab: WebContents) => void
 }
 
+/** Shape of `electron-chrome-extensions`'s internal `api.tabs` surface used to preserve per-window active state after global `onActivated` wipes. */
+export interface ExtensionLibraryTabsApi {
+  onActivated?: (tabId: number) => void
+}
+
 export type RehomeResult = 'rehomed' | 'untracked' | 'unsupported'
 
-/** Reconciles `tabDetailsCache.active` per window against `windowToActiveTab`, since `electron-chrome-extensions`'s `onActivated` clears `active` across all windows. */
-export function syncActiveCachePerWindow(store: ExtensionLibraryStore | undefined): void {
-  if (!store?.tabs || !store.tabToWindow || !store.windowToActiveTab || !store.tabDetailsCache) return
+function liveWindow(win: BaseWindow | undefined): BaseWindow | undefined {
+  return win && !win.isDestroyed() ? win : undefined
+}
+
+/** Reconciles `windowToActiveTab` and `tabDetailsCache` per live window against YARC's window state, since `electron-chrome-extensions`'s `onActivated` clears `active` across all windows and `addTab` can activate background tabs. */
+export function reconcileLibraryActiveTabs(
+  store: ExtensionLibraryStore | undefined,
+  expectedActiveByWin?: ReadonlyMap<BaseWindow, WebContents>,
+  managedWindows?: ReadonlySet<BaseWindow>
+): void {
+  if (!store?.tabs || !store.tabToWindow || !store.windowToActiveTab) return
+  if (managedWindows) {
+    for (const candidate of managedWindows) {
+      const win = liveWindow(candidate)
+      if (!win) continue
+      const expected = expectedActiveByWin?.get(win)
+      if (expected && !expected.isDestroyed() && store.tabs.has(expected) && store.tabToWindow.get(expected) === win) {
+        store.windowToActiveTab.set(win, expected)
+      } else {
+        store.windowToActiveTab.delete(win)
+      }
+    }
+  } else if (expectedActiveByWin) {
+    for (const [candidate, expected] of expectedActiveByWin) {
+      const win = liveWindow(candidate)
+      if (!win) continue
+      if (!expected.isDestroyed() && store.tabs.has(expected) && store.tabToWindow.get(expected) === win) {
+        store.windowToActiveTab.set(win, expected)
+      } else {
+        store.windowToActiveTab.delete(win)
+      }
+    }
+  }
+  if (!store.tabDetailsCache) return
   for (const wc of store.tabs) {
     if (wc.isDestroyed()) continue
     const cached = store.tabDetailsCache.get(wc.id)
     if (!cached) continue
-    const win = store.tabToWindow.get(wc)
-    if (win) cached.windowId = win.id
-    cached.active = !!win && store.windowToActiveTab.get(win) === wc
+    const win = liveWindow(store.tabToWindow.get(wc))
+    if (!win) {
+      cached.active = false
+      continue
+    }
+    cached.windowId = win.id
+    cached.active = store.windowToActiveTab.get(win) === wc
   }
 }
 
+/** Wraps `api.tabs.onActivated` once so both YARC and extension-driven activations (`chrome.tabs.update`, `chrome.tabs.create`, `observeTab`) reconcile per-window active state synchronously. */
+export function installPerWindowActiveSync(tabsApi: ExtensionLibraryTabsApi | undefined, reconcile: () => void): boolean {
+  if (!tabsApi || typeof tabsApi.onActivated !== 'function') return false
+  const original = tabsApi.onActivated.bind(tabsApi)
+  tabsApi.onActivated = (tabId: number): void => {
+    try {
+      original(tabId)
+    } finally {
+      reconcile()
+    }
+  }
+  return true
+}
+
 export function rehomeInLibraryStore(store: ExtensionLibraryStore | undefined, wc: WebContents, win: BaseWindow, activate: () => void): RehomeResult {
-  if (!store?.tabs || !store.tabToWindow) return 'unsupported'
+  if (!store?.tabs || !store.tabToWindow || win.isDestroyed()) return 'unsupported'
   if (!store.tabs.has(wc)) return 'untracked'
   const previous = store.tabToWindow.get(wc)
   if (previous === win) {
-    syncActiveCachePerWindow(store)
+    reconcileLibraryActiveTabs(store)
     return 'rehomed'
   }
-  if (previous && store.windowToActiveTab?.get(previous) === wc) store.windowToActiveTab.delete(previous)
+  const livePrevious = liveWindow(previous)
+  if (livePrevious && store.windowToActiveTab?.get(livePrevious) === wc) store.windowToActiveTab.delete(livePrevious)
   store.tabToWindow.set(wc, win)
   store.addWindow?.(win)
   const cached = store.tabDetailsCache?.get(wc.id)
   if (cached) cached.windowId = win.id
   if (!store.windowToActiveTab?.get(win)) activate()
-  syncActiveCachePerWindow(store)
+  reconcileLibraryActiveTabs(store)
   return 'rehomed'
 }
 
@@ -49,12 +104,12 @@ export function rehomeWindowInLibraryStore(
   fallbackWin: BaseWindow,
   activate: (wc: WebContents) => void
 ): number {
-  if (!store?.tabs || !store.tabToWindow || closingWin === fallbackWin) return 0
+  if (!store?.tabs || !store.tabToWindow || closingWin === fallbackWin || fallbackWin.isDestroyed()) return 0
   let moved = 0
   for (const wc of store.tabs) {
     if (wc.isDestroyed() || store.tabToWindow.get(wc) !== closingWin) continue
     if (rehomeInLibraryStore(store, wc, fallbackWin, () => activate(wc)) === 'rehomed') moved++
   }
-  syncActiveCachePerWindow(store)
+  reconcileLibraryActiveTabs(store)
   return moved
 }

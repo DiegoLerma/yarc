@@ -1,5 +1,5 @@
 import type { DropTarget } from '../../shared/actions'
-import { paneIds, removeFromSplits, splitOf } from '../../shared/split'
+import { gatherAllSplits, paneIds, removeFromSplits, splitOf } from '../../shared/split'
 import { containsNode, findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceItems, stripKind, walkPinned } from '../../shared/tree'
 import type { ID, PinnedNode, PinnedTab, Space, SplitAt, TabItem } from '../../shared/types'
 import { resolveInput } from '../../shared/url'
@@ -94,7 +94,10 @@ export class Tabs {
       if (found) {
         if (found.loc.kind === 'today') {
           const originSpace = this.browser.store.space(found.loc.spaceId)
-          if (originSpace) originSpace.splits = removeFromSplits(originSpace.splits, id)
+          if (originSpace) {
+            originSpace.splits = removeFromSplits(originSpace.splits, id)
+            if (originSpace.splits.length) Object.assign(originSpace, gatherAllSplits(originSpace))
+          }
           found.loc.list.splice(found.loc.index, 1)
           this.archiveClosed(found.item, found.loc.spaceId)
         } else if (found.item.savedUrl) {
@@ -131,6 +134,7 @@ export class Tabs {
       loc.list.splice(loc.index, 1)
       this.archiveClosed(found.item, space.id)
     } else if (found.item.savedUrl) found.item.url = found.item.savedUrl
+    if (space.splits.length) Object.assign(space, gatherAllSplits(space))
     const holder = this.browser.blankWindowHolding(id)
     if (holder) this.browser.reconcileBlankWindows()
     if (wasActive) {
@@ -263,6 +267,7 @@ export class Tabs {
       this.browser.dropLive(item.id)
     }
     space.today = kept
+    if (space.splits.length) Object.assign(space, gatherAllSplits(space))
     if (clearedActive) space.activeItemId = undefined
     this.browser.relayout()
   }
@@ -380,6 +385,7 @@ export class Tabs {
       return to.section === 'pinned' ? ({ ...item, kind: 'tab' } satisfies PinnedTab) : item
     })
     target.splice(Math.max(0, Math.min(index, target.length)), 0, ...moved)
+    if (space.splits.length) Object.assign(space, gatherAllSplits(space))
     if (!isFolder) {
       for (const member of group) {
         if (profileOfItem(this.browser.state, member.id) === profileBefore.get(member.id)) continue
@@ -400,6 +406,7 @@ export class Tabs {
     if (from.id === target.id) return
     found.loc.list.splice(found.loc.index, 1)
     from.splits = removeFromSplits(from.splits, id)
+    if (from.splits.length) Object.assign(from, gatherAllSplits(from))
     const item = stripKind(found.item)
     if (found.loc.kind === 'pinned') target.pinned.push({ ...item, kind: 'tab' })
     else target.today.unshift(item)
@@ -423,6 +430,7 @@ export class Tabs {
       this.mru = this.mru.filter((recent) => recent !== node.id)
       if (space.activeItemId === node.id) space.activeItemId = this.nextActiveAfter(space, node.id)
     }
+    if (space.splits.length) Object.assign(space, gatherAllSplits(space))
     this.browser.reconcileBlankWindows()
     if (space.activeItemId !== wasActive && space.activeItemId) return this.browser.activate(space.activeItemId)
     this.browser.relayout()
@@ -482,6 +490,7 @@ export class Tabs {
     const originWindow = this.browser.cur
     const targetSpace = this.browser.spaceOfActiveTab()
     const targetSpaceId = targetSpace.id
+    const targetProfileId = targetSpace.profileId
     const targetSpaceName = targetSpace.name
     const url = entry.url
     return this.browser
@@ -495,7 +504,14 @@ export class Tabs {
         this.browser.resumeIn(originWindow, () => {
           if (!this.browser.state.archive.some((archived) => archived.id === id)) return
           const destination = this.browser.store.space(targetSpaceId)
-          if (!destination) return
+          if (!destination) {
+            this.browser.toast('That Space is no longer available, so the archived tab was kept')
+            return
+          }
+          if (destination.profileId !== targetProfileId) {
+            this.browser.toast('That Space changed profile, so the archived tab was kept')
+            return
+          }
           this.browser.state.archive = this.browser.state.archive.filter((archived) => archived.id !== id)
           this.browser.setOverlay({ kind: 'none' }, false)
           if (this.browser.cur?.blank && destination.profileId !== this.browser.cur.blank.profileId) {
