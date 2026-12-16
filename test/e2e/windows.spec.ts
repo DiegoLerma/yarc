@@ -336,8 +336,17 @@ test('Open in New Window moves the live tab with its form input and scroll posit
   expect(await whereShown(detachedTab)).toEqual(['none', 'live'])
 
   // Refocusing the origin window must not steal the detached tab back.
-  await app.evaluate(() => (globalThis as any).arcBrowser.wins[0].main.win.focus())
-  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() === (globalThis as any).arcBrowser.wins[0].main.win)).toBe(true)
+  // Wait for the new Blank Window's ready-to-show before refocusing so macOS show() cannot steal focus afterward.
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins[1].main.win.isVisible())).toBe(true)
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }) => {
+        const origin = (globalThis as any).arcBrowser.wins[0].main.win
+        if (BrowserWindow.getFocusedWindow() !== origin) origin.focus()
+        return BrowserWindow.getFocusedWindow() === origin
+      })
+    )
+    .toBe(true)
   expect(await whereShown(detachedTab)).toEqual(['none', 'live'])
 
   // Returning the tab via Return button / action brings the exact same WebContents back live and closes the empty Blank Window.
@@ -822,6 +831,7 @@ test('openExternalUrl targets the focused main window rather than the newest mai
   await openTab('/ext-first')
   await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
   await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.mainWindows().length)).toBe(2)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins[1].main.win.isVisible())).toBe(true)
 
   // Focus the first main window and put it on Space 0, second main window on a second Space.
   const secondSpaceId = await app.evaluate(() => {
@@ -1121,7 +1131,15 @@ test('Blank Window never steals main-window tabs on activate, isolates reopenClo
   expect(settingsHost).toEqual({ blankOverlay: 'none', mainOverlay: 'settings' })
 
   // Closing a main-window tab via closeTabById while Blank Window is current must update main window state cleanly without touching Blank Window.
-  const otherMain = await openTab('/guard-main-second')
+  const otherMain = await app.evaluate((_electron, url) => {
+    const browser = (globalThis as any).arcBrowser
+    const mainWin = browser.mainWindows()[0]
+    let id = ''
+    browser.inWin(mainWin, () => {
+      id = browser.tabs.newTab(url).id
+    })
+    return id
+  }, `${base}/guard-main-second`)
   const afterCloseMain = await app.evaluate(
     (_electron, [closingId, fallbackId]) => {
       const browser = (globalThis as any).arcBrowser
