@@ -529,25 +529,36 @@ test('Reduce motion in Settings turns off animations across the main window, ove
   expect(await durationSeconds(normalToastPage, '.toast')).toBeGreaterThan(0.05)
 })
 
-test('dragging a tab in a space with no favorites or pinned tabs does not shift on dragstart, and opens both empty slots in their natural order when hovering the upper zone', async () => {
+test('dragging a tab in a space with no favorites or pinned tabs does not shift on dragstart, ignores external drags, and opens empty slots in natural order on hover', async () => {
   await openTab('/no-shift-a')
   await openTab('/no-shift-b')
   const ui = await sidebar()
   const firstTodayRow = ui.locator('.scroll > div:last-child .row').first()
   await expect(firstTodayRow).toBeVisible()
+
+  // External drags without YARC's drag payload must never open empty drop slots.
+  await ui.evaluate(() => {
+    const ext = new DataTransfer()
+    ext.setData('text/uri-list', 'https://example.com')
+    document.querySelector('.pin-band')!.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: ext }))
+    document.querySelector('.sidebar-chrome, .favorites-toolbar-drop')!.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: ext }))
+  })
+  await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
+
   const initialY = await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)
 
-  // Starting a drag must not shift Today tabs down or open either empty drop slot.
+  // Wait for the DOM to reflect the active drag state before asserting zero shift.
   await ui.evaluate(() => {
     const row = document.querySelectorAll('.scroll > div:last-child .row')[1]
     const transfer = new DataTransfer()
     ;(window as any).__dragTransfer = transfer
     row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }))
   })
+  await expect(ui.locator('.sidebar-chrome.can-drop-favorite, .favorites-toolbar-drop.armed')).toHaveCount(1)
   expect(await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(initialY)
   await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
 
-  // Hovering the pin band reveals BOTH empty slots in natural order: Favorites above space name (preview) and Pin below space name (active).
+  // Entering the upper zone with neither Favorites nor Pinned reveals both slots so Favorites stays discoverable while Pin is active.
   await ui.evaluate(() => {
     const pinBand = document.querySelector('.pin-band')!
     pinBand.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
@@ -569,46 +580,83 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   expect(bothGeom.pinTop).toBeGreaterThanOrEqual(bothGeom.nameBottom)
   expect(bothGeom.pinBottom).toBeLessThanOrEqual(bothGeom.dividerTop)
 
+  // Leaving the upper zone collapses both slots cleanly.
+  await ui.evaluate(() => {
+    const pinBand = document.querySelector('.pin-band')!
+    pinBand.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, relatedTarget: document.querySelector('.row.newtab') }))
+  })
+  await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
+
   await ui.evaluate(() => {
     const pinBand = document.querySelector('.pin-band')!
     const row = document.querySelectorAll('.scroll > div:last-child .row')[1]
+    pinBand.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
     pinBand.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
     row.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
   })
   await expect.poll(async () => (await state()).spaces[0].pinned.length).toBe(1)
   await expect(ui.locator('.pin-band .row')).toHaveCount(1)
 
-  // With a pinned tab present, dragging the remaining tab stays unshifted until hovering the space name or favorites zone.
-  const remainingY = await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)
-  await ui.evaluate(() => {
+  // Switch to addressInSidebar mode so Linux/Windows CI exercises .sidebar-chrome and urlbar clearance too.
+  const prevAddressInSidebar = (await state()).settings.addressInSidebar
+  if (!prevAddressInSidebar) {
+    await dispatch({ type: 'settings', patch: { addressInSidebar: true } })
+    await expect.poll(() => ui.isClosed()).toBe(true)
+  }
+  const sidebarWithAddress = await sidebar()
+  await expect(sidebarWithAddress.locator('.sidebar-chrome .urlbar')).toBeVisible()
+  const remainingRow = sidebarWithAddress.locator('.scroll > div:last-child .row').first()
+  const remainingY = await remainingRow.evaluate((el) => el.getBoundingClientRect().y)
+
+  await sidebarWithAddress.evaluate(() => {
     const row = document.querySelector('.scroll > div:last-child .row')!
     const transfer = new DataTransfer()
     ;(window as any).__dragTransfer = transfer
     row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }))
   })
-  expect(await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(remainingY)
-  await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
+  await expect(sidebarWithAddress.locator('.sidebar-chrome.can-drop-favorite')).toHaveCount(1)
+  expect(await remainingRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(remainingY)
+  await expect(sidebarWithAddress.locator('.drop-slot.open')).toHaveCount(0)
 
-  const favZone = ui.locator('.sidebar-chrome, .favorites-toolbar-drop').first()
-  await favZone.evaluate((zone) => {
-    zone.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
+  // With a pinned tab present, hovering .space-name opens Favorites, stays droppable on subsequent dragover, closes on dragleave, and accepts drop.
+  await sidebarWithAddress.evaluate(() => {
+    const name = document.querySelector('.space-name')!
+    name.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
   })
-  const favSlot = ui.locator('.favorites-drop-slot.open.active')
+  const favSlot = sidebarWithAddress.locator('.favorites-drop-slot.open.active')
   await expect(favSlot.locator('.drop-slot-box')).toHaveText('Drop to add to Favorites')
   await expect.poll(async () => favSlot.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(66)
-  const favGeom = await ui.evaluate(() => {
-    const urlbar = document.querySelector('.sidebar-chrome .urlbar')?.getBoundingClientRect()
+
+  const stillAccepted = await sidebarWithAddress.evaluate(() => {
+    const name = document.querySelector('.space-name')!
+    const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer })
+    name.dispatchEvent(over)
+    return over.defaultPrevented
+  })
+  expect(stillAccepted).toBe(true)
+
+  const favGeom = await sidebarWithAddress.evaluate(() => {
+    const urlbar = document.querySelector('.sidebar-chrome .urlbar')!.getBoundingClientRect()
     const box = document.querySelector('.favorites-drop-slot .drop-slot-box')!.getBoundingClientRect()
     const name = document.querySelector('.space-name')!.getBoundingClientRect()
-    return { urlbarBottom: urlbar?.bottom ?? null, boxTop: box.top, boxBottom: box.bottom, nameTop: name.top }
+    return { urlbarBottom: urlbar.bottom, boxTop: box.top, boxBottom: box.bottom, nameTop: name.top }
   })
-  if (favGeom.urlbarBottom !== null) expect(favGeom.boxTop).toBeGreaterThanOrEqual(favGeom.urlbarBottom)
+  expect(favGeom.boxTop).toBeGreaterThanOrEqual(favGeom.urlbarBottom)
   expect(favGeom.boxBottom).toBeLessThanOrEqual(favGeom.nameTop)
 
-  await favZone.evaluate((zone) => {
+  await sidebarWithAddress.evaluate(() => {
+    const name = document.querySelector('.space-name')!
+    name.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, relatedTarget: document.querySelector('.pin-band .row') }))
+  })
+  await expect(sidebarWithAddress.locator('.drop-slot.open')).toHaveCount(0)
+
+  await sidebarWithAddress.evaluate(() => {
+    const name = document.querySelector('.space-name')!
     const row = document.querySelector('.scroll > div:last-child .row')!
-    zone.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
+    name.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
+    name.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
     row.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
   })
   await expect.poll(async () => (await state()).profiles[0].favorites.length).toBe(1)
+  await dispatch({ type: 'settings', patch: { addressInSidebar: prevAddressInSidebar } })
 })

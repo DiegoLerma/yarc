@@ -76,6 +76,10 @@
   margin-bottom: calc(-1 * var(--sidebar-gap));
 }
 
+.sidebar-chrome.can-drop-favorite .sidebar-chrome-bars {
+  pointer-events: none;
+}
+
 .sidebar-chrome.can-drop-favorite .topbar {
   -webkit-app-region: no-drag;
 }
@@ -91,7 +95,7 @@
   top: calc(-1 * var(--sidebar-pad));
   left: 0;
   right: 0;
-  height: 18px;
+  height: calc(var(--sidebar-pad) + var(--spacing-3xs));
   z-index: 3;
   pointer-events: none;
 }
@@ -112,7 +116,7 @@
 }
 
 .pin-band.empty-pin .divider {
-  margin-top: calc(var(--spacing-2xs) + var(--spacing-3xs));
+  margin-top: calc(var(--spacing-2xs) + 2 * var(--spacing-3xs));
 }
 
 .drop-slot {

@@ -26,6 +26,10 @@ export function liveTabTitle(item: TabItem, liveTitle?: string): string {
   return tabTitle(item, liveTitle) || displayHost(item.url)
 }
 
+export function hasDragItem(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer.types).includes(DRAG_TYPE)
+}
+
 export function readDrag(event: DragEvent): string | undefined {
   return event.dataTransfer.getData(DRAG_TYPE) || undefined
 }

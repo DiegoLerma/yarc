@@ -7,6 +7,7 @@ import { cx, dispatch, openMenu } from './api'
 import { Favicon, Icon } from './icons'
 import {
   DROP_CLASS,
+  hasDragItem,
   liveTabTitle,
   readDrag,
   RenameInput,
@@ -20,7 +21,7 @@ import {
   type RowDrop
 } from './sidebar-tab-row'
 
-export { readDrag, type DropHint }
+export { hasDragItem, readDrag, type DropHint }
 
 export interface Ctx {
   state: AppState
