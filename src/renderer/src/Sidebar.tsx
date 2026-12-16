@@ -96,8 +96,9 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         droppedInside.current = false
         if (tab) dispatch({ type: 'tabDrag', id: tab.id })
       }}
-      onDragEnd={() => {
+      onDragEnd={(event) => {
         // Fires however the drag ends, even with Escape or outside the window.
+        // Only real pointer drags (isTrusted) correspond to the OS cursor position for drag-out.
         const id = draggedTabId.current
         const dropped = droppedInside.current
         draggedTabId.current = undefined
@@ -105,7 +106,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         setDragging(false)
         setDragId(undefined)
         setHint(undefined)
-        if (id && !dropped) dispatch({ type: 'tabDragOut', id })
+        if (id && !dropped && event.isTrusted) dispatch({ type: 'tabDragOut', id })
         else dispatch({ type: 'tabDrag' })
       }}
     >

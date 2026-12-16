@@ -15,6 +15,7 @@ import {
   pageWithUrl,
   restart,
   scratchFolder,
+  sidebar,
   space,
   state,
   toasts,
@@ -574,111 +575,134 @@ test('dragging a tab outside all windows opens it in a new window and clears a r
   const dragged = await openTab('/drag-out')
   const originalWcId = await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id).wc.id, dragged)
 
-  // Position window 0 over the current pointer: tabDragOut must clear drag state without opening a window.
-  await app.evaluate(({ screen }) => {
-    const browser = (globalThis as any).arcBrowser
-    const cursor = screen.getCursorScreenPoint()
-    const area = screen.getDisplayNearestPoint(cursor).workArea
-    const width = Math.min(620, area.width)
-    const height = Math.min(460, area.height)
-    const x = Math.round(Math.min(Math.max(cursor.x - width / 2, area.x), area.x + area.width - width))
-    const y = Math.round(Math.min(Math.max(cursor.y - height / 2, area.y), area.y + area.height - height))
-    browser.wins[0].main.win.setBounds({ x, y, width, height })
-  })
-  await app.evaluate((_electron, id) => {
-    const browser = (globalThis as any).arcBrowser
-    browser.inWin(browser.wins[0], () => {
-      void browser.dispatch({ type: 'tabDrag', id })
-      void browser.dispatch({ type: 'tabDragOut', id })
+  // Control the reported screen pointer directly so CI display sizes (1024×768) and macOS menu-bar parking (0,0) stay deterministic.
+  const setPointer = (point: { x: number; y: number }) =>
+    app.evaluate(({ screen }, next) => {
+      ;(globalThis as any).__origCursorPoint ??= screen.getCursorScreenPoint.bind(screen)
+      screen.getCursorScreenPoint = () => next
+    }, point)
+
+  try {
+    const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+    await app.evaluate((_electron, bounds) => (globalThis as any).arcBrowser.wins[0].main.win.setBounds(bounds), {
+      x: area.x + 10,
+      y: area.y + 10,
+      width: 520,
+      height: 360
     })
-  }, dragged)
-  expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
-  expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins[0].tabDrag)).toBeUndefined()
+    await expect
+      .poll(() =>
+        app.evaluate((_electron, target) => {
+          const b = (globalThis as any).arcBrowser.wins[0].main.win.getBounds()
+          return Math.abs(b.x - target.x) <= 10 && Math.abs(b.y - target.y) <= 10 && b.width <= 540 && b.height <= 380
+        }, { x: area.x + 10, y: area.y + 10 })
+      )
+      .toBe(true)
+    const b0 = await app.evaluate(() => (globalThis as any).arcBrowser.wins[0].main.win.getBounds())
 
-  // Move window 0 away from the pointer so cursor is outside the 28px margin.
-  const movedAway = await app.evaluate(({ screen }) => {
-    const browser = (globalThis as any).arcBrowser
-    const cursor = screen.getCursorScreenPoint()
-    const area = screen.getDisplayNearestPoint(cursor).workArea
-    const width = 540
-    const height = 400
-    const candidates = [
-      { x: area.x + area.width - width - 10, y: area.y + area.height - height - 10 },
-      { x: area.x + 10, y: area.y + 10 },
-      { x: area.x + area.width - width - 10, y: area.y + 10 },
-      { x: area.x + 10, y: area.y + area.height - height - 10 }
-    ]
-    const spot = candidates.find(
-      (point) => cursor.x < point.x - 40 || cursor.x > point.x + width + 40 || cursor.y < point.y - 40 || cursor.y > point.y + height + 40
-    )
-    if (!spot) return false
-    browser.wins[0].main.win.setBounds({ x: spot.x, y: spot.y, width, height })
-    return true
-  })
-  expect(movedAway).toBe(true)
+    // Pointer inside window 0: tabDragOut must clear drag state without opening a window.
+    await setPointer({ x: b0.x + Math.round(b0.width / 2), y: b0.y + Math.round(b0.height / 2) })
+    await app.evaluate((_electron, id) => {
+      const browser = (globalThis as any).arcBrowser
+      browser.inWin(browser.wins[0], () => {
+        void browser.dispatch({ type: 'tabDrag', id })
+        void browser.dispatch({ type: 'tabDragOut', id })
+      })
+    }, dragged)
+    expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
+    expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins[0].tabDrag)).toBeUndefined()
 
-  // A stray tabDragOut without an active tabDrag does nothing.
-  await app.evaluate((_electron, id) => {
-    const browser = (globalThis as any).arcBrowser
-    browser.inWin(browser.wins[0], () => void browser.dispatch({ type: 'tabDragOut', id }))
-  }, dragged)
-  expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
+    // Pointer well outside window 0 (past the 28px margin).
+    await setPointer({ x: b0.x + b0.width + 80, y: b0.y + b0.height + 80 })
 
-  // Dragging out from a revealed floating sidebar detaches the live tab and dismisses the floating sidebar.
-  await app.evaluate((_electron, id) => {
-    const browser = (globalThis as any).arcBrowser
-    browser.inWin(browser.wins[0], () => {
-      void browser.dispatch({ type: 'toggleSidebar' })
-      void browser.dispatch({ type: 'sidebarReveal', show: true })
-      void browser.dispatch({ type: 'tabDrag', id })
-      void browser.dispatch({ type: 'tabDragOut', id })
+    // A synthetic (untrusted) DOM dragend clears drag state without detaching even when the OS cursor sits outside the window.
+    const ui = await sidebar()
+    await expect(ui.locator('.row .title', { hasText: 'Page drag-out' })).toBeVisible()
+    await ui.evaluate(() => {
+      const row = [...document.querySelectorAll('.row')].find((candidate) => candidate.querySelector('.title')?.textContent === 'Page drag-out')!
+      const transfer = new DataTransfer()
+      ;(window as unknown as { __syntheticDragTransfer?: DataTransfer }).__syntheticDragTransfer = transfer
+      row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }))
     })
-  }, dragged)
-
-  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
-  await expect.poll(() => whereShown(dragged)).toEqual(['none', 'live'])
-  await expect.poll(() => whereShown(stay)).toEqual(['live', 'none'])
-
-  const result = await app.evaluate((_electron, id) => {
-    const browser = (globalThis as any).arcBrowser
-    return {
-      wcId: browser.live.get(id).wc.id,
-      tabDrag: browser.wins[0].tabDrag,
-      sidebarReveal: browser.wins[0].sidebarReveal,
-      overlayKind: browser.wins[0].main.overlayMode.kind
-    }
-  }, dragged)
-  expect(result).toEqual({
-    wcId: originalWcId,
-    tabDrag: undefined,
-    sidebarReveal: false,
-    overlayKind: 'none'
-  })
-
-  // Dragging the only tab of a Blank Window back over the main window returns it live and closes the Blank Window.
-  await app.evaluate(({ screen }) => {
-    const browser = (globalThis as any).arcBrowser
-    const cursor = screen.getCursorScreenPoint()
-    const area = screen.getDisplayNearestPoint(cursor).workArea
-    const width = 560
-    const height = 420
-    const x = Math.round(Math.min(Math.max(cursor.x - width / 2, area.x), area.x + area.width - width))
-    const y = Math.round(Math.min(Math.max(cursor.y - height / 2, area.y), area.y + area.height - height))
-    browser.wins[0].main.win.setBounds({ x, y, width, height })
-    // Place Blank Window away from cursor so cursor lies inside main window 0, outside blank window 1.
-    const blankX = x + width + 40 <= area.x + area.width - width ? x + width + 40 : area.x + 10
-    browser.wins[1].main.win.setBounds({ x: blankX, y, width: 520, height: 380 })
-  })
-  await app.evaluate((_electron, id) => {
-    const browser = (globalThis as any).arcBrowser
-    browser.inWin(browser.wins[1], () => {
-      void browser.dispatch({ type: 'tabDrag', id })
-      void browser.dispatch({ type: 'tabDragOut', id })
+    await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins[0].tabDrag)).toBe(dragged)
+    await ui.evaluate(() => {
+      const row = [...document.querySelectorAll('.row')].find((candidate) => candidate.querySelector('.title')?.textContent === 'Page drag-out')!
+      const transfer = (window as unknown as { __syntheticDragTransfer?: DataTransfer }).__syntheticDragTransfer
+      row.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: transfer }))
     })
-  }, dragged)
-  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
-  await expect.poll(() => whereShown(dragged)).toEqual(['live'])
-  expect(await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id).wc.id, dragged)).toBe(originalWcId)
+    await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins[0].tabDrag)).toBeUndefined()
+    expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
+
+    // A stray tabDragOut without an active tabDrag does nothing.
+    await app.evaluate((_electron, id) => {
+      const browser = (globalThis as any).arcBrowser
+      browser.inWin(browser.wins[0], () => void browser.dispatch({ type: 'tabDragOut', id }))
+    }, dragged)
+    expect(await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
+
+    // Dragging out from a revealed floating sidebar detaches the live tab and dismisses the floating sidebar.
+    await app.evaluate((_electron, id) => {
+      const browser = (globalThis as any).arcBrowser
+      browser.inWin(browser.wins[0], () => {
+        void browser.dispatch({ type: 'toggleSidebar' })
+        void browser.dispatch({ type: 'sidebarReveal', show: true })
+        void browser.dispatch({ type: 'tabDrag', id })
+        void browser.dispatch({ type: 'tabDragOut', id })
+      })
+    }, dragged)
+
+    await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+    await expect.poll(() => whereShown(dragged)).toEqual(['none', 'live'])
+    await expect.poll(() => whereShown(stay)).toEqual(['live', 'none'])
+
+    const result = await app.evaluate((_electron, id) => {
+      const browser = (globalThis as any).arcBrowser
+      return {
+        wcId: browser.live.get(id).wc.id,
+        tabDrag: browser.wins[0].tabDrag,
+        sidebarReveal: browser.wins[0].sidebarReveal,
+        overlayKind: browser.wins[0].main.overlayMode.kind
+      }
+    }, dragged)
+    expect(result).toEqual({
+      wcId: originalWcId,
+      tabDrag: undefined,
+      sidebarReveal: false,
+      overlayKind: 'none'
+    })
+
+    // Dragging the only tab of a Blank Window back over the main window returns it live and closes the Blank Window.
+    const blankTarget = { x: area.x + area.width - 530, y: area.y + area.height - 370, width: 520, height: 360 }
+    await app.evaluate((_electron, bounds) => (globalThis as any).arcBrowser.wins[1].main.win.setBounds(bounds), blankTarget)
+    const inMain = { x: b0.x + 40, y: b0.y + 40 }
+    await expect
+      .poll(() =>
+        app.evaluate((_electron, point) => {
+          const browser = (globalThis as any).arcBrowser
+          const mainBounds = browser.wins[0].main.win.getBounds()
+          const blankBounds = browser.wins[1].main.win.getBounds()
+          const hit = (rect: { x: number; y: number; width: number; height: number }) =>
+            point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height
+          return hit(mainBounds) && !hit(blankBounds)
+        }, inMain)
+      )
+      .toBe(true)
+    await setPointer(inMain)
+    await app.evaluate((_electron, id) => {
+      const browser = (globalThis as any).arcBrowser
+      browser.inWin(browser.wins[1], () => {
+        void browser.dispatch({ type: 'tabDrag', id })
+        void browser.dispatch({ type: 'tabDragOut', id })
+      })
+    }, dragged)
+    await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
+    await expect.poll(() => whereShown(dragged)).toEqual(['live'])
+    expect(await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id).wc.id, dragged)).toBe(originalWcId)
+  } finally {
+    await app.evaluate(({ screen }) => {
+      if ((globalThis as any).__origCursorPoint) screen.getCursorScreenPoint = (globalThis as any).__origCursorPoint
+    })
+  }
 })
 
 test('Blank Window protects pinned tabs, supports local splits, and returns all tabs without archiving when closed with ×', async () => {
