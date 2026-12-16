@@ -21,7 +21,7 @@ export interface AgentCallContext {
 }
 
 export interface AgentToolHost {
-  tools(): AgentTool[]
+  tools(kind?: 'external' | 'panel'): AgentTool[]
   call(name: string, args: Record<string, unknown>, context: AgentCallContext): Promise<AgentContent[]>
   sessionsChanged(): void
 }
@@ -130,7 +130,8 @@ export class AgentServer {
     return token
   }
 
-  revokePanelToken(token: string): void {
+  revokePanelToken(token: string): string | undefined {
+    const grant = this.panelTokens.get(token)
     this.panelTokens.delete(token)
     let removed = false
     for (const [id, session] of this.sessions) {
@@ -140,6 +141,12 @@ export class AgentServer {
       }
     }
     if (removed) this.host.sessionsChanged()
+    return grant?.spaceId
+  }
+
+  hasPanelTokensForSpace(spaceId: string): boolean {
+    for (const grant of this.panelTokens.values()) if (grant.spaceId === spaceId) return true
+    return false
   }
 
   get hasPanelTokens(): boolean {
@@ -232,10 +239,10 @@ export class AgentServer {
 
   private async answer(message: { id: unknown; method?: unknown; params?: Record<string, unknown> }, session: AgentSession, clientWaiting: () => boolean): Promise<object> {
     if (message.method === 'ping') return rpcResult(message.id, {})
-    if (message.method === 'tools/list') return rpcResult(message.id, { tools: this.host.tools() })
+    if (message.method === 'tools/list') return rpcResult(message.id, { tools: this.host.tools(session.kind) })
     if (message.method !== 'tools/call') return rpcError(message.id, -32601, 'Method not found')
     const name = String(message.params?.name ?? '')
-    if (!this.host.tools().some((tool) => tool.name === name)) return rpcError(message.id, -32602, `Unknown tool: ${name}`)
+    if (!this.host.tools(session.kind).some((tool) => tool.name === name)) return rpcError(message.id, -32602, `Unknown tool: ${name}`)
     session.lastCall = Date.now()
     this.host.sessionsChanged()
     try {

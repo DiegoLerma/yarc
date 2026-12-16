@@ -16,6 +16,7 @@ import {
   appendTextBlock,
   buildAiChatPrompt,
   buildAiChatSystemPrompt,
+  buildComputerUpgradeResumePrompt,
   resolveActiveTabContext,
   sanitizeMentionLabels,
   upsertToolBlock,
@@ -154,6 +155,7 @@ export async function dispatchAiChatAction(
   if (thread.messages.length === 0) thread.title = action.text.replace(/\s+/g, ' ').slice(0, 48)
   thread.updatedAt = Date.now()
   thread.lastAction = { ...action, directWithoutMcp }
+  thread.deniedAccessInTurn.clear()
   const turnToken = ++thread.turnToken
   const priorTurns = thread.messages.slice(-6)
   const userMessage: AiChatMessage = {
@@ -207,7 +209,9 @@ export async function dispatchAiChatAction(
     })),
     action.selection,
     historyBlock,
-    directWithoutMcp
+    directWithoutMcp,
+    host.effectiveSpaceAccess(space.id),
+    thread.securityMode
   )
   try {
     const proc = await ensureAiChatProcess(host, space, thread, wantMcp, turnToken)
@@ -220,29 +224,98 @@ export async function dispatchAiChatAction(
   }
 }
 
+export async function resumeAfterComputerUpgrade(
+  host: AiChatSessionHost,
+  space: Space,
+  thread: LiveThread,
+  detachedProc?: AiChatProcess
+): Promise<void> {
+  if (!thread.busy || !host.hasThread(thread.id)) {
+    detachedProc?.dispose()
+    return
+  }
+  const turnToken = ++thread.turnToken
+  const lastAction = thread.lastAction
+  const wantMcp = !lastAction?.directWithoutMcp && !!host.effectiveSpaceAccess(space.id)
+  const { activeTab, tabs } = resolveActiveTabContext(host.browser.state, space, !!host.browser.cur.peek)
+  const targetTab = lastAction?.tabId ? tabs.find((entry) => entry.id === lastAction.tabId) : activeTab
+  const panelScope = { spaceId: space.id, access: () => host.effectiveSpaceAccess(space.id) }
+  const validMentions = (lastAction?.mentions ?? [])
+    .map((id) => readableItem(host.browser.state, id, panelScope))
+    .filter((found): found is NonNullable<typeof found> => !!found && found.space.id === space.id)
+  const activeIdx = thread.activeAssistantId ? thread.messages.findIndex((entry) => entry.id === thread.activeAssistantId) : -1
+  const currentUserIdx = activeIdx > 0 && thread.messages[activeIdx - 1]?.role === 'user' ? activeIdx - 1 : -1
+  const priorTurns = thread.messages.filter((_entry, index) => index !== activeIdx && index !== currentUserIdx).slice(-6)
+  const historyBlock = priorTurns.length
+    ? `\n\nBrief summary of previous turns in this thread:\n${priorTurns
+        .map((entry) => `${entry.role === 'user' ? 'User' : 'Assistant'}: ${entry.text.slice(0, 600)}`)
+        .join('\n')}`
+    : ''
+  const originalRequest = lastAction?.text
+    ? expandAiChatPrompt(lastAction.text, DEFAULT_AI_CHAT_RECIPES)
+    : 'Continue helping the user with their latest request.'
+  const prompt = buildComputerUpgradeResumePrompt(
+    space,
+    originalRequest,
+    targetTab,
+    validMentions.map((entry) => ({
+      id: entry.item.id,
+      title: entry.item.title,
+      url: entry.item.url,
+      token: lastAction?.mentionLabels?.[entry.item.id]
+    })),
+    lastAction?.selection,
+    historyBlock,
+    host.effectiveSpaceAccess(space.id)
+  )
+  host.persistSoon()
+  host.schedulePush(space.id, true)
+  try {
+    const proc = await ensureAiChatProcess(host, space, thread, wantMcp, turnToken, detachedProc)
+    if (!proc || !thread.busy || thread.turnToken !== turnToken || !host.hasThread(thread.id)) return
+    touchIdleTimer(host, thread)
+    proc.send(prompt, { model: thread.model, effort: thread.effort })
+  } catch (err) {
+    detachedProc?.dispose()
+    if (!thread.busy || thread.turnToken !== turnToken || !host.hasThread(thread.id)) return
+    failThreadTurn(host, thread, err instanceof Error ? err.message : String(err))
+  }
+}
+
 async function ensureAiChatProcess(
   host: AiChatSessionHost,
   space: Space,
   thread: LiveThread,
   wantMcp: boolean,
-  turnToken: number
+  turnToken: number,
+  detachedProc?: AiChatProcess
 ): Promise<AiChatProcess | undefined> {
   const key = processKeyFor(thread, wantMcp)
-  if (thread.process && thread.processKey === key && !thread.cancelling) return thread.process
-  disposeThreadProcess(host, thread)
+  if (thread.process && thread.processKey === key && !thread.cancelling) {
+    detachedProc?.dispose()
+    return thread.process
+  }
 
+  // Acquire the replacement panel token BEFORE disposing the old process so the local MCP server never tears down mid-restart.
   let mcp: { url: string; token: string } | undefined
   if (wantMcp && host.browser.agent) {
     const label = thread.provider === 'claude' ? 'Claude Code (Panel)' : 'Codex (Panel)'
     mcp = await host.browser.agent.ensurePanelAccess(space.id, label)
-    if (thread.turnToken !== turnToken || !host.hasThread(thread.id)) {
+    if (!thread.busy || thread.turnToken !== turnToken || !host.hasThread(thread.id)) {
+      detachedProc?.dispose()
       host.browser.agent.revokePanelToken(mcp.token)
       return undefined
     }
-    thread.panelToken = mcp.token
   }
 
-  const proc = host.getRunner()!.spawn(
+  disposeThreadProcess(host, thread)
+  detachedProc?.dispose()
+  if (mcp) thread.panelToken = mcp.token
+  const spawnSeq = ++thread.spawnSeq
+
+  let proc: AiChatProcess
+  try {
+    proc = host.getRunner()!.spawn(
     thread.provider,
     { mode: thread.securityMode, model: thread.model, effort: thread.effort, systemPrompt: buildAiChatSystemPrompt(space), mcp },
     {
@@ -250,7 +323,7 @@ async function ensureAiChatProcess(
         if (thread.process !== proc || !thread.busy) return
         const current = currentAssistantMessage(thread)
         if (!current) return
-        appendTextBlock(current, 'text', chunk, blockId)
+        appendTextBlock(current, 'text', chunk, blockId ? `s${spawnSeq}-${blockId}` : undefined)
         touchIdleTimer(host, thread)
         host.schedulePush(space.id)
       },
@@ -258,7 +331,7 @@ async function ensureAiChatProcess(
         if (thread.process !== proc || !thread.busy) return
         const current = currentAssistantMessage(thread)
         if (!current) return
-        appendTextBlock(current, 'thinking', chunk, blockId)
+        appendTextBlock(current, 'thinking', chunk, blockId ? `s${spawnSeq}-${blockId}` : undefined)
         touchIdleTimer(host, thread)
         host.schedulePush(space.id)
       },
@@ -266,13 +339,15 @@ async function ensureAiChatProcess(
         if (thread.process !== proc || !thread.busy) return
         const current = currentAssistantMessage(thread)
         if (!current) return
-        upsertToolBlock(thread, current, tool)
+        upsertToolBlock(thread, current, { ...tool, id: `s${spawnSeq}-${tool.id}` })
         touchIdleTimer(host, thread)
         host.schedulePush(space.id, true)
       },
       onPermission: (request) => {
         if (thread.process !== proc || !thread.busy) return
         thread.permissions.push(request)
+        const who = thread.provider === 'codex' ? 'Codex' : 'Claude'
+        host.browser.agent?.notifyAway(request.id, `${who} wants to use ${request.toolName}. It waits for your answer.`)
         host.schedulePush(space.id, true)
       },
       onNotice: (message) => {
@@ -338,6 +413,10 @@ async function ensureAiChatProcess(
       }
     }
   )
+  } catch (err) {
+    releaseThreadToken(host, thread)
+    throw err
+  }
   thread.process = proc
   thread.processKey = key
   thread.cancelling = false

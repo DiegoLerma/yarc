@@ -423,6 +423,16 @@ export function siteOf(url: string): string {
   }
 }
 
+/** Strict http(s) origin for tab-scoped background request approvals; anything else fails closed. */
+export function originOf(url: string): string {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.origin : ''
+  } catch {
+    return ''
+  }
+}
+
 export interface AgentGrants {
   sites: Set<string>
   everythingUntil: number
@@ -477,6 +487,8 @@ export interface AgentApproval {
   /** In words: "go to example.com". */
   action: string
   site: string
+  /** Host of the guarded tab when approving background page requests (never set for navigations or secret fields). */
+  pageSite?: string
   /** Set when triggered by YARC's built-in AI chat sidebar so the approval renders inside the sidebar. */
   panelSpaceId?: ID
 }
@@ -489,7 +501,7 @@ export interface AgentBarState {
   panelAction?: { label: string; spaceId: ID }
 }
 
-export type AgentAnswer = 'deny' | 'once' | 'site' | 'everything'
+export type AgentAnswer = 'deny' | 'once' | 'site' | 'page' | 'everything'
 
 export type AgentBarOp =
   | { kind: 'sync' }

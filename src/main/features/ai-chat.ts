@@ -7,7 +7,6 @@ import {
   PROVIDER_MODELS,
   normalizeAiChatModel,
   type AiChatOp,
-  type AiChatPermissionRequest,
   type AiChatProvider,
   type AiChatProviderInfo,
   type AiChatViewState
@@ -21,15 +20,16 @@ import {
   buildAiChatViewState,
   listSpaceThreadSummaries,
   snapshotThreads,
-  summarizeActArgs,
   type LiveThread
 } from './ai-chat-helpers'
+import { AiChatPermissions } from './ai-chat-permissions'
 import {
   currentAssistantMessage,
   dispatchAiChatAction,
   disposeThreadProcess,
   failThreadTurn,
   handleAiChatPromptOp,
+  resumeAfterComputerUpgrade,
   type AiChatSessionHost
 } from './ai-chat-session'
 
@@ -42,9 +42,7 @@ export class AiChat {
   private initialized = false
   private readonly allThreads = new Map<string, LiveThread>()
   private readonly activeThreadBySpace = new Map<ID, string>()
-  private readonly spaceAccessBySpace = new Map<ID, AgentAccess | ''>()
-  private readonly onceActCountBySpace = new Map<ID, number>()
-  private readonly pendingActUpgrades = new Map<string, (decision: 'space' | 'once' | 'deny') => void>()
+  private readonly permissions: AiChatPermissions
   private providers: AiChatProviderInfo[] = []
   private defaultProvider: AiChatProvider = 'claude'
   private followAgent = false
@@ -61,10 +59,21 @@ export class AiChat {
       getProviders: () => this.providers,
       hasThread: (threadId) => this.allThreads.has(threadId),
       effectiveSpaceAccess: (spaceId) => this.effectiveSpaceAccess(spaceId),
-      denyPendingPermissions: (thread) => this.denyPendingPermissions(thread),
+      denyPendingPermissions: (thread) => this.permissions.denyPendingPermissions(thread),
       persistSoon: () => this.persistSoon(),
       schedulePush: (spaceId, immediate) => this.schedulePush(spaceId, immediate)
     }
+    this.permissions = new AiChatPermissions({
+      browser,
+      ensureReady: () => this.ensureReady(),
+      allThreads: () => this.allThreads.values(),
+      hasThread: (threadId) => this.allThreads.has(threadId),
+      threadFor: (spaceId) => this.threadFor(spaceId),
+      disposeThread: (thread) => disposeThreadProcess(this.sessionHost, thread),
+      resumeAfterComputerUpgrade: (space, thread, detachedProc) => resumeAfterComputerUpgrade(this.sessionHost, space, thread, detachedProc),
+      persistSoon: () => this.persistSoon(),
+      schedulePush: (spaceId, immediate) => this.schedulePush(spaceId, immediate)
+    })
     browser.agent?.onServerClosed(() => this.onAgentServerClosed())
   }
 
@@ -85,6 +94,8 @@ export class AiChat {
         busy: false,
         cancelling: false,
         turnToken: 0,
+        spawnSeq: 0,
+        deniedAccessInTurn: new Set(),
         permissions: [],
         queue: [],
         pendingScreenshots: []
@@ -97,12 +108,11 @@ export class AiChat {
   }
 
   effectiveSpaceAccess(spaceId: ID): AgentAccess | undefined {
-    if (this.spaceAccessBySpace.has(spaceId)) return this.spaceAccessBySpace.get(spaceId) || undefined
-    return 'read'
+    return this.permissions.effectiveSpaceAccess(spaceId)
   }
 
   canActInSpace(spaceId: ID): boolean {
-    return this.effectiveSpaceAccess(spaceId) === 'act' || (this.onceActCountBySpace.get(spaceId) ?? 0) > 0
+    return this.permissions.canActInSpace(spaceId)
   }
 
   isFollowingAgent(spaceId: ID): boolean {
@@ -113,81 +123,19 @@ export class AiChat {
   }
 
   holdOnceAct(spaceId: ID): () => void {
-    this.onceActCountBySpace.set(spaceId, (this.onceActCountBySpace.get(spaceId) ?? 0) + 1)
-    let released = false
-    return () => {
-      if (released) return
-      released = true
-      const next = (this.onceActCountBySpace.get(spaceId) ?? 1) - 1
-      if (next <= 0) this.onceActCountBySpace.delete(spaceId)
-      else this.onceActCountBySpace.set(spaceId, next)
-    }
+    return this.permissions.holdOnceAct(spaceId)
   }
 
   setSpaceAccess(spaceId: ID, access: AgentAccess | ''): void {
-    this.spaceAccessBySpace.set(spaceId, access)
-    for (const candidate of this.allThreads.values()) {
-      if (candidate.spaceId !== spaceId) continue
-      if (access === 'act' || !access) {
-        const decision: 'space' | 'deny' = access === 'act' ? 'space' : 'deny'
-        for (let index = candidate.permissions.length - 1; index >= 0; index--) {
-          const item = candidate.permissions[index]
-          const resolver = this.pendingActUpgrades.get(item.id)
-          if (!resolver) continue
-          candidate.permissions.splice(index, 1)
-          resolver(decision)
-        }
-      }
-      if (!access && candidate.panelToken && !candidate.busy) disposeThreadProcess(this.sessionHost, candidate)
-    }
-    if (access !== 'act') this.browser.agent?.denyPanelApprovals(spaceId, access === '')
-    this.schedulePush(spaceId, true)
+    this.permissions.setSpaceAccess(spaceId, access)
   }
 
   requestActUpgrade(spaceId: ID, toolName: string, args: Record<string, unknown>, isLive: () => boolean): Promise<'space' | 'once' | 'deny'> {
-    this.ensureReady()
-    const space = this.browser.state.spaces.find((candidate) => candidate.id === spaceId)
-    const thread =
-      [...this.allThreads.values()].find((candidate) => candidate.spaceId === spaceId && candidate.busy) ?? this.threadFor(spaceId)
-    const id = `act-${randomUUID()}`
-    const request: AiChatPermissionRequest = {
-      id,
-      kind: 'act-upgrade',
-      provider: thread.provider,
-      toolName,
-      summary: summarizeActArgs(toolName, args),
-      spaceName: space?.name ?? 'this Space'
-    }
-    thread.permissions.push(request)
-    this.schedulePush(spaceId, true)
-    return new Promise((resolve) => {
-      let settled = false
-      const finish = (decision: 'space' | 'once' | 'deny') => {
-        if (settled) return
-        settled = true
-        clearInterval(poll)
-        this.pendingActUpgrades.delete(id)
-        const index = thread.permissions.findIndex((entry) => entry.id === id)
-        if (index >= 0) {
-          thread.permissions.splice(index, 1)
-          this.schedulePush(spaceId, true)
-        }
-        resolve(decision)
-      }
-      const poll = setInterval(() => {
-        if (!isLive()) finish('deny')
-      }, 400)
-      poll.unref()
-      this.pendingActUpgrades.set(id, finish)
-    })
+    return this.permissions.requestActUpgrade(spaceId, toolName, args, isLive)
   }
 
-  private denyPendingPermissions(thread: LiveThread): void {
-    for (const pending of thread.permissions.splice(0)) {
-      const resolver = this.pendingActUpgrades.get(pending.id)
-      if (resolver) resolver('deny')
-      else thread.process?.answerPermission(pending.id, false)
-    }
+  handlePanelAccessRequest(spaceId: ID, name: string, args: Record<string, unknown>, isLive: () => boolean): Promise<string> {
+    return this.permissions.handlePanelAccessRequest(spaceId, name, args, isLive)
   }
 
   refreshProviders(): void {
@@ -213,6 +161,8 @@ export class AiChat {
       busy: false,
       cancelling: false,
       turnToken: 0,
+      spawnSeq: 0,
+      deniedAccessInTurn: new Set(),
       permissions: [],
       queue: [],
       pendingScreenshots: []
@@ -271,7 +221,7 @@ export class AiChat {
   }
 
   private cancelThread(thread: LiveThread): void {
-    this.denyPendingPermissions(thread)
+    this.permissions.denyPendingPermissions(thread)
     this.browser.agent?.denyPanelApprovals(thread.spaceId)
     this.browser.agent?.clearPanelActivity(thread.spaceId)
     thread.turnToken++
@@ -314,7 +264,8 @@ export class AiChat {
       appearance: this.appearanceFor(space),
       providers: this.providers,
       followAgent: this.followAgent,
-      pageApproval: this.browser.agent?.panelApprovalFor(space.id)
+      pageApproval: this.browser.agent?.panelApprovalFor(space.id),
+      pageApprovalCount: this.browser.agent?.panelApprovalCountFor(space.id) ?? 0
     })
   }
 
@@ -414,7 +365,7 @@ export class AiChat {
       if (thread.busy) return
       if (thread.messages.length === 0) {
         disposeThreadProcess(this.sessionHost, thread)
-        this.denyPendingPermissions(thread)
+        this.permissions.denyPendingPermissions(thread)
       } else {
         this.createThread(space.id, thread)
       }
@@ -448,28 +399,12 @@ export class AiChat {
       if (!access && !direct) return void this.browser.toast(`AI assistant has no access in ${space.name}. Switch to Read or Act in the menu.`)
       return void (await dispatchAiChatAction(this.sessionHost, space, thread, thread.lastAction, direct))
     }
-    if (op.kind === 'answerPermission') return void this.answerPermission(space.id, thread, op)
+    if (op.kind === 'answerPermission') return void this.permissions.answerPermission(space.id, thread, op)
     if (op.kind === 'grantSpace') {
       if (op.access === '' || op.access === 'read' || op.access === 'act') this.setSpaceAccess(space.id, op.access)
       return
     }
     if (op.kind === 'summarize' || op.kind === 'send') await handleAiChatPromptOp(this.sessionHost, space, thread, op)
-  }
-
-  private answerPermission(spaceId: ID, thread: LiveThread, op: Extract<AiChatOp, { kind: 'answerPermission' }>): void {
-    if (this.browser.agent?.panelApprovalFor(spaceId)?.id === op.id) {
-      const answer = !op.allow ? 'deny' : op.scope === 'site' ? 'site' : op.scope === 'everything' ? 'everything' : 'once'
-      this.browser.agent.answerApproval(op.id, answer)
-      this.schedulePush(spaceId, true)
-      return
-    }
-    const index = thread.permissions.findIndex((entry) => entry.id === op.id)
-    if (index < 0) return
-    const [item] = thread.permissions.splice(index, 1)
-    const actResolver = this.pendingActUpgrades.get(item.id)
-    if (actResolver) actResolver(!op.allow ? 'deny' : op.scope === 'once' ? 'once' : 'space')
-    else thread.process?.answerPermission(op.id, op.allow)
-    this.schedulePush(spaceId, true)
   }
 
   private onAgentServerClosed(): void {

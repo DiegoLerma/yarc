@@ -98,44 +98,6 @@ const ACT_TOOL_NAMES = new Set([...ACTS, 'select_tab', 'close_tab', 'pin_tab', '
 
 export const isActTool = (name: string): boolean => ACT_TOOL_NAMES.has(name)
 
-const PANEL_ACTION_LABELS: Record<string, string> = {
-  click: 'Clicking on page…',
-  type: 'Typing on page…',
-  drag: 'Dragging element…',
-  scroll: 'Scrolling page…',
-  write_bend: 'Creating Bend…',
-  select_tab: 'Switching tab…',
-  close_tab: 'Closing tab…',
-  pin_tab: 'Organizing tabs…',
-  move_tab: 'Organizing tabs…',
-  split: 'Organizing tabs…'
-}
-
-const hostOf = (raw: unknown): string | undefined => {
-  try {
-    return typeof raw === 'string' && raw ? new URL(raw).hostname.replace(/^www\./, '') : undefined
-  } catch {
-    return undefined
-  }
-}
-
-export function panelActionLabel(name: string, args: Record<string, unknown>): string {
-  if (name === 'navigate') {
-    const host = hostOf(args.url)
-    if (host) return `Navigating to ${host}…`
-    if (args.go === 'back') return 'Going back…'
-    if (args.go === 'forward') return 'Going forward…'
-    if (args.go === 'reload') return 'Reloading page…'
-    return 'Navigating…'
-  }
-  if (name === 'open_tab') {
-    const host = hostOf(args.url)
-    return host ? `Opening ${host}…` : 'Opening tab…'
-  }
-  if (name === 'press_key') return `Pressing ${String(args.key ?? 'key')}…`
-  return Object.hasOwn(PANEL_ACTION_LABELS, name) ? PANEL_ACTION_LABELS[name] : 'Acting on page…'
-}
-
 const text = (value: string): AgentContent[] => [{ type: 'text', text: value }]
 const fromPages = (value: string): AgentContent[] => text(untrusted(value, randomUUID()))
 const gone = (id: ID, acting: boolean) => new Error(`No tab ${id} in a space you may ${acting ? 'act' : 'read'} in any more. Use list_tabs.`)
@@ -222,7 +184,10 @@ export class AgentTools {
     const state = this.browser.state
     if (name === 'list_spaces') {
       const spaces = this.visibleSpaces(scope).map((space) => ({ id: space.id, name: space.name, profile: state.profiles.find((profile) => profile.id === space.profileId)?.name, access: spaceAccess(space, scope), active: space.id === state.activeSpaceId }))
-      return text(spaces.length ? JSON.stringify(spaces, null, 1) : 'The user hasn’t let you into any space. They can allow it per space in YARC’s Settings → AI Apps.')
+      const emptyMsg = scope
+        ? 'This Space currently has no access. Ask the user to open the ⋯ menu at the top-right of the chat panel and switch Space access to Read or Act.'
+        : 'The user hasn’t let you into any space. They can allow it per space in YARC’s Settings → AI Apps.'
+      return text(spaces.length ? JSON.stringify(spaces, null, 1) : emptyMsg)
     }
     if (name === 'list_tabs') {
       const spaces = this.visibleSpaces(scope).filter((space) => !args.space_id || space.id === args.space_id)
@@ -334,7 +299,13 @@ export class AgentTools {
     if (scope && spaceId && spaceId !== scope.spaceId) throw new Error('This AI chat session is scoped to its current space.')
     const wantedSpaceId = scope?.spaceId ?? spaceId
     const space = this.visibleSpaces(scope).find((candidate) => spaceAccess(candidate, scope) === 'act' && (!wantedSpaceId || candidate.id === wantedSpaceId))
-    if (!space) throw new Error('No space you may act in. The user can allow it per space in YARC’s Settings → AI Apps.')
+    if (!space) {
+      throw new Error(
+        scope
+          ? 'No Act permission in this Space. Call request_access({ level: "act", reason }) or ask the user to switch Space access to Act in the ⋯ menu at the top-right of the chat panel.'
+          : 'No space you may act in. The user can allow it per space in YARC’s Settings → AI Apps.'
+      )
+    }
     if (!(await this.approvals.allow({ url, method: 'GET', navigation: true }, client, scope?.spaceId))) throw new Error('The user didn’t allow that.')
     if (!live() || !this.visibleSpaces(scope).some((candidate) => candidate.id === space.id && spaceAccess(candidate, scope) === 'act')) throw new Error('That space no longer allows acting.')
     const item = this.browser.tabs.newTab('about:blank', { spaceId: space.id, activate: false })

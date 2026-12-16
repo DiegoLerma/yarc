@@ -544,6 +544,14 @@ body,
   line-height: 1.4;
 }
 
+.chat-dock-quote {
+  font-size: var(--type-xs);
+  color: var(--text);
+  line-height: 1.4;
+  padding-left: var(--spacing-sm);
+  border-left: 2px solid var(--panel-line);
+}
+
 .chat-dock-actions {
   display: flex;
   flex-wrap: wrap;

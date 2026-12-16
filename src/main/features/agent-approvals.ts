@@ -1,6 +1,6 @@
 import type { WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { approvalNeeded, siteOf, type AgentAnswer, type AgentApproval, type AgentGrants } from '../../shared/agent'
+import { approvalNeeded, originOf, siteOf, type AgentAnswer, type AgentApproval, type AgentGrants } from '../../shared/agent'
 import type { ID } from '../../shared/types'
 import { guardRequests, isGuarded, unguard, type GuardedRequest } from '../core/page-control'
 
@@ -11,12 +11,35 @@ const NAVIGATION_ECHO_MS = 10_000
 const ANSWER_WAIT_MS = 120_000
 const EVERYTHING_FOR_MS = 30 * 60_000
 
+interface PendingApproval {
+  approval: AgentApproval
+  resolve: (allowed: boolean) => void
+  timer: ReturnType<typeof setTimeout>
+  page?: WebContents
+  pageOrigin?: string
+  isPageBackground?: boolean
+}
+
+interface PageGrant {
+  origin: string
+  epoch: string
+  expiresAt: number
+}
+
+export interface PageRequestOrigin {
+  page: WebContents
+  origin: string
+  site: string
+}
+
 export class AgentApprovals {
   private grantsByKey = new Map<string, AgentGrants>()
   private readonly visitedByKey = new Map<string, Set<string>>()
   private readonly hasReadByKey = new Set<string>()
   private readonly bucketEpochs = new Map<string, number>()
-  private readonly asking: { approval: AgentApproval; resolve: (allowed: boolean) => void }[] = []
+  private readonly asking: PendingApproval[] = []
+  private pageGrants = new WeakMap<WebContents, Map<string, PageGrant>>()
+  private readonly pageGrantNavTracked = new WeakSet<WebContents>()
   private lastInput = new WeakMap<WebContents, number>()
   private readonly guarded = new Set<WebContents>()
   private typed = new WeakSet<WebContents>()
@@ -52,8 +75,41 @@ export class AgentApprovals {
     return this.asking.find((entry) => entry.approval.panelSpaceId === spaceId)?.approval
   }
 
+  countForPanel(spaceId: ID): number {
+    return this.asking.filter((entry) => entry.approval.panelSpaceId === spaceId).length
+  }
+
   panelSpaceFor(page: WebContents): ID | undefined {
     return this.lastPanelSpace.get(page)
+  }
+
+  private liftPanelGuards(spaceId: ID): void {
+    const key = this.grantKey(spaceId)
+    for (const page of [...this.guarded]) {
+      this.pageGrants.get(page)?.delete(key)
+      const spaces = this.panelSpacesOnPage.get(page)
+      const wasLastPanel = this.lastPanelSpace.get(page) === spaceId
+      if (!wasLastPanel && !spaces?.has(spaceId)) continue
+      spaces?.delete(spaceId)
+      if (wasLastPanel) this.lastPanelSpace.delete(page)
+      if (!wasLastPanel) continue
+      if (spaces && spaces.size > 0) {
+        const [fallbackSpace, fallbackClient] = [...spaces.entries()][spaces.size - 1]
+        this.lastPanelSpace.set(page, fallbackSpace)
+        this.lastApp.set(page, fallbackClient)
+        continue
+      }
+      const externalClient = this.externalOnPage.get(page)
+      if (externalClient) {
+        this.lastApp.set(page, externalClient)
+        continue
+      }
+      unguard(page)
+      this.guarded.delete(page)
+      this.lastInput.delete(page)
+      this.typed.delete(page)
+      this.appLoading.delete(page)
+    }
   }
 
   denyForPanel(spaceId: ID, liftGuards = true): void {
@@ -62,32 +118,17 @@ export class AgentApprovals {
     this.grantsByKey.delete(key)
     this.visitedByKey.delete(key)
     // Keep `hasReadByKey` sticky for this Space until a full reset so stopping or lowering access never relaxes navigation checks.
-    if (liftGuards) {
-      for (const page of [...this.guarded]) {
-        const spaces = this.panelSpacesOnPage.get(page)
-        const wasLastPanel = this.lastPanelSpace.get(page) === spaceId
-        if (!wasLastPanel && !spaces?.has(spaceId)) continue
-        spaces?.delete(spaceId)
-        if (wasLastPanel) this.lastPanelSpace.delete(page)
-        if (!wasLastPanel) continue
-        if (spaces && spaces.size > 0) {
-          const [fallbackSpace, fallbackClient] = [...spaces.entries()][spaces.size - 1]
-          this.lastPanelSpace.set(page, fallbackSpace)
-          this.lastApp.set(page, fallbackClient)
-          continue
-        }
-        const externalClient = this.externalOnPage.get(page)
-        if (externalClient) {
-          this.lastApp.set(page, externalClient)
-          continue
-        }
-        unguard(page)
-        this.guarded.delete(page)
-        this.lastInput.delete(page)
-        this.typed.delete(page)
-        this.appLoading.delete(page)
-      }
-    }
+    if (liftGuards) this.liftPanelGuards(spaceId)
+    const ids = this.asking.filter((entry) => entry.approval.panelSpaceId === spaceId).map((entry) => entry.approval.id)
+    for (const id of ids) this.answer(id, 'deny')
+    if (ids.length === 0) this.changed()
+  }
+
+  /** Ends an idle or replaced panel CLI process: drops pending prompts and page guards while preserving Space grants, visited sites, and read taint. */
+  endPanelSession(spaceId: ID): void {
+    const key = this.grantKey(spaceId)
+    this.bumpBucketEpoch(key)
+    this.liftPanelGuards(spaceId)
     const ids = this.asking.filter((entry) => entry.approval.panelSpaceId === spaceId).map((entry) => entry.approval.id)
     for (const id of ids) this.answer(id, 'deny')
     if (ids.length === 0) this.changed()
@@ -143,6 +184,7 @@ export class AgentApprovals {
     for (let cursor = this.asking.length - 1; cursor >= 0; cursor--) {
       if (this.asking[cursor].approval.panelSpaceId) continue
       const [removed] = this.asking.splice(cursor, 1)
+      clearTimeout(removed.timer)
       removed.resolve(false)
     }
     this.grantsByKey.delete(key)
@@ -171,10 +213,14 @@ export class AgentApprovals {
   reset(): void {
     this.session++
     this.bucketEpochs.clear()
-    this.asking.splice(0).forEach(({ resolve }) => resolve(false))
+    this.asking.splice(0).forEach(({ timer, resolve }) => {
+      clearTimeout(timer)
+      resolve(false)
+    })
     this.grantsByKey.clear()
     this.visitedByKey.clear()
     this.hasReadByKey.clear()
+    this.pageGrants = new WeakMap()
     this.lastInput = new WeakMap()
     this.typed = new WeakSet()
     this.appLoading = new WeakSet()
@@ -185,19 +231,74 @@ export class AgentApprovals {
     this.changed()
   }
 
+  private trackPageGrantNav(page: WebContents): void {
+    if (this.pageGrantNavTracked.has(page)) return
+    this.pageGrantNavTracked.add(page)
+    page.on('did-navigate', () => {
+      this.pageGrants.delete(page)
+      let dropped = false
+      for (let cursor = this.asking.length - 1; cursor >= 0; cursor--) {
+        const candidate = this.asking[cursor]
+        if (!candidate.isPageBackground || candidate.page !== page) continue
+        this.asking.splice(cursor, 1)
+        clearTimeout(candidate.timer)
+        candidate.resolve(false)
+        dropped = true
+      }
+      if (dropped) this.changed()
+    })
+  }
+
+  private hasPageGrant(page: WebContents, origin: string, panelSpaceId: ID | undefined, now: number): boolean {
+    if (!origin || page.isDestroyed() || originOf(page.getURL()) !== origin) return false
+    const grant = this.pageGrants.get(page)?.get(this.grantKey(panelSpaceId))
+    return !!grant && grant.origin === origin && grant.epoch === this.epochFor(panelSpaceId) && grant.expiresAt > now
+  }
+
   answer(id: string, answer: AgentAnswer): void {
     const index = this.asking.findIndex((entry) => entry.approval.id === id)
     if (index < 0) return
-    const [{ approval, resolve }] = this.asking.splice(index, 1)
+    const [entry] = this.asking.splice(index, 1)
+    clearTimeout(entry.timer)
+    const { approval, resolve } = entry
     const grants = this.grantsFor(approval.panelSpaceId)
+    const validPageGrant =
+      answer === 'page' &&
+      !!entry.page &&
+      !!entry.pageOrigin &&
+      !!entry.isPageBackground &&
+      !entry.page.isDestroyed() &&
+      originOf(entry.page.getURL()) === entry.pageOrigin
     if (answer === 'site' && approval.site) grants.sites.add(approval.site)
     if (answer === 'everything') grants.everythingUntil = Date.now() + EVERYTHING_FOR_MS
-    resolve(answer !== 'deny')
+    if (validPageGrant && entry.page && entry.pageOrigin) {
+      let byBucket = this.pageGrants.get(entry.page)
+      if (!byBucket) {
+        byBucket = new Map()
+        this.pageGrants.set(entry.page, byBucket)
+      }
+      byBucket.set(this.grantKey(approval.panelSpaceId), {
+        origin: entry.pageOrigin,
+        epoch: this.epochFor(approval.panelSpaceId),
+        expiresAt: Date.now() + EVERYTHING_FOR_MS
+      })
+      this.trackPageGrantNav(entry.page)
+    }
+    resolve(answer === 'page' ? validPageGrant : answer !== 'deny')
     const sameBucket = (candidate: AgentApproval) => this.grantKey(candidate.panelSpaceId) === this.grantKey(approval.panelSpaceId)
     if (answer === 'everything') {
       for (let cursor = this.asking.length - 1; cursor >= 0; cursor--) {
         if (!sameBucket(this.asking[cursor].approval)) continue
         const [matched] = this.asking.splice(cursor, 1)
+        clearTimeout(matched.timer)
+        matched.resolve(true)
+      }
+    } else if (validPageGrant && entry.page && entry.pageOrigin) {
+      for (let cursor = this.asking.length - 1; cursor >= 0; cursor--) {
+        const candidate = this.asking[cursor]
+        if (!candidate.isPageBackground || candidate.page !== entry.page || candidate.pageOrigin !== entry.pageOrigin || !sameBucket(candidate.approval)) continue
+        const [matched] = this.asking.splice(cursor, 1)
+        clearTimeout(matched.timer)
         matched.resolve(true)
       }
     } else if (answer === 'site' && approval.site) {
@@ -205,6 +306,7 @@ export class AgentApprovals {
         const candidate = this.asking[cursor].approval
         if (candidate.site !== approval.site || !sameBucket(candidate)) continue
         const [matched] = this.asking.splice(cursor, 1)
+        clearTimeout(matched.timer)
         matched.resolve(true)
       }
     }
@@ -215,15 +317,24 @@ export class AgentApprovals {
     request: Omit<GuardedRequest, 'canCarryData'> & { secretField?: boolean },
     client: string,
     panelSpaceId?: ID,
-    currentSite?: string
+    currentSite?: string,
+    pageCtx?: PageRequestOrigin
   ): Promise<boolean> {
     const site = siteOf(request.url)
     const isSafeNav = request.navigation && !request.secretField && ['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase())
     if (panelSpaceId && isSafeNav && currentSite && site === currentSite) return true
+    const isPageBackground = !!pageCtx && !request.navigation && !request.secretField && !!pageCtx.origin
+    const now = Date.now()
+    if (isPageBackground && this.hasPageGrant(pageCtx.page, pageCtx.origin, panelSpaceId, now)) return true
     const key = this.grantKey(panelSpaceId)
     const visited = this.visitedFor(panelSpaceId)
-    const action = approvalNeeded(request, { grants: this.grantsFor(panelSpaceId), visited, hasRead: this.hasReadByKey.has(key), now: Date.now() })
-    const allowed = !action || (await this.ask({ id: randomUUID(), client, action, site, panelSpaceId }))
+    const action = approvalNeeded(request, { grants: this.grantsFor(panelSpaceId), visited, hasRead: this.hasReadByKey.has(key), now })
+    const allowed =
+      !action ||
+      (await this.ask(
+        { id: randomUUID(), client, action, site, pageSite: isPageBackground ? pageCtx.site : undefined, panelSpaceId },
+        isPageBackground ? { page: pageCtx.page, pageOrigin: pageCtx.origin, isPageBackground: true } : undefined
+      ))
     if (allowed && request.navigation && site) visited.add(site)
     return allowed
   }
@@ -269,8 +380,12 @@ export class AgentApprovals {
     const watching = await guardRequests(page, (request) => {
       if (!request.canCarryData || !theApps(request)) return Promise.resolve(true)
       const panelSpace = this.lastPanelSpace.get(page)
-      const currentSite = panelSpace && !page.isDestroyed() ? siteOf(page.getURL()) : undefined
-      return this.allow(request, this.lastApp.get(page) ?? client, panelSpace, currentSite)
+      const pageUrl = !page.isDestroyed() ? page.getURL() : ''
+      const pageSite = pageUrl ? siteOf(pageUrl) : ''
+      const pageOrigin = pageUrl ? originOf(pageUrl) : ''
+      const currentSite = panelSpace && pageSite ? pageSite : undefined
+      const pageCtx = !request.navigation && pageOrigin && pageSite ? { page, origin: pageOrigin, site: pageSite } : undefined
+      return this.allow(request, this.lastApp.get(page) ?? client, panelSpace, currentSite, pageCtx)
     })
     // A guard set up across a reset stays (the next reset lifts it) rather than being lifted under a call that already relies on it; the reset forgot what the app did, so it holds nothing until the app acts again.
     if (watching && !this.guarded.has(page)) {
@@ -291,10 +406,12 @@ export class AgentApprovals {
     page.on('did-stop-loading', () => this.appLoading.delete(page))
   }
 
-  private ask(approval: AgentApproval): Promise<boolean> {
+  private ask(approval: AgentApproval, meta?: { page: WebContents; pageOrigin: string; isPageBackground: boolean }): Promise<boolean> {
+    if (meta?.page) this.trackPageGrantNav(meta.page)
     return new Promise((resolve) => {
-      this.asking.push({ approval, resolve })
-      setTimeout(() => this.answer(approval.id, 'deny'), ANSWER_WAIT_MS)
+      const timer = setTimeout(() => this.answer(approval.id, 'deny'), ANSWER_WAIT_MS)
+      timer.unref()
+      this.asking.push({ approval, resolve, timer, ...meta })
       this.changed()
     })
   }

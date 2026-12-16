@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { AiChatBlock, AiChatMessage, AiChatOp, AiChatPermissionRequest, AiChatProvider } from '../../shared/ai-chat'
+import type { AiChatBlock, AiChatMessage, AiChatOp, AiChatProvider } from '../../shared/ai-chat'
 import type { ID } from '../../shared/types'
 import { Icon } from './icons'
 import {
@@ -365,119 +365,6 @@ export function MessageItem({
           </div>
         ) : null}
       </div>
-    </div>
-  )
-}
-
-export function PermissionDock({
-  permission,
-  spaceName,
-  pendingCount,
-  allowReadyId,
-  sendOp
-}: {
-  permission: AiChatPermissionRequest
-  spaceName: string
-  pendingCount?: number
-  allowReadyId?: string
-  sendOp: (op: AiChatOp) => void
-}) {
-  const kind = permission.kind ?? 'tool'
-  const testId = kind === 'act-upgrade' ? 'ai-chat-act-upgrade' : kind === 'page-approval' ? 'ai-chat-page-approval' : 'ai-chat-tool-approval'
-  const iconName = kind === 'act-upgrade' ? 'sparkle' : kind === 'page-approval' && !permission.sensitive ? 'globe' : 'shield'
-
-  return (
-    <div className={`chat-dock-card${permission.sensitive || kind === 'tool' ? ' sensitive' : ''}`} data-testid={testId}>
-      <div className="chat-dock-head">
-        <span className="chat-dock-ico" aria-hidden="true">
-          <Icon name={iconName} size={14} />
-        </span>
-        <div className="chat-dock-title">
-          {kind === 'act-upgrade' ? (
-            <>
-              <span>Allow acting in</span>
-              <span className="chat-space-dot" aria-hidden="true" />
-              <span>{`${permission.spaceName ?? spaceName}?`}</span>
-            </>
-          ) : kind === 'page-approval' ? (
-            <span>{permission.summary}</span>
-          ) : (
-            <span>Allow local tool access?</span>
-          )}
-        </div>
-        {(pendingCount ?? 0) > 1 ? <span className="chat-rec-pill">{`1 of ${pendingCount}`}</span> : null}
-      </div>
-
-      {kind === 'act-upgrade' ? (
-        <div className="chat-dock-sub">
-          {`${friendlyToolLabel(permission.toolName).title}${permission.summary && permission.summary !== permission.toolName ? ` · ${permission.summary}` : ''}`}
-        </div>
-      ) : kind === 'tool' ? (
-        <div className="chat-dock-sub">{`${permission.toolName}: ${permission.summary}`}</div>
-      ) : null}
-
-      <div className="chat-dock-actions">
-        {kind === 'act-upgrade' ? (
-          <>
-            <button type="button" className="chat-btn primary" onClick={() => sendOp({ kind: 'answerPermission', id: permission.id, allow: true, scope: 'space' })}>
-              {`Allow in ${permission.spaceName ?? spaceName}`}
-            </button>
-            <button type="button" className="chat-btn" onClick={() => sendOp({ kind: 'answerPermission', id: permission.id, allow: true, scope: 'once' })}>
-              Allow once
-            </button>
-            <button type="button" className="chat-btn ghost" onClick={() => sendOp({ kind: 'answerPermission', id: permission.id, allow: false })}>
-              Not now
-            </button>
-          </>
-        ) : kind === 'page-approval' ? (
-          <>
-            {permission.site ? (
-              <button
-                type="button"
-                className="chat-btn primary"
-                disabled={allowReadyId !== permission.id}
-                onClick={() => sendOp({ kind: 'answerPermission', id: permission.id, allow: true, scope: 'site' })}
-              >
-                {`Allow on ${permission.site}`}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="chat-btn"
-              disabled={allowReadyId !== permission.id}
-              onClick={() => sendOp({ kind: 'answerPermission', id: permission.id, allow: true, scope: 'once' })}
-            >
-              Allow once
-            </button>
-            <button type="button" className="chat-btn ghost" onClick={() => sendOp({ kind: 'answerPermission', id: permission.id, allow: false })}>
-              Not now
-            </button>
-          </>
-        ) : (
-          <>
-            <button type="button" className="chat-btn primary" onClick={() => sendOp({ kind: 'answerPermission', id: permission.id, allow: true })}>
-              Allow
-            </button>
-            <button type="button" className="chat-btn ghost" onClick={() => sendOp({ kind: 'answerPermission', id: permission.id, allow: false })}>
-              Not now
-            </button>
-          </>
-        )}
-      </div>
-
-      {kind === 'page-approval' ? (
-        <div className="chat-dock-foot">
-          <span>Esc to deny</span>
-          <button
-            type="button"
-            className="chat-dock-link"
-            disabled={allowReadyId !== permission.id}
-            onClick={() => sendOp({ kind: 'answerPermission', id: permission.id, allow: true, scope: 'everything' })}
-          >
-            Allow all for 30 min
-          </button>
-        </div>
-      ) : null}
     </div>
   )
 }
