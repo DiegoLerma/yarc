@@ -117,7 +117,7 @@ export class WindowSession {
   layout: AppState['layout'] = { content: { x: 0, y: 0, width: 0, height: 0 }, views: [] }
   uiTarget = new StateTarget()
   overlayTarget = new StateTarget()
-  lastFocusedAt = Date.now()
+  lastFocusedAt = 0
   blank: BlankWorkspace | undefined
 
   constructor(
@@ -334,6 +334,26 @@ export class Browser implements TabHost {
     return window === this.cur ? this.state.activeSpaceId : window.view.activeSpaceId
   }
 
+  /** Space owning the active tab of the current window (Blank Window's tab space or main window's active space). */
+  activeSpace(): Space {
+    const blank = this.cur?.blank
+    if (!blank) return this.space
+    const activeId = blank.activeItemId
+    if (activeId) {
+      const found = findItem(this.state, activeId)
+      if (found && found.loc.kind !== 'favorite') {
+        const origin = this.store.space(found.loc.spaceId)
+        if (origin) return origin
+      }
+      const favOrigin = blank.favoriteOrigins.get(activeId)
+      if (favOrigin) {
+        const origin = this.store.space(favOrigin)
+        if (origin) return origin
+      }
+    }
+    return this.store.space(blank.homeSpaceId) ?? this.space
+  }
+
   get sidebarVisible(): boolean {
     return this.cur?.blank ? this.cur.view.sidebarVisible : this.state.settings.sidebarVisible
   }
@@ -345,7 +365,9 @@ export class Browser implements TabHost {
 
   closeTabById(id: ID): void {
     const holder = this.blankWindowHolding(id)
-    if (holder) this.inWin(holder, () => this.tabs.close(id))
+    if (holder) return this.inWin(holder, () => this.tabs.close(id))
+    const target = this.cur?.blank ? this.preferredMainWindow() : this.cur
+    if (target) this.inWin(target, () => this.tabs.close(id))
     else this.tabs.close(id)
   }
 
@@ -534,8 +556,10 @@ export class Browser implements TabHost {
     this.useFocused()
     const from = this.cur?.open ? this.cur.main.win.getNormalBounds() : undefined
     const bounds = from ? cascade(from, screen.getDisplayMatching(from).workArea) : undefined
-    const view = newView(newId(), this.state.activeSpaceId, bounds)
-    this.state.windows.push(view)
+    const reuseSaved = this.mainWindows().length === 0
+    const view = reuseSaved ? this.unopenedOrNewView() : newView(newId(), this.state.activeSpaceId, bounds)
+    if (!reuseSaved) this.state.windows.push(view)
+    else if (bounds) view.bounds = bounds
     const window = this.openWindow(view)
     this.store.save()
     // Showing moves the focus, which would close a command bar opened before.
@@ -650,7 +674,8 @@ export class Browser implements TabHost {
 
   inspect(tab: LiveTab, x: number, y: number): void {
     if (!this.docksDevtools(tab)) return tab.wc.inspectElement(x, y)
-    if (this.space.activeItemId !== tab.itemId) this.activate(tab.itemId)
+    const activeId = this.cur.blank ? this.cur.blank.activeItemId : this.space.activeItemId
+    if (activeId !== tab.itemId) this.activate(tab.itemId)
     void this.devtools.inspect(tab, x, y)
   }
 
@@ -1093,21 +1118,20 @@ export class Browser implements TabHost {
 
   activate(id: ID, focus = true): void {
     if (this.cur.blank) {
-      const found = findItem(this.state, id)
-      if (!found) return
       const otherHolder = this.blankWindowHolding(id)
       if (otherHolder && otherHolder !== this.cur) {
         this.inWin(otherHolder, () => this.activate(id, focus))
         if (focus) otherHolder.main.win.focus()
         return
       }
-      if (profileOfItem(this.state, id) !== this.cur.blank.profileId) {
+      if (!this.cur.blank.held.includes(id)) {
         this.ensureWindow()
         this.activate(id, focus)
         if (focus) this.focusWindow()
         return
       }
-      if (!this.cur.blank.held.includes(id)) addHeldTab(this.cur.blank, id, { activate: true })
+      const found = findItem(this.state, id)
+      if (!found) return
       this.closePeek()
       const now = Date.now()
       this.stampActiveLeft(id, now)
@@ -1424,7 +1448,7 @@ export class Browser implements TabHost {
   private pagesOnScreen(): number[] {
     const ids: number[] = []
     if (this.cur.peek && !this.cur.peek.tab.destroyed) ids.push(this.cur.peek.tab.wc.id)
-    const active = this.space.activeItemId
+    const active = this.cur.blank ? this.cur.blank.activeItemId : this.space.activeItemId
     const activeFirst = [...this.cur.layout.views.map((pane) => pane.id)].sort((first, second) => Number(second === active) - Number(first === active))
     for (const id of activeFirst) {
       const tab = this.live.get(id)
@@ -1761,7 +1785,7 @@ export class Browser implements TabHost {
 
   private littleProfile(url?: string): ID {
     const known = (id: ID | undefined) => (id && this.store.profile(id) ? id : undefined)
-    return known(this.state.littleArc.profileByHost[hostOf(url ?? '')]) ?? known(this.state.settings.littleArcProfileId) ?? this.space.profileId
+    return known(this.state.littleArc.profileByHost[hostOf(url ?? '')]) ?? known(this.state.settings.littleArcProfileId) ?? this.cur?.blank?.profileId ?? this.space.profileId
   }
 
   archiveLittle(page: Pick<TabItem, 'url' | 'title' | 'favicon'>, spaceId: ID): void {

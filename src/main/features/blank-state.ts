@@ -299,6 +299,12 @@ export function isAllowedBlankCommand(commandId: string): boolean {
   return ALLOWED_BLANK_COMMANDS.has(commandId as CommandId)
 }
 
+const MAIN_WINDOW_BLANK_COMMANDS = new Set<CommandId>(['settings', 'trafficControl', 'historySync', 'agentSettings'])
+
+export function isMainWindowBlankCommand(commandId: string): boolean {
+  return MAIN_WINDOW_BLANK_COMMANDS.has(commandId as CommandId)
+}
+
 const ALLOWED_BLANK_ACTION_TYPES = new Set<Action['type']>([
   'activate',
   'close',

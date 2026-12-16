@@ -40,7 +40,7 @@ export class Tabs {
     return item.id
   }
 
-  newTab(url: string, opts: { activate?: boolean; spaceId?: ID } = {}): TabItem {
+  newTab(url: string, opts: { activate?: boolean; spaceId?: ID; inBlank?: boolean } = {}): TabItem {
     const blank = this.browser.cur?.blank
     const space =
       (opts.spaceId && this.browser.store.space(opts.spaceId)) ||
@@ -48,9 +48,8 @@ export class Tabs {
       this.browser.space
     const item: TabItem = { id: newId(), url, title: url, lastActive: Date.now() }
     space.today.unshift(item)
-    if (blank && (!opts.spaceId || space.profileId === blank.profileId)) {
-      addHeldTab(blank, item.id, { activate: opts.activate !== false })
-    }
+    const holdInBlank = !!blank && opts.inBlank !== false && (opts.inBlank === true || !opts.spaceId) && space.profileId === blank.profileId
+    if (holdInBlank) addHeldTab(blank, item.id, { activate: opts.activate !== false })
     if (opts.activate !== false) this.browser.activate(item.id)
     else this.browser.changed()
     return item
@@ -82,12 +81,13 @@ export class Tabs {
   }
 
   close(id: ID): void {
-    if (this.browser.cur?.blank) {
+    if (this.browser.cur?.blank && this.browser.cur.blank.held.includes(id)) {
       const blankWindow = this.browser.cur
       const blank = blankWindow.blank!
       const found = findItem(this.browser.state, id)
       const liveIds = new Set([...this.browser.live.entries()].filter(([, live]) => !live.destroyed).map(([liveId]) => liveId))
-      const { nextActiveId } = removeHeldTab(blank, id, { mru: this.mru, liveIds })
+      const { removed, nextActiveId } = removeHeldTab(blank, id, { mru: this.mru, liveIds })
+      if (!removed) return
       this.browser.dropLive(id)
       this.mru = this.mru.filter((recent) => recent !== id)
       if (found) {
@@ -240,9 +240,17 @@ export class Tabs {
   }
 
   reopenClosed(): void {
+    const blank = this.browser.cur?.blank
+    if (blank) {
+      const index = this.closedTabs.findLastIndex((entry) => this.browser.store.space(entry.spaceId)?.profileId === blank.profileId)
+      if (index < 0) return
+      const [last] = this.closedTabs.splice(index, 1)
+      this.newTab(last.url, { spaceId: last.spaceId, inBlank: true })
+      return
+    }
     const last = this.closedTabs.pop()
     if (!last) return
-    if (!this.browser.cur?.blank && this.browser.store.space(last.spaceId)) this.browser.state.activeSpaceId = last.spaceId
+    if (this.browser.store.space(last.spaceId)) this.browser.state.activeSpaceId = last.spaceId
     this.newTab(last.url)
   }
 
@@ -393,8 +401,19 @@ export class Tabs {
     if (!entry) return
     this.browser.state.archive = this.browser.state.archive.filter((archived) => archived.id !== id)
     this.browser.setOverlay({ kind: 'none' }, false)
-    const spaceId = this.browser.cur?.blank ? undefined : this.browser.store.space(entry.spaceId) ? entry.spaceId : undefined
-    this.newTab(entry.url, { spaceId })
+    const entrySpace = this.browser.store.space(entry.spaceId)
+    const blank = this.browser.cur?.blank
+    if (blank) {
+      if (entrySpace && entrySpace.profileId !== blank.profileId) {
+        this.browser.ensureWindow()
+        this.newTab(entry.url, { spaceId: entrySpace.id })
+        this.browser.focusWindow()
+        return
+      }
+      this.newTab(entry.url, { spaceId: entrySpace?.id, inBlank: true })
+      return
+    }
+    this.newTab(entry.url, { spaceId: entrySpace?.id })
   }
 
   moveCanvasToSpace(id: ID, spaceId: ID): void {

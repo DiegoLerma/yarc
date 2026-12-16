@@ -309,7 +309,7 @@ export class Bends implements BendHost {
     const url = browser.activeTab()?.wc.getURL() ?? ''
     const first = site ? cleanSite(site) : bendable(url) ? pageHost(url) : ''
     const bend = newBend(newId(), first, this.nextOrder())
-    bend.when.spaces = [browser.space.id]
+    bend.when.spaces = [browser.activeSpace().id]
     this.fresh.add(bend.id)
     this.put(bend)
     return bend
@@ -396,7 +396,8 @@ export class Bends implements BendHost {
   }
 
   private zapSomething(browser: Browser): void {
-    const here = this.forPage(browser).filter((bend) => bend.on && !bend.sites.includes(EVERY_SITE) && (!bend.when.spaces.length || bend.when.spaces.includes(browser.space.id)))
+    const activeSpaceId = browser.activeSpace().id
+    const here = this.forPage(browser).filter((bend) => bend.on && !bend.sites.includes(EVERY_SITE) && (!bend.when.spaces.length || bend.when.spaces.includes(activeSpaceId)))
     const url = browser.activeTab()?.wc.getURL() ?? ''
     if (!bendable(url)) return browser.toast('Open a web page to zap part of it')
     this.edit(browser, (here[here.length - 1] ?? this.create(browser)).id, 'zap', true)
@@ -427,7 +428,7 @@ export class Bends implements BendHost {
         if (bend) this.put({ ...bend, on: op.on === true })
         return
       case 'spaces':
-        if (bend) this.put({ ...bend, when: { ...bend.when, spaces: op.choice === 'all' ? [] : [browser.space.id] } })
+        if (bend) this.put({ ...bend, when: { ...bend.when, spaces: op.choice === 'all' ? [] : [browser.activeSpace().id] } })
         return
       case 'zap':
         return this.zap(op)

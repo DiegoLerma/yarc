@@ -74,6 +74,7 @@ export class Media implements FloatingHost {
       holder.main.win.focus()
       return
     }
+    this.browser.ensureWindow()
     this.browser.focusWindow()
     this.browser.activate(id)
   }

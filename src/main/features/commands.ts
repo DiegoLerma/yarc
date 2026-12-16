@@ -25,7 +25,7 @@ import { FLOATING_DEMO_URL } from './floating-demo'
 import { buildAppMenu, buildCanvasMenu, buildFolderMenu, buildItemMenu, buildSidebarMenu, buildSpaceMenu, buildSplitMenu } from './menus'
 import { runPageAction } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
-import { isAllowedBlankAction, isAllowedBlankCommand, originSpaceIdForTab } from './blank-state'
+import { isAllowedBlankAction, isAllowedBlankCommand, isMainWindowBlankCommand, originSpaceIdForTab } from './blank-state'
 import { detachDraggedTab, handleCrossWindowSidebarDrop, openTabInBlankWindow, openTabInNewWindow, returnAllFromBlank, returnTabFromBlank } from './window-detach'
 
 const isMac = process.platform === 'darwin'
@@ -160,11 +160,6 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
 const DEVTOOLS_OWN_KEYS = new Set<CommandId>(['find', 'findNext', 'findPrev', 'copyUrl', 'back', 'forward'])
 
 export function handleDevtoolsInput(browser: Browser, event: Event, input: Input): void {
-  if (input.type === 'keyDown' && browser.cur.blank && !browser.cur.peek && !browser.panelInFront() && matches(input, isMac ? 'Cmd+O' : 'Ctrl+O')) {
-    event.preventDefault()
-    returnTabFromBlank(browser)
-    return
-  }
   const cmd = commandForInput(input, isMac, browser.state.settings.shortcuts)
   if (cmd && DEVTOOLS_OWN_KEYS.has(cmd as CommandId)) return
   handleInput(browser, event, input)
@@ -173,6 +168,11 @@ export function handleDevtoolsInput(browser: Browser, event: Event, input: Input
 export function runCommand(browser: Browser, cmd: CommandId | string): void {
   const blank = browser.cur?.blank
   if (blank && !isAllowedBlankCommand(cmd)) return
+  if (blank && isMainWindowBlankCommand(cmd)) {
+    browser.ensureWindow()
+    browser.focusWindow()
+    return runCommand(browser, cmd)
+  }
   if (markGetStartedUsed(browser.state, cmd)) browser.changed()
   const tab = browser.activeTab()
   const activeItemId = blank ? blank.activeItemId : browser.space.activeItemId
@@ -259,7 +259,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
     case 'duplicate':
       if (tab) {
         const spaceId = blank ? originSpaceIdForTab(browser.state, blank, tab.itemId) : undefined
-        browser.tabs.newTab(tab.wc.getURL(), { spaceId })
+        browser.tabs.newTab(tab.wc.getURL(), { spaceId, inBlank: !!blank })
       }
       return
     case 'focusPage':
@@ -342,7 +342,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       const item = findItem(browser.state, action.id)?.item
       if (item) {
         const spaceId = browser.cur?.blank ? originSpaceIdForTab(browser.state, browser.cur.blank, action.id) : undefined
-        browser.tabs.newTab(browser.live.get(action.id)?.wc.getURL() || item.url, { spaceId })
+        browser.tabs.newTab(browser.live.get(action.id)?.wc.getURL() || item.url, { spaceId, inBlank: !!browser.cur?.blank })
       }
       return
     }
@@ -488,6 +488,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'windowButton':
       return pressWindowButton(browser.window.win, action.button)
     case 'overlay':
+      if (browser.cur.blank && action.mode.kind === 'settings') {
+        browser.ensureWindow()
+        browser.focusWindow()
+      }
       return browser.setOverlay(action.mode)
     case 'previewSpaceColors':
       browser.colorPreview = { window: browser.cur, spaceId: action.spaceId, color: action.color, color2: action.color2 || undefined }

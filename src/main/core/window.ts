@@ -191,7 +191,12 @@ export class MainWindow {
   show(slots: ViewSlot[]): void {
     const next = slots.map((s) => s.view)
     const changed = next.length !== this.shown.length || next.some((view, index) => view !== this.shown[index])
-    for (const v of this.shown) if (!next.includes(v)) this.win.contentView.removeChildView(v)
+    for (const v of this.shown) {
+      if (!next.includes(v)) {
+        this.stopPointerIn(v)
+        this.win.contentView.removeChildView(v)
+      }
+    }
     for (const s of slots) {
       const added = !this.shown.includes(s.view)
       if (added) this.win.contentView.addChildView(s.view)

@@ -171,6 +171,20 @@ function relocateSingleTabBlankWindow(origin: WindowSession, bounds: ReturnType<
   return origin
 }
 
+function refreshBlankAfterRemoval(browser: Browser, blankWindow: WindowSession): void {
+  if (!blankWindow.blank || !blankWindow.open) return
+  if (blankWindow.blank.held.length === 0) {
+    blankWindow.main.win.close()
+    return
+  }
+  browser.inWin(blankWindow, () => {
+    const nextId = blankWindow.blank!.activeItemId
+    const nextFound = nextId ? findItem(browser.state, nextId) : undefined
+    if (nextFound) browser.liveFor(nextFound.item).loadIfEmpty()
+    browser.layout()
+  })
+}
+
 export function openTabInBlankWindow(browser: Browser, tabId: ID, options: DetachTabOptions = {}): WindowSession | undefined {
   const origin = options.origin ?? browser.cur
   if (browser.incognito || !canOpenTabInNewWindow(origin, tabId)) return undefined
@@ -213,10 +227,7 @@ export function openTabInBlankWindow(browser: Browser, tabId: ID, options: Detac
 
   clearTabFromAllMainWindows(browser, tabId, browser.heldTabIds())
 
-  if (previousHolder?.blank && previousHolder.open) {
-    if (previousHolder.blank.held.length === 0) previousHolder.main.win.close()
-    else browser.inWin(previousHolder, () => browser.layout())
-  }
+  if (previousHolder) refreshBlankAfterRemoval(browser, previousHolder)
 
   browser.store.save()
   browser.emitSoon()
@@ -268,10 +279,7 @@ export function moveTabToBlankWindow(
 
   clearTabFromAllMainWindows(browser, tabId, browser.heldTabIds())
 
-  if (previousHolder?.blank && previousHolder.open) {
-    if (previousHolder.blank.held.length === 0) previousHolder.main.win.close()
-    else browser.inWin(previousHolder, () => browser.layout())
-  }
+  if (previousHolder) refreshBlankAfterRemoval(browser, previousHolder)
 
   browser.store.save()
   browser.emitSoon()
@@ -311,17 +319,15 @@ export function returnTabFromBlank(
     if (liveTab && !liveTab.destroyed) browser.extensions.rehomeTab(liveTab, targetMain.main.win)
     const shouldFocus = options.focus !== false
     browser.inWin(targetMain, () => {
-      const targetSpace = (options.spaceId && browser.store.space(options.spaceId)) ?? browser.store.space(originSpaceId)
+      const candidateSpace = options.spaceId ? browser.store.space(options.spaceId) : undefined
+      const targetSpace = (candidateSpace && candidateSpace.profileId === holder.blank!.profileId ? candidateSpace : undefined) ?? browser.store.space(originSpaceId)
       if (targetSpace && found.loc.kind === 'favorite' && browser.state.activeSpaceId !== targetSpace.id) browser.state.activeSpaceId = targetSpace.id
       browser.activate(resolvedId, shouldFocus)
     })
     if (shouldFocus) targetMain.main.win.focus()
   }
 
-  if (holder.open) {
-    if (holder.blank.held.length === 0) holder.main.win.close()
-    else browser.inWin(holder, () => browser.layout())
-  }
+  refreshBlankAfterRemoval(browser, holder)
 
   browser.store.save()
   browser.emitSoon()
@@ -396,10 +402,21 @@ export function handleCrossWindowSidebarDrop(browser: Browser, tabId: ID, target
     return true
   }
 
-  if (holder) {
-    const destSpaceId = browser.space.id
-    returnTabFromBlank(browser, tabId, { target: destination, spaceId: destSpaceId })
-    if (findItem(browser.state, tabId)) browser.tabs.move(tabId, target)
+  if (holder?.blank) {
+    const destSpace = browser.space
+    const sameProfile = destSpace.profileId === holder.blank.profileId
+    const heldBefore = browser.heldTabIds()
+    const anchorId =
+      sameProfile && target.section === 'today' ? destSpace.today.filter((item) => !heldBefore.has(item.id))[target.index]?.id : undefined
+    returnTabFromBlank(browser, tabId, { target: destination, spaceId: sameProfile ? destSpace.id : undefined })
+    if (sameProfile && browser.cur === destination && browser.space.id === destSpace.id && findItem(browser.state, tabId)) {
+      if (target.section === 'today') {
+        const anchorIndex = anchorId ? destSpace.today.findIndex((item) => item.id === anchorId) : -1
+        browser.tabs.move(tabId, { section: 'today', index: anchorIndex >= 0 ? anchorIndex : destSpace.today.length })
+      } else {
+        browser.tabs.move(tabId, target)
+      }
+    }
     return true
   }
 

@@ -79,14 +79,25 @@ export class Extensions {
     const ext = new ElectronChromeExtensions({
       session: rt.session,
       createTab: async (details) => {
-        const target = b.windowByElectronId(details.windowId) ?? b.focusedWindow() ?? b.cur
+        const candidate = b.windowByElectronId(details.windowId) ?? b.focusedWindow() ?? b.cur
+        const wrongBlank = candidate?.blank && candidate.blank.profileId !== rt.id
+        const target = wrongBlank ? b.preferredMainWindow() : candidate
+        const ownSpace = b.state.spaces.find((space) => space.profileId === rt.id)
         let tab!: LiveTab
         const run = (): void => {
-          const item = b.tabs.newTab(details.url || 'about:blank', { activate: details.active !== false })
+          const spaceId = !target?.blank && b.space.profileId !== rt.id ? ownSpace?.id : undefined
+          const item = b.tabs.newTab(details.url || 'about:blank', {
+            activate: details.active !== false,
+            spaceId,
+            inBlank: !!target?.blank
+          })
           tab = b.liveFor(item)
         }
         if (target?.open) b.inWin(target, run)
-        else run()
+        else {
+          b.ensureWindow()
+          run()
+        }
         return [tab.wc, (target?.open ? target : b.cur).main.win]
       },
       // Also an echo of our own selectTab: acting on it recursed until the stack overflowed when the tab's window had closed.

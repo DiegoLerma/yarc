@@ -1012,4 +1012,95 @@ test('reordering Today tabs works onto top edge, onto New Tab row, and while ano
     browser.inWin(browser.mainWindows()[0], () => void browser.dispatch({ type: 'move', id, to: { section: 'today', index: 1 } }))
   }, tabC)
   await expect.poll(todayIds).toEqual([tabB, tabA, tabC, tabD])
+
+  // Dragging tabB back from the Blank Window onto visible index 2 (between tabC and tabD) must land at [tabA, tabC, tabB, tabD], not [tabA, tabB, tabC, tabD].
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.mainWindows()[0], () => void browser.dispatch({ type: 'move', id, to: { section: 'today', index: 2 } }))
+  }, tabB)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows().length)).toBe(0)
+  await expect.poll(todayIds).toEqual([tabA, tabC, tabB, tabD])
+})
+
+test('Blank Window never steals main-window tabs on activate, isolates reopenClosed by profile, routes Settings to main, and closes main tabs cleanly', async () => {
+  const mainTab = await openTab('/guard-main')
+  const blankTab = await openTab('/guard-blank')
+  await dispatch({ type: 'moveToBlankWindow', id: blankTab })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows().length)).toBe(1)
+
+  // Activating a main-window tab while Blank Window is current must route to the main window without adding it to blank.held.
+  const afterActivate = await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    const blankWin = browser.blankWindows()[0]
+    browser.inWin(blankWin, () => browser.activate(id, false))
+    return {
+      heldCount: blankWin.blank.held.length,
+      heldMain: blankWin.blank.held.includes(id),
+      mainActive: browser.mainWindows()[0].view.activeItemId ?? browser.state.spaces[0].activeItemId
+    }
+  }, mainTab)
+  expect(afterActivate).toEqual({ heldCount: 1, heldMain: false, mainActive: mainTab })
+
+  // Settings opened from a Blank Window must redirect to the main window.
+  const settingsHost = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const blankWin = browser.blankWindows()[0]
+    browser.inWin(blankWin, () => browser.runCommand('settings'))
+    const mainWin = browser.mainWindows()[0]
+    const result = {
+      blankOverlay: blankWin.main.overlayMode.kind,
+      mainOverlay: mainWin.main.overlayMode.kind
+    }
+    browser.inWin(mainWin, () => browser.setOverlay({ kind: 'none' }, false))
+    return result
+  })
+  expect(settingsHost).toEqual({ blankOverlay: 'none', mainOverlay: 'settings' })
+
+  // Closing a main-window tab via closeTabById while Blank Window is current must update main window state cleanly without touching Blank Window.
+  const otherMain = await openTab('/guard-main-second')
+  const afterCloseMain = await app.evaluate(
+    (_electron, [closingId, fallbackId]) => {
+      const browser = (globalThis as any).arcBrowser
+      const blankWin = browser.blankWindows()[0]
+      const mainWin = browser.mainWindows()[0]
+      browser.inWin(mainWin, () => browser.activate(closingId, false))
+      browser.inWin(blankWin, () => browser.closeTabById(closingId))
+      let mainActive: string | undefined
+      browser.inWin(mainWin, () => {
+        mainActive = browser.space.activeItemId
+      })
+      return {
+        blankHeldCount: blankWin.blank.held.length,
+        mainActive,
+        fallbackId
+      }
+    },
+    [otherMain, mainTab] as const
+  )
+  expect(afterCloseMain.blankHeldCount).toBe(1)
+  expect(afterCloseMain.mainActive).toBe(mainTab)
+
+  // reopenClosed in a Blank Window must only reopen closed tabs from the same profile, never another profile.
+  const crossProfileLeak = await app.evaluate((_electron, otherUrl) => {
+    const browser = (globalThis as any).arcBrowser
+    const blankWin = browser.blankWindows()[0]
+    browser.spaces.createSpace({ name: 'OtherProfileSpace', emoji: '🔒', color: '#22c55e', newProfile: true })
+    const otherSpace = browser.state.spaces.at(-1)
+    let otherTabId = ''
+    browser.inWin(browser.mainWindows()[0], () => {
+      browser.spaces.switchSpace(otherSpace.id)
+      otherTabId = browser.tabs.newTab(otherUrl).id
+      browser.tabs.close(otherTabId)
+    })
+    browser.inWin(blankWin, () => browser.tabs.reopenClosed())
+    const urlsInBlank = blankWin.blank.held.map((id: string) => {
+      const s0 = browser.state.spaces[0].today.find((t: any) => t.id === id)
+      return s0?.url
+    })
+    return {
+      openedOtherProfileUrlInBlank: urlsInBlank.includes(otherUrl),
+      reopenedOwnProfileTab: urlsInBlank.some((u: string | undefined) => u?.includes('/guard-main-second'))
+    }
+  }, `${base}/other-profile-secret`)
+  expect(crossProfileLeak).toEqual({ openedOtherProfileUrlInBlank: false, reopenedOwnProfileTab: true })
 })
