@@ -33,6 +33,7 @@ export class Peek implements TabHost {
   onTabChanged = (tab: LiveTab, change: { url?: string; navigated?: boolean }) => this.browser.onPeekChanged(tab, change)
   storeFavicon = (dataUrl: string) => this.browser.storeFavicon(dataUrl)
   onFoundInPage = (tab: LiveTab, result: Result) => this.browser.onFoundInPage(tab, result)
+  canAdoptOpenedPage = (opener: LiveTab) => this.browser.canAdoptOpenedPage(opener)
   adoptOpenedPage = (opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string) =>
     this.browser.adoptOpenedPage(opener, options, disposition, url)
   onTabFocus(): void {}

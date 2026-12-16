@@ -45,7 +45,7 @@ export class BoostImport {
       const kept = this.bends.all().find((bend) => bend.from?.arc === boost.id)
       const bend = boostToBend(boost, kept?.id ?? newId(), order++, kept)
       if (!bend) continue
-      const inSpaces = spaces === 'this' ? [(browser.main ?? browser).space.id] : []
+      const inSpaces = spaces === 'this' ? [(browser.main ?? browser).spaceOfActiveTab().id] : []
       this.bends.replace({ ...bend, on: kept?.on ?? (keepOnOff ? boost.isActive : true), when: { ...bend.when, spaces: inSpaces } })
       brought++
     }

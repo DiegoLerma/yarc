@@ -14,6 +14,7 @@ interface ClosedTab {
   url: string
   title: string
   spaceId: ID
+  profileId?: ID
 }
 
 /** The tabs of the sidebar: opening, closing, archiving, pinning and moving them. */
@@ -85,7 +86,7 @@ export class Tabs {
       const blankWindow = this.browser.cur
       const blank = blankWindow.blank!
       const found = findItem(this.browser.state, id)
-      const liveIds = new Set([...this.browser.live.entries()].filter(([, live]) => !live.destroyed).map(([liveId]) => liveId))
+      const liveIds = this.browser.liveIds()
       const { removed, nextActiveId } = removeHeldTab(blank, id, { mru: this.mru, liveIds })
       if (!removed) return
       this.browser.dropLive(id)
@@ -139,15 +140,23 @@ export class Tabs {
     this.browser.relayout()
   }
 
-  archive(item: Pick<TabItem, 'url' | 'title' | 'favicon'>, spaceId: ID): void {
+  archive(item: Pick<TabItem, 'url' | 'title' | 'favicon'>, spaceId: ID, profileId = this.browser.store.space(spaceId)?.profileId): void {
     if (!/^https?:/.test(item.url)) return
-    this.browser.state.archive.unshift({ id: newId(), url: item.url, title: item.title, favicon: item.favicon, spaceId, archivedAt: Date.now() })
+    this.browser.state.archive.unshift({ id: newId(), url: item.url, title: item.title, favicon: item.favicon, spaceId, profileId, archivedAt: Date.now() })
     if (this.browser.state.archive.length > MAX_ARCHIVE) this.browser.state.archive.length = MAX_ARCHIVE
   }
 
-  archiveClosed(item: Pick<TabItem, 'url' | 'title' | 'favicon'>, spaceId: ID): void {
-    this.archive(item, spaceId)
-    this.closedTabs.push({ url: item.url, title: item.title, spaceId })
+  archiveClosed(item: Pick<TabItem, 'url' | 'title' | 'favicon'>, spaceId: ID, profileId = this.browser.store.space(spaceId)?.profileId): void {
+    this.archive(item, spaceId, profileId)
+    this.closedTabs.push({ url: item.url, title: item.title, spaceId, profileId })
+  }
+
+  private resolveHistorySpace(entry: { spaceId: ID; profileId?: ID }): { space?: Space; profileId?: ID } {
+    const space = this.browser.store.space(entry.spaceId)
+    const profileId = entry.profileId ?? space?.profileId
+    if (!profileId) return { space: undefined, profileId: undefined }
+    if (space && space.profileId === profileId) return { space, profileId }
+    return { space: this.browser.state.spaces.find((candidate) => candidate.profileId === profileId), profileId }
   }
 
   /** A closed tab that is back in the sidebar is no longer in the archive, or waiting to be reopened. */
@@ -242,16 +251,25 @@ export class Tabs {
   reopenClosed(): void {
     const blank = this.browser.cur?.blank
     if (blank) {
-      const index = this.closedTabs.findLastIndex((entry) => this.browser.store.space(entry.spaceId)?.profileId === blank.profileId)
+      const index = this.closedTabs.findLastIndex((entry) => {
+        const resolved = this.resolveHistorySpace(entry)
+        return resolved.profileId === blank.profileId && !!resolved.space
+      })
       if (index < 0) return
       const [last] = this.closedTabs.splice(index, 1)
-      this.newTab(last.url, { spaceId: last.spaceId, inBlank: true })
+      const { space } = this.resolveHistorySpace(last)
+      if (!space) return
+      this.newTab(last.url, { spaceId: space.id, inBlank: true })
       return
     }
-    const last = this.closedTabs.pop()
-    if (!last) return
-    if (this.browser.store.space(last.spaceId)) this.browser.state.activeSpaceId = last.spaceId
-    this.newTab(last.url)
+    const index = this.closedTabs.findLastIndex((entry) => !entry.profileId || !!this.resolveHistorySpace(entry).space)
+    if (index < 0) return
+    const [last] = this.closedTabs.splice(index, 1)
+    const { space } = this.resolveHistorySpace(last)
+    const targetSpace = space ?? (!last.profileId ? this.browser.space : undefined)
+    if (!targetSpace) return
+    this.browser.state.activeSpaceId = targetSpace.id
+    this.newTab(last.url, { spaceId: targetSpace.id })
   }
 
   togglePin(id: ID): void {
@@ -399,20 +417,32 @@ export class Tabs {
   restoreArchived(id: ID): void {
     const entry = this.browser.state.archive.find((archived) => archived.id === id)
     if (!entry) return
-    this.browser.state.archive = this.browser.state.archive.filter((archived) => archived.id !== id)
-    this.browser.setOverlay({ kind: 'none' }, false)
-    const entrySpace = this.browser.store.space(entry.spaceId)
+    const { space: entrySpace, profileId } = this.resolveHistorySpace(entry)
     const blank = this.browser.cur?.blank
     if (blank) {
-      if (entrySpace && entrySpace.profileId !== blank.profileId) {
+      if (!entrySpace) {
+        if (profileId) return
+        this.browser.state.archive = this.browser.state.archive.filter((archived) => archived.id !== id)
+        this.browser.setOverlay({ kind: 'none' }, false)
         this.browser.ensureWindow()
-        this.newTab(entry.url, { spaceId: entrySpace.id })
+        this.newTab(entry.url)
         this.browser.focusWindow()
         return
       }
-      this.newTab(entry.url, { spaceId: entrySpace?.id, inBlank: true })
+      this.browser.state.archive = this.browser.state.archive.filter((archived) => archived.id !== id)
+      this.browser.setOverlay({ kind: 'none' }, false)
+      if (entrySpace.profileId !== blank.profileId) {
+        this.browser.ensureWindow()
+        this.newTab(entry.url, { spaceId: entrySpace.id, inBlank: false })
+        this.browser.focusWindow()
+        return
+      }
+      this.newTab(entry.url, { spaceId: entrySpace.id, inBlank: true })
       return
     }
+    if (!entrySpace && profileId) return
+    this.browser.state.archive = this.browser.state.archive.filter((archived) => archived.id !== id)
+    this.browser.setOverlay({ kind: 'none' }, false)
     this.newTab(entry.url, { spaceId: entrySpace?.id })
   }
 

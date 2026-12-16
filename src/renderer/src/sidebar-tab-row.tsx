@@ -257,7 +257,7 @@ export const TabRow = memo(function TabRow({
       ) : (
         <button
           className="icon-btn close"
-          title={section === 'today' ? 'Close tab' : 'Close (keep in sidebar)'}
+          title={section === 'today' && !item.savedUrl ? 'Close tab' : 'Close (keep in sidebar)'}
           onClick={(event) => {
             event.stopPropagation()
             dispatch({ type: 'close', id: item.id })

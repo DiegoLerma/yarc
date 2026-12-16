@@ -26,7 +26,7 @@ import { buildAppMenu, buildCanvasMenu, buildFolderMenu, buildItemMenu, buildSid
 import { runPageAction } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
 import { isAllowedBlankAction, isAllowedBlankCommand, isMainWindowBlankCommand, originSpaceIdForTab } from './blank-state'
-import { detachDraggedTab, handleCrossWindowSidebarDrop, openTabInBlankWindow, openTabInNewWindow, returnAllFromBlank, returnTabFromBlank } from './window-detach'
+import { detachDraggedTab, handleCrossWindowSidebarDrop, handleCrossWindowSpaceDrop, openTabInBlankWindow, openTabInNewWindow, returnAllFromBlank, returnTabFromBlank } from './window-detach'
 
 const isMac = process.platform === 'darwin'
 
@@ -147,6 +147,7 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
   }
   if (input.type === 'keyDown' && browser.cur.blank && !browser.cur.peek && !browser.panelInFront() && matches(input, isMac ? 'Cmd+O' : 'Ctrl+O')) {
     event.preventDefault()
+    if (browser.cur.fullscreenTab) return browser.toast('Exit full screen first')
     returnTabFromBlank(browser)
     return
   }
@@ -217,6 +218,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       return void openTabInNewWindow(browser, activeItemId)
     case 'returnTabToSpace':
       if (browser.cur.peek) return browser.toast('Open Peek as a tab first')
+      if (browser.cur.fullscreenTab) return browser.toast('Exit full screen first')
       return void returnTabFromBlank(browser)
     case 'newIncognitoWindow':
       return void browser.openIncognito()
@@ -356,6 +358,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       if (handleCrossWindowSidebarDrop(browser, action.id, action.to)) return
       return browser.tabs.move(action.id, action.to)
     case 'moveToSpace':
+      if (handleCrossWindowSpaceDrop(browser, action.id, action.spaceId)) return
       return browser.tabs.moveToSpace(action.id, action.spaceId)
     case 'clearToday':
       return browser.tabs.clearToday()
@@ -488,7 +491,13 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'windowButton':
       return pressWindowButton(browser.window.win, action.button)
     case 'overlay':
-      if (browser.cur.blank && action.mode.kind === 'settings') {
+      if (
+        browser.cur.blank &&
+        (action.mode.kind === 'settings' ||
+          action.mode.kind === 'space-editor' ||
+          action.mode.kind === 'live-folder' ||
+          (action.mode.kind === 'library' && action.mode.tab === 'spaces'))
+      ) {
         browser.ensureWindow()
         browser.focusWindow()
       }

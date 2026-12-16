@@ -79,19 +79,24 @@ export class Extensions {
     const ext = new ElectronChromeExtensions({
       session: rt.session,
       createTab: async (details) => {
+        const ownSpace = b.state.spaces.find((space) => space.profileId === rt.id)
+        if (!ownSpace) throw new Error(`No space available for profile ${rt.id}`)
         const candidate = b.windowByElectronId(details.windowId) ?? b.focusedWindow() ?? b.cur
         const wrongBlank = candidate?.blank && candidate.blank.profileId !== rt.id
         const target = wrongBlank ? b.preferredMainWindow() : candidate
-        const ownSpace = b.state.spaces.find((space) => space.profileId === rt.id)
         let tab!: LiveTab
         const run = (): void => {
-          const spaceId = !target?.blank && b.space.profileId !== rt.id ? ownSpace?.id : undefined
+          const inBlank = !!target?.blank && target.blank.profileId === rt.id
+          const preferredSpaceId = inBlank ? target.blank!.homeSpaceId : b.space.profileId === rt.id ? b.space.id : ownSpace.id
+          const targetSpace = b.spaceForProfile(rt.id, preferredSpaceId)
+          if (!targetSpace) throw new Error(`No space available for profile ${rt.id}`)
           const item = b.tabs.newTab(details.url || 'about:blank', {
             activate: details.active !== false,
-            spaceId,
-            inBlank: !!target?.blank
+            spaceId: targetSpace.id,
+            inBlank
           })
           tab = b.liveFor(item)
+          if (tab.profileId !== rt.id) throw new Error(`Created tab profile mismatch for ${rt.id}`)
         }
         if (target?.open) b.inWin(target, run)
         else {

@@ -35,13 +35,16 @@ export function canOpenTabInNewWindow(origin: WindowSession | undefined, tabId: 
 function detachTabViews(browser: Browser, tabId: ID): void {
   const liveTab = browser.live.get(tabId)
   if (!liveTab || liveTab.destroyed) return
+  for (const window of browser.wins) {
+    if (window.fullscreenTab === liveTab) window.fullscreenTab = undefined
+  }
   browser.detachEverywhere(liveTab.view)
   const devtoolsView = browser.devtools.viewOf(liveTab)
   if (devtoolsView) browser.detachEverywhere(devtoolsView)
 }
 
 function clearTabFromAllMainWindows(browser: Browser, tabId: ID, excludedIds: ReadonlySet<ID>): void {
-  const liveIds = new Set([...browser.live.entries()].filter(([, live]) => !live.destroyed).map(([liveId]) => liveId))
+  const liveIds = browser.liveIds()
   for (const mainWindow of browser.mainWindows()) {
     browser.inWin(mainWindow, () => {
       const shownElsewhere = new Set<ID>(excludedIds)
@@ -65,7 +68,7 @@ function clearTabFromAllMainWindows(browser: Browser, tabId: ID, excludedIds: Re
         space.activeItemId = plan.activeItemId
         if (space.id === browser.state.activeSpaceId && plan.activeItemId) {
           const replacement = findItem(browser.state, plan.activeItemId)?.item
-          if (replacement) browser.liveFor(replacement).loadIfEmpty()
+          if (replacement) browser.syncReplacementTab(replacement, mainWindow)
         }
       }
       if (anyChanged) browser.layout()
@@ -101,7 +104,7 @@ function openTabInIncognitoWindow(browser: Browser, tabId: ID, options: DetachTa
     originSpaceId = originSpace.id
     targetSpaceId = targetSpaceForTab(browser.state, tabId, originSpaceId)
     if (!targetSpaceId) return
-    const liveIds = new Set([...browser.live.entries()].filter(([, live]) => !live.destroyed).map(([liveId]) => liveId))
+    const liveIds = browser.liveIds()
     const shownElsewhere = new Set<ID>()
     for (const candidate of browser.wins) {
       if (candidate === origin || !candidate.open || candidate.replaced) continue
@@ -143,7 +146,7 @@ function openTabInIncognitoWindow(browser: Browser, tabId: ID, options: DetachTa
       space.activeItemId = nextActiveId
       if (nextActiveId) {
         const replacement = findItem(browser.state, nextActiveId)?.item
-        if (replacement) browser.liveFor(replacement).loadIfEmpty()
+        if (replacement) browser.syncReplacementTab(replacement, origin)
       }
       browser.layout()
     })
@@ -180,7 +183,7 @@ function refreshBlankAfterRemoval(browser: Browser, blankWindow: WindowSession):
   browser.inWin(blankWindow, () => {
     const nextId = blankWindow.blank!.activeItemId
     const nextFound = nextId ? findItem(browser.state, nextId) : undefined
-    if (nextFound) browser.liveFor(nextFound.item).loadIfEmpty()
+    if (nextFound) browser.syncReplacementTab(nextFound.item, blankWindow)
     browser.layout()
   })
 }
@@ -211,8 +214,7 @@ export function openTabInBlankWindow(browser: Browser, tabId: ID, options: Detac
   let rememberedFavoriteSpace = found.loc.kind === 'favorite' ? homeSpaceId : undefined
   if (previousHolder?.blank) {
     rememberedFavoriteSpace = previousHolder.blank.favoriteOrigins.get(tabId) ?? rememberedFavoriteSpace
-    const liveIds = new Set([...browser.live.entries()].filter(([, live]) => !live.destroyed).map(([liveId]) => liveId))
-    removeHeldTab(previousHolder.blank, tabId, { mru: browser.tabs.mru, liveIds })
+    removeHeldTab(previousHolder.blank, tabId, { mru: browser.tabs.mru, liveIds: browser.liveIds() })
   }
 
   detachTabViews(browser, tabId)
@@ -264,8 +266,7 @@ export function moveTabToBlankWindow(
   let favoriteOriginSpaceId = found.loc.kind === 'favorite' ? (origin.blank ? origin.blank.homeSpaceId : browser.spaceIdOfWindow(origin)) : undefined
   if (previousHolder?.blank) {
     favoriteOriginSpaceId = previousHolder.blank.favoriteOrigins.get(tabId) ?? favoriteOriginSpaceId
-    const liveIds = new Set([...browser.live.entries()].filter(([, live]) => !live.destroyed).map(([liveId]) => liveId))
-    removeHeldTab(previousHolder.blank, tabId, { mru: browser.tabs.mru, liveIds })
+    removeHeldTab(previousHolder.blank, tabId, { mru: browser.tabs.mru, liveIds: browser.liveIds() })
   }
 
   detachTabViews(browser, tabId)
@@ -289,17 +290,17 @@ export function moveTabToBlankWindow(
 export function returnTabFromBlank(
   browser: Browser,
   tabId?: ID,
-  options: { target?: WindowSession; spaceId?: ID; focus?: boolean } = {}
+  options: { target?: WindowSession; spaceId?: ID; focus?: boolean; movePinned?: boolean } = {}
 ): boolean {
   const holder = tabId ? browser.blankWindowHolding(tabId) : browser.cur?.blank ? browser.cur : undefined
   if (!holder?.blank) return false
   const resolvedId = tabId ?? holder.blank.activeItemId ?? holder.blank.held[0]
   if (!resolvedId || !holder.blank.held.includes(resolvedId)) return false
+  if (!canOpenTabInNewWindow(holder, resolvedId)) return false
 
   clearOriginDragAndOverlay(browser, holder, resolvedId)
   const originSpaceId = originSpaceIdForTab(browser.state, holder.blank, resolvedId)
-  const liveIds = new Set([...browser.live.entries()].filter(([, live]) => !live.destroyed).map(([liveId]) => liveId))
-  removeHeldTab(holder.blank, resolvedId, { mru: browser.tabs.mru, liveIds })
+  removeHeldTab(holder.blank, resolvedId, { mru: browser.tabs.mru, liveIds: browser.liveIds() })
   detachTabViews(browser, resolvedId)
 
   const found = findItem(browser.state, resolvedId)
@@ -309,7 +310,7 @@ export function returnTabFromBlank(
     targetMain = browser.preferredMainWindow()
   }
 
-  if (found && options.spaceId && found.loc.kind === 'today' && found.loc.spaceId !== options.spaceId) {
+  if (found && options.spaceId && (found.loc.kind === 'today' || (options.movePinned && found.loc.kind === 'pinned')) && found.loc.spaceId !== options.spaceId) {
     const destSpace = browser.store.space(options.spaceId)
     if (destSpace && destSpace.profileId === holder.blank.profileId) browser.tabs.moveToSpace(resolvedId, destSpace.id)
   }
@@ -353,6 +354,7 @@ export function returnAllFromBlank(
   blank.splits = []
   blank.activeItemId = undefined
   blank.favoriteOrigins.clear()
+  blankWindow.fullscreenTab = undefined
 
   if (blankWindow.open) {
     blankWindow.main.show([])
@@ -423,6 +425,19 @@ export function handleCrossWindowSidebarDrop(browser: Browser, tabId: ID, target
   }
 
   return false
+}
+
+export function handleCrossWindowSpaceDrop(browser: Browser, tabId: ID, spaceId: ID): boolean {
+  const holder = browser.blankWindowHolding(tabId)
+  if (!holder?.blank) return false
+  const destination = browser.cur
+  const dragOrigin = browser.wins.find((candidate) => candidate.open && candidate.tabDrag === tabId)
+  if (dragOrigin) browser.inWin(dragOrigin, () => browser.setTabDrag(undefined))
+  const targetSpace = browser.store.space(spaceId)
+  if (!targetSpace || targetSpace.profileId !== holder.blank.profileId) return true
+  const targetMain = !destination.blank ? destination : browser.preferredMainWindow()
+  returnTabFromBlank(browser, tabId, { target: targetMain, spaceId: targetSpace.id, movePinned: true })
+  return true
 }
 
 export function detachDraggedTab(browser: Browser, tabId: ID): WindowSession | undefined {

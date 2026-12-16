@@ -1,6 +1,6 @@
 import type { Action } from '../../shared/actions'
 import { cleanLiveSource, liveFolderName } from '../../shared/live-folders'
-import { findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceCanvases, spaceItems } from '../../shared/tree'
+import { findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceCanvases, spaceItems, walkPinned } from '../../shared/tree'
 import type { ID, LiveSource, Space } from '../../shared/types'
 import { nativeTheme } from 'electron'
 import type { Browser } from '../browser'
@@ -178,9 +178,11 @@ export class Spaces {
     if (action.agentAccess !== undefined) space.agentAccess = action.agentAccess === 'read' || action.agentAccess === 'act' ? action.agentAccess : undefined
     if (action.background !== undefined) space.background = action.background || undefined
     if (action.profileId && action.profileId !== space.profileId && this.browser.store.profile(action.profileId)) {
-      for (const item of spaceItems(this.browser.state, space)) this.browser.dropLive(item.id)
+      for (const node of walkPinned(space.pinned)) if (node.kind === 'tab') this.browser.dropLive(node.id)
+      for (const item of space.today) this.browser.dropLive(item.id)
       space.profileId = action.profileId
       space.splits = []
+      if (space.activeItemId && profileOfItem(this.browser.state, space.activeItemId) !== action.profileId) space.activeItemId = undefined
       this.browser.reconcileBlankWindows()
       if (space.id === this.browser.space.id && space.activeItemId) return this.browser.activate(space.activeItemId)
     }

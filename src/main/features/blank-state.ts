@@ -78,13 +78,33 @@ export function removeHeldTab(
   return { removed: true, nextActiveId }
 }
 
+export function gatherBlankSplit(blank: BlankWorkspace, id: ID): void {
+  const split = splitOf(blank.splits, id)
+  if (!split) return
+  const ids = paneIds(split.root)
+  const members = blank.held.filter((heldId) => ids.includes(heldId))
+  if (members.length < 2) return
+  const out: ID[] = []
+  for (const heldId of blank.held) {
+    if (!ids.includes(heldId)) out.push(heldId)
+    else if (heldId === members[0]) out.push(...members)
+  }
+  blank.held = out
+}
+
 export function reorderHeldTab(blank: BlankWorkspace, id: ID, targetIndex: number): boolean {
-  const from = blank.held.indexOf(id)
-  if (from < 0) return false
-  blank.held.splice(from, 1)
-  const adjusted = targetIndex > from ? targetIndex - 1 : targetIndex
-  const clamped = Math.max(0, Math.min(adjusted, blank.held.length))
-  blank.held.splice(clamped, 0, id)
+  if (!blank.held.includes(id)) return false
+  const split = splitOf(blank.splits, id)
+  const groupIds = split ? paneIds(split.root) : [id]
+  const group = blank.held.filter((heldId) => groupIds.includes(heldId))
+  let index = targetIndex
+  index -= group.filter((member) => blank.held.indexOf(member) < index).length
+  for (const member of group) {
+    const pos = blank.held.indexOf(member)
+    if (pos >= 0) blank.held.splice(pos, 1)
+  }
+  const clamped = Math.max(0, Math.min(index, blank.held.length))
+  blank.held.splice(clamped, 0, ...group)
   return true
 }
 
@@ -122,6 +142,10 @@ export function reconcileBlank(
     }
   }
   const heldSet = new Set(blank.held)
+  const validProfileSpaces = new Set(state.spaces.filter((space) => space.profileId === blank.profileId).map((space) => space.id))
+  for (const [favId, originSpaceId] of [...blank.favoriteOrigins.entries()]) {
+    if (!heldSet.has(favId) || !validProfileSpaces.has(originSpaceId)) blank.favoriteOrigins.delete(favId)
+  }
   blank.splits = blank.splits.flatMap((split) => {
     let root: Split['root'] | undefined = split.root
     for (const paneId of paneIds(split.root)) if (root && !heldSet.has(paneId)) root = removePane(root, paneId)
@@ -159,6 +183,8 @@ export function projectBlankState<T extends PersistedState>(
   sidebarVisible: boolean
 ): T & { blankWindow: NonNullable<AppState['blankWindow']> } {
   const home = state.spaces.find((space) => space.id === blank.homeSpaceId) ?? state.spaces[0]
+  const activeOriginId = blank.activeItemId ? originSpaceIdForTab(state, blank, blank.activeItemId) : blank.homeSpaceId
+  const activeOrigin = state.spaces.find((space) => space.id === activeOriginId) ?? home
   const space = blankSpaceOf(state, blank)
   return {
     ...state,
@@ -166,7 +192,13 @@ export function projectBlankState<T extends PersistedState>(
     spaces: [space],
     profiles: state.profiles.map((profile) => ({ ...profile, favorites: [] })),
     settings: { ...state.settings, sidebarVisible },
-    blankWindow: { returnSpaceName: home?.name ?? 'Main', tabCount: space.today.length }
+    blankWindow: {
+      returnSpaceName: home?.name ?? 'Main',
+      activeSpaceId: activeOrigin?.id ?? blank.homeSpaceId,
+      activeSpaceName: activeOrigin?.name ?? home?.name ?? 'Main',
+      tabCount: space.today.length,
+      spaces: state.spaces.map((entry) => ({ id: entry.id, name: entry.name, color: entry.color }))
+    }
   }
 }
 
@@ -344,6 +376,8 @@ const ALLOWED_BLANK_ACTION_TYPES = new Set<Action['type']>([
   'lockTitleBar',
   'windowButton',
   'overlay',
+  'endTour',
+  'moveTourCard',
   'settings',
   'recordShortcut',
   'littleArc',
@@ -379,6 +413,9 @@ const ALLOWED_BLANK_ACTION_TYPES = new Set<Action['type']>([
   'extensionPin',
   'extensionsPopover',
   'hideWhatsNew',
+  'agentCopyCommand',
+  'agentCopyUrl',
+  'agentNote',
   'bend'
 ])
 

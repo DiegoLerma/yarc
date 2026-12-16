@@ -114,6 +114,7 @@ export interface ArchivedTab {
   title: string
   favicon?: string
   spaceId: ID
+  profileId?: ID
   archivedAt: number
 }
 
@@ -304,7 +305,13 @@ export interface AppState extends PersistedState {
   /** True while the collapsed sidebar is temporarily shown over the page. */
   sidebarReveal: boolean
   /** Present when this window is a temporary Blank Window without Spaces. */
-  blankWindow?: { returnSpaceName: string; tabCount: number }
+  blankWindow?: {
+    returnSpaceName: string
+    activeSpaceId: ID
+    activeSpaceName: string
+    tabCount: number
+    spaces: { id: ID; name: string; color: string }[]
+  }
   /** Pinned or Favorite tabs currently open in a Blank Window (clicking focuses that window). */
   detachedTabs?: ID[]
   /** While set, the page area shows split drop zones. */

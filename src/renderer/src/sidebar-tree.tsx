@@ -132,7 +132,7 @@ export function SidebarList({ list, ctx, section, folderId, onDrop }: { list: (P
               detached={detachedIds.has(node.id)}
               editing={edit?.kind === 'rename' && edit.id === node.id}
               dropPos={dropPos}
-              canSplitDrop={!!dragTab && dragTab.id !== node.id}
+              canSplitDrop={!!dragTab && dragTab.id !== node.id && !detachedIds.has(node.id)}
               dragTab={splitting ? dragTab : undefined}
               dragLive={splitting ? dragLive : undefined}
               section={section}
@@ -202,7 +202,6 @@ function SplitRow({
     <div
       className={cx('row split-row', active && 'active', (reordering || splitting) && rowHint && DROP_CLASS[rowHint.pos])}
       data-drop-index={index}
-      data-drop-after={after}
       onDragEnter={handleDrag}
       onDragOver={handleDrag}
       onDrop={(event) => {

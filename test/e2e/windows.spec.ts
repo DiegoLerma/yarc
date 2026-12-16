@@ -1135,3 +1135,223 @@ test('Blank Window never steals main-window tabs on activate, isolates reopenClo
   }, `${base}/other-profile-secret`)
   expect(crossProfileLeak).toEqual({ openedOtherProfileUrlInBlank: false, reopenedOwnProfileTab: true })
 })
+
+test('Blank Window isolates hidden and Little Window popups, preserves favorites on space profile change, blocks main splits on held tabs, and handles space-dot drops', async () => {
+  const tabMain = await openTab('/iso-main')
+  const tabBlank = await openTab('/iso-blank')
+  const favTab = await openTab('/iso-fav')
+  await dispatch({ type: 'addFavorite', id: favTab })
+
+  // Create Space A2 in Profile A and Space B in Profile B.
+  const { spaceA2Id, spaceBId, hiddenBId } = await app.evaluate((_electron, urlB) => {
+    const browser = (globalThis as any).arcBrowser
+    const profA = browser.state.spaces[0].profileId
+    browser.spaces.createSpace({ name: 'SpaceA2', emoji: '🧭', color: '#0ea5e9', profileId: profA })
+    const spaceA2 = browser.state.spaces.at(-1)
+    browser.spaces.createSpace({ name: 'SpaceB', emoji: '🔐', color: '#f59e0b', newProfile: true })
+    const spaceB = browser.state.spaces.at(-1)
+    let hiddenB = ''
+    browser.inWin(browser.mainWindows()[0], () => {
+      browser.spaces.switchSpace(spaceB.id)
+      hiddenB = browser.tabs.newTab(urlB).id
+      // Switch back to Space A2 so hiddenB is loaded but hidden.
+      browser.spaces.switchSpace(spaceA2.id)
+    })
+    return { spaceA2Id: spaceA2.id, spaceBId: spaceB.id, hiddenBId: hiddenB }
+  }, `${base}/hidden-b-opener`)
+
+  // Move tabBlank and favTab (from Space A2) into a Blank Window of Profile A.
+  await dispatch({ type: 'moveToBlankWindow', id: tabBlank })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows().length)).toBe(1)
+  await app.evaluate(
+    (_electron, [favId, spaceA2]) => {
+      const browser = (globalThis as any).arcBrowser
+      const blankWin = browser.blankWindows()[0]
+      const mainWin = browser.mainWindows()[0]
+      browser.inWin(mainWin, () => {
+        browser.spaces.switchSpace(spaceA2)
+        browser.setTabDrag(favId)
+      })
+      browser.inWin(blankWin, () => void browser.dispatch({ type: 'move', id: favId, to: { section: 'today', index: 0 } }))
+    },
+    [favTab, spaceA2Id] as const
+  )
+
+  // 1. Hidden tab from Profile B opening a page while Blank Window A is current must stay in Profile B's space and main window.
+  const hiddenAdopt = await app.evaluate(
+    (_electron, [openerId, spaceB, popupUrl]) => {
+      const browser = (globalThis as any).arcBrowser
+      const blankWin = browser.blankWindows()[0]
+      const opener = browser.live.get(openerId)
+      browser.inWin(blankWin, () => browser.adoptOpenedPage(opener, undefined, 'background-tab', popupUrl))
+      const inBlank = blankWin.blank.held.some((id: string) => browser.live.get(id)?.wc.getURL() === popupUrl)
+      const inSpaceB = browser.store.space(spaceB).today.some((item: any) => item.url === popupUrl)
+      const inSpaceA = browser.state.spaces[0].today.some((item: any) => item.url === popupUrl)
+      return { inBlank, inSpaceB, inSpaceA }
+    },
+    [hiddenBId, spaceBId, `${base}/hidden-b-popup`] as const
+  )
+  expect(hiddenAdopt).toEqual({ inBlank: false, inSpaceB: true, inSpaceA: false })
+
+  // 2. Little Window of Profile B opening a page while Blank Window A is current must stay in Profile B's space and main window.
+  const littleAdopt = await app.evaluate(
+    (_electron, [spaceB, littleUrl, popupUrl]) => {
+      const browser = (globalThis as any).arcBrowser
+      const blankWin = browser.blankWindows()[0]
+      const profB = browser.store.space(spaceB).profileId
+      const little = browser.openLittle(littleUrl, profB)
+      browser.inWin(blankWin, () => little.adoptOpenedPage(little.tab, undefined, 'background-tab', popupUrl))
+      little.discard()
+      const inBlank = blankWin.blank.held.some((id: string) => browser.live.get(id)?.wc.getURL() === popupUrl)
+      const inSpaceB = browser.store.space(spaceB).today.some((item: any) => item.url === popupUrl)
+      return { inBlank, inSpaceB }
+    },
+    [spaceBId, `${base}/little-b`, `${base}/little-b-popup`] as const
+  )
+  expect(littleAdopt).toEqual({ inBlank: false, inSpaceB: true })
+
+  // 3. Main window splitWith and placeInSplit must reject tabs held in a Blank Window.
+  const splitRejected = await app.evaluate(
+    (_electron, [mainId, heldId]) => {
+      const browser = (globalThis as any).arcBrowser
+      const mainWin = browser.mainWindows()[0]
+      browser.inWin(mainWin, () => {
+        browser.activate(mainId, false)
+        browser.splits.splitWith(heldId)
+        browser.splits.placeInSplit(mainId, heldId, 'right')
+      })
+      return browser.state.spaces[0].splits.length
+    },
+    [tabMain, favTab] as const
+  )
+  expect(splitRejected).toBe(0)
+
+  // 4. Changing Space A2's profile to Profile B must keep Profile A's Favorite live view and prune stale favoriteOrigins.
+  const favAfterSpaceProfileChange = await app.evaluate(
+    (_electron, [favId, spaceA2, spaceB]) => {
+      const browser = (globalThis as any).arcBrowser
+      const blankWin = browser.blankWindows()[0]
+      const originBefore = blankWin.blank.favoriteOrigins.get(favId)
+      const profB = browser.store.space(spaceB).profileId
+      browser.spaces.updateSpace({ type: 'updateSpace', id: spaceA2, profileId: profB })
+      let resolvedSpaceId = ''
+      browser.inWin(blankWin, () => {
+        resolvedSpaceId = browser.spaceOfActiveTab().id
+      })
+      return {
+        originBefore,
+        favLiveExists: browser.live.has(favId),
+        hasStaleOrigin: blankWin.blank.favoriteOrigins.has(favId),
+        resolvedSpaceId,
+        expectedHomeId: browser.state.spaces[0].id
+      }
+    },
+    [favTab, spaceA2Id, spaceBId] as const
+  )
+  expect(favAfterSpaceProfileChange.originBefore).toBe(spaceA2Id)
+  expect(favAfterSpaceProfileChange.favLiveExists).toBe(true)
+  expect(favAfterSpaceProfileChange.hasStaleOrigin).toBe(false)
+  expect(favAfterSpaceProfileChange.resolvedSpaceId).toBe(favAfterSpaceProfileChange.expectedHomeId)
+
+  // 5. Fullscreen tab in Blank Window refuses returnTabToSpace without clearing ownership.
+  const fullscreenGuarded = await app.evaluate((_electron, heldId) => {
+    const browser = (globalThis as any).arcBrowser
+    const blankWin = browser.blankWindows()[0]
+    browser.inWin(blankWin, () => {
+      browser.activate(heldId, false)
+      blankWin.fullscreenTab = browser.live.get(heldId)
+      browser.runCommand('returnTabToSpace')
+    })
+    const stillHeld = !!browser.blankWindowHolding(heldId)
+    blankWin.fullscreenTab = undefined
+    return stillHeld
+  }, tabBlank)
+  expect(fullscreenGuarded).toBe(true)
+
+  // 6. Dropping a Blank Window tab onto a same-profile Space dot (moveToSpace) clears tabDrag and moves it to that Space; cross-profile Space dot is ignored safely.
+  const spaceDotDrop = await app.evaluate(
+    (_electron, [heldId, spaceB]) => {
+      const browser = (globalThis as any).arcBrowser
+      const blankWin = browser.blankWindows()[0]
+      const mainWin = browser.mainWindows()[0]
+      const profA = browser.state.spaces[0].profileId
+      browser.spaces.createSpace({ name: 'SpaceA3', emoji: '✨', color: '#10b981', profileId: profA })
+      const spaceA3 = browser.state.spaces.at(-1)
+
+      // Cross-profile drop onto Space B must leave the tab alive in the Blank Window and clear tabDrag.
+      browser.inWin(blankWin, () => browser.setTabDrag(heldId))
+      browser.inWin(mainWin, () => void browser.dispatch({ type: 'moveToSpace', id: heldId, spaceId: spaceB }))
+      const afterCrossProfile = {
+        stillHeld: !!browser.blankWindowHolding(heldId),
+        liveExists: browser.live.has(heldId),
+        dragCleared: blankWin.tabDrag === undefined
+      }
+
+      // Same-profile drop onto Space A3 must return the tab to Space A3 and clear tabDrag.
+      browser.inWin(blankWin, () => browser.setTabDrag(heldId))
+      browser.inWin(mainWin, () => void browser.dispatch({ type: 'moveToSpace', id: heldId, spaceId: spaceA3.id }))
+      return {
+        afterCrossProfile,
+        dragClearedAfterReturn: blankWin.tabDrag === undefined,
+        stillHeldAfterReturn: !!browser.blankWindowHolding(heldId),
+        inSpaceA3: spaceA3.today.some((item: any) => item.id === heldId)
+      }
+    },
+    [tabBlank, spaceBId] as const
+  )
+  expect(spaceDotDrop).toEqual({
+    afterCrossProfile: { stillHeld: true, liveExists: true, dragCleared: true },
+    dragClearedAfterReturn: true,
+    stillHeldAfterReturn: false,
+    inSpaceA3: true
+  })
+
+  // 7. Library in Blank Window hides Spaces tab and space-editor overlay redirects to main window.
+  const libraryCheck = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const blankWin = browser.blankWindows()[0]
+    const mainWin = browser.mainWindows()[0]
+    browser.inWin(blankWin, () => void browser.dispatch({ type: 'overlay', mode: { kind: 'space-editor' } }))
+    const result = {
+      blankOverlay: blankWin.main.overlayMode.kind,
+      mainOverlay: mainWin.main.overlayMode.kind
+    }
+    browser.inWin(mainWin, () => browser.setOverlay({ kind: 'none' }, false))
+    return result
+  })
+  expect(libraryCheck).toEqual({ blankOverlay: 'none', mainOverlay: 'space-editor' })
+
+  // 8. Closed and archived tabs keep their original profileId even after their space switches profiles.
+  const historyIsolation = await app.evaluate(
+    (_electron, [spaceB, secretUrl]) => {
+      const browser = (globalThis as any).arcBrowser
+      const mainWin = browser.mainWindows()[0]
+      const profA = browser.state.spaces[0].profileId
+      const profB = browser.store.space(spaceB).profileId
+      browser.spaces.createSpace({ name: 'SpaceA4', emoji: '📦', color: '#8b5cf6', profileId: profA })
+      const spaceA4 = browser.state.spaces.at(-1)
+      let archivedId = ''
+      browser.inWin(mainWin, () => {
+        browser.spaces.switchSpace(spaceA4.id)
+        const tabId = browser.tabs.newTab(secretUrl).id
+        browser.tabs.close(tabId)
+        archivedId = browser.state.archive[0]?.id ?? ''
+      })
+      const archivedProfileId = browser.state.archive.find((entry: any) => entry.id === archivedId)?.profileId
+      // Move SpaceA4 to Profile B.
+      browser.spaces.updateSpace({ type: 'updateSpace', id: spaceA4.id, profileId: profB })
+      // Restore from archive must open in a Profile A space (never SpaceA4 which is now Profile B).
+      browser.inWin(mainWin, () => browser.tabs.restoreArchived(archivedId))
+      const inSpaceA4Now = spaceA4.today.some((item: any) => item.url === secretUrl)
+      const inProfASpace = browser.state.spaces.some((space: any) => space.profileId === profA && space.today.some((item: any) => item.url === secretUrl))
+      return { archivedProfileId, expectedProfA: profA, inSpaceA4Now, inProfASpace }
+    },
+    [spaceBId, `${base}/profile-a-archived`] as const
+  )
+  expect(historyIsolation).toEqual({
+    archivedProfileId: historyIsolation.expectedProfA,
+    expectedProfA: historyIsolation.expectedProfA,
+    inSpaceA4Now: false,
+    inProfASpace: true
+  })
+})

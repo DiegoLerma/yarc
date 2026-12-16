@@ -109,7 +109,7 @@ export function BendReview({ state }: { state: AppState }) {
           </div>
         )}
         {shown === 'script' && <pre className="bend-read">{review.script}</pre>}
-        <SpaceChoiceRow label="Use it in" spaceName={activeSpace(state).name} first="this" choice={spaces} onChange={setSpaces} />
+        <SpaceChoiceRow label="Use it in" spaceName={state.blankWindow?.activeSpaceName ?? activeSpace(state).name} first="this" choice={spaces} onChange={setSpaces} />
         <div className="actions bend-actions">
           <span className="spacer bend-sub">
             {review.moreInFile ? `${review.moreInFile} more in this file. ` : ''}

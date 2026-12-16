@@ -5,6 +5,7 @@ import {
   allHeldIds,
   blankHolding,
   createBlankWorkspace,
+  gatherBlankSplit,
   isAllowedBlankAction,
   isAllowedBlankCommand,
   originSpaceIdForTab,
@@ -82,7 +83,17 @@ test('blank projection shows only held tabs without spaces or favorites, while m
   assert.equal(blankSnap.profiles[0].favorites.length, 0)
   assert.deepEqual(blankSnap.profiles[0].pinnedExtensions, ['ext-1'])
   assert.equal(blankSnap.settings.sidebarVisible, false)
-  assert.deepEqual(blankSnap.blankWindow, { returnSpaceName: 'Home', tabCount: 3 })
+  assert.deepEqual(blankSnap.blankWindow, {
+    returnSpaceName: 'Home',
+    activeSpaceId: 'space-home',
+    activeSpaceName: 'Home',
+    tabCount: 3,
+    spaces: [
+      { id: 'space-home', name: 'Home', color: '#6b4fbb' },
+      { id: 'space-side', name: 'Side', color: '#2e6f5e' },
+      { id: 'space-work', name: 'Work', color: '#2f5e9e' }
+    ]
+  })
 
   const mainSnap = projectMainState(state, allHeldIds([blank]))
   assert.deepEqual(
@@ -106,16 +117,21 @@ test('removing, reordering and reconciling held tabs keep splits, origins and pr
   assert.equal(originSpaceIdForTab(state, blank, 'side-1'), 'space-side')
   assert.equal(originSpaceIdForTab(state, blank, 'fav-1'), 'space-side')
 
+  gatherBlankSplit(blank, 'today-1')
+  assert.deepEqual(blank.held, ['fav-1', 'side-1', 'today-1'])
   assert.equal(reorderHeldTab(blank, 'today-1', 0), true)
-  assert.deepEqual(blank.held, ['today-1', 'fav-1', 'side-1'])
+  assert.deepEqual(blank.held, ['side-1', 'today-1', 'fav-1'])
 
-  // Deleting `side-1` from its space reconciles blank, prunes the split, and preserves the rest.
+  // Moving space-side to another profile prunes stale favoriteOrigins while keeping fav-1 in prof-1.
+  state.spaces[1].profileId = 'prof-2'
   state.spaces[1].today = []
   const firstReconcile = reconcileBlank(state, blank)
   assert.deepEqual(firstReconcile.removedIds, ['side-1'])
   assert.equal(firstReconcile.empty, false)
   assert.deepEqual(blank.splits, [])
   assert.equal(blank.activeItemId, 'today-1')
+  assert.equal(blank.favoriteOrigins.has('fav-1'), false)
+  assert.equal(originSpaceIdForTab(state, blank, 'fav-1'), 'space-home')
 
   // Removing the active tab falls back to the remaining tab.
   const removed = removeHeldTab(blank, 'today-1', { mru: ['fav-1'] })
@@ -178,4 +194,24 @@ test('visibleToFullIndex maps filtered main Today indices across hidden Blank Wi
   assert.equal(visibleToFullIndex(list, hidden, 1), 3)
   assert.equal(visibleToFullIndex(list, hidden, 2), 4)
   assert.equal(visibleToFullIndex(list, hidden, 3), 5)
+})
+
+test('gatherBlankSplit and reorderHeldTab keep local splits contiguous when reordering around them', () => {
+  const blank = createBlankWorkspace('blank-1', 'prof-1', 'space-home', 'd')
+  addHeldTab(blank, 'c', { activate: false })
+  addHeldTab(blank, 'b', { activate: false })
+  addHeldTab(blank, 'a', { activate: true })
+  assert.deepEqual(blank.held, ['a', 'b', 'c', 'd'])
+
+  blank.splits = [{ id: 'sp-ac', root: { dir: 'row', children: [{ itemId: 'a' }, { itemId: 'c' }], sizes: [0.5, 0.5] } }]
+  gatherBlankSplit(blank, 'c')
+  assert.deepEqual(blank.held, ['a', 'c', 'b', 'd'])
+
+  // Dragging d right below split [a, c] (index after split = 2) places d before b.
+  assert.equal(reorderHeldTab(blank, 'd', 2), true)
+  assert.deepEqual(blank.held, ['a', 'c', 'd', 'b'])
+
+  // Dragging the split row below b (index = 4) moves both panes contiguously to the end.
+  assert.equal(reorderHeldTab(blank, 'a', 4), true)
+  assert.deepEqual(blank.held, ['d', 'b', 'a', 'c'])
 })

@@ -18,12 +18,13 @@ export function search(browser: Browser, raw: string): SearchResult[] {
   // Only the active space (or Blank Window): other spaces usually run other profiles, so a result never pulls you into one.
   const favorites = new Set(state.profiles.flatMap((profile) => profile.favorites))
   const heldElsewhere = blank ? undefined : browser.heldTabIds()
+  const pickingSplit = !blank && browser.window.overlayMode.kind === 'command' && browser.window.overlayMode.target === 'split'
   const tabSource = blank
     ? blank.held.flatMap((id) => {
         const item = findItem(state, id)?.item
         return item ? [item] : []
       })
-    : spaceItems(state, active).filter((item) => !heldElsewhere?.has(item.id) || favorites.has(item) || !!item.savedUrl)
+    : spaceItems(state, active).filter((item) => !heldElsewhere?.has(item.id) || (!pickingSplit && (favorites.has(item) || !!item.savedUrl)))
   const tabs: Candidate[] = []
   for (const item of tabSource) {
     const title = tabTitle(item, live.get(item.id)?.wc.getTitle())
