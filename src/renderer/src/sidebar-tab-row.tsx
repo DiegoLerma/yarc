@@ -7,6 +7,7 @@ import { arc, cx, dispatch, displayHost, openMenu } from './api'
 import { Favicon, Icon } from './icons'
 
 const DRAG_TYPE = 'application/x-arc-item'
+const DRAG_TAB_TYPE = 'application/x-arc-tab'
 
 export type RowDrop = 'before' | 'after' | 'into' | 'split-left' | 'split-right'
 
@@ -18,7 +19,7 @@ export const DROP_CLASS: Record<RowDrop, string> = {
   'split-right': 'drop-split'
 }
 
-export type DropHint = { id: string; pos: RowDrop; beside?: ID } | { section: 'favorites' | 'pinned' | 'today' | `space:${string}` }
+export type DropHint = { id: string; pos: RowDrop; beside?: ID } | { section: 'favorites' | 'pinned' | 'today' | `space:${string}`; tab?: boolean }
 
 export type OnDrop = (event: DragEvent, to: DropTarget) => void
 
@@ -30,12 +31,17 @@ export function hasDragItem(event: DragEvent): boolean {
   return Array.from(event.dataTransfer.types).includes(DRAG_TYPE)
 }
 
+export function hasDragTab(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer.types).includes(DRAG_TAB_TYPE)
+}
+
 export function readDrag(event: DragEvent): string | undefined {
   return event.dataTransfer.getData(DRAG_TYPE) || undefined
 }
 
-export function startDrag(event: DragEvent, id: string): void {
+export function startDrag(event: DragEvent, id: string, kind: 'tab' | 'other' = 'tab'): void {
   event.dataTransfer.setData(DRAG_TYPE, id)
+  if (kind === 'tab') event.dataTransfer.setData(DRAG_TAB_TYPE, '1')
   event.dataTransfer.effectAllowed = 'move'
 }
 

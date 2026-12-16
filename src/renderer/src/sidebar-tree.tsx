@@ -8,6 +8,7 @@ import { Favicon, Icon } from './icons'
 import {
   DROP_CLASS,
   hasDragItem,
+  hasDragTab,
   liveTabTitle,
   readDrag,
   RenameInput,
@@ -21,7 +22,7 @@ import {
   type RowDrop
 } from './sidebar-tab-row'
 
-export { hasDragItem, readDrag, type DropHint }
+export { hasDragItem, hasDragTab, readDrag, type DropHint }
 
 export interface Ctx {
   state: AppState
@@ -226,7 +227,7 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
       <div
         className={cx('row folder', node.open && 'open', cls)}
         draggable={!editing}
-        onDragStart={(event) => startDrag(event, node.id)}
+        onDragStart={(event) => startDrag(event, node.id, 'other')}
         onDragOver={onDragOver}
         onDrop={(event) =>
           onDrop(event, pos === 'into' ? { section: 'pinned', folderId: node.id, index: node.children.length } : { section: 'pinned', folderId: parentId, index: pos === 'after' ? index + 1 : index })
@@ -271,7 +272,7 @@ function CanvasRow({ node, ctx, index, folderId, onDrop }: { node: PinnedCanvas;
     <div
       className={cx('row canvas', active && 'active', cls)}
       draggable={!editing}
-      onDragStart={(event) => startDrag(event, node.id)}
+      onDragStart={(event) => startDrag(event, node.id, 'other')}
       onDragOver={onDragOver}
       onDrop={(event) => onDrop(event, { section: 'pinned', folderId, index: pos === 'after' ? index + 1 : index })}
       onClick={(event: MouseEvent) => {

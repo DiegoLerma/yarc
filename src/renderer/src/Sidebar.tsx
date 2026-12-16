@@ -7,7 +7,7 @@ import { activeSpace, arc, cx, dispatch, isMac, motionReduced, openMenu, showsTo
 import { Icon } from './icons'
 import { MediaCards } from './media-cards'
 import { AddressField, MenuButton, NavButtons, SidebarToggle } from './toolbar'
-import { FavoriteTile, findTab, hasDragItem, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
+import { FavoriteTile, findTab, hasDragItem, hasDragTab, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
 
 const SWIPE_MIN_HORIZONTAL_RATIO = 1.5
 const SWIPE_GESTURE_GAP_MS = 400
@@ -22,7 +22,8 @@ function acceptMoveDrag(event: DragEvent): void {
 function leftDropSection(event: DragEvent, section: 'favorites' | 'pinned'): boolean {
   const next = event.relatedTarget
   if (next instanceof Node && event.currentTarget.contains(next)) return false
-  if (next instanceof Element && next.closest(`[data-drop-section="${section}"]`)) return false
+  const element = next instanceof Element ? next : next instanceof Node ? next.parentElement : null
+  if (element?.closest(`[data-drop-section="${section}"]`)) return false
   return true
 }
 
@@ -50,9 +51,8 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const canDropEmptyPin = space.pinned.length === 0
   const favDropActive = Boolean(canDropFavorite && hint && 'section' in hint && hint.section === 'favorites')
   const pinDropActive = Boolean(canDropEmptyPin && hint && 'section' in hint && hint.section === 'pinned')
-  const upperZoneOpen = favDropActive || pinDropActive
-  const favSlotOpen = canDropFavorite && upperZoneOpen
-  const pinSlotOpen = canDropEmptyPin && upperZoneOpen
+  const favSlotOpen = canDropFavorite && (favDropActive || Boolean(pinDropActive && hint && 'section' in hint && hint.tab !== false))
+  const pinSlotOpen = canDropEmptyPin && (favDropActive || pinDropActive)
 
   const switchSpaceOnSwipe = (event: React.WheelEvent) => {
     if (Math.abs(event.deltaX) < Math.abs(event.deltaY) * SWIPE_MIN_HORIZONTAL_RATIO) return
@@ -67,8 +67,8 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
     }
   }
 
-  const setSectionHint = useCallback((section: 'favorites' | 'pinned') => {
-    setHint((current) => (current && 'section' in current && current.section === section ? current : { section }))
+  const setSectionHint = useCallback((section: 'favorites' | 'pinned', tab = true) => {
+    setHint((current) => (current && 'section' in current && current.section === section && current.tab === tab ? current : { section, tab }))
   }, [])
 
   const clearSectionHint = useCallback((section: 'favorites' | 'pinned') => {
@@ -84,6 +84,27 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
     setDragId(undefined)
     if (id) dispatch({ type: 'move', id, to })
   }, [])
+
+  const favoritesDropHandlers = (enabled: boolean) => ({
+    onDragEnter: (event: DragEvent) => {
+      if (!enabled || !hasDragTab(event)) return
+      acceptMoveDrag(event)
+      event.stopPropagation()
+      setSectionHint('favorites')
+    },
+    onDragOver: (event: DragEvent) => {
+      if (!enabled || !hasDragTab(event)) return
+      acceptMoveDrag(event)
+      event.stopPropagation()
+      setSectionHint('favorites')
+    },
+    onDragLeave: (event: DragEvent) => {
+      if (enabled && leftDropSection(event, 'favorites')) clearSectionHint('favorites')
+    },
+    onDrop: (event: DragEvent) => {
+      if (enabled && hasDragTab(event)) onDrop(event, { section: 'favorites', index: 0 })
+    }
+  })
 
   return (
     <div
@@ -112,28 +133,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       <ResizeHandle width={state.settings.sidebarWidth} right={right} />
       {toolbar ? (
         canDropFavorite ? (
-          <div
-            className={cx('favorites-toolbar-drop', dragging && 'armed')}
-            data-drop-section="favorites"
-            onDragEnter={(event) => {
-              if (!hasDragItem(event)) return
-              acceptMoveDrag(event)
-              event.stopPropagation()
-              setSectionHint('favorites')
-            }}
-            onDragOver={(event) => {
-              if (!hasDragItem(event)) return
-              acceptMoveDrag(event)
-              event.stopPropagation()
-              setSectionHint('favorites')
-            }}
-            onDragLeave={(event) => {
-              if (leftDropSection(event, 'favorites')) clearSectionHint('favorites')
-            }}
-            onDrop={(event) => {
-              if (hasDragItem(event)) onDrop(event, { section: 'favorites', index: 0 })
-            }}
-          >
+          <div className={cx('favorites-toolbar-drop', dragging && 'armed')} data-drop-section="favorites" {...favoritesDropHandlers(true)}>
             <div className="favorites-edge-hit" />
             <div className={cx('drop-slot favorites-drop-slot', favSlotOpen && 'open', favDropActive && 'active')} aria-hidden={!favSlotOpen}>
               <div className="drop-slot-inner">
@@ -144,26 +144,9 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         ) : null
       ) : (
         <div
-          className={cx('sidebar-chrome', dragging && canDropFavorite && 'can-drop-favorite')}
+          className={cx('sidebar-chrome', (dragging || favSlotOpen) && canDropFavorite && 'can-drop-favorite')}
           data-drop-section={canDropFavorite ? 'favorites' : undefined}
-          onDragEnter={(event) => {
-            if (!canDropFavorite || !hasDragItem(event)) return
-            acceptMoveDrag(event)
-            event.stopPropagation()
-            setSectionHint('favorites')
-          }}
-          onDragOver={(event) => {
-            if (!canDropFavorite || !hasDragItem(event)) return
-            acceptMoveDrag(event)
-            event.stopPropagation()
-            setSectionHint('favorites')
-          }}
-          onDragLeave={(event) => {
-            if (leftDropSection(event, 'favorites')) clearSectionHint('favorites')
-          }}
-          onDrop={(event) => {
-            if (canDropFavorite && hasDragItem(event)) onDrop(event, { section: 'favorites', index: 0 })
-          }}
+          {...favoritesDropHandlers(canDropFavorite)}
         >
           <div className="sidebar-chrome-bars">
             <TopBar state={state} />
@@ -183,13 +166,13 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         <div
           className="favorites"
           onDragEnter={(event) => {
-            if (hasDragItem(event)) acceptMoveDrag(event)
+            if (hasDragTab(event)) acceptMoveDrag(event)
           }}
           onDragOver={(event) => {
-            if (hasDragItem(event)) acceptMoveDrag(event)
+            if (hasDragTab(event)) acceptMoveDrag(event)
           }}
           onDrop={(event) => {
-            if (hasDragItem(event)) onDrop(event, { section: 'favorites', index: favorites.length })
+            if (hasDragTab(event)) onDrop(event, { section: 'favorites', index: favorites.length })
           }}
         >
           {favorites.map((favorite, index) => (
@@ -214,13 +197,13 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
             if (!canDropEmptyPin || !hasDragItem(event)) return
             acceptMoveDrag(event)
             event.stopPropagation()
-            setSectionHint('pinned')
+            setSectionHint('pinned', hasDragTab(event))
           }}
           onDragOver={(event) => {
             if (!canDropEmptyPin || !hasDragItem(event)) return
             acceptMoveDrag(event)
             event.stopPropagation()
-            setSectionHint('pinned')
+            setSectionHint('pinned', hasDragTab(event))
           }}
           onDragLeave={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) clearSectionHint('pinned')
@@ -233,24 +216,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
             className="space-name"
             data-drop-section={canDropFavorite && !canDropEmptyPin ? 'favorites' : undefined}
             onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}
-            onDragEnter={(event) => {
-              if (!canDropFavorite || canDropEmptyPin || !hasDragItem(event)) return
-              acceptMoveDrag(event)
-              event.stopPropagation()
-              setSectionHint('favorites')
-            }}
-            onDragOver={(event) => {
-              if (!canDropFavorite || canDropEmptyPin || !hasDragItem(event)) return
-              acceptMoveDrag(event)
-              event.stopPropagation()
-              setSectionHint('favorites')
-            }}
-            onDragLeave={(event) => {
-              if (canDropFavorite && !canDropEmptyPin && leftDropSection(event, 'favorites')) clearSectionHint('favorites')
-            }}
-            onDrop={(event) => {
-              if (canDropFavorite && !canDropEmptyPin && hasDragItem(event)) onDrop(event, { section: 'favorites', index: 0 })
-            }}
+            {...favoritesDropHandlers(canDropFavorite && !canDropEmptyPin)}
           >
             {space.emoji ? <span>{space.emoji}</span> : null}
             {space.name}

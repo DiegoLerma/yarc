@@ -1,3 +1,8 @@
+.sidebar {
+  --favorite-tile-height: 48px;
+  --sidebar-row-height: 40px;
+}
+
 .scroll {
   flex: 1;
   overflow-y: auto;
@@ -21,7 +26,7 @@
 }
 
 .favorite {
-  height: 48px;
+  height: var(--favorite-tile-height);
   border-radius: var(--radius-lg);
   background: var(--tile);
   display: grid;
@@ -141,7 +146,7 @@
 }
 
 .drop-slot-box {
-  height: 40px;
+  height: var(--sidebar-row-height);
   border-radius: var(--radius-lg);
   border: 1.5px dashed var(--line);
   background: transparent;
@@ -170,7 +175,7 @@
 }
 
 .favorites-drop-slot .drop-slot-box {
-  height: 48px;
+  height: var(--favorite-tile-height);
   margin: calc(var(--sidebar-gap) + var(--spacing-2xs)) 0 var(--spacing-sm);
 }
 
@@ -183,7 +188,7 @@
 }
 
 .row {
-  height: 40px;
+  height: var(--sidebar-row-height);
   border-radius: var(--radius-lg);
   display: flex;
   align-items: center;

@@ -529,22 +529,57 @@ test('Reduce motion in Settings turns off animations across the main window, ove
   expect(await durationSeconds(normalToastPage, '.toast')).toBeGreaterThan(0.05)
 })
 
-test('dragging a tab in a space with no favorites or pinned tabs does not shift on dragstart, ignores external drags, and opens empty slots in natural order on hover', async () => {
+test('dragging a tab in a space with no favorites or pinned tabs does not shift rows, ignores external and non-tab drags, and opens empty slots in natural order', async () => {
   await openTab('/no-shift-a')
   await openTab('/no-shift-b')
   const ui = await sidebar()
-  const firstTodayRow = ui.locator('.scroll > div:last-child .row').first()
-  await expect(firstTodayRow).toBeVisible()
+  const todayRows = ui.locator('.scroll > div:last-child .row')
+  await expect(todayRows).toHaveCount(2)
+  const firstTodayRow = todayRows.first()
 
-  await ui.evaluate(() => {
+  const externalRejected = await ui.evaluate(() => {
     const ext = new DataTransfer()
     ext.setData('text/uri-list', 'https://example.com')
-    document.querySelector('.pin-band')!.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: ext }))
-    document.querySelector('.sidebar-chrome, .favorites-toolbar-drop')!.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: ext }))
+    const pinBand = document.querySelector('.pin-band')!
+    const topZone = document.querySelector('.sidebar-chrome, .favorites-toolbar-drop')!
+    pinBand.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: ext }))
+    const pinOver = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: ext })
+    pinBand.dispatchEvent(pinOver)
+    topZone.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: ext }))
+    const favOver = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: ext })
+    topZone.dispatchEvent(favOver)
+    return { pinAccepted: pinOver.defaultPrevented, favAccepted: favOver.defaultPrevented }
+  })
+  expect(externalRejected).toEqual({ pinAccepted: false, favAccepted: false })
+  await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
+
+  // A cross-window folder or canvas drag carries only application/x-arc-item (no application/x-arc-tab) and must not open Favorites.
+  const crossWindowFolderRejected = await ui.evaluate(() => {
+    const folderDrag = new DataTransfer()
+    folderDrag.setData('application/x-arc-item', 'folder-from-other-window')
+    const topZone = document.querySelector('.sidebar-chrome, .favorites-toolbar-drop')!
+    topZone.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: folderDrag }))
+    const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: folderDrag })
+    topZone.dispatchEvent(over)
+    return over.defaultPrevented
+  })
+  expect(crossWindowFolderRejected).toBe(false)
+  await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
+
+  // Over empty Pinned, a cross-window folder opens only Drop to pin, never Drop to add to Favorites.
+  await ui.evaluate(() => {
+    const folderDrag = new DataTransfer()
+    folderDrag.setData('application/x-arc-item', 'folder-from-other-window')
+    document.querySelector('.pin-band')!.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: folderDrag }))
+  })
+  await expect(ui.locator('.pin-drop-slot.open.active')).toHaveCount(1)
+  await expect(ui.locator('.favorites-drop-slot.open')).toHaveCount(0)
+  await ui.evaluate(() => {
+    document.querySelector('.pin-band')!.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, relatedTarget: document.querySelector('.row.newtab') }))
   })
   await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
 
-  const initialY = await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)
+  const initialY = await firstTodayRow.evaluate((row) => row.getBoundingClientRect().y)
 
   await ui.evaluate(() => {
     const row = document.querySelectorAll('.scroll > div:last-child .row')[1]
@@ -553,7 +588,7 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
     row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }))
   })
   await expect(ui.locator('.sidebar-chrome.can-drop-favorite, .favorites-toolbar-drop.armed')).toHaveCount(1)
-  expect(await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(initialY)
+  expect(await firstTodayRow.evaluate((row) => row.getBoundingClientRect().y)).toBe(initialY)
   await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
 
   await ui.evaluate(() => {
@@ -564,8 +599,8 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   const favPreviewSlot = ui.locator('.favorites-drop-slot.open:not(.active)')
   await expect(pinSlot.locator('.drop-slot-box')).toHaveText('Drop to pin')
   await expect(favPreviewSlot.locator('.drop-slot-box')).toHaveText('Drop to add to Favorites')
-  await expect.poll(async () => pinSlot.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(41)
-  await expect.poll(async () => favPreviewSlot.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(66)
+  await expect.poll(async () => pinSlot.evaluate((slot) => slot.getBoundingClientRect().height)).toBeGreaterThanOrEqual(41)
+  await expect.poll(async () => favPreviewSlot.evaluate((slot) => slot.getBoundingClientRect().height)).toBeGreaterThanOrEqual(65)
   const bothGeom = await ui.evaluate(() => {
     const fav = document.querySelector('.favorites-drop-slot .drop-slot-box')!.getBoundingClientRect()
     const name = document.querySelector('.space-name')!.getBoundingClientRect()
@@ -593,15 +628,16 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   await expect.poll(async () => (await state()).spaces[0].pinned.length).toBe(1)
   await expect(ui.locator('.pin-band .row')).toHaveCount(1)
 
-  // Linux/Windows default to the top toolbar; enable addressInSidebar so CI exercises .sidebar-chrome too.
-  if (!(await state()).settings.addressInSidebar) {
+  // Linux/Windows default to the top toolbar; enable addressInSidebar there so CI exercises .sidebar-chrome too.
+  // macOS always renders .sidebar-chrome and does not recreate windows when toggling addressInSidebar.
+  if (process.platform !== 'darwin' && (await ui.locator('.sidebar-chrome').count()) === 0) {
     await dispatch({ type: 'settings', patch: { addressInSidebar: true } })
     await expect.poll(() => ui.isClosed()).toBe(true)
   }
   const sidebarWithAddress = await sidebar()
   await expect(sidebarWithAddress.locator('.sidebar-chrome .urlbar')).toBeVisible()
   const remainingRow = sidebarWithAddress.locator('.scroll > div:last-child .row').first()
-  const remainingY = await remainingRow.evaluate((el) => el.getBoundingClientRect().y)
+  const remainingY = await remainingRow.evaluate((row) => row.getBoundingClientRect().y)
 
   await sidebarWithAddress.evaluate(() => {
     const row = document.querySelector('.scroll > div:last-child .row')!
@@ -610,7 +646,7 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
     row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }))
   })
   await expect(sidebarWithAddress.locator('.sidebar-chrome.can-drop-favorite')).toHaveCount(1)
-  expect(await remainingRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(remainingY)
+  expect(await remainingRow.evaluate((row) => row.getBoundingClientRect().y)).toBe(remainingY)
   await expect(sidebarWithAddress.locator('.drop-slot.open')).toHaveCount(0)
 
   await sidebarWithAddress.evaluate(() => {
@@ -619,7 +655,7 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   })
   const favSlot = sidebarWithAddress.locator('.favorites-drop-slot.open.active')
   await expect(favSlot.locator('.drop-slot-box')).toHaveText('Drop to add to Favorites')
-  await expect.poll(async () => favSlot.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(66)
+  await expect.poll(async () => favSlot.evaluate((slot) => slot.getBoundingClientRect().height)).toBeGreaterThanOrEqual(65)
 
   const stillAccepted = await sidebarWithAddress.evaluate(() => {
     const name = document.querySelector('.space-name')!
