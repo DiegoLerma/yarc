@@ -529,15 +529,13 @@ test('Reduce motion in Settings turns off animations across the main window, ove
   expect(await durationSeconds(normalToastPage, '.toast')).toBeGreaterThan(0.05)
 })
 
-test('dragging a tab in a space with no favorites or pinned tabs does not shift on dragstart, and opens pin/favorites slots in their natural positions on hover', async () => {
+test('dragging a tab in a space with no favorites or pinned tabs does not shift on dragstart, and opens both empty slots in their natural order when hovering the upper zone', async () => {
   await openTab('/no-shift-a')
   await openTab('/no-shift-b')
   const ui = await sidebar()
   const firstTodayRow = ui.locator('.scroll > div:last-child .row').first()
-  const spaceName = ui.locator('.space-name')
   await expect(firstTodayRow).toBeVisible()
   const initialY = await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)
-  const initialSpaceY = await spaceName.evaluate((el) => el.getBoundingClientRect().y)
 
   // Starting a drag must not shift Today tabs down or open either empty drop slot.
   await ui.evaluate(() => {
@@ -549,23 +547,27 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   expect(await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(initialY)
   await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
 
-  // Hovering the pin band opens "Drop to pin" directly below the space name and above the divider without moving the space name.
+  // Hovering the pin band reveals BOTH empty slots in natural order: Favorites above space name (preview) and Pin below space name (active).
   await ui.evaluate(() => {
     const pinBand = document.querySelector('.pin-band')!
     pinBand.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
   })
-  const pinSlot = ui.locator('.pin-drop-slot.open')
+  const pinSlot = ui.locator('.pin-drop-slot.open.active')
+  const favPreviewSlot = ui.locator('.favorites-drop-slot.open:not(.active)')
   await expect(pinSlot.locator('.drop-slot-box')).toHaveText('Drop to pin')
+  await expect(favPreviewSlot.locator('.drop-slot-box')).toHaveText('Drop to add to Favorites')
   await expect.poll(async () => pinSlot.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(41)
-  const pinGeom = await ui.evaluate(() => {
+  await expect.poll(async () => favPreviewSlot.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(66)
+  const bothGeom = await ui.evaluate(() => {
+    const fav = document.querySelector('.favorites-drop-slot .drop-slot-box')!.getBoundingClientRect()
     const name = document.querySelector('.space-name')!.getBoundingClientRect()
-    const box = document.querySelector('.pin-drop-slot .drop-slot-box')!.getBoundingClientRect()
+    const pin = document.querySelector('.pin-drop-slot .drop-slot-box')!.getBoundingClientRect()
     const divider = document.querySelector('.pin-band .divider')!.getBoundingClientRect()
-    return { nameTop: name.top, nameBottom: name.bottom, boxTop: box.top, boxBottom: box.bottom, dividerTop: divider.top }
+    return { favBottom: fav.bottom, nameTop: name.top, nameBottom: name.bottom, pinTop: pin.top, pinBottom: pin.bottom, dividerTop: divider.top }
   })
-  expect(pinGeom.nameTop).toBe(initialSpaceY)
-  expect(pinGeom.boxTop).toBeGreaterThanOrEqual(pinGeom.nameBottom)
-  expect(pinGeom.boxBottom).toBeLessThanOrEqual(pinGeom.dividerTop)
+  expect(bothGeom.favBottom).toBeLessThanOrEqual(bothGeom.nameTop)
+  expect(bothGeom.pinTop).toBeGreaterThanOrEqual(bothGeom.nameBottom)
+  expect(bothGeom.pinBottom).toBeLessThanOrEqual(bothGeom.dividerTop)
 
   await ui.evaluate(() => {
     const pinBand = document.querySelector('.pin-band')!
@@ -576,7 +578,7 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   await expect.poll(async () => (await state()).spaces[0].pinned.length).toBe(1)
   await expect(ui.locator('.pin-band .row')).toHaveCount(1)
 
-  // Dragging the remaining tab does not shift Today until the favorites drop zone is hovered; then "Drop to add to Favorites" opens above the space name.
+  // With a pinned tab present, dragging the remaining tab stays unshifted until hovering the space name or favorites zone.
   const remainingY = await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)
   await ui.evaluate(() => {
     const row = document.querySelector('.scroll > div:last-child .row')!
@@ -591,7 +593,7 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   await favZone.evaluate((zone) => {
     zone.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
   })
-  const favSlot = ui.locator('.favorites-drop-slot.open')
+  const favSlot = ui.locator('.favorites-drop-slot.open.active')
   await expect(favSlot.locator('.drop-slot-box')).toHaveText('Drop to add to Favorites')
   await expect.poll(async () => favSlot.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(66)
   const favGeom = await ui.evaluate(() => {

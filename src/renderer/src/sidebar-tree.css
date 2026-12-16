@@ -139,20 +139,30 @@
 .drop-slot-box {
   height: 40px;
   border-radius: var(--radius-lg);
-  border: 1.5px dashed var(--accent);
-  background: color-mix(in oklab, var(--accent) 12%, transparent);
+  border: 1.5px dashed var(--line);
+  background: transparent;
   display: grid;
   place-items: center;
-  color: var(--text);
+  color: var(--text-2);
   font-size: var(--type-sm);
   font-weight: 500;
   pointer-events: none;
   transform: scale(0.97);
-  transition: transform var(--duration-slide) var(--ease);
+  transition:
+    transform var(--duration-slide) var(--ease),
+    border-color var(--duration-fade) var(--ease),
+    background var(--duration-fade) var(--ease),
+    color var(--duration-fade) var(--ease);
 }
 
 .drop-slot.open .drop-slot-box {
   transform: scale(1);
+}
+
+.drop-slot.active .drop-slot-box {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 14%, transparent);
+  color: var(--text);
 }
 
 .favorites-drop-slot .drop-slot-box {
