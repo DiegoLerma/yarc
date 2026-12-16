@@ -10,6 +10,19 @@ export type { ParsedClaudeLine } from './ai-chat-claude-protocol.ts'
 
 const INTERRUPT_GRACE_MS = 4000
 
+export function claudeArgs(options: Pick<AiChatSpawnOptions, 'mode' | 'effort' | 'model' | 'systemPrompt'>, inlineMcpConfig?: string): string[] {
+  const args: string[] = ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--no-session-persistence', '--effort', options.effort]
+  if (options.mode === 'browser-only') {
+    args.push('--tools', '', '--strict-mcp-config', '--permission-mode', 'manual', '--permission-prompts', 'none')
+  } else {
+    args.push('--permission-mode', 'manual', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio')
+  }
+  if (inlineMcpConfig) args.push('--mcp-config', inlineMcpConfig, '--allowedTools', `mcp__${CLAUDE_PANEL_MCP_NAME}__*`)
+  if (options.model && options.model !== 'default') args.push('--model', options.model)
+  if (options.systemPrompt) args.push('--append-system-prompt', options.systemPrompt)
+  return args
+}
+
 export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAdapterEvents): AiChatProcess {
   // Pass only an env-var reference in `--mcp-config` and supply the ephemeral token via `YARC_MCP_TOKEN` in memory (never on disk or in argv).
   const inlineMcpConfig = options.mcp
@@ -25,30 +38,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     : undefined
   const childEnv: NodeJS.ProcessEnv = options.mcp ? { ...options.env, YARC_MCP_TOKEN: options.mcp.token } : options.env
 
-  const args: string[] = [
-    '-p',
-    '--verbose',
-    '--input-format',
-    'stream-json',
-    '--output-format',
-    'stream-json',
-    '--include-partial-messages',
-    '--permission-prompts',
-    'host',
-    '--no-session-persistence',
-    '--effort',
-    options.effort
-  ]
-  if (options.mode === 'browser-only') {
-    args.push('--tools', '', '--strict-mcp-config')
-  } else {
-    args.push('--permission-mode', 'manual')
-  }
-  if (inlineMcpConfig) {
-    args.push('--mcp-config', inlineMcpConfig, '--allowedTools', `mcp__${CLAUDE_PANEL_MCP_NAME}__*`)
-  }
-  if (options.model && options.model !== 'default') args.push('--model', options.model)
-  if (options.systemPrompt) args.push('--append-system-prompt', options.systemPrompt)
+  const args = claudeArgs(options, inlineMcpConfig)
 
   let child: ChildProcessWithoutNullStreams
   try {

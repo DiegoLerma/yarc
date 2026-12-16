@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { spawnClaudeProcess } from '../../src/main/core/ai-chat-claude.ts'
+import { claudeArgs, spawnClaudeProcess } from '../../src/main/core/ai-chat-claude.ts'
 import { childEnvFor } from '../../src/main/core/ai-chat-runner.ts'
 
 const noopEvents = { onDelta: () => {}, onThinking: () => {}, onTool: () => {}, onPermission: () => {}, onDone: () => {}, onError: () => {}, onExit: () => {} }
@@ -129,4 +129,22 @@ test('Claude auth errors surface the documented sign-in, API key, and cloud prov
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('claudeArgs routes full-access permission prompts over stdio and disables prompts in browser-only', () => {
+  const browser = claudeArgs({ mode: 'browser-only', effort: 'medium', model: 'default', systemPrompt: 'sys' }, '{"mcpServers":{}}')
+  assert.equal(browser[browser.indexOf('--tools') + 1], '')
+  assert.ok(browser.includes('--strict-mcp-config'))
+  assert.equal(browser[browser.indexOf('--permission-mode') + 1], 'manual')
+  assert.equal(browser[browser.indexOf('--permission-prompts') + 1], 'none')
+  assert.equal(browser.includes('--permission-prompt-tool'), false)
+  assert.equal(browser[browser.indexOf('--allowedTools') + 1], 'mcp__yarc_panel__*')
+
+  const full = claudeArgs({ mode: 'full-access', effort: 'high', model: 'opus', systemPrompt: 'sys' }, '{"mcpServers":{}}')
+  assert.equal(full.includes('--tools'), false)
+  assert.equal(full.includes('--strict-mcp-config'), false)
+  assert.equal(full[full.indexOf('--permission-mode') + 1], 'manual')
+  assert.equal(full[full.indexOf('--permission-prompts') + 1], 'host')
+  assert.equal(full[full.indexOf('--permission-prompt-tool') + 1], 'stdio')
+  assert.equal(full[full.indexOf('--model') + 1], 'opus')
 })

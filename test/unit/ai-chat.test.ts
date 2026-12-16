@@ -115,6 +115,7 @@ test('validateClaudeHelp and validateCodexHelp enforce exact flag boundaries fai
   // Prefix-only matches like `--tools-extra` must not satisfy `--tools`.
   const prefixOnlyHelp = fullClaudeHelp.replace('--tools <tools...>', '--tools-extra <tools...>').replace('--strict-mcp-config', '--strict-mcp-config-v2')
   assert.deepEqual(validateClaudeHelp(prefixOnlyHelp, 'browser-only'), ['--tools', '--strict-mcp-config'])
+  assert.deepEqual(validateClaudeHelp(fullClaudeHelp.replace('--permission-mode <mode>', ''), 'browser-only'), ['--permission-mode'])
 
   const fullCodexRoot = 'Commands:\n  app-server\nOptions:\n  -c, --config <key=value>\n  --disable <FEATURE>'
   const fullCodexAppServer = 'Usage: codex app-server [OPTIONS]\n  --stdio\n  -c, --config <key=value>\n  --disable <FEATURE>'

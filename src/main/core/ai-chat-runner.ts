@@ -58,6 +58,7 @@ const CLAUDE_BASE_FLAGS = [
   '--input-format',
   '--output-format',
   '--include-partial-messages',
+  '--permission-mode',
   '--permission-prompts',
   '--no-session-persistence',
   '--effort',
@@ -69,7 +70,6 @@ const hasFlag = (helpText: string, flag: string): boolean => new RegExp(`(?:^|[\
 export function validateClaudeHelp(helpText: string, mode: AiChatSecurityMode): string[] {
   const required: string[] = [...CLAUDE_BASE_FLAGS]
   if (mode === 'browser-only') required.push('--tools', '--strict-mcp-config')
-  else required.push('--permission-mode')
   return required.filter((flag) => !hasFlag(helpText, flag))
 }
 
