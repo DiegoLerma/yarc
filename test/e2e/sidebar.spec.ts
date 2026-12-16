@@ -570,6 +570,17 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   expect(crossWindowFolderRejected).toEqual({ favAccepted: false, pinAccepted: false })
   await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
 
+  // In toolbar mode, the top edge hit strip is reachable directly before any local dragstart (for cross-window tab drags).
+  if ((await ui.locator('.favorites-edge-hit').count()) === 1) {
+    const edgeHitReachable = await ui.evaluate(() => {
+      const edge = document.querySelector('.favorites-edge-hit')!
+      const rect = edge.getBoundingClientRect()
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      return rect.height > 0 && hit === edge
+    })
+    expect(edgeHitReachable).toBe(true)
+  }
+
   const initialY = await firstTodayRow.evaluate((row) => row.getBoundingClientRect().y)
 
   await ui.evaluate(() => {
@@ -578,7 +589,7 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
     ;(window as any).__dragTransfer = transfer
     row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }))
   })
-  await expect(ui.locator('.sidebar-chrome.can-drop-favorite, .favorites-toolbar-drop.armed')).toHaveCount(1)
+  await expect(ui.locator('.sidebar-chrome.can-drop-favorite, .favorites-toolbar-drop')).toHaveCount(1)
   expect(await firstTodayRow.evaluate((row) => row.getBoundingClientRect().y)).toBe(initialY)
   await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
 
@@ -627,6 +638,7 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   }
   const sidebarWithAddress = await sidebar()
   await expect(sidebarWithAddress.locator('.sidebar-chrome .urlbar')).toBeVisible()
+  await expect.poll(async () => sidebarWithAddress.locator('.favorites-drop-slot').evaluate((slot) => slot.getBoundingClientRect().height)).toBe(0)
   const remainingRow = sidebarWithAddress.locator('.scroll > div:last-child .row').first()
   const remainingY = await remainingRow.evaluate((row) => row.getBoundingClientRect().y)
 

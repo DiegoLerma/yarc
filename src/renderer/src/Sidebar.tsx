@@ -134,7 +134,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       <ResizeHandle width={state.settings.sidebarWidth} right={right} />
       {toolbar ? (
         canDropFavorite ? (
-          <div className={cx('favorites-toolbar-drop', (dragging || favSlotOpen) && 'armed')} data-drop-section="favorites" {...favoritesDropHandlers(true)}>
+          <div className="favorites-toolbar-drop" data-drop-section="favorites" {...favoritesDropHandlers(true)}>
             <div className="favorites-edge-hit" />
             <div className={cx('drop-slot favorites-drop-slot', favSlotOpen && 'open', favDropActive && 'active')} aria-hidden={!favSlotOpen}>
               <div className="drop-slot-inner">
