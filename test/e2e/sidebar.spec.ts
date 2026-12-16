@@ -528,3 +528,63 @@ test('Reduce motion in Settings turns off animations across the main window, ove
   await expect(normalToastPage.locator('.toast', { hasText: 'Normal toast' })).toBeVisible()
   expect(await durationSeconds(normalToastPage, '.toast')).toBeGreaterThan(0.05)
 })
+
+test('dragging a tab in a space with no favorites or pinned tabs never shifts the list, and reveals pin/favorite pills only on hover', async () => {
+  await openTab('/no-shift-a')
+  await openTab('/no-shift-b')
+  const ui = await sidebar()
+  const firstTodayRow = ui.locator('.scroll > div:last-child .row').first()
+  await expect(firstTodayRow).toBeVisible()
+  const initialY = await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)
+
+  // Starting a drag must not shift Today tabs down or render flow placeholders.
+  await ui.evaluate(() => {
+    const row = document.querySelectorAll('.scroll > div:last-child .row')[1]
+    const transfer = new DataTransfer()
+    ;(window as any).__dragTransfer = transfer
+    row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+  })
+  expect(await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(initialY)
+  await expect(ui.locator('.drop-zone-pill')).toHaveCount(0)
+
+  // Hovering the space header / divider activates "Drop to pin" in-place with 0px shift, and dropping pins the tab.
+  await ui.evaluate(() => {
+    const pinBand = document.querySelector('.pin-band')!
+    pinBand.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
+  })
+  await expect(ui.locator('.pin-band .drop-zone-pill')).toHaveText('Drop to pin')
+  expect(await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(initialY)
+
+  await ui.evaluate(() => {
+    const pinBand = document.querySelector('.pin-band')!
+    const row = document.querySelectorAll('.scroll > div:last-child .row')[1]
+    pinBand.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
+    row.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
+  })
+  await expect.poll(async () => (await state()).spaces[0].pinned.length).toBe(1)
+  await expect(ui.locator('.pin-band .row')).toHaveCount(1)
+
+  // Dragging the remaining tab onto the top favorites drop zone activates "Drop to add to Favorites" without shifting the list.
+  const remainingY = await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)
+  await ui.evaluate(() => {
+    const row = document.querySelector('.scroll > div:last-child .row')!
+    const transfer = new DataTransfer()
+    ;(window as any).__dragTransfer = transfer
+    row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+  })
+  expect(await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(remainingY)
+
+  const favZone = ui.locator('.sidebar-chrome, .favorites-edge-drop').first()
+  await favZone.evaluate((zone) => {
+    zone.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
+  })
+  await expect(ui.locator('.drop-zone-pill')).toHaveText('Drop to add to Favorites')
+  expect(await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(remainingY)
+
+  await favZone.evaluate((zone) => {
+    const row = document.querySelector('.scroll > div:last-child .row')!
+    zone.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
+    row.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
+  })
+  await expect.poll(async () => (await state()).profiles[0].favorites.length).toBe(1)
+})

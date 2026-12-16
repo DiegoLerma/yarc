@@ -14,6 +14,11 @@ const SWIPE_GESTURE_GAP_MS = 400
 const SWIPE_DISTANCE = 120
 const SWIPE_COOLDOWN_MS = 500
 
+function acceptMoveDrag(event: DragEvent): void {
+  event.preventDefault()
+  event.dataTransfer.dropEffect = 'move'
+}
+
 export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppState; floating?: boolean }) {
   const space = activeSpace(state)
   const profile = state.profiles.find((owner) => owner.id === space.profileId)
@@ -33,6 +38,11 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab }
   const favorites = profile?.favorites ?? []
   const right = state.settings.sidebarRight && !floating
+  const toolbar = showsToolbar(state)
+  const canDropFavorite = favorites.length === 0 && (!dragId || !!dragTab)
+  const canDropEmptyPin = space.pinned.length === 0
+  const favDropActive = canDropFavorite && hint && 'section' in hint && hint.section === 'favorites'
+  const pinDropActive = canDropEmptyPin && hint && 'section' in hint && hint.section === 'pinned'
 
   const switchSpaceOnSwipe = (event: React.WheelEvent) => {
     if (Math.abs(event.deltaX) < Math.abs(event.deltaY) * SWIPE_MIN_HORIZONTAL_RATIO) return
@@ -80,15 +90,58 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       }}
     >
       <ResizeHandle width={state.settings.sidebarWidth} right={right} />
-      {showsToolbar(state) ? null : (
-        <>
+      {toolbar ? (
+        dragging && canDropFavorite ? (
+          <div
+            className={cx('favorites-edge-drop', favDropActive && 'active')}
+            onDragEnter={(event) => {
+              acceptMoveDrag(event)
+              event.stopPropagation()
+              setHint({ section: 'favorites' })
+            }}
+            onDragOver={(event) => {
+              acceptMoveDrag(event)
+              event.stopPropagation()
+              setHint({ section: 'favorites' })
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHint(undefined)
+            }}
+            onDrop={(event) => onDrop(event, { section: 'favorites', index: 0 })}
+          >
+            {favDropActive ? <div className="drop-zone-pill">Drop to add to Favorites</div> : null}
+          </div>
+        ) : null
+      ) : (
+        <div
+          className={cx('sidebar-chrome', dragging && canDropFavorite && 'can-drop-favorite')}
+          onDragEnter={(event) => {
+            if (!canDropFavorite) return
+            acceptMoveDrag(event)
+            event.stopPropagation()
+            setHint({ section: 'favorites' })
+          }}
+          onDragOver={(event) => {
+            if (!canDropFavorite) return
+            acceptMoveDrag(event)
+            event.stopPropagation()
+            setHint({ section: 'favorites' })
+          }}
+          onDragLeave={(event) => {
+            if (favDropActive && !event.currentTarget.contains(event.relatedTarget as Node | null)) setHint(undefined)
+          }}
+          onDrop={(event) => {
+            if (canDropFavorite) onDrop(event, { section: 'favorites', index: 0 })
+          }}
+        >
           <TopBar state={state} />
           <AddressField state={state} />
-        </>
+          {favDropActive ? <div className="drop-zone-pill">Drop to add to Favorites</div> : null}
+        </div>
       )}
 
       {favorites.length > 0 ? (
-        <div className="favorites" onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDrop(event, { section: 'favorites', index: favorites.length })}>
+        <div className="favorites" onDragEnter={acceptMoveDrag} onDragOver={acceptMoveDrag} onDrop={(event) => onDrop(event, { section: 'favorites', index: favorites.length })}>
           {favorites.map((favorite, index) => (
             <FavoriteTile
               key={favorite.id}
@@ -102,47 +155,46 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
             />
           ))}
         </div>
-      ) : dragging ? (
-        <div
-          className={cx('favorites-drop', hint && 'section' in hint && hint.section === 'favorites' && 'drop-into')}
-          onDragOver={(event) => {
-            event.preventDefault()
-            setHint({ section: 'favorites' })
-          }}
-          onDrop={(event) => onDrop(event, { section: 'favorites', index: 0 })}
-        >
-          Drop to add to Favorites
-        </div>
       ) : null}
 
       <div className="scroll">
-        <div className="space-name" onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}>
-          {space.emoji ? <span>{space.emoji}</span> : null}
-          {space.name}
-        </div>
-
         <div
-          onDragOver={(event) => {
-            if (space.pinned.length === 0) {
-              event.preventDefault()
-              setHint({ section: 'pinned' })
-            }
+          className="pin-band"
+          onDragEnter={(event) => {
+            if (!canDropEmptyPin) return
+            acceptMoveDrag(event)
+            event.stopPropagation()
+            setHint({ section: 'pinned' })
           }}
-          onDrop={(event) => onDrop(event, { section: 'pinned', index: space.pinned.length })}
+          onDragOver={(event) => {
+            if (!canDropEmptyPin) return
+            acceptMoveDrag(event)
+            event.stopPropagation()
+            setHint({ section: 'pinned' })
+          }}
+          onDragLeave={(event) => {
+            if (pinDropActive && !event.currentTarget.contains(event.relatedTarget as Node | null)) setHint(undefined)
+          }}
+          onDrop={(event) => {
+            if (canDropEmptyPin) onDrop(event, { section: 'pinned', index: 0 })
+          }}
         >
-          {space.pinned.length === 0 && dragging ? (
-            <div className={cx('row empty-hint', hint && 'section' in hint && hint.section === 'pinned' && 'drop-into')}>Drop here to pin</div>
-          ) : null}
-          <PinnedList nodes={space.pinned} ctx={ctx} onDrop={onDrop} />
-        </div>
+          <div className="space-name" onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}>
+            {space.emoji ? <span>{space.emoji}</span> : null}
+            {space.name}
+          </div>
 
-        <div className="divider">
-          <hr />
-          {space.today.length > 0 ? (
-            <button onClick={() => dispatch({ type: 'clearToday' })} title={withShortcut('Clear unpinned tabs', 'clearToday')}>
-              ↓ Clear
-            </button>
-          ) : null}
+          <PinnedList nodes={space.pinned} ctx={ctx} onDrop={onDrop} />
+
+          <div className="divider">
+            <hr />
+            {space.today.length > 0 ? (
+              <button onClick={() => dispatch({ type: 'clearToday' })} title={withShortcut('Clear unpinned tabs', 'clearToday')}>
+                ↓ Clear
+              </button>
+            ) : null}
+          </div>
+          {pinDropActive ? <div className="drop-zone-pill">Drop to pin</div> : null}
         </div>
 
         <div ref={newTabRow} className={cx('row newtab', state.newTabOpen && 'active')} onClick={() => dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })}>
