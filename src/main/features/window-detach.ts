@@ -227,9 +227,6 @@ export function openTabInBlankWindow(browser: Browser, tabId: ID, options: Detac
   const created = browser.openWindow(view, false, blank)
   applyBoundsOnShow(browser, created, bounds)
 
-  const liveTab = browser.live.get(tabId)
-  if (liveTab && !liveTab.destroyed) browser.extensions.rehomeTab(liveTab, created.main.win)
-
   clearTabFromAllMainWindows(browser, tabId, browser.heldTabIds())
 
   if (previousHolder) refreshBlankAfterRemoval(browser, previousHolder)

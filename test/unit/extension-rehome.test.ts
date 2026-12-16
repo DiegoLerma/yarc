@@ -252,12 +252,18 @@ test('installPerWindowActiveSync suppresses background activation broadcasts, pr
   }
 
   assert.equal(installPerWindowActiveSync(undefined, store, router, { reconcile: () => {} }), false)
+  // Missing router fails atomically without partially wrapping onActivated.
+  const originalOnActivated = tabsApi.onActivated
+  assert.equal(installPerWindowActiveSync(tabsApi, store, undefined, { reconcile: () => {} }), false)
+  assert.equal(tabsApi.onActivated, originalOnActivated)
+
+  let windowsOpen = true
   assert.equal(
     installPerWindowActiveSync(tabsApi, store, router, {
       reconcile: () => reconcileLibraryActiveTabs(store, expectedActive, managedWindows),
       shouldSuppressActivation: (tabId) => suppressedId === tabId,
-      isLiveWindowId: (id) => id === 1 || id === 2,
-      fallbackFocusedWindowId: () => 1
+      isLiveWindowId: (id) => windowsOpen && (id === 1 || id === 2),
+      fallbackFocusedWindowId: () => (windowsOpen ? 1 : undefined)
     }),
     true
   )
@@ -293,4 +299,8 @@ test('installPerWindowActiveSync suppresses background activation broadcasts, pr
     queryHandler({ type: 'service-worker' }, { active: true, currentWindow: false }).map((tab) => tab.windowId),
     [2]
   )
+
+  // With zero live windows (macOS all windows closed), currentWindow: true returns empty rather than leaking stale tabs.
+  windowsOpen = false
+  assert.deepEqual(queryHandler({ type: 'service-worker' }, { currentWindow: true }), [])
 })

@@ -94,7 +94,9 @@ export function installPerWindowActiveSync(
   router: ExtensionLibraryRouter | undefined,
   hooks: PerWindowSyncHooks
 ): boolean {
-  if (!tabsApi || typeof tabsApi.onActivated !== 'function') return false
+  if (!tabsApi || typeof tabsApi.onActivated !== 'function' || typeof tabsApi.query !== 'function' || !store || !router || typeof router.handle !== 'function') {
+    return false
+  }
   const originalOnActivated = tabsApi.onActivated.bind(tabsApi)
   tabsApi.onActivated = (tabId: number): void => {
     try {
@@ -103,7 +105,6 @@ export function installPerWindowActiveSync(
       hooks.reconcile()
     }
   }
-  if (typeof tabsApi.query !== 'function' || !store) return false
   const originalQuery = tabsApi.query.bind(tabsApi)
   const normalizedQuery = (event: ExtensionQueryEvent | undefined, info?: ExtensionQueryInfo): ExtensionTabDetails[] => {
     const query = info ?? {}
@@ -117,11 +118,11 @@ export function installPerWindowActiveSync(
     const senderWin = event?.type === 'frame' && event.sender ? liveWindow(store.tabToWindow?.get(event.sender)) : undefined
     const currentId = senderWin ? senderWin.id : lastFocusedId
     const filtered = tabs.filter((tab) => {
-      if (query.currentWindow !== undefined && currentId !== undefined) {
-        if (query.currentWindow ? tab.windowId !== currentId : tab.windowId === currentId) return false
+      if (query.currentWindow !== undefined) {
+        if (query.currentWindow ? currentId === undefined || tab.windowId !== currentId : currentId !== undefined && tab.windowId === currentId) return false
       }
-      if (query.lastFocusedWindow !== undefined && lastFocusedId !== undefined) {
-        if (query.lastFocusedWindow ? tab.windowId !== lastFocusedId : tab.windowId === lastFocusedId) return false
+      if (query.lastFocusedWindow !== undefined) {
+        if (query.lastFocusedWindow ? lastFocusedId === undefined || tab.windowId !== lastFocusedId : lastFocusedId !== undefined && tab.windowId === lastFocusedId) return false
       }
       return true
     })
@@ -131,10 +132,7 @@ export function installPerWindowActiveSync(
     return filtered
   }
   tabsApi.query = normalizedQuery
-  if (router) {
-    if (typeof router.handle !== 'function') return false
-    router.handle('tabs.query', normalizedQuery)
-  }
+  router.handle('tabs.query', normalizedQuery)
   return true
 }
 
