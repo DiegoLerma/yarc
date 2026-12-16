@@ -529,15 +529,17 @@ test('Reduce motion in Settings turns off animations across the main window, ove
   expect(await durationSeconds(normalToastPage, '.toast')).toBeGreaterThan(0.05)
 })
 
-test('dragging a tab in a space with no favorites or pinned tabs never shifts the list, and reveals pin/favorite pills only on hover', async () => {
+test('dragging a tab in a space with no favorites or pinned tabs does not shift on dragstart, and opens pin/favorites slots in their natural positions on hover', async () => {
   await openTab('/no-shift-a')
   await openTab('/no-shift-b')
   const ui = await sidebar()
   const firstTodayRow = ui.locator('.scroll > div:last-child .row').first()
+  const spaceName = ui.locator('.space-name')
   await expect(firstTodayRow).toBeVisible()
   const initialY = await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)
+  const initialSpaceY = await spaceName.evaluate((el) => el.getBoundingClientRect().y)
 
-  // Starting a drag must not shift Today tabs down or render flow placeholders.
+  // Starting a drag must not shift Today tabs down or open either empty drop slot.
   await ui.evaluate(() => {
     const row = document.querySelectorAll('.scroll > div:last-child .row')[1]
     const transfer = new DataTransfer()
@@ -545,15 +547,25 @@ test('dragging a tab in a space with no favorites or pinned tabs never shifts th
     row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }))
   })
   expect(await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(initialY)
-  await expect(ui.locator('.drop-zone-pill')).toHaveCount(0)
+  await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
 
-  // Hovering the space header / divider activates "Drop to pin" in-place with 0px shift, and dropping pins the tab.
+  // Hovering the pin band opens "Drop to pin" directly below the space name and above the divider without moving the space name.
   await ui.evaluate(() => {
     const pinBand = document.querySelector('.pin-band')!
     pinBand.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
   })
-  await expect(ui.locator('.pin-band .drop-zone-pill')).toHaveText('Drop to pin')
-  expect(await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(initialY)
+  const pinSlot = ui.locator('.pin-drop-slot.open')
+  await expect(pinSlot.locator('.drop-slot-box')).toHaveText('Drop to pin')
+  await expect.poll(async () => pinSlot.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(41)
+  const pinGeom = await ui.evaluate(() => {
+    const name = document.querySelector('.space-name')!.getBoundingClientRect()
+    const box = document.querySelector('.pin-drop-slot .drop-slot-box')!.getBoundingClientRect()
+    const divider = document.querySelector('.pin-band .divider')!.getBoundingClientRect()
+    return { nameTop: name.top, nameBottom: name.bottom, boxTop: box.top, boxBottom: box.bottom, dividerTop: divider.top }
+  })
+  expect(pinGeom.nameTop).toBe(initialSpaceY)
+  expect(pinGeom.boxTop).toBeGreaterThanOrEqual(pinGeom.nameBottom)
+  expect(pinGeom.boxBottom).toBeLessThanOrEqual(pinGeom.dividerTop)
 
   await ui.evaluate(() => {
     const pinBand = document.querySelector('.pin-band')!
@@ -564,7 +576,7 @@ test('dragging a tab in a space with no favorites or pinned tabs never shifts th
   await expect.poll(async () => (await state()).spaces[0].pinned.length).toBe(1)
   await expect(ui.locator('.pin-band .row')).toHaveCount(1)
 
-  // Dragging the remaining tab onto the top favorites drop zone activates "Drop to add to Favorites" without shifting the list.
+  // Dragging the remaining tab does not shift Today until the favorites drop zone is hovered; then "Drop to add to Favorites" opens above the space name.
   const remainingY = await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)
   await ui.evaluate(() => {
     const row = document.querySelector('.scroll > div:last-child .row')!
@@ -573,13 +585,23 @@ test('dragging a tab in a space with no favorites or pinned tabs never shifts th
     row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }))
   })
   expect(await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(remainingY)
+  await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
 
-  const favZone = ui.locator('.sidebar-chrome, .favorites-edge-drop').first()
+  const favZone = ui.locator('.sidebar-chrome, .favorites-toolbar-drop').first()
   await favZone.evaluate((zone) => {
     zone.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
   })
-  await expect(ui.locator('.drop-zone-pill')).toHaveText('Drop to add to Favorites')
-  expect(await firstTodayRow.evaluate((el) => el.getBoundingClientRect().y)).toBe(remainingY)
+  const favSlot = ui.locator('.favorites-drop-slot.open')
+  await expect(favSlot.locator('.drop-slot-box')).toHaveText('Drop to add to Favorites')
+  await expect.poll(async () => favSlot.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(66)
+  const favGeom = await ui.evaluate(() => {
+    const urlbar = document.querySelector('.sidebar-chrome .urlbar')?.getBoundingClientRect()
+    const box = document.querySelector('.favorites-drop-slot .drop-slot-box')!.getBoundingClientRect()
+    const name = document.querySelector('.space-name')!.getBoundingClientRect()
+    return { urlbarBottom: urlbar?.bottom ?? null, boxTop: box.top, boxBottom: box.bottom, nameTop: name.top }
+  })
+  if (favGeom.urlbarBottom !== null) expect(favGeom.boxTop).toBeGreaterThanOrEqual(favGeom.urlbarBottom)
+  expect(favGeom.boxBottom).toBeLessThanOrEqual(favGeom.nameTop)
 
   await favZone.evaluate((zone) => {
     const row = document.querySelector('.scroll > div:last-child .row')!

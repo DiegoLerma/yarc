@@ -62,75 +62,110 @@
 .sidebar-chrome {
   display: flex;
   flex-direction: column;
-  gap: var(--sidebar-gap);
-  position: relative;
   flex: none;
+}
+
+.sidebar-chrome-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sidebar-gap);
+}
+
+.sidebar-chrome.can-drop-favorite {
+  padding-bottom: var(--sidebar-gap);
+  margin-bottom: calc(-1 * var(--sidebar-gap));
 }
 
 .sidebar-chrome.can-drop-favorite .topbar {
   -webkit-app-region: no-drag;
 }
 
-.favorites-edge-drop {
+.favorites-toolbar-drop {
+  position: relative;
+  flex: none;
+  margin-bottom: calc(-1 * var(--sidebar-gap));
+}
+
+.favorites-edge-hit {
   position: absolute;
-  top: 0;
-  left: var(--spacing-md);
-  right: var(--spacing-xs);
-  height: 22px;
+  top: calc(-1 * var(--sidebar-pad));
+  left: 0;
+  right: 0;
+  height: 18px;
   z-index: 3;
+  pointer-events: none;
 }
 
-.sidebar.right .favorites-edge-drop {
-  left: var(--spacing-xs);
-  right: var(--spacing-md);
-}
-
-.favorites-edge-drop.active {
-  height: 46px;
+.favorites-toolbar-drop.armed .favorites-edge-hit {
+  pointer-events: auto;
 }
 
 .pin-band {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-3xs);
-  position: relative;
   flex: none;
 }
 
-.drop-zone-pill {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: var(--spacing-sm);
+.pin-band.empty-pin {
+  gap: 0;
+}
+
+.pin-band.empty-pin .divider {
+  margin-top: calc(var(--spacing-2xs) + var(--spacing-3xs));
+}
+
+.drop-slot {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    grid-template-rows var(--duration-slide) var(--ease),
+    opacity var(--duration-fade) var(--ease);
+}
+
+.drop-slot.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.drop-slot-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.drop-slot-box {
+  height: 40px;
   border-radius: var(--radius-lg);
-  background: color-mix(in oklab, var(--panel) 96%, var(--accent) 4%);
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-  box-shadow: var(--shadow-sm);
+  border: 1.5px dashed var(--accent);
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+  display: grid;
+  place-items: center;
   color: var(--text);
   font-size: var(--type-sm);
-  font-weight: 600;
+  font-weight: 500;
   pointer-events: none;
-  animation: drop-pill-in var(--duration-fade) var(--ease);
+  transform: scale(0.97);
+  transition: transform var(--duration-slide) var(--ease);
 }
 
-.pin-band .drop-zone-pill {
-  padding-top: var(--spacing-xs);
+.drop-slot.open .drop-slot-box {
+  transform: scale(1);
 }
 
-.favorites-edge-drop .drop-zone-pill {
-  align-items: center;
-  padding-top: 0;
+.favorites-drop-slot .drop-slot-box {
+  height: 48px;
+  margin: calc(var(--sidebar-gap) + var(--spacing-2xs)) 0 var(--spacing-sm);
 }
 
-@keyframes drop-pill-in {
-  from {
-    opacity: 0;
-    transform: scale(0.98);
-  }
+.favorites-toolbar-drop .favorites-drop-slot .drop-slot-box {
+  margin: var(--spacing-2xs) 0 calc(var(--spacing-sm) + var(--sidebar-gap));
+}
+
+.pin-drop-slot .drop-slot-box {
+  margin-top: var(--spacing-3xs);
 }
 
 .row {

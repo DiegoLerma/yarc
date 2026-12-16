@@ -91,9 +91,9 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
     >
       <ResizeHandle width={state.settings.sidebarWidth} right={right} />
       {toolbar ? (
-        dragging && canDropFavorite ? (
+        canDropFavorite ? (
           <div
-            className={cx('favorites-edge-drop', favDropActive && 'active')}
+            className={cx('favorites-toolbar-drop', dragging && 'armed', favDropActive && 'open')}
             onDragEnter={(event) => {
               acceptMoveDrag(event)
               event.stopPropagation()
@@ -105,11 +105,16 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
               setHint({ section: 'favorites' })
             }}
             onDragLeave={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHint(undefined)
+              if (favDropActive && !event.currentTarget.contains(event.relatedTarget as Node | null)) setHint(undefined)
             }}
             onDrop={(event) => onDrop(event, { section: 'favorites', index: 0 })}
           >
-            {favDropActive ? <div className="drop-zone-pill">Drop to add to Favorites</div> : null}
+            <div className="favorites-edge-hit" />
+            <div className={cx('drop-slot favorites-drop-slot', favDropActive && 'open')} aria-hidden={!favDropActive}>
+              <div className="drop-slot-inner">
+                <div className="drop-slot-box">Drop to add to Favorites</div>
+              </div>
+            </div>
           </div>
         ) : null
       ) : (
@@ -134,9 +139,17 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
             if (canDropFavorite) onDrop(event, { section: 'favorites', index: 0 })
           }}
         >
-          <TopBar state={state} />
-          <AddressField state={state} />
-          {favDropActive ? <div className="drop-zone-pill">Drop to add to Favorites</div> : null}
+          <div className="sidebar-chrome-bars">
+            <TopBar state={state} />
+            <AddressField state={state} />
+          </div>
+          {canDropFavorite ? (
+            <div className={cx('drop-slot favorites-drop-slot', favDropActive && 'open')} aria-hidden={!favDropActive}>
+              <div className="drop-slot-inner">
+                <div className="drop-slot-box">Drop to add to Favorites</div>
+              </div>
+            </div>
+          ) : null}
         </div>
       )}
 
@@ -159,7 +172,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
 
       <div className="scroll">
         <div
-          className="pin-band"
+          className={cx('pin-band', canDropEmptyPin && 'empty-pin')}
           onDragEnter={(event) => {
             if (!canDropEmptyPin) return
             acceptMoveDrag(event)
@@ -184,7 +197,15 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
             {space.name}
           </div>
 
-          <PinnedList nodes={space.pinned} ctx={ctx} onDrop={onDrop} />
+          {canDropEmptyPin ? (
+            <div className={cx('drop-slot pin-drop-slot', pinDropActive && 'open')} aria-hidden={!pinDropActive}>
+              <div className="drop-slot-inner">
+                <div className="drop-slot-box">Drop to pin</div>
+              </div>
+            </div>
+          ) : (
+            <PinnedList nodes={space.pinned} ctx={ctx} onDrop={onDrop} />
+          )}
 
           <div className="divider">
             <hr />
@@ -194,7 +215,6 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
               </button>
             ) : null}
           </div>
-          {pinDropActive ? <div className="drop-zone-pill">Drop to pin</div> : null}
         </div>
 
         <div ref={newTabRow} className={cx('row newtab', state.newTabOpen && 'active')} onClick={() => dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })}>
