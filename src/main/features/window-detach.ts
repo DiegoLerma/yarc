@@ -411,8 +411,10 @@ export function handleCrossWindowSidebarDrop(browser: Browser, tabId: ID, target
     returnTabFromBlank(browser, tabId, { target: destination, spaceId: sameProfile ? destSpace.id : undefined })
     if (sameProfile && browser.cur === destination && browser.space.id === destSpace.id && findItem(browser.state, tabId)) {
       if (target.section === 'today') {
-        const anchorIndex = anchorId ? destSpace.today.findIndex((item) => item.id === anchorId) : -1
-        browser.tabs.move(tabId, { section: 'today', index: anchorIndex >= 0 ? anchorIndex : destSpace.today.length })
+        const heldAfter = browser.heldTabIds()
+        const visibleAfter = destSpace.today.filter((item) => !heldAfter.has(item.id))
+        const anchorIndex = anchorId ? visibleAfter.findIndex((item) => item.id === anchorId) : -1
+        browser.tabs.move(tabId, { section: 'today', index: anchorIndex >= 0 ? anchorIndex : visibleAfter.length })
       } else {
         browser.tabs.move(tabId, target)
       }

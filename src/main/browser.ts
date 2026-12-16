@@ -379,7 +379,11 @@ export class Browser implements TabHost {
       if (empty) {
         if (window.open) window.main.win.close()
       } else if (removedIds.length > 0) {
-        this.inWin(window, () => this.layout())
+        this.inWin(window, () => {
+          const nextFound = blank.activeItemId ? findItem(this.state, blank.activeItemId) : undefined
+          if (nextFound) this.liveFor(nextFound.item).loadIfEmpty()
+          this.layout()
+        })
       }
     }
   }
@@ -1125,6 +1129,7 @@ export class Browser implements TabHost {
         return
       }
       if (!this.cur.blank.held.includes(id)) {
+        if (!this.hasItem(id)) return
         this.ensureWindow()
         this.activate(id, focus)
         if (focus) this.focusWindow()

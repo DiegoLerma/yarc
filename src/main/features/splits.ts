@@ -3,7 +3,6 @@ import { findItem, spaceItems } from '../../shared/tree'
 import type { ID, Space, Split, SplitAt } from '../../shared/types'
 import type { Browser } from '../browser'
 import { newId } from '../core/store'
-import { addHeldTab } from './blank-state'
 
 export class Splits {
   private readonly browser: Browser
@@ -17,7 +16,7 @@ export class Splits {
     const found = findItem(this.browser.state, id)
     if (!found) return
     if (blank) {
-      if (!blank.held.includes(id)) addHeldTab(blank, id, { activate: false })
+      if (!blank.held.includes(id)) return
       const active = blank.activeItemId
       if (at && blank.held.includes(at.target) && at.target !== id) return this.placeInSplit(id, at.target, at.side)
       if (!active || active === id || !blank.held.includes(active)) return this.browser.activate(id)

@@ -1020,6 +1020,37 @@ test('reordering Today tabs works onto top edge, onto New Tab row, and while ano
   }, tabB)
   await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows().length)).toBe(0)
   await expect.poll(todayIds).toEqual([tabA, tabC, tabB, tabD])
+
+  // With two tabs (tabA and tabB) held in a Blank Window, dragging tabB back to visible index 0 (before tabC) must not double-offset across still-held tabA.
+  await dispatch({ type: 'moveToBlankWindow', id: tabA })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows().length)).toBe(1)
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    const blankWin = browser.blankWindows()[0]
+    browser.inWin(blankWin, () => void browser.dispatch({ type: 'move', id, to: { section: 'today', index: 1 } }))
+  }, tabB)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows()[0].blank.held.length)).toBe(2)
+
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.mainWindows()[0], () => void browser.dispatch({ type: 'move', id, to: { section: 'today', index: 0 } }))
+  }, tabB)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows()[0].blank.held.length)).toBe(1)
+  await expect.poll(todayIds).toEqual([tabB, tabA, tabC, tabD])
+
+  // Returning tabB again from the Blank Window to visible index 1 (between tabC and tabD) while tabA remains held at full index 0.
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    const blankWin = browser.blankWindows()[0]
+    browser.inWin(blankWin, () => void browser.dispatch({ type: 'move', id, to: { section: 'today', index: 1 } }))
+  }, tabB)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows()[0].blank.held.length)).toBe(2)
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.mainWindows()[0], () => void browser.dispatch({ type: 'move', id, to: { section: 'today', index: 1 } }))
+  }, tabB)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows()[0].blank.held.length)).toBe(1)
+  await expect.poll(todayIds).toEqual([tabA, tabC, tabB, tabD])
 })
 
 test('Blank Window never steals main-window tabs on activate, isolates reopenClosed by profile, routes Settings to main, and closes main tabs cleanly', async () => {

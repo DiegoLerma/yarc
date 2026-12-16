@@ -134,7 +134,7 @@ export class Tabs {
     if (holder) this.browser.reconcileBlankWindows()
     if (wasActive) {
       space.activeItemId = this.nextActiveAfter(space, id, partner)
-      if (space.activeItemId) return this.browser.activate(space.activeItemId)
+      if (space.activeItemId && !this.browser.cur?.blank) return this.browser.activate(space.activeItemId)
     }
     this.browser.relayout()
   }
