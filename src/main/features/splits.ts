@@ -27,7 +27,7 @@ export class Splits {
       this.browser.tourEvent('split')
       return
     }
-    if (this.browser.blankWindowHolding(id)) return
+    if (this.browser.blankWindowHolding(id)) return this.browser.toast('Tab is open in a Blank Window')
     const space = this.browser.space
     const active = space.activeItemId
     if (found.loc.kind !== 'favorite' && found.loc.spaceId !== space.id) this.browser.tabs.moveToSpace(id, space.id)

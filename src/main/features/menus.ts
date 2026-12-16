@@ -34,10 +34,14 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
   const sep = () => {
     if (items.length && items[items.length - 1].type !== 'separator') items.push({ type: 'separator' })
   }
+  const isLittleWindow = tab.host !== browser && !browser.wins.some((window) => window.open && window.peek?.tab === tab)
+  const canOpenInTab = !isLittleWindow || !!browser.spaceForProfile(tab.profileId)
   const openInTab = (url: string, where: 'tab' | 'background' | 'split') => {
-    const isLittleWindow = tab.host !== browser && !browser.wins.some((window) => window.open && window.peek?.tab === tab)
     if (!isLittleWindow) return browser.tabs.open(url, where)
-    if (!browser.spaceForProfile(tab.profileId)) return
+    if (!browser.spaceForProfile(tab.profileId)) {
+      browser.toast('No Space uses this profile')
+      return
+    }
     const open = () => {
       const targetSpace = browser.spaceForProfile(tab.profileId)
       if (!targetSpace) return
@@ -62,10 +66,10 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
   if (p.linkURL) {
     // Loaded from main, which Chromium doesn't stop from opening local URLs a web page could never navigate to itself.
     if (WEB_LINK.test(p.linkURL) || (/^file:/i.test(p.linkURL) && /^file:/i.test(p.pageURL))) {
-      items.push({ label: 'Open Link in New Tab', click: () => openInTab(p.linkURL, 'background') })
+      items.push({ label: 'Open Link in New Tab', enabled: canOpenInTab, click: () => openInTab(p.linkURL, 'background') })
       if (WEB_LINK.test(p.linkURL) && tab.host === browser) items.push({ label: 'Open Link in Peek', click: () => browser.peekLink(tab, p.linkURL) })
       items.push(
-        { label: 'Open Link in Split View', click: () => openInTab(p.linkURL, 'split') },
+        { label: 'Open Link in Split View', enabled: canOpenInTab, click: () => openInTab(p.linkURL, 'split') },
         { label: 'Open Link in a Little Window', click: () => browser.openLittle(p.linkURL) },
         { label: 'Open Link in Incognito Window', click: () => browser.openIncognito(p.linkURL) }
       )
@@ -75,7 +79,7 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
   }
   if (p.mediaType === 'image' && p.srcURL) {
     if (WEB_LINK.test(p.srcURL) || /^(data:image\/|blob:https?:)/i.test(p.srcURL)) {
-      items.push({ label: 'Open Image in New Tab', click: () => openInTab(p.srcURL, 'background') })
+      items.push({ label: 'Open Image in New Tab', enabled: canOpenInTab, click: () => openInTab(p.srcURL, 'background') })
     }
     if (!browser.incognito && !browser.cur.blank && (WEB_LINK.test(p.srcURL) || /^data:image\//i.test(p.srcURL))) {
       items.push(addToCanvasItem(browser, 'Add Image to Canvas', (canvasId) => void browser.canvases.addImage(tab, p.srcURL, canvasId)))
@@ -112,7 +116,7 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
     const short = text.length > 24 ? `${text.slice(0, 24)}…` : text
     items.push(
       { role: 'copy' },
-      { label: `Search ${SEARCH_ENGINES[engine].name} for “${short}”`, click: () => openInTab(searchUrl(text, engine), 'tab') }
+      { label: `Search ${SEARCH_ENGINES[engine].name} for “${short}”`, enabled: canOpenInTab, click: () => openInTab(searchUrl(text, engine), 'tab') }
     )
     if (!browser.incognito && !browser.cur.blank) items.push(addToCanvasItem(browser, 'Add Selection to Canvas', (canvasId) => void browser.canvases.addSelection(tab, text, canvasId)))
     sep()
@@ -129,7 +133,7 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
       { label: 'Copy URL', click: () => browser.dispatch({ type: 'copyUrl' }) }
     )
     if (chromeInstalled()) items.push({ label: 'Open in Chrome', click: () => browser.dispatch({ type: 'openInChrome', id: tab.itemId }) })
-    items.push({ type: 'separator' }, { label: 'View Page Source', click: () => openInTab(`view-source:${wc.getURL()}`, 'tab') })
+    items.push({ type: 'separator' }, { label: 'View Page Source', enabled: canOpenInTab, click: () => openInTab(`view-source:${wc.getURL()}`, 'tab') })
     sep()
   }
   const fromExtensions = browser.extensions.contextMenuItems(tab, p)
@@ -326,7 +330,18 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
   const holder = browser.blankWindowHolding(id)
   if (holder) {
     return Menu.buildFromTemplate([
-      { label: 'Focus Blank Window', click: () => browser.activate(id) },
+      {
+        label: 'Focus Blank Window',
+        click: () => {
+          const current = browser.blankWindowHolding(id)
+          if (current && current.open && !current.main.win.isDestroyed() && current.blank?.activeItemId === id) {
+            if (current.main.win.isMinimized()) current.main.win.restore()
+            current.main.win.focus()
+          } else {
+            browser.activate(id)
+          }
+        }
+      },
       { label: 'Bring Back to This Window', enabled: canOpenTabInNewWindow(holder, id), click: () => void returnTabFromBlank(browser, id, { target: origin }) },
       { type: 'separator' },
       { label: 'Copy URL', click: () => clipboard.writeText(url) },

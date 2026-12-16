@@ -158,7 +158,7 @@ async function launch(env: Record<string, string> = {}, profileFolder = userData
     // Playwright otherwise adds --no-sandbox on Linux, and service-worker preloads (extension APIs) don't run without the sandbox.
     chromiumSandbox: true,
     timeout: startWithin,
-    env: { ...(screen ? { ...parentEnv, DISPLAY: screen } : process.env), YARC_USER_DATA: profileFolder, YARC_TEST: '1', ...env }
+    env: { ...(screen ? { ...parentEnv, DISPLAY: screen, XDG_SESSION_TYPE: 'x11' } : process.env), YARC_USER_DATA: profileFolder, YARC_TEST: '1', ...env }
   })
   runEvaluateOnTheEventLoop(launched)
   launchedApps.push(launched)

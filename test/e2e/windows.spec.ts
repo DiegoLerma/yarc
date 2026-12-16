@@ -786,6 +786,7 @@ test('Blank Window survives addressInSidebar reopen with its live page and bound
     const browser = (globalThis as any).arcBrowser
     browser.wins[1].main.win.setBounds({ x: 90, y: 80, width: 720, height: 520 })
   })
+  const blankWinIdBefore = await app.evaluate(() => (globalThis as any).arcBrowser.blankWindows()[0].main.win.id)
   const boundsBefore = await app.evaluate(() => (globalThis as any).arcBrowser.wins[1].main.win.getNormalBounds())
 
   const prevAddressInSidebar = await app.evaluate(() => (globalThis as any).arcBrowser.state.settings.addressInSidebar)
@@ -793,16 +794,18 @@ test('Blank Window survives addressInSidebar reopen with its live page and bound
 
   await expect
     .poll(() =>
-      app.evaluate(() => {
+      app.evaluate((_electron, oldWinId) => {
         const browser = (globalThis as any).arcBrowser
+        const blankWin = browser.blankWindows()[0]
         return {
           total: browser.wins.length,
           blankCount: browser.blankWindows().length,
-          replacedCount: browser.wins.filter((win: any) => win.replaced).length
+          replacedCount: browser.wins.filter((win: any) => win.replaced).length,
+          recreated: !!blankWin && blankWin.main.win.id !== oldWinId
         }
-      })
+      }, blankWinIdBefore)
     )
-    .toEqual({ total: 2, blankCount: 1, replacedCount: 0 })
+    .toEqual({ total: 2, blankCount: 1, replacedCount: 0, recreated: true })
 
   const afterReopen = await app.evaluate((_electron, id) => {
     const browser = (globalThis as any).arcBrowser
@@ -1715,4 +1718,139 @@ test('unified invariants: main split stays contiguous after middle-pane detach, 
     singleRemainingKept: true,
     singleRemainingOpened: false
   })
+})
+
+test('Blank Window edge fixes: replacement tab emits tabs.onActivated, cross-Space pinned Today drop lands in Space B, canvas survives profile change, and second main window split layout refreshes', async () => {
+  const tabA = await openTab('/edge-a')
+  const tabB = await openTab('/edge-b')
+  const tabPin = await openTab('/edge-pin')
+
+  // 1. Two main windows showing the same split with tabA selected: detaching tabB refreshes both main windows' layouts.
+  await dispatch({ type: 'activate', id: tabA })
+  await dispatch({ type: 'splitWith', id: tabB })
+  await dispatch({ type: 'activate', id: tabA })
+  await expect.poll(async () => (await state()).layout.views.length).toBe(2)
+  await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.mainWindows().length)).toBe(2)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.mainWindows()[1].main.win.isVisible())).toBe(true)
+
+  const secondMainRefresh = await app.evaluate((_electron, [idA, idB]) => {
+    const browser = (globalThis as any).arcBrowser
+    const [win1, win2] = browser.mainWindows()
+    browser.inWin(win1, () => browser.activate(idA, false))
+    browser.inWin(win2, () => {
+      browser.activate(idA, false)
+      browser.splits.splitWith(idB)
+      browser.activate(idA, false)
+    })
+    const hadBefore = win2.layout.views.some((pane: any) => pane.id === idB)
+    browser.inWin(win1, () => void browser.dispatch({ type: 'moveToBlankWindow', id: idB }))
+    const hasAfter = win2.layout.views.some((pane: any) => pane.id === idB)
+    win2.main.win.close()
+    return { hadBefore, hasAfter }
+  }, [tabA, tabB] as const)
+  expect(secondMainRefresh).toEqual({ hadBefore: true, hasAfter: false })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.mainWindows().length)).toBe(1)
+
+  // 2. Transferring/returning active tab from a 2-tab Blank Window emits tabs.onActivated for the replacement tab in the source Blank Window.
+  const tabC = await app.evaluate((_electron, url) => {
+    const browser = (globalThis as any).arcBrowser
+    const mainWin = browser.mainWindows()[0]
+    let id = ''
+    browser.inWin(mainWin, () => {
+      id = browser.tabs.newTab(url).id
+    })
+    return id
+  }, `${base}/edge-c`)
+  const blankActivation = await app.evaluate((_electron, [idB, idC]) => {
+    const browser = (globalThis as any).arcBrowser
+    const blankWin = browser.blankWindows()[0]
+    browser.inWin(blankWin, () => void browser.dispatch({ type: 'move', id: idC, to: { section: 'today', index: 0 } }))
+    const profileId = browser.state.spaces[0].profileId
+    const ext = browser.extensions.byProfile.get(profileId)?.library
+    const router = ext?.ctx?.router
+    const broadcasted: { tabId: number; windowId: number }[] = []
+    const origBroadcast = router.broadcastEvent.bind(router)
+    router.broadcastEvent = (name: string, ...args: any[]) => {
+      if (name === 'tabs.onActivated' && args[0]) broadcasted.push(args[0])
+      return origBroadcast(name, ...args)
+    }
+    const wcB = browser.live.get(idB).wc.id
+    const blankWinId = blankWin.main.win.id
+    try {
+      browser.inWin(blankWin, () => void browser.dispatch({ type: 'returnFromBlank', id: idC }))
+    } finally {
+      router.broadcastEvent = origBroadcast
+    }
+    return {
+      emittedForReplacement: broadcasted.some((entry) => entry.tabId === wcB && entry.windowId === blankWinId),
+      blankActive: blankWin.blank.activeItemId
+    }
+  }, [tabB, tabC] as const)
+  expect(blankActivation).toEqual({ emittedForReplacement: true, blankActive: tabB })
+
+  // 3. Dropping a held pinned tab from Space A onto same-profile Space B's Today section moves it to Space B Today.
+  const pinnedDrop = await app.evaluate((_electron, idPin) => {
+    const browser = (globalThis as any).arcBrowser
+    const mainWin = browser.mainWindows()[0]
+    const spaceA = browser.state.spaces[0]
+    browser.inWin(mainWin, () => browser.tabs.togglePin(idPin))
+    browser.inWin(mainWin, () => void browser.dispatch({ type: 'moveToBlankWindow', id: idPin }))
+    browser.spaces.createSpace({ name: 'SameProfB', emoji: '🧪', color: '#0ea5e9', profileId: spaceA.profileId })
+    const spaceB = browser.state.spaces.at(-1)
+    browser.inWin(mainWin, () => {
+      browser.spaces.switchSpace(spaceB.id)
+      void browser.dispatch({ type: 'move', id: idPin, to: { section: 'today', index: 0 } })
+    })
+    return {
+      inSpaceBToday: spaceB.today.some((item: any) => item.id === idPin),
+      inSpaceAPinned: spaceA.pinned.some((node: any) => node.kind === 'tab' && node.id === idPin),
+      activeSpaceId: browser.state.activeSpaceId,
+      expectedSpaceB: spaceB.id
+    }
+  }, tabPin)
+  expect(pinnedDrop).toEqual({
+    inSpaceBToday: true,
+    inSpaceAPinned: false,
+    activeSpaceId: pinnedDrop.expectedSpaceB,
+    expectedSpaceB: pinnedDrop.expectedSpaceB
+  })
+
+  // 4. Changing a Space's profile keeps an active Canvas selected.
+  const canvasKept = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const mainWin = browser.mainWindows()[0]
+    const spaceB = browser.state.spaces.at(-1)
+    browser.spaces.createSpace({ name: 'OtherProfCanvas', emoji: '🎨', color: '#10b981', newProfile: true })
+    const otherProfId = browser.state.spaces.at(-1).profileId
+    let canvasId = ''
+    browser.inWin(mainWin, () => {
+      browser.spaces.switchSpace(spaceB.id)
+      canvasId = browser.canvases.create(spaceB, 'KeepMe').id
+      browser.activate(canvasId, false)
+    })
+    browser.spaces.updateSpace({ type: 'updateSpace', id: spaceB.id, profileId: otherProfId })
+    return { activeItemId: spaceB.activeItemId, canvasId }
+  })
+  expect(canvasKept.activeItemId).toBe(canvasKept.canvasId)
+
+  // 5. Configured shortcut bound to Ctrl/Cmd+O wins over Blank Window's default return shortcut.
+  const customShortcut = await app.evaluate((_electron, idB) => {
+    const browser = (globalThis as any).arcBrowser
+    const blankWin = browser.blankWindows()[0]
+    const mac = process.platform === 'darwin'
+    browser.state.settings.shortcuts = { ...browser.state.settings.shortcuts, closeTab: [mac ? 'Cmd+O' : 'Ctrl+O'] }
+    const archiveBefore = browser.state.archive.length
+    browser.inWin(blankWin, () => {
+      browser.handleInput(
+        { preventDefault() {} },
+        { type: 'keyDown', key: 'o', code: 'KeyO', control: !mac, meta: mac, alt: false, shift: false }
+      )
+    })
+    return {
+      archivedDelta: browser.state.archive.length - archiveBefore,
+      stillInToday: browser.state.spaces[0].today.some((item: any) => item.id === idB)
+    }
+  }, tabB)
+  expect(customShortcut).toEqual({ archivedDelta: 1, stillInToday: false })
 })

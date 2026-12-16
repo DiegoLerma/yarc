@@ -187,7 +187,9 @@ export class Spaces {
       for (const item of space.today) this.browser.dropLive(item.id)
       space.profileId = action.profileId
       space.splits = []
-      if (space.activeItemId && profileOfItem(this.browser.state, space.activeItemId) !== action.profileId) space.activeItemId = undefined
+      if (space.activeItemId && !findCanvas(this.browser.state, space.activeItemId) && profileOfItem(this.browser.state, space.activeItemId) !== action.profileId) {
+        space.activeItemId = undefined
+      }
       this.browser.reconcileBlankWindows()
       if (space.id === this.browser.space.id && space.activeItemId) return this.browser.activate(space.activeItemId)
     }

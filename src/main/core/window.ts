@@ -1,4 +1,4 @@
-import { BaseWindow, nativeTheme, screen, WebContentsView, type BrowserWindow, type BrowserWindowConstructorOptions, type Point, type Rectangle, type View, type WebContents } from 'electron'
+import { app, BaseWindow, nativeTheme, screen, WebContentsView, type BrowserWindow, type BrowserWindowConstructorOptions, type Point, type Rectangle, type View, type WebContents } from 'electron'
 import { release } from 'node:os'
 import { IPC } from '../../shared/ipc'
 import { sameRect } from '../../shared/state-sync'
@@ -40,15 +40,37 @@ export function supportsGlobalPointerBounds(): boolean {
   return process.env.XDG_SESSION_TYPE !== 'wayland' && !process.env.WAYLAND_DISPLAY
 }
 
+const windowFocusTimes = new WeakMap<BaseWindow, number>()
+let lastWindowFocusStamp = 0
+
+function recordWindowFocus(win: BaseWindow): void {
+  lastWindowFocusStamp = Math.max(Date.now(), lastWindowFocusStamp + 1)
+  windowFocusTimes.set(win, lastWindowFocusStamp)
+}
+
+if (typeof app?.on === 'function') {
+  app.on('browser-window-focus', (_event, win) => recordWindowFocus(win))
+  app.on('browser-window-created', (_event, win) => {
+    win.once('show', () => {
+      if (!win.isDestroyed() && win.isFocused()) recordWindowFocus(win)
+    })
+  })
+}
+
 export interface VisibleWindowEntry {
   id: number
   bounds: Rectangle
+  lastFocusedAt: number
 }
 
 export function visibleWindows(): VisibleWindowEntry[] {
   return BaseWindow.getAllWindows()
     .filter((win) => !win.isDestroyed() && win.isVisible() && !win.isMinimized())
-    .map((win) => ({ id: win.id, bounds: win.getBounds() }))
+    .map((win) => ({
+      id: win.id,
+      bounds: win.getBounds(),
+      lastFocusedAt: win.isAlwaysOnTop() ? Number.MAX_SAFE_INTEGER : (windowFocusTimes.get(win) ?? 0)
+    }))
 }
 
 export function visibleWindowBounds(): Rectangle[] {

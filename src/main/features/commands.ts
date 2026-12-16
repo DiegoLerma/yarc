@@ -145,16 +145,19 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
     browser.setOverlay({ kind: 'none' })
     return
   }
+  const cmd = commandForInput(input, isMac, browser.state.settings.shortcuts)
+  if (cmd && (!browser.cur.blank || isAllowedBlankCommand(cmd))) {
+    event.preventDefault()
+    runCommand(browser, cmd)
+    return
+  }
   if (input.type === 'keyDown' && browser.cur.blank && !browser.cur.peek && !browser.panelInFront() && matches(input, isMac ? 'Cmd+O' : 'Ctrl+O')) {
     event.preventDefault()
     if (browser.cur.fullscreenTab) return browser.toast('Exit full screen first')
     returnTabFromBlank(browser)
     return
   }
-  const cmd = commandForInput(input, isMac, browser.state.settings.shortcuts)
-  if (!cmd) return
-  event.preventDefault()
-  runCommand(browser, cmd)
+  if (cmd) event.preventDefault()
 }
 
 // DevTools binds these keys itself: its own search, element picker and panel history.
