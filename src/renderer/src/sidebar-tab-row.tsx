@@ -19,7 +19,7 @@ export const DROP_CLASS: Record<RowDrop, string> = {
   'split-right': 'drop-split'
 }
 
-export type DropHint = { id: string; pos: RowDrop; beside?: ID } | { section: 'favorites' | 'pinned' | 'today' | `space:${string}`; tab?: boolean }
+export type DropHint = { id: string; pos: RowDrop; beside?: ID } | { section: 'favorites' | 'pinned' | 'today' | `space:${string}` }
 
 export type OnDrop = (event: DragEvent, to: DropTarget) => void
 

@@ -553,30 +553,21 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
   expect(externalRejected).toEqual({ pinAccepted: false, favAccepted: false })
   await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
 
-  // A cross-window folder or canvas drag carries only application/x-arc-item (no application/x-arc-tab) and must not open Favorites.
+  // A cross-window folder or canvas drag carries only application/x-arc-item (no application/x-arc-tab) and is rejected by both empty Favorites and empty Pinned.
   const crossWindowFolderRejected = await ui.evaluate(() => {
     const folderDrag = new DataTransfer()
     folderDrag.setData('application/x-arc-item', 'folder-from-other-window')
     const topZone = document.querySelector('.sidebar-chrome, .favorites-toolbar-drop')!
+    const pinBand = document.querySelector('.pin-band')!
     topZone.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: folderDrag }))
-    const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: folderDrag })
-    topZone.dispatchEvent(over)
-    return over.defaultPrevented
+    const favOver = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: folderDrag })
+    topZone.dispatchEvent(favOver)
+    pinBand.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: folderDrag }))
+    const pinOver = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: folderDrag })
+    pinBand.dispatchEvent(pinOver)
+    return { favAccepted: favOver.defaultPrevented, pinAccepted: pinOver.defaultPrevented }
   })
-  expect(crossWindowFolderRejected).toBe(false)
-  await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
-
-  // Over empty Pinned, a cross-window folder opens only Drop to pin, never Drop to add to Favorites.
-  await ui.evaluate(() => {
-    const folderDrag = new DataTransfer()
-    folderDrag.setData('application/x-arc-item', 'folder-from-other-window')
-    document.querySelector('.pin-band')!.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: folderDrag }))
-  })
-  await expect(ui.locator('.pin-drop-slot.open.active')).toHaveCount(1)
-  await expect(ui.locator('.favorites-drop-slot.open')).toHaveCount(0)
-  await ui.evaluate(() => {
-    document.querySelector('.pin-band')!.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, relatedTarget: document.querySelector('.row.newtab') }))
-  })
+  expect(crossWindowFolderRejected).toEqual({ favAccepted: false, pinAccepted: false })
   await expect(ui.locator('.drop-slot.open')).toHaveCount(0)
 
   const initialY = await firstTodayRow.evaluate((row) => row.getBoundingClientRect().y)
@@ -697,4 +688,16 @@ test('dragging a tab in a space with no favorites or pinned tabs does not shift 
     row.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: (window as any).__dragTransfer }))
   })
   await expect.poll(async () => (await state()).profiles[0].favorites.length).toBe(1)
+
+  // An existing Favorite tile also rejects folder/canvas drags without showing a drop indicator.
+  await expect(sidebarWithAddress.locator('.favorite')).toHaveCount(1)
+  const folderOverExistingFavorite = await sidebarWithAddress.evaluate(() => {
+    const folderDrag = new DataTransfer()
+    folderDrag.setData('application/x-arc-item', 'folder-id')
+    const tile = document.querySelector('.favorite')!
+    const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: folderDrag })
+    tile.dispatchEvent(over)
+    return { accepted: over.defaultPrevented, hasIndicator: tile.classList.contains('drop-into') }
+  })
+  expect(folderOverExistingFavorite).toEqual({ accepted: false, hasIndicator: false })
 })

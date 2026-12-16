@@ -51,8 +51,9 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const canDropEmptyPin = space.pinned.length === 0
   const favDropActive = Boolean(canDropFavorite && hint && 'section' in hint && hint.section === 'favorites')
   const pinDropActive = Boolean(canDropEmptyPin && hint && 'section' in hint && hint.section === 'pinned')
-  const favSlotOpen = canDropFavorite && (favDropActive || Boolean(pinDropActive && hint && 'section' in hint && hint.tab !== false))
-  const pinSlotOpen = canDropEmptyPin && (favDropActive || pinDropActive)
+  const upperZoneOpen = favDropActive || pinDropActive
+  const favSlotOpen = canDropFavorite && upperZoneOpen
+  const pinSlotOpen = canDropEmptyPin && upperZoneOpen
 
   const switchSpaceOnSwipe = (event: React.WheelEvent) => {
     if (Math.abs(event.deltaX) < Math.abs(event.deltaY) * SWIPE_MIN_HORIZONTAL_RATIO) return
@@ -67,8 +68,8 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
     }
   }
 
-  const setSectionHint = useCallback((section: 'favorites' | 'pinned', tab = true) => {
-    setHint((current) => (current && 'section' in current && current.section === section && current.tab === tab ? current : { section, tab }))
+  const setSectionHint = useCallback((section: 'favorites' | 'pinned') => {
+    setHint((current) => (current && 'section' in current && current.section === section ? current : { section }))
   }, [])
 
   const clearSectionHint = useCallback((section: 'favorites' | 'pinned') => {
@@ -133,7 +134,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       <ResizeHandle width={state.settings.sidebarWidth} right={right} />
       {toolbar ? (
         canDropFavorite ? (
-          <div className={cx('favorites-toolbar-drop', dragging && 'armed')} data-drop-section="favorites" {...favoritesDropHandlers(true)}>
+          <div className={cx('favorites-toolbar-drop', (dragging || favSlotOpen) && 'armed')} data-drop-section="favorites" {...favoritesDropHandlers(true)}>
             <div className="favorites-edge-hit" />
             <div className={cx('drop-slot favorites-drop-slot', favSlotOpen && 'open', favDropActive && 'active')} aria-hidden={!favSlotOpen}>
               <div className="drop-slot-inner">
@@ -194,22 +195,22 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         <div
           className={cx('pin-band', canDropEmptyPin && 'empty-pin')}
           onDragEnter={(event) => {
-            if (!canDropEmptyPin || !hasDragItem(event)) return
+            if (!canDropEmptyPin || !hasDragTab(event)) return
             acceptMoveDrag(event)
             event.stopPropagation()
-            setSectionHint('pinned', hasDragTab(event))
+            setSectionHint('pinned')
           }}
           onDragOver={(event) => {
-            if (!canDropEmptyPin || !hasDragItem(event)) return
+            if (!canDropEmptyPin || !hasDragTab(event)) return
             acceptMoveDrag(event)
             event.stopPropagation()
-            setSectionHint('pinned', hasDragTab(event))
+            setSectionHint('pinned')
           }}
           onDragLeave={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) clearSectionHint('pinned')
           }}
           onDrop={(event) => {
-            if (canDropEmptyPin && hasDragItem(event)) onDrop(event, { section: 'pinned', index: 0 })
+            if (canDropEmptyPin && hasDragTab(event)) onDrop(event, { section: 'pinned', index: 0 })
           }}
         >
           <div

@@ -67,12 +67,15 @@ export const FavoriteTile = memo(function FavoriteTile({
       draggable
       onDragStart={(event) => startDrag(event, item.id)}
       onDragOver={(event) => {
+        if (!hasDragTab(event)) return
         event.preventDefault()
         event.stopPropagation()
         const rect = event.currentTarget.getBoundingClientRect()
         setHint({ id: item.id, pos: event.clientX < rect.left + rect.width / 2 ? 'before' : 'after' })
       }}
-      onDrop={(event) => onDrop(event, { section: 'favorites', index: dropPos === 'after' ? index + 1 : index })}
+      onDrop={(event) => {
+        if (hasDragTab(event)) onDrop(event, { section: 'favorites', index: dropPos === 'after' ? index + 1 : index })
+      }}
       onClick={() => dispatch({ type: 'activate', id: item.id })}
       onAuxClick={(event) => event.button === 1 && dispatch({ type: 'close', id: item.id })}
       onContextMenu={openMenu({ type: 'itemMenu', id: item.id })}
