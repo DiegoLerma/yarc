@@ -64,7 +64,7 @@ import { DockedDevtools } from './features/docked-devtools'
 import { dockedDevtoolsLayout } from '../shared/devtools-layout'
 import { dockedSidePanelLayout } from '../shared/side-panel-layout'
 import { commandBarPlace } from '../shared/command-bar-place'
-import { TOP_BAR_HEIGHT } from '../shared/sidebar-geometry'
+import { showsPeekingSidebar, TOP_BAR_HEIGHT } from '../shared/sidebar-geometry'
 import { Peek, sameSite } from './features/peek'
 import { buildContextMenu } from './features/menus'
 import { Profiles, type ProfileRuntime } from './core/profiles'
@@ -1036,7 +1036,7 @@ export class Browser implements TabHost {
     this.changed()
   }
 
-  private focusWhatIsShown(): void {
+  focusWhatIsShown(): void {
     const tab = this.activeTab()
     if (tab) return tab.wc.focus()
     const canvasId = this.space.activeItemId
@@ -1060,7 +1060,7 @@ export class Browser implements TabHost {
   }
 
   private syncTrafficLights(): void {
-    this.window.setTrafficLights(this.state.settings.sidebarVisible || this.window.overlayMode.kind === 'sidebar', trafficLightsAt(this.frame()))
+    this.window.setTrafficLights(this.state.settings.sidebarVisible || showsPeekingSidebar(this.window.overlayMode), trafficLightsAt(this.frame()))
   }
 
   private peekArea(): Rect {
@@ -1077,7 +1077,7 @@ export class Browser implements TabHost {
       content: this.cur.layout.content,
       peekArea: this.peekArea(),
       settings,
-      sidebarRevealed: !settings.sidebarVisible && this.window.overlayMode.kind === 'sidebar',
+      sidebarRevealed: !settings.sidebarVisible && showsPeekingSidebar(this.window.overlayMode),
       captionHeight: this.window.captionHeight(),
       topBarHeight: this.window.topBarHeight(settings.titleBarLocked)
     }
@@ -1388,7 +1388,7 @@ export class Browser implements TabHost {
     const settings = this.state.settings
     const width = () => window.main.size().width
     if (mode.kind === 'title-bar') return (pointer) => pointer.y <= TOP_BAR_HEIGHT + TITLE_BAR_GRACE_PX && pointer.x >= (window.main.overlay?.getBounds().x ?? 0) - TITLE_BAR_GRACE_PX
-    if (mode.kind !== 'sidebar' || window.tabDrag) return undefined
+    if (!showsPeekingSidebar(mode) || window.tabDrag) return undefined
     const reach = settings.sidebarWidth + PAD + SIDEBAR_REVEAL_GRACE_PX
     return (pointer) => (settings.sidebarRight ? pointer.x >= width() - reach : pointer.x <= reach)
   }

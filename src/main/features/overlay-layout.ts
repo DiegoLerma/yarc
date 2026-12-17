@@ -17,6 +17,11 @@ export interface WindowFrame {
   topBarHeight: number
 }
 
+function peekingSidebarStrip({ size, settings, topBarHeight }: WindowFrame): Rectangle {
+  const sidebarWidth = settings.sidebarWidth + PAD
+  return { x: settings.sidebarRight ? size.width - sidebarWidth : 0, y: topBarHeight, width: sidebarWidth, height: size.height - topBarHeight }
+}
+
 export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: boolean): Rectangle | undefined {
   const { width, height } = frame.size
   const whole = { x: 0, y: 0, width, height }
@@ -25,17 +30,14 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
   switch (mode.kind) {
     case 'none':
       return undefined
-    case 'sidebar': {
-      const top = frame.topBarHeight
-      if (tabDrag) return { x: 0, y: top, width, height: height - top }
-      const sidebarWidth = settings.sidebarWidth + PAD
-      return { x: settings.sidebarRight ? width - sidebarWidth : 0, y: top, width: sidebarWidth, height: height - top }
-    }
+    case 'sidebar':
+      return tabDrag ? { x: 0, y: frame.topBarHeight, width, height: height - frame.topBarHeight } : peekingSidebarStrip(frame)
     case 'title-bar': {
       const start = titleBarStart(settings, content)
       return { x: start, y: 0, width: width - start, height: TOP_BAR_HEIGHT }
     }
     case 'extensions':
+      return mode.overSidebar ? peekingSidebarStrip(frame) : whole
     case 'adblock':
     case 'ai-hints':
     case 'bends':
