@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PinnedFolder } from '../../src/shared/types'
@@ -722,6 +722,9 @@ const clickControl = async (page: Awaited<ReturnType<typeof pageWithUrl>>, label
   await page.mouse.click(point.x, point.y)
 }
 
+// On macOS Playwright's mouse click lands on the page around a frame from another site, never in the frame.
+const clickInFrame = (control: Locator) => control.evaluate((element) => (element as HTMLElement).click())
+
 const focusControl = async (page: Awaited<ReturnType<typeof pageWithUrl>>, label: string) => {
   await page.evaluate((name) => {
     const element = Array.from(document.querySelectorAll('button, a')).find((node) => node.textContent?.trim() === name) as HTMLElement | undefined
@@ -855,13 +858,13 @@ test('a third-party frame and popup links fall back to a one-time dialog instead
   const frame = hostPage.frameLocator('iframe')
   await expect(frame.getByRole('button', { name: 'Open from frame' })).toBeVisible()
 
-  await frame.getByRole('button', { name: 'Open from frame' }).click()
+  await clickInFrame(frame.getByRole('button', { name: 'Open from frame' }))
   await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
     dialogs: [{ checkboxLabel: undefined }],
     opened: ['zoommtg://other.example/from-iframe-open']
   })
 
-  await frame.getByRole('link', { name: 'Top from frame' }).click()
+  await clickInFrame(frame.getByRole('link', { name: 'Top from frame' }))
   await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
     dialogs: [{ checkboxLabel: undefined }, { checkboxLabel: undefined }],
     opened: ['zoommtg://other.example/from-iframe-open', 'zoommtg://other.example/from-iframe-top']
