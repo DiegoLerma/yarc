@@ -1,6 +1,7 @@
 import { app, nativeImage, powerMonitor } from 'electron'
 import { join } from 'node:path'
-import { dayIcon, msUntilNextSlot, slotForDate, type AppIconMode } from '../../shared/amatista-cycle'
+import { dayIcon, msUntilNextSlot, slotForDate, type AppIconMode } from '../../shared/day-cycle'
+import { publicAsset } from './ui-origin'
 import { setUiIcon } from './ui-view'
 
 let timer: NodeJS.Timeout | undefined
@@ -23,10 +24,7 @@ function followClock(): void {
   clearTimeout(timer)
   const now = new Date()
   timer = setTimeout(followClock, msUntilNextSlot(now)).unref()
-  const root = !app.isPackaged && process.env.ELECTRON_RENDERER_URL
-    ? join(__dirname, '../../src/renderer/public')
-    : join(__dirname, '../renderer')
-  applyIcon(join(root, dayIcon(slotForDate(now))))
+  applyIcon(publicAsset(dayIcon(slotForDate(now))))
 }
 
 export function setAppIcon(mode: AppIconMode): void {

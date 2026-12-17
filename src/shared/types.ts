@@ -1,4 +1,4 @@
-import type { AppIconMode } from './amatista-cycle'
+import type { AppIconMode } from './day-cycle'
 import type { Shortcuts } from './keymap'
 import type { LinkRoute } from './link-routes'
 import type { PageProblem } from './page-problems'

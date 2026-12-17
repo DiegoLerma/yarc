@@ -1,4 +1,4 @@
-import { APP_ICON_MODES } from './amatista-cycle.ts'
+import { APP_ICON_MODES } from './day-cycle.ts'
 import { validShortcuts } from './keymap.ts'
 import { validRoutes } from './link-routes.ts'
 import type { Settings } from './types.ts'

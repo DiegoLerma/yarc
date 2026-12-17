@@ -452,6 +452,8 @@ test('the app icon can follow the day, preview another time, and go back to Clas
   await expect(image).toHaveJSProperty('naturalWidth', 256)
 
   await preview.fill('0')
+  await expect(preview).toHaveAttribute('aria-valuetext', '00:00')
+  await expect(image).toHaveAttribute('src', 'day-cycle/0000.png')
   await preview.fill('57')
   await expect(preview).toHaveAttribute('aria-valuetext', '14:15')
   await expect(image).toHaveAttribute('src', 'day-cycle/1415.png')

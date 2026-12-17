@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { dayIcon, DYNAMIC_ICON_SLOTS, formatSlotTime, msUntilNextSlot, slotForDate } from '../../src/shared/amatista-cycle.ts'
+import { dayIcon, DYNAMIC_ICON_SLOTS, formatSlotTime, msUntilNextSlot, slotForDate } from '../../src/shared/day-cycle.ts'
 
 test('the app icon follows local quarter hours and wraps at midnight', () => {
   const beforeNoon = new Date(2026, 5, 10, 11, 59, 29, 750)

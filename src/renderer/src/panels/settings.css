@@ -1148,7 +1148,8 @@
 }
 
 .settings .set-icon-preview {
-  width: 34px;
-  height: 34px;
+  --preview-size: 34px;
+  width: var(--preview-size);
+  height: var(--preview-size);
   flex: none;
 }
