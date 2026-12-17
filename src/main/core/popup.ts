@@ -1,6 +1,7 @@
 import type { BrowserWindow, BrowserWindowConstructorOptions, Session } from 'electron'
 import { commandForInput, type Shortcuts } from '../../shared/keymap'
-import { openExternalLink } from './external-links'
+import { isMainFrameExternalNav, openExternalLink, trackExternalGestures } from './external-links'
+import type { SiteDecisions } from './site-permissions'
 
 export const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
 /** Sites mark drag regions for their own desktop apps (Linear covers its whole page); Electron would apply them to our window, swallowing clicks. */
@@ -14,6 +15,8 @@ export interface PopupWiringOptions {
   onChildCreated?: (child: BrowserWindow) => void
   childOptions?: BrowserWindowConstructorOptions
   shortcuts?: () => Shortcuts | undefined
+  siteDecisions?: () => SiteDecisions | undefined
+  onSitePermissionsChanged?: () => void
 }
 
 export function popupOptions(session: Session, extra?: BrowserWindowConstructorOptions): BrowserWindowConstructorOptions {
@@ -42,6 +45,15 @@ export function popupTitle(url: string): string {
 
 export function wirePopup(win: BrowserWindow, session: Session, options?: PopupWiringOptions): void {
   const wc = win.webContents
+  const externalGestureId = trackExternalGestures(wc)
+  const openExternal = (targetUrl: string, fromOwnMainFrame: boolean): void => {
+    void openExternalLink(wc, targetUrl, {
+      gestureId: externalGestureId(),
+      fromOwnMainFrame,
+      decisions: options?.siteDecisions?.(),
+      onDecisionChanged: options?.onSitePermissionsChanged
+    })
+  }
   const show = (): void => {
     const url = wc.getURL()
     if (url && !win.isDestroyed()) win.setTitle(popupTitle(url))
@@ -91,10 +103,10 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
       }
     })
   } else {
-    wc.on('will-navigate', (event, url) => {
-      if (WEB_SCHEMES.test(url)) return
-      event.preventDefault()
-      void openExternalLink(wc, url)
+    wc.on('will-navigate', (details) => {
+      if (WEB_SCHEMES.test(details.url)) return
+      details.preventDefault()
+      openExternal(details.url, isMainFrameExternalNav(wc, details))
     })
   }
 
@@ -102,7 +114,7 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
     if (options?.onCandidateUrl?.(url, true)) return { action: 'deny' }
     const allowed = options?.allowUrl ? options.allowUrl(url) : WEB_SCHEMES.test(url)
     if (!allowed) {
-      if (!options?.allowUrl) void openExternalLink(wc, url)
+      if (!options?.allowUrl) openExternal(url, false)
       return { action: 'deny' }
     }
     if (options?.allowChildPopup && !options.allowChildPopup(url)) return { action: 'deny' }
