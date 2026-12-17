@@ -41,6 +41,19 @@ test('clearing Today says so, and its Undo brings every tab back', async () => {
   await expect.poll(todayUrls).toEqual(['/two', '/one'])
 })
 
+test('undoing a closed background tab puts it back without stealing focus from the active tab', async () => {
+  const one = await openTab('/one')
+  const two = await openTab('/two')
+  await dispatch({ type: 'close', id: one })
+  expect(await todayUrls()).toEqual(['/two'])
+  expect((await space()).activeItemId).toBe(two)
+
+  await dispatch({ type: 'command', id: 'undoSidebar' })
+
+  expect(await todayUrls()).toEqual(['/two', '/one'])
+  expect((await space()).activeItemId).toBe(two)
+})
+
 test('Ctrl/Cmd+Z in the sidebar takes back the last change there, one change at a time', async () => {
   const one = await openTab('/one')
   await openTab('/two')
