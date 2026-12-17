@@ -442,6 +442,31 @@ test("right-clicking a tab in the sidebar shows the tab's menu, not the sidebar'
   expect(menus[0]).not.toContain('New Space…')
 })
 
+test('the app icon can follow the day, preview another time, and go back to Classic', async () => {
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'general' } })
+  const settings = await overlay()
+  await expect(settings.getByRole('radio', { name: 'Classic' })).toBeChecked()
+  await settings.getByRole('radio', { name: 'Day cycle' }).click()
+  const preview = settings.getByRole('slider', { name: 'Preview time of day' })
+  const image = settings.locator('.set-icon-preview')
+  await expect(image).toHaveJSProperty('naturalWidth', 256)
+
+  await preview.fill('0')
+  await preview.fill('57')
+  await expect(preview).toHaveAttribute('aria-valuetext', '14:15')
+  await expect(image).toHaveAttribute('src', 'day-cycle/1415.png')
+  await settings.getByRole('button', { name: 'Now', exact: true }).click()
+  await expect(settings.getByText('Current time', { exact: true })).toBeVisible()
+
+  await restart()
+  expect((await state()).settings.appIcon).toBe('dynamic')
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'general' } })
+  const reopened = await overlay()
+  await reopened.getByRole('radio', { name: 'Classic' }).click()
+  await expect(reopened.getByRole('radio', { name: 'Classic' })).toBeChecked()
+  await expect(reopened.getByRole('slider', { name: 'Preview time of day' })).toHaveCount(0)
+})
+
 test('Reduce motion in Settings turns off animations across the main window, overlay, toasts and incognito, pauses the start sea and survives a restart', async () => {
   const durationSeconds = (page: Awaited<ReturnType<typeof sidebar>>, selector: string) =>
     page.locator(selector).first().evaluate((element) => Number.parseFloat(getComputedStyle(element).animationDuration))

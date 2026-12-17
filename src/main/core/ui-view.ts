@@ -1,5 +1,5 @@
 // The only place a view gets the ui.js preload: it loads one of YARC's own pages and can't leave it.
-import { BrowserWindow, WebContentsView, type BrowserWindowConstructorOptions, type WebContents } from 'electron'
+import { BrowserWindow, WebContentsView, type BrowserWindowConstructorOptions, type NativeImage, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { IPC } from '../../shared/ipc'
 import { guardUi, uiOrigin, uiPageUrl } from './ui-origin'
@@ -8,6 +8,14 @@ export type RendererPage = 'index' | 'overlay' | 'little' | 'prompt' | 'toast' |
 
 let reduceMotion = false
 const uiViews = new Set<WebContents>()
+let windowIcon: NativeImage | undefined
+
+export function setUiIcon(image: NativeImage): void {
+  windowIcon = image
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed() && uiViews.has(win.webContents)) win.setIcon(image)
+  }
+}
 
 export function setUiReduceMotion(on: boolean): void {
   if (on === reduceMotion) return
@@ -41,7 +49,7 @@ export function uiView(page: RendererPage, query?: Record<string, string>): WebC
 }
 
 export function uiWindow(page: RendererPage, options: Omit<BrowserWindowConstructorOptions, 'webPreferences'>): BrowserWindow {
-  const win = new BrowserWindow({ ...options, webPreferences: uiWebPreferences() })
+  const win = new BrowserWindow({ icon: windowIcon, ...options, webPreferences: uiWebPreferences() })
   load(win.webContents, page)
   return win
 }

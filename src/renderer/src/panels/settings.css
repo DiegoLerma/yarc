@@ -1146,3 +1146,9 @@
 .settings .set-risks li + li {
   margin-top: var(--spacing-2xs);
 }
+
+.settings .set-icon-preview {
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
