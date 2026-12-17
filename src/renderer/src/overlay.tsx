@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { appearanceOf } from '../../shared/sea'
 import { createRoot } from 'react-dom/client'
 import { MAX_PANES, paneIds, placePane, previewRect, sideAt, type Side } from '../../shared/split'
-import { TOP_BAR_HEIGHT } from '../../shared/sidebar-geometry'
+import { showsPeekingSidebar, TOP_BAR_HEIGHT } from '../../shared/sidebar-geometry'
 import { findItem, tabTitle } from '../../shared/tree'
 import type { AppState, ID, OverlayMode, Rect } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsToolbar, useAppState, useOverlayMode, useSpaceTheme } from './api'
@@ -43,7 +43,7 @@ function App() {
   const state = useAppState()
   const { mode, opened } = useOverlayMode()
   const space = state ? activeSpace(state) : undefined
-  const appearanceOfRevealedSidebarOnly = mode.kind === 'sidebar' && space ? appearanceOf(space) : undefined
+  const appearanceOfRevealedSidebarOnly = showsPeekingSidebar(mode) && space ? appearanceOf(space) : undefined
   useSpaceTheme(space, appearanceOfRevealedSidebarOnly)
 
   if (!state || mode.kind === 'none') return null
@@ -55,11 +55,10 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
   switch (mode.kind) {
     case 'sidebar':
       return (
-        <div className={cx(isMac ? 'mac' : 'win', state.fullscreen && 'fullscreen', state.settings.sidebarRight && 'sidebar-right')} style={{ height: '100%' }}>
+        <PeekingSidebar state={state}>
           {/* Zones first so the sidebar stays on top: only over the page does a drag make a split. */}
           {state.tabDrag ? <SplitDropZones state={state} overlayInWindow={{ x: 0, y: showsToolbar(state) ? TOP_BAR_HEIGHT : 0 }} /> : null}
-          <Sidebar state={state} floating />
-        </div>
+        </PeekingSidebar>
       )
     case 'title-bar':
       return <TitleBar state={state} />
@@ -82,8 +81,10 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
           <CommandBar key={freshOnEachOpen} state={state} mode={mode} close={close} />
         </>
       )
-    case 'extensions':
-      return <ExtensionsPopover key={freshOnEachOpen} state={state} profileId={mode.profileId} hiddenPins={mode.hiddenPins} anchor={mode.anchor} close={close} />
+    case 'extensions': {
+      const list = <ExtensionsPopover key={freshOnEachOpen} state={state} profileId={mode.profileId} hiddenPins={mode.hiddenPins} anchor={mode.anchor} close={close} />
+      return mode.overSidebar ? <PeekingSidebar state={state} above={<Suspense fallback={null}>{list}</Suspense>} /> : list
+    }
     case 'adblock':
       return <AdblockPopover key={freshOnEachOpen} state={state} itemId={mode.itemId} anchor={mode.anchor} close={close} />
     case 'ai-hints':
@@ -345,6 +346,17 @@ function Switcher({ state, order, index }: { state: AppState; order: string[]; i
         })}
       </div>
     </>
+  )
+}
+
+// The same element with or without the list over it: React rebuilds what's under a changed one, replaying the slide-in and losing the tab list's scroll.
+function PeekingSidebar({ state, children, above }: { state: AppState; children?: ReactNode; above?: ReactNode }) {
+  return (
+    <div className={cx(isMac ? 'mac' : 'win', state.fullscreen && 'fullscreen', state.settings.sidebarRight && 'sidebar-right')} style={{ height: '100%' }}>
+      {children}
+      <Sidebar state={state} floating />
+      {above}
+    </div>
   )
 }
 
