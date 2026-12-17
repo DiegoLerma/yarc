@@ -266,6 +266,31 @@ test('chrome.identity works from top-level extension pages with callback lastErr
   expect(subframeResult).toEqual({ hasIdentity: false })
 })
 
+test('an extension that subscribes to push messages at startup keeps running and hears Chromium’s answers without Google’s push service', async () => {
+  const withPush = await runInExtension(
+    ['gcm'],
+    `chrome.gcm.onMessage.addListener(() => {})
+    const lastErrorOf = (start) => new Promise((resolve) => start(() => resolve(chrome.runtime.lastError?.message)))
+    return {
+      listening: chrome.gcm.onMessage.hasListeners(),
+      register: await lastErrorOf((done) => chrome.gcm.register(['1'], done)),
+      token: await lastErrorOf((done) => chrome.instanceID.getToken({ authorizedEntity: '1', scope: 'GCM' }, done)),
+      tokenPromise: await chrome.instanceID.getToken({ authorizedEntity: '1', scope: 'GCM' }).catch((error) => error.message),
+      lastErrorAfter: chrome.runtime.lastError ?? null,
+      sent: await chrome.gcm.send({ destinationId: '1', messageId: 'm1', data: {} })
+    }`
+  )
+  expect(withPush).toEqual({
+    listening: true,
+    register: 'Server error occurred.',
+    token: 'Instance ID is currently disabled.',
+    tokenPromise: 'Instance ID is currently disabled.',
+    lastErrorAfter: null,
+    sent: 'm1'
+  })
+  expect(await runInExtension([], `return [typeof chrome.gcm, typeof chrome.instanceID]`)).toEqual(['undefined', 'undefined'])
+})
+
 test('regular site popups still allow opening about:blank child windows', async () => {
   await openTab(`${base}/popup-opener`)
   const opener = await pageWithUrl(`${base}/popup-opener`)

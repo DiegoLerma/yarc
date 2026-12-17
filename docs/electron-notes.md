@@ -1017,6 +1017,12 @@ APIs Electron 45 already provides, checked by calling them, not by `typeof` (`te
 `chrome.privacy.services.*` (present, but `get()` returns nothing). Electron still logs
 *"Permission 'privacy' is unknown"* and the same for the library's permissions (contextMenus,
 notifications, webNavigation…); the APIs work regardless. `chrome.identity` doesn't exist.
+Neither do `chrome.gcm` and `chrome.instanceID` (push messages through Google's service, which only Chrome
+has, as Edge says of itself): an extension with the `gcm` permission gets the answers Chromium gives without
+that service (`src/preload/extension-apis.ts`), as in Brave with Google's push off. Superhuman's extension
+(2026-12-17) subscribes at the top of its service worker; with `chrome.gcm` missing the rest of it never ran
+and Superhuman's page stopped at *"Superhuman Mail failed to load"*. With *"Instance ID is currently disabled."*
+it takes its no-push path, the one it takes in Edge.
 
 Gaps seen in the extensions' logs, none of which stopped them: `contextMenus.update` and
 `extension.isAllowedFileSchemeAccess` aren't implemented by the library, `downloads.search` fails, and
