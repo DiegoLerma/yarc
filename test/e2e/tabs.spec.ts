@@ -855,6 +855,8 @@ test('a third-party frame and popup links fall back to a one-time dialog instead
   const frame = hostPage.frameLocator('iframe')
   await expect(frame.getByRole('button', { name: 'Open from frame' })).toBeVisible()
 
+  // The button can be stable inside the frame before the frame settles on the page.
+  await frame.owner().hover()
   await frame.getByRole('button', { name: 'Open from frame' }).click()
   await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
     dialogs: [{ checkboxLabel: undefined }],
