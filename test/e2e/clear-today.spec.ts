@@ -175,7 +175,7 @@ test('first Clear still protects a pane displayed in another window after its sp
   await dispatch({ type: 'activate', id: firstTab })
 
   await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
-  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() === (globalThis as any).arcBrowser.wins[1].main.win)).toBe(true)
   const thirdTab = await openTab('/third')
   await dispatch({ type: 'activate', id: thirdTab })
 
