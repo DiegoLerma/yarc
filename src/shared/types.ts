@@ -422,8 +422,8 @@ export type OverlayMode =
   | { kind: 'sidebar' }
   /** For `Settings.addressInSidebar`: a title bar that drops down over the top of the page, to drag the window, with minimize, maximize and close. */
   | { kind: 'title-bar' }
-  /** `anchor`: the puzzle button, in window coordinates. */
-  | { kind: 'extensions'; profileId: ID; anchor: Rect; hiddenPins: string[] }
+  /** `anchor`: the puzzle button, in the overlay's coordinates. `overSidebar`: opened from the peeking sidebar, which stays out under it. */
+  | { kind: 'extensions'; profileId: ID; anchor: Rect; hiddenPins: string[]; overSidebar?: boolean }
   | { kind: 'adblock'; itemId: ID; anchor: Rect }
   | { kind: 'ai-hints'; itemId: ID; anchor: Rect }
   | { kind: 'switcher'; order: ID[]; index: number }
