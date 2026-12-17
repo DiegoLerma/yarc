@@ -715,8 +715,9 @@ export class Browser implements TabHost {
   private snapshotWith(window: WindowSession, live: AppState['live'], mode = window.main.overlayMode): AppState {
     const win = window.main.win
     const open = !win.isDestroyed()
+    const windowState = this.withColorPreview(window, window === this.cur ? this.state : stateForView(this.state, window.view))
     return {
-      ...this.withColorPreview(window, window === this.cur ? this.state : stateForView(this.state, window.view)),
+      ...windowState,
       live,
       downloads: this.downloads.items,
       extensions: this.extensionList,
@@ -729,6 +730,7 @@ export class Browser implements TabHost {
       sidebarReveal: window.sidebarReveal,
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
+      clearTodayArmed: this.tabs.isClearArmed(windowState, window) || undefined,
       seaMoving: !this.state.settings.reduceMotion && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
       sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,
@@ -896,6 +898,7 @@ export class Browser implements TabHost {
   }
 
   changed(): void {
+    this.tabs.pruneClearArmed()
     this.store.save()
     this.emitSoon()
     this.historySync?.sidebarChanged()

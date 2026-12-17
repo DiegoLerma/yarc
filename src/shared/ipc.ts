@@ -142,6 +142,8 @@ export interface ToastMessage {
   text: string
   key?: string
   press?: ToastPress
+  /** How long it stays before fading; unset uses TOAST_MS. */
+  ms?: number
 }
 
 /** A page being swiped `offset` points away from its `rect` (window points); at `progress` 1 letting go goes. */

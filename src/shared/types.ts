@@ -316,6 +316,8 @@ export interface AppState extends PersistedState {
   tabDrag?: ID
   /** The command bar is open to make a new tab, so the sidebar highlights "New Tab". */
   newTabOpen: boolean
+  /** A second Clear in this space will also close tabs currently in use. */
+  clearTodayArmed?: boolean
   /** The window is in front and its start surface shows, so the sea's waves move. */
   seaMoving: boolean
   peek?: LiveInfo
