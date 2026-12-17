@@ -1,8 +1,8 @@
 // Several main windows share one sidebar; each shows its own space, tab, splits and sidebar.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyView, captureView, cascade, inAnyView, newView, stateForView, viewFromState } from '../../src/main/features/window-state.ts'
-import type { PersistedState, Split, TabItem } from '../../src/shared/types.ts'
+import { applyView, captureView, cascade, inAnyView, newView, shownInSpace, stateForView, viewFromState } from '../../src/main/features/window-state.ts'
+import type { PersistedState, Split, TabItem, WindowView } from '../../src/shared/types.ts'
 
 const tab = (id: string): TabItem => ({ id, url: `https://${id}.example`, title: id, lastActive: 0 })
 const split = (id: string, a: string, b: string): Split => ({ id, root: { dir: 'row', children: [{ itemId: a }, { itemId: b }], sizes: [0.5, 0.5] } })
@@ -159,4 +159,26 @@ test('a Today tab counts as shown when any window selects it or has it in a spli
   assert.equal(inAnyView(views, 'news'), true)
   assert.equal(inAnyView(views, 'docs'), true)
   assert.equal(inAnyView(views, 'jira'), false)
+})
+
+test('only tabs visible on screen in open windows currently on a space count as shown there', () => {
+  const state = sidebar()
+  home(state).today.push(tab('extra'), tab('other'))
+  const views: WindowView[] = [
+    { ...newView('first', 'home'), selected: { home: 'mail' }, splits: { home: [split('active-split', 'mail', 'docs'), split('bg-split', 'news', 'extra')] } },
+    { ...newView('second', 'home'), selected: { home: 'other' } },
+    { ...newView('third', 'work'), selected: { home: 'news', work: 'jira' }, splits: { home: [split('other-space-split', 'news', 'extra')] } }
+  ]
+  const shown = shownInSpace(state, views, 'home')
+  assert.deepEqual([...shown].sort(), ['docs', 'mail', 'other'])
+})
+
+test('a stale split or deleted space in another window does not falsely protect or miss tabs in this space', () => {
+  const state = sidebar()
+  const views: WindowView[] = [
+    { ...newView('stale-split', 'home'), selected: { home: 'closed-tab' }, splits: { home: [split('dead', 'closed-tab', 'news')] } },
+    { ...newView('deleted-space', 'gone'), selected: { home: 'docs' } }
+  ]
+  const shown = shownInSpace(state, views, 'home')
+  assert.deepEqual([...shown], ['docs'])
 })
