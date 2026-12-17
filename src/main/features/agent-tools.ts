@@ -1,9 +1,8 @@
 import type { LoadURLOptions, PostBody, WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { actableItem, AGENT_KEYS, type AxNode, AGENT_TOUCH_MS, agentSpaces, agentTabs, axLines, findInPage, historyReadable, isWebUrl, matchesRoleAndText, rowLimit, pageNotices, pageText, pageTree, readableItem, untrusted } from '../../shared/agent'
+import { actableItem, AGENT_KEYS, type AxNode, AGENT_TOUCH_MS, agentSpaces, agentTabs, axLines, axNoticeSecretCandidates, axSecretCandidates, axWaitSecretCandidates, findInPage, historyReadable, isWebUrl, matchesRoleAndText, rowLimit, pageNotices, pageText, pageTree, readableItem, untrusted } from '../../shared/agent'
 import type { ID } from '../../shared/types'
-import { clickAt, dragBetween, isGuarded, isSecretField, pressKey, scrollBy } from '../core/page-control'
-import { typeInto, type TypeOptions } from '../core/page-typing'
+import { clickAt, dragBetween, isGuarded, isSecretField, pressKey, scrollBy, typeInto } from '../core/page-control'
 import { accessibilityTree, elementChain, elementState, secretFieldRefs, selectorsFor, viewportShot, type ElementState, type InspectedNode } from '../core/page-devtools'
 import { objectSchema, type AgentContent, type AgentTool } from '../net/agent-server'
 import type { Browser } from '../browser'
@@ -35,7 +34,8 @@ export const AGENT_TOOLS: AgentTool[] = [
   },
   {
     name: 'inspect',
-    description: 'Live element state (href, value, checked), CSS selectors for Bends (with match counts), and ancestors with tag, id, classes, background and colour.',
+    description:
+      'Live element state (href, non-secret value, checked), selectors for the element at a ref (with how many elements on the page each matches), and the element and its ancestors with their tag, id, classes, background and colour, innermost first. A colour that won’t change is often painted by an ancestor.',
     inputSchema: objectSchema({ ...tabId, ...ref, levels: { type: 'number', description: 'Ancestors to include, default 6.' } }, ['tab_id', 'ref'])
   },
   { name: 'find', description: 'Elements whose role, text, value, or link URL contains every word of the query (links include URL).', inputSchema: objectSchema({ ...tabId, query: { type: 'string' } }, ['tab_id', 'query']) },
@@ -60,20 +60,7 @@ export const AGENT_TOOLS: AgentTool[] = [
       ['tab_id']
     )
   },
-  {
-    name: 'type',
-    description: 'Types into the field with this ref (clicks to focus, real keystrokes for short text). Use clear=true to replace text, commit ("tab"|"enter"|"blur") to confirm. Password/card fields ask first.',
-    inputSchema: objectSchema(
-      {
-        ...tabId,
-        ...ref,
-        text: { type: 'string' },
-        clear: { type: 'boolean', description: 'Clear existing text before typing.' },
-        commit: { type: 'string', enum: ['tab', 'enter', 'blur'], description: 'Confirm after typing (e.g. "tab" for dates).' }
-      },
-      ['tab_id', 'ref', 'text']
-    )
-  },
+  { name: 'type', description: 'Types text into the field with this ref. A password, card, or secret-named field waits for the user’s yes.', inputSchema: objectSchema({ ...tabId, ...ref, text: { type: 'string' } }, ['tab_id', 'ref', 'text']) },
   { name: 'press_key', description: `Presses one key in the tab: ${Object.keys(AGENT_KEYS).join(', ')}. No shortcuts.`, inputSchema: objectSchema({ ...tabId, key: { type: 'string', enum: Object.keys(AGENT_KEYS) } }, ['tab_id', 'key']) },
   { name: 'scroll', description: 'Scrolls the page up or down by about a screen.', inputSchema: objectSchema({ ...tabId, direction: { type: 'string', enum: ['up', 'down'] } }, ['tab_id', 'direction']) },
   {
@@ -99,6 +86,24 @@ const text = (value: string): AgentContent[] => [{ type: 'text', text: value }]
 const fromPages = (value: string): AgentContent[] => text(untrusted(value, randomUUID()))
 const gone = (id: ID, acting: boolean) => new Error(`No tab ${id} in a space you may ${acting ? 'act' : 'read'} in any more. Use list_tabs.`)
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+const EMPTY_SECRETS: ReadonlySet<number> = new Set()
+
+async function verifyCandidates(page: WebContents, nodes: AxNode[], allCandidates: number[], toCheck: number[]): Promise<Set<number>> {
+  const secrets = new Set(allCandidates)
+  if (!toCheck.length) return secrets
+  const foundSecrets = await secretFieldRefs(page, nodes, toCheck)
+  for (const candidate of toCheck) {
+    if (!foundSecrets.has(candidate)) secrets.delete(candidate)
+  }
+  return secrets
+}
+
+function matchesWait(nodes: AxNode[], secrets: ReadonlySet<number>, wantedRole: string, wantedText: string): boolean {
+  const lines = axLines(nodes, secrets)
+  if (wantedRole) return matchesRoleAndText(lines, wantedRole, wantedText)
+  return lines.map((line) => `${line.name} ${line.value ?? ''} ${line.error ?? ''}`).join('\n').toLowerCase().includes(wantedText)
+}
 
 /** The load's error, if it failed; another navigation taking over (a redirect by script) isn't a failure. */
 async function load(page: WebContents, url: string, options?: LoadURLOptions): Promise<string | undefined> {
@@ -186,11 +191,11 @@ export class AgentTools {
     if (name === 'inspect') return checked(await this.inspect(page, Number(args.ref), Math.min(Math.max(Number(args.levels) || 6, 1), 20)))
     const nodes = checked(await accessibilityTree(page))
     const secrets = checked(await secretFieldRefs(page, nodes))
-    if (name === 'find') return fromPages(findInPage(nodes, String(args.query ?? ''), 50, secrets))
+    if (name === 'find') return fromPages(findInPage(nodes, String(args.query ?? ''), secrets))
     const defaultMax = args.mode === 'text' ? 40_000 : 20_000
     const maxChars = Math.max(Number(args.max_chars) || defaultMax, 500)
     const offset = Math.max(0, Math.floor(Number(args.offset) || 0))
-    const body = args.mode === 'text' ? pageText(nodes, maxChars, offset, secrets) : pageTree(nodes, maxChars, offset, secrets)
+    const body = args.mode === 'text' ? pageText(nodes, maxChars, secrets, offset) : pageTree(nodes, maxChars, secrets, offset)
     return fromPages(`${page.getURL()}\n${page.getTitle()}\n\n${body}`)
   }
 
@@ -225,33 +230,15 @@ export class AgentTools {
       await dragBetween(page, end('from'), end('to'))
     } else {
       const target = args.ref !== undefined ? Number(args.ref) : { x: Number(args.x), y: Number(args.y) }
-      let approvedSecret = false
       if (name === 'type' && (await isSecretField(page, Number(args.ref)))) {
         if (!(await this.approvals.allow({ url: page.getURL(), method: 'GET', navigation: false, secretField: true }, client)))
           throw new Error('The user didn’t allow typing there.')
-        approvedSecret = true
       }
       this.stillGuarded(id, page, live)
       this.approvals.inputSent(page)
       if (name === 'type') this.approvals.typedInto(page)
       if (name === 'click') await clickAt(page, target)
-      if (name === 'type') {
-        const commit = args.commit === 'tab' || args.commit === 'enter' || args.commit === 'blur' ? args.commit : undefined
-        const options: TypeOptions = {
-          clear: args.clear === true,
-          commit,
-          assertActive: () => this.stillGuarded(id, page, live),
-          confirmSecretFocus: async (moved) => {
-            if (approvedSecret && !moved) return true
-            const allowed = await this.approvals.allow({ url: page.getURL(), method: 'GET', navigation: false, secretField: true }, client)
-            if (!allowed) return false
-            this.stillGuarded(id, page, live)
-            approvedSecret = true
-            return true
-          }
-        }
-        await typeInto(page, Number(args.ref), String(args.text ?? ''), options)
-      }
+      if (name === 'type') await typeInto(page, Number(args.ref), String(args.text ?? ''))
       if (name === 'press_key') await pressKey(page, String(args.key ?? ''))
     }
     await sleep(SETTLE_MS)
@@ -260,9 +247,11 @@ export class AgentTools {
     let noticeBlock = ''
     if (name === 'click' || name === 'type' || name === 'press_key') {
       const nodes = await accessibilityTree(page).catch((): AxNode[] => [])
-      const secrets = await secretFieldRefs(page, nodes)
+      const allCandidates = axSecretCandidates(nodes)
+      const noticeCandidates = axNoticeSecretCandidates(nodes, allCandidates)
+      const secrets = await verifyCandidates(page, nodes, allCandidates, noticeCandidates)
       this.still(id, false, page, live)
-      const notices = pageNotices(nodes, 6, secrets)
+      const notices = pageNotices(nodes, secrets)
       if (notices.length) noticeBlock = `\nNotices on page:\n${notices.map((entry) => `- ${entry}`).join('\n')}`
     }
     return fromPages(`Done. The tab is at ${page.getURL()}, “${page.getTitle()}”. Read it again to see what changed.${noticeBlock}`)
@@ -356,14 +345,18 @@ export class AgentTools {
     while ((wantedText || wantedRole) && Date.now() < until) {
       this.still(id, false, page, live)
       const remaining = Math.max(0, until - Date.now())
-      const [nodes, secrets] = await Promise.race([
-        accessibilityTree(page).then(async (ax): Promise<[AxNode[], Set<number>]> => [ax, await secretFieldRefs(page, ax)]),
-        sleep(remaining).then((): [AxNode[], Set<number>] => [[], new Set()])
+      const seen = await Promise.race([
+        accessibilityTree(page).then(async (nodes): Promise<boolean> => {
+          const allCandidates = axSecretCandidates(nodes)
+          // Match with every candidate redacted first so polling costs zero DevTools describe calls unless the match depends on a field value or option.
+          if (matchesWait(nodes, new Set(allCandidates), wantedRole, wantedText)) return true
+          if (!matchesWait(nodes, EMPTY_SECRETS, wantedRole, wantedText)) return false
+          const toCheck = axWaitSecretCandidates(nodes, allCandidates, wantedRole, wantedText)
+          const secrets = await verifyCandidates(page, nodes, allCandidates, toCheck)
+          return matchesWait(nodes, secrets, wantedRole, wantedText)
+        }),
+        sleep(remaining).then(() => false)
       ])
-      const lines = axLines(nodes, secrets)
-      const seen = wantedRole
-        ? matchesRoleAndText(lines, wantedRole, wantedText)
-        : lines.map((line) => `${line.name} ${line.value ?? ''} ${line.error ?? ''}`).join('\n').toLowerCase().includes(wantedText)
       if (seen && Date.now() <= until) {
         this.still(id, false, page, live)
         if (wantedRole && wantedText) return text(`Found ${role} matching “${wanted}”.`)

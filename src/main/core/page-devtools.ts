@@ -1,8 +1,7 @@
 // What YARC asks of a page through the DevTools protocol; nothing else attaches a debugger.
 import { WebContentsView, type WebContents } from 'electron'
-import { axErrorText, axSecretCandidates, domAttribute, nodeHasSecretAttributes, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, secretRefsFrom, type AgentPick, type AxNode, type DescribedDomNode } from '../../shared/agent'
+import { axSecretCandidates, domAttribute, nodeHasSecretAttributes, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, type AgentPick, type AxNode, type DescribedDomNode } from '../../shared/agent'
 import { LIVE_SECRET_PREAMBLE, SECRET_DESCENDANT_SELECTOR } from '../../shared/agent-secrets'
-export { LIVE_SECRET_PREAMBLE, SECRET_DESCENDANT_SELECTOR }
 import { logError } from './log'
 import { zapTargetAt } from './page-scripts'
 
@@ -120,11 +119,10 @@ export async function describeNodeIsSecret(
   }
 }
 
-/** Verifies atomically that a non-secret candidate still holds the same value/validity/error captured in the AX tree (redacts stale or reused fields fail-closed). */
-async function snapshotValueStaleOrSecret(
+/** Checks live DOM secret markers (including `<label>`, `aria-labelledby`, `title`, and editable ancestors), failing closed on CDP errors. */
+export async function liveNodeIsSecret(
   send: (method: string, params?: object) => Promise<unknown>,
-  backendNodeId: number,
-  expected: { value?: string; invalid?: boolean; error?: string }
+  backendNodeId: number
 ): Promise<boolean> {
   let objectId: string | undefined
   try {
@@ -133,45 +131,11 @@ async function snapshotValueStaleOrSecret(
     if (!objectId) return true
     const { result } = (await send('Runtime.callFunctionOn', {
       objectId,
-      arguments: [
-        { value: false },
-        { value: SECRET_DESCENDANT_SELECTOR },
-        { value: expected.value ?? null },
-        { value: !!expected.invalid },
-        { value: expected.error ?? null }
-      ],
-      functionDeclaration: `function (shouldRedact, secretSelector, expectedValue, expectedInvalid, expectedError) {
-        if (!this || this.nodeType !== 1 || !this.isConnected) return true
+      arguments: [{ value: false }, { value: SECRET_DESCENDANT_SELECTOR }],
+      functionDeclaration: `function (shouldRedact, secretSelector) {
+        if (!this || this.nodeType !== 1) return true
         ${LIVE_SECRET_PREAMBLE}
-        if (liveSecret) return true
-        const normalize = (raw) => String(raw ?? '').replace(/\\s+/g, ' ').trim()
-        if (expectedValue !== null) {
-          let matches = false
-          if (tag === 'input' || tag === 'textarea') {
-            matches = normalize(this.value) === expectedValue || (!!attr('aria-valuetext') && normalize(attr('aria-valuetext')) === expectedValue)
-          } else if (tag === 'select') {
-            const selected = this.options?.[this.selectedIndex]
-            matches = normalize(selected?.text) === expectedValue || normalize(this.value) === expectedValue
-          } else {
-            matches = normalize(attr('aria-valuetext') || attr('aria-valuenow') || this.textContent) === expectedValue
-          }
-          if (!matches) return true
-        }
-        if (expectedInvalid) {
-          const ariaInvalid = attr('aria-invalid')
-          const stillInvalid = (ariaInvalid !== '' && ariaInvalid !== 'false') || this.validity?.valid === false
-          if (!stillInvalid) return true
-          if (expectedError !== null) {
-            const root = this.getRootNode?.()
-            const byIds = (raw) =>
-              raw.trim().split(/\\s+/).filter(Boolean).map((id) => (root?.getElementById?.(id) || document.getElementById(id))?.textContent || '').join(' ')
-            const liveErrors = [byIds(attr('aria-errormessage')), byIds(attr('aria-describedby')), attr('aria-description'), this.validationMessage, attr('title')]
-              .map((text) => normalize(text).slice(0, 160))
-              .filter(Boolean)
-            if (!liveErrors.includes(expectedError)) return true
-          }
-        }
-        return false
+        return liveSecret
       }`,
       returnByValue: true
     })) as { result?: { value?: boolean } }
@@ -183,28 +147,19 @@ async function snapshotValueStaleOrSecret(
   }
 }
 
-/** Checks candidate AX nodes across light DOM and Shadow DOM, also redacting fields whose value/validity/error mutated after the AX snapshot (fail-closed). */
-export function secretFieldRefs(wc: WebContents, nodes: AxNode[]): Promise<Set<number>> {
-  const candidateRefs = axSecretCandidates(nodes)
+/** Checks candidate AX nodes across light DOM and Shadow DOM, failing closed on CDP errors or truncated subtrees. */
+export function secretFieldRefs(wc: WebContents, nodes: AxNode[], candidates?: number[]): Promise<Set<number>> {
+  const candidateRefs = candidates ?? axSecretCandidates(nodes)
   if (!candidateRefs.length) return Promise.resolve(new Set())
-  const expectedByRef = new Map<number, { value?: string; invalid?: boolean; error?: string }>()
-  for (const node of nodes) {
-    if (!node.backendDOMNodeId) continue
-    const rawValue = node.value?.value !== undefined && node.value?.value !== null ? String(node.value.value).replace(/\s+/g, ' ').trim() : ''
-    const invalidProp = node.properties?.find((prop) => prop.name === 'invalid')?.value?.value
-    const invalid = !!invalidProp && invalidProp !== 'false'
-    const name = String(node.name?.value ?? '').replace(/\s+/g, ' ').trim()
-    const error = invalid ? axErrorText(node, name) : undefined
-    if (rawValue || invalid) expectedByRef.set(node.backendDOMNodeId, { value: rawValue || undefined, invalid: invalid || undefined, error })
-  }
   return withDebugger(wc, async () => {
     const send = (method: string, params?: object) => wc.debugger.sendCommand(method, params)
-    return secretRefsFrom(candidateRefs, async (backendNodeId) => {
-      if (await describeNodeIsSecret(send, { backendNodeId })) return undefined
-      const expected = expectedByRef.get(backendNodeId)
-      if (expected && (await snapshotValueStaleOrSecret(send, backendNodeId, expected))) return undefined
-      return { attributes: [] }
-    })
+    const secrets = new Set<number>()
+    await Promise.all(
+      candidateRefs.map(async (backendNodeId) => {
+        if (await describeNodeIsSecret(send, { backendNodeId })) secrets.add(backendNodeId)
+      })
+    )
+    return secrets
   }).catch(() => new Set(candidateRefs))
 }
 

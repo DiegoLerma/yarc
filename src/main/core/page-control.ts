@@ -1,7 +1,7 @@
 // How an AI app acts on a page (features/agent.ts): input and a guard on the page's requests, all through the DevTools protocol, so it works on a tab no window shows.
 import type { WebContents } from 'electron'
 import { AGENT_KEYS } from '../../shared/agent'
-import { centerOf, describeNodeIsSecret, holdDebugger, withDebugger } from './page-devtools'
+import { centerOf, describeNodeIsSecret, holdDebugger, liveNodeIsSecret, withDebugger } from './page-devtools'
 
 const send = (wc: WebContents, method: string, params?: object) => wc.debugger.sendCommand(method, params)
 
@@ -9,35 +9,19 @@ const send = (wc: WebContents, method: string, params?: object) => wc.debugger.s
 type Target = number | { x: number; y: number }
 
 /** Whether a click at `at` lands on the element (or inside it, or on its label) rather than on something drawn over or instead of it. */
-export async function clickReaches(wc: WebContents, ref: number, at: { x: number; y: number }, avoidActivators = false): Promise<boolean> {
-  let elementId: string | undefined
-  let hitElementId: string | undefined
+async function clickReaches(wc: WebContents, ref: number, at: { x: number; y: number }): Promise<boolean> {
   try {
     const hit = (await send(wc, 'DOM.getNodeForLocation', { x: Math.round(at.x), y: Math.round(at.y) })) as { backendNodeId: number }
-    const [element, hitElement] = await Promise.allSettled([ref, hit.backendNodeId].map((backendNodeId) => send(wc, 'DOM.resolveNode', { backendNodeId })))
-    elementId = element.status === 'fulfilled' ? element.value?.object?.objectId : undefined
-    hitElementId = hitElement.status === 'fulfilled' ? hitElement.value?.object?.objectId : undefined
-    if (!elementId || !hitElementId) return false
+    const [element, hitElement] = await Promise.all([ref, hit.backendNodeId].map((backendNodeId) => send(wc, 'DOM.resolveNode', { backendNodeId })))
     const { result } = await send(wc, 'Runtime.callFunctionOn', {
-      objectId: elementId,
-      functionDeclaration: `function (hit, avoid) {
-        if (avoid) {
-          const activator = 'button, a[href], input[type=submit i], input[type=button i], input[type=reset i], input[type=image i], input[type=checkbox i], input[type=radio i], input[type=file i], [role=button i], [role=link i]'
-          if (hit.closest?.(activator)) return false
-          const labelControl = hit.closest?.('label')?.control
-          if (labelControl && (labelControl.matches?.(activator) || (labelControl !== this && !this.contains?.(labelControl)))) return false
-        }
-        return this === hit || this.contains(hit) || hit.closest?.('label')?.control === this
-      }`,
-      arguments: [{ objectId: hitElementId }, { value: avoidActivators }],
+      objectId: element.object.objectId,
+      functionDeclaration: "function (hit) { return this === hit || this.contains(hit) || hit.closest?.('label')?.control === this }",
+      arguments: [{ objectId: hitElement.object.objectId }],
       returnByValue: true
     })
     return result.value === true
   } catch {
     return false
-  } finally {
-    if (elementId) await send(wc, 'Runtime.releaseObject', { objectId: elementId }).catch(() => {})
-    if (hitElementId) await send(wc, 'Runtime.releaseObject', { objectId: hitElementId }).catch(() => {})
   }
 }
 
@@ -76,9 +60,7 @@ export function dragBetween(wc: WebContents, from: Target, to: Target): Promise<
       send(wc, 'Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: held || type === 'mouseReleased' ? 'left' : 'none', buttons: held ? 1 : 0, clickCount: 1 })
     await mouse('mouseMoved', start, false)
     await mouse('mousePressed', start, true)
-    for (let step = 1; step <= DRAG_STEPS; step++) {
-      await mouse('mouseMoved', { x: start.x + ((end.x - start.x) * step) / DRAG_STEPS, y: start.y + ((end.y - start.y) * step) / DRAG_STEPS }, true)
-    }
+    for (let step = 1; step <= DRAG_STEPS; step++) await mouse('mouseMoved', { x: start.x + ((end.x - start.x) * step) / DRAG_STEPS, y: start.y + ((end.y - start.y) * step) / DRAG_STEPS }, true)
     await mouse('mouseReleased', end, false)
   })
 }
@@ -91,20 +73,29 @@ export function scrollBy(wc: WebContents, deltaY: number): Promise<void> {
 }
 
 export function isSecretField(wc: WebContents, ref: number): Promise<boolean> {
-  return withDebugger(wc, () => describeNodeIsSecret((method, params) => send(wc, method, params), { backendNodeId: ref }))
+  return withDebugger(wc, async () => {
+    const command = (method: string, params?: object) => send(wc, method, params)
+    if (await describeNodeIsSecret(command, { backendNodeId: ref })) return true
+    return liveNodeIsSecret(command, ref)
+  })
 }
 
-export async function dispatchNamedKey(wc: WebContents, key: keyof typeof AGENT_KEYS, beforeKeyUp?: () => Promise<void>): Promise<void> {
-  const known = AGENT_KEYS[key]
-  const named = { key: key === 'Space' ? ' ' : key, code: known.code, windowsVirtualKeyCode: known.keyCode, nativeVirtualKeyCode: known.keyCode }
-  await send(wc, 'Input.dispatchKeyEvent', { type: known.text ? 'keyDown' : 'rawKeyDown', ...named, text: known.text })
-  if (beforeKeyUp) await beforeKeyUp()
-  await send(wc, 'Input.dispatchKeyEvent', { type: 'keyUp', ...named })
+export function typeInto(wc: WebContents, ref: number, text: string): Promise<void> {
+  return withDebugger(wc, async () => {
+    await send(wc, 'DOM.getDocument', { depth: 0 })
+    await send(wc, 'DOM.focus', { backendNodeId: ref })
+    await send(wc, 'Input.insertText', { text })
+  })
 }
 
 export function pressKey(wc: WebContents, key: string): Promise<void> {
-  if (!Object.hasOwn(AGENT_KEYS, key)) throw new Error(`Only these keys: ${Object.keys(AGENT_KEYS).join(', ')}.`)
-  return withDebugger(wc, () => dispatchNamedKey(wc, key as keyof typeof AGENT_KEYS))
+  const known = Object.hasOwn(AGENT_KEYS, key) ? AGENT_KEYS[key] : undefined
+  if (!known) throw new Error(`Only these keys: ${Object.keys(AGENT_KEYS).join(', ')}.`)
+  const named = { key: key === 'Space' ? ' ' : key, code: known.code, windowsVirtualKeyCode: known.keyCode, nativeVirtualKeyCode: known.keyCode }
+  return withDebugger(wc, async () => {
+    await send(wc, 'Input.dispatchKeyEvent', { type: known.text ? 'keyDown' : 'rawKeyDown', ...named, text: known.text })
+    await send(wc, 'Input.dispatchKeyEvent', { type: 'keyUp', ...named })
+  })
 }
 
 export interface GuardedRequest {
