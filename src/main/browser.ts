@@ -81,7 +81,7 @@ import { setSwipeStage } from './core/swipe-nav'
 import { incognitoState, newId, Store } from './core/store'
 import { HistorySync } from './sync'
 import { adoptedTabView, LiveTab, type OpenDisposition, type SleepingSnapshot, type TabHost } from './core/tab'
-import { becomeDefaultBrowser, defaultBrowserState } from './core/default-browser'
+import { becomeDefaultBrowser, defaultBrowserState, type DefaultBrowserResult } from './core/default-browser'
 import { registerIpc } from './ipc'
 import { dispatch, handleDevtoolsInput, handleInput, runCommand } from './features/commands'
 import { Agent } from './features/agent'
@@ -676,7 +676,14 @@ export class Browser implements TabHost {
       const tab = this.live.get(mode.itemId)
       return { ...snap, blockedHosts: tab && !tab.destroyed ? this.adblock.blockedHosts(tab.wc) : [] }
     }
-    if (mode.kind === 'onboarding') return { ...snap, importChoices: this.imports.rows(), lastImport: this.lastImport, defaultBrowser: this.defaultBrowser }
+    if (mode.kind === 'onboarding') {
+      return {
+        ...snap,
+        importChoices: this.imports.rows(),
+        lastImport: this.lastImport,
+        defaultBrowser: { ...this.defaultBrowser, busy: this.settingDefaultBrowser }
+      }
+    }
     return snap
   }
 
@@ -1777,8 +1784,27 @@ export class Browser implements TabHost {
     return !!window || this.ownsLittle(sender)
   }
 
+  private settingDefaultBrowser = false
+
   makeDefaultBrowser(): void {
-    if (!becomeDefaultBrowser() && !app.isPackaged) this.toast('Install YARC first, then pick it in Default apps')
+    if (this.settingDefaultBrowser) return
+    this.settingDefaultBrowser = true
+    this.emitSoon()
+    const window = this.cur
+    void becomeDefaultBrowser()
+      .catch(() => 'failed' as const)
+      .then((result) => {
+        if (this.quitting) return
+        this.defaultBrowser = defaultBrowserState()
+        const message = defaultBrowserToast(result, app.isPackaged)
+        if (!message) return
+        if (result === 'set' && window?.main.overlayMode.kind === 'onboarding') return
+        if (window) this.resumeIn(window, () => this.toast(message))
+      })
+      .finally(() => {
+        this.settingDefaultBrowser = false
+        if (!this.quitting) this.emitSoon()
+      })
   }
 
   private quitting = false
@@ -1807,4 +1833,13 @@ export class Browser implements TabHost {
 
 function short(id: ID): string {
   return id.slice(0, 8)
+}
+
+function defaultBrowserToast(result: DefaultBrowserResult, isPackaged: boolean): string | undefined {
+  if (result === 'set') return 'YARC is now your default browser'
+  if (result === 'prompted') return undefined
+  if (result === 'settings-opened') return isPackaged ? undefined : 'Install YARC first, then pick it in your system settings'
+  if (!isPackaged) return 'Install YARC first, then pick it in your system settings'
+  if (result === 'no-desktop-entry') return 'Add a desktop launcher for YARC first'
+  return 'Couldn’t set YARC as default. Pick it in your system settings'
 }
