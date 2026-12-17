@@ -62,11 +62,13 @@ import { Media } from './features/media'
 import { Mirror, stillOf } from './features/mirror'
 import { DockedDevtools } from './features/docked-devtools'
 import { dockedDevtoolsLayout } from '../shared/devtools-layout'
+import { dockedSidePanelLayout } from '../shared/side-panel-layout'
 import { commandBarPlace } from '../shared/command-bar-place'
 import { TOP_BAR_HEIGHT } from '../shared/sidebar-geometry'
 import { Peek, sameSite } from './features/peek'
 import { buildContextMenu } from './features/menus'
 import { Profiles, type ProfileRuntime } from './core/profiles'
+import type { SiteDecisions } from './core/site-permissions'
 import { overlayRect, peekRects, promptAnchor, trafficLightsAt, type WindowFrame } from './features/overlay-layout'
 import { PageSwipe, type SwipeTarget } from './features/page-swipe'
 import { AgentBarView } from './core/agent-bar-view'
@@ -79,7 +81,7 @@ import { setSwipeStage } from './core/swipe-nav'
 import { incognitoState, newId, Store } from './core/store'
 import { HistorySync } from './sync'
 import { adoptedTabView, LiveTab, type OpenDisposition, type SleepingSnapshot, type TabHost } from './core/tab'
-import { becomeDefaultBrowser, defaultBrowserState } from './core/default-browser'
+import { becomeDefaultBrowser, defaultBrowserState, type DefaultBrowserResult } from './core/default-browser'
 import { registerIpc } from './ipc'
 import { dispatch, handleDevtoolsInput, handleInput, runCommand } from './features/commands'
 import { Agent } from './features/agent'
@@ -423,12 +425,13 @@ export class Browser implements TabHost {
         })
       )
     }
+    const windowId = win.id
     // Detach the pages before the window goes, so they stay alive for the other windows.
     win.on('close', () => {
       window.main.show([])
       window.main.setTop(undefined)
     })
-    win.on('closed', () => this.onWindowClosed(window))
+    win.on('closed', () => this.onWindowClosed(window, windowId))
     win.webContents.once('did-finish-load', () => {
       perf?.mark('sidebar loaded')
       this.emit()
@@ -477,7 +480,8 @@ export class Browser implements TabHost {
     }
   }
 
-  private onWindowClosed(window: WindowSession): void {
+  private onWindowClosed(window: WindowSession, windowId: number): void {
+    this.extensions.windowClosed(windowId)
     this.wins = this.wins.filter((other) => other !== window)
     logInfo(`${this.incognito ? 'incognito ' : ''}window ${short(window.view.id)} closed, ${this.wins.length} left`)
     clearTimeout(window.hideOnLeave)
@@ -672,7 +676,14 @@ export class Browser implements TabHost {
       const tab = this.live.get(mode.itemId)
       return { ...snap, blockedHosts: tab && !tab.destroyed ? this.adblock.blockedHosts(tab.wc) : [] }
     }
-    if (mode.kind === 'onboarding') return { ...snap, importChoices: this.imports.rows(), lastImport: this.lastImport, defaultBrowser: this.defaultBrowser }
+    if (mode.kind === 'onboarding') {
+      return {
+        ...snap,
+        importChoices: this.imports.rows(),
+        lastImport: this.lastImport,
+        defaultBrowser: { ...this.defaultBrowser, busy: this.settingDefaultBrowser }
+      }
+    }
     return snap
   }
 
@@ -711,8 +722,9 @@ export class Browser implements TabHost {
   private snapshotWith(window: WindowSession, live: AppState['live'], mode = window.main.overlayMode): AppState {
     const win = window.main.win
     const open = !win.isDestroyed()
+    const windowState = this.withColorPreview(window, window === this.cur ? this.state : stateForView(this.state, window.view))
     return {
-      ...this.withColorPreview(window, window === this.cur ? this.state : stateForView(this.state, window.view)),
+      ...windowState,
       live,
       downloads: this.downloads.items,
       extensions: this.extensionList,
@@ -725,6 +737,7 @@ export class Browser implements TabHost {
       sidebarReveal: window.sidebarReveal,
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
+      clearTodayArmed: this.tabs.isClearArmed(windowState, window) || undefined,
       seaMoving: !this.state.settings.reduceMotion && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
       sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,
@@ -892,6 +905,7 @@ export class Browser implements TabHost {
   }
 
   changed(): void {
+    this.tabs.pruneClearArmed()
     this.store.save()
     this.emitSoon()
     this.historySync?.sidebarChanged()
@@ -1050,9 +1064,9 @@ export class Browser implements TabHost {
   }
 
   private peekArea(): Rect {
-    const { content, devtools = [] } = this.cur.layout
-    const right = Math.max(content.x + content.width, ...devtools.map(({ bar }) => bar.x + bar.width))
-    const bottom = Math.max(content.y + content.height, ...devtools.map(({ rect }) => rect.y + rect.height))
+    const { content, devtools = [], sidePanel } = this.cur.layout
+    const right = Math.max(content.x + content.width, ...devtools.map(({ bar }) => bar.x + bar.width), sidePanel ? sidePanel.bar.x + sidePanel.bar.width : 0)
+    const bottom = Math.max(content.y + content.height, ...devtools.map(({ rect }) => rect.y + rect.height), sidePanel ? sidePanel.rect.y + sidePanel.rect.height : 0)
     return { ...content, width: right - content.x, height: bottom - content.y }
   }
 
@@ -1082,6 +1096,8 @@ export class Browser implements TabHost {
     let splitId: ID | undefined
     const devtools: NonNullable<AppState['layout']['devtools']> = []
     let pageArea: Rectangle | undefined
+    let layoutArea: Rectangle = content
+    let sidePanel: AppState['layout']['sidePanel']
     if (fullscreen && !fullscreen.destroyed) {
       fullscreen.view.setBorderRadius(0)
       this.show([{ view: fullscreen.view, rect: content }])
@@ -1089,17 +1105,22 @@ export class Browser implements TabHost {
     } else {
       const space = this.space
       const active = space.activeItemId && findItem(this.state, space.activeItemId) ? space.activeItemId : undefined
+      const activeTab = active ? this.live.get(active) : undefined
+      const visiblePanel = this.incognito
+        ? undefined
+        : this.extensions.visibleSidePanel(mainWindow.win.id, space.profileId, activeTab && !activeTab.destroyed ? activeTab.wc.id : undefined)
+      const panelDocked = visiblePanel ? dockedSidePanelLayout(content, settings.sidePanelWidth) : undefined
+      const workArea = panelDocked?.main ?? content
+      layoutArea = workArea
+      const slots: ViewSlot[] = []
       const canvas = !active && space.activeItemId ? findCanvas(this.state, space.activeItemId) : undefined
       if (canvas) {
-        this.show([{ view: this.canvases.page(canvas.canvas.id).stage, rect: content }])
-        views.push({ id: canvas.canvas.id, rect: content })
-      } else if (!active) {
-        this.show([])
-      } else {
+        slots.push({ view: this.canvases.page(canvas.canvas.id).stage, rect: workArea })
+        views.push({ id: canvas.canvas.id, rect: workArea })
+      } else if (active) {
         const split = splitOf(space.splits, active)
         splitId = split?.id
-        const panes = split ? layoutPanes(split.root, content) : [{ id: active, rect: content }]
-        const slots = []
+        const panes = split ? layoutPanes(split.root, workArea) : [{ id: active, rect: workArea }]
         for (const pane of panes) {
           const item = findItem(this.state, pane.id)?.item
           if (!item) continue
@@ -1130,12 +1151,22 @@ export class Browser implements TabHost {
             devtools.push({ id: pane.id, bar: docked.bar, rect: docked.devtools })
           }
         }
-        this.show(slots)
       }
+      if (visiblePanel && panelDocked && panelDocked.bar.width > 0) {
+        slots.push({ view: visiblePanel.view, rect: panelDocked.panel })
+        sidePanel = {
+          extensionId: visiblePanel.extensionId,
+          profileId: visiblePanel.profileId,
+          title: visiblePanel.title,
+          bar: panelDocked.bar,
+          rect: panelDocked.panel
+        }
+      }
+      this.show(slots)
     }
-    this.cur.layout = { content: pageArea ?? content, views, splitId, devtools }
+    this.cur.layout = { content: pageArea ?? layoutArea, views, splitId, devtools, sidePanel }
     this.tabs.hidden.shown(views.map((view) => view.id))
-    mainWindow.toasts?.place(pageArea ?? content)
+    mainWindow.toasts?.place(pageArea ?? layoutArea)
     if (this.cur.peek) mainWindow.setTop(this.cur.peek.tab.view, peekRects(content).card)
     this.dropAiNoticeLeftBehind()
     const mode = mainWindow.overlayMode.kind === 'peek' ? this.peekMode() : this.placed(mainWindow.overlayMode)
@@ -1158,6 +1189,39 @@ export class Browser implements TabHost {
 
   handleInput(event: Event, input: Input): void {
     handleInput(this, event, input)
+  }
+
+  private windowById(windowId: number): WindowSession | undefined {
+    return this.wins.find((window) => window.open && window.main.win.id === windowId)
+  }
+
+  handleSidePanelInput(windowId: number, event: Event, input: Input): void {
+    const targetWindow = this.windowById(windowId)
+    if (!targetWindow) return
+    this.use(targetWindow)
+    handleDevtoolsInput(this, event, input)
+  }
+
+  relayoutWindow(windowId: number): void {
+    const targetWindow = this.windowById(windowId)
+    if (!targetWindow) return
+    this.inWin(targetWindow, () => this.layout())
+  }
+
+  openUrlInWindow(windowId: number, profileId: ID, url: string): void {
+    const targetWindow = this.windowById(windowId)
+    if (!targetWindow) return
+    this.inWin(targetWindow, () => {
+      // Never cross a profile boundary if the window switched to another profile's space.
+      if (this.space.profileId !== profileId) return
+      this.tabs.newTab(url, { activate: true })
+    })
+  }
+
+  closeSidePanel(): void {
+    if (this.incognito || !this.cur?.open) return
+    const activeTab = this.space.activeItemId ? this.live.get(this.space.activeItemId) : undefined
+    this.extensions.closeSidePanel(this.cur.main.win.id, this.space.profileId, activeTab && !activeTab.destroyed ? activeTab.wc.id : undefined)
   }
 
   runCommand(cmd: CommandId | string): void {
@@ -1192,6 +1256,10 @@ export class Browser implements TabHost {
     const keptDevtools = docked.filter((shown) => this.devtools.viewOf(this.live.get(shown.id)) !== view)
     if (keptDevtools.length !== docked.length) {
       window.layout.devtools = keptDevtools
+      return this.emitSoon()
+    }
+    if (window.layout.sidePanel && this.extensions.isSidePanelView(view)) {
+      window.layout.sidePanel = undefined
       return this.emitSoon()
     }
     const pane = window.layout.views.find((shown) => this.live.get(shown.id)?.view === view)
@@ -1385,6 +1453,14 @@ export class Browser implements TabHost {
   onPopupBlocked(tab: LiveTab, url: string): void {
     if (this.winOf(tab) !== this.cur) return
     this.toast(`Blocked a pop-up from ${hostOf(tab.wc.getURL()) || 'this page'}${hostOf(url) ? ` to ${hostOf(url)}` : ''}`)
+  }
+
+  siteDecisions(profileId: ID): SiteDecisions {
+    return this.profiles.decisions(profileId)
+  }
+
+  onSitePermissionsChanged(): void {
+    this.emitSoon()
   }
 
   openedByApp(opener: LiveTab, url: string, postBody?: PostBody): boolean {
@@ -1660,6 +1736,18 @@ export class Browser implements TabHost {
     return this.wins.find((window) => window.open && window.layout.views.some((view) => view.id === id && !view.elsewhere))
   }
 
+  lastTabActivationAt(windowId: number): number {
+    const window = this.windowById(windowId)
+    if (!window) return 0
+    let latest = window.peek && !window.peek.tab.destroyed ? window.peek.tab.lastActivatedAt : 0
+    for (const view of window.layout.views) {
+      if (view.elsewhere) continue
+      const tab = this.live.get(view.id)
+      if (tab && !tab.destroyed && tab.lastActivatedAt > latest) latest = tab.lastActivatedAt
+    }
+    return latest
+  }
+
   private wireOverlay(window: WindowSession, wc: WebContents, onInput: (event: Event, input: Input) => void): void {
     const win = window.main.win
     wc.on('before-input-event', onInput)
@@ -1696,8 +1784,27 @@ export class Browser implements TabHost {
     return !!window || this.ownsLittle(sender)
   }
 
+  private settingDefaultBrowser = false
+
   makeDefaultBrowser(): void {
-    if (!becomeDefaultBrowser() && !app.isPackaged) this.toast('Install YARC first, then pick it in Default apps')
+    if (this.settingDefaultBrowser) return
+    this.settingDefaultBrowser = true
+    this.emitSoon()
+    const window = this.cur
+    void becomeDefaultBrowser()
+      .catch(() => 'failed' as const)
+      .then((result) => {
+        if (this.quitting) return
+        this.defaultBrowser = defaultBrowserState()
+        const message = defaultBrowserToast(result, app.isPackaged)
+        if (!message) return
+        if (result === 'set' && window?.main.overlayMode.kind === 'onboarding') return
+        if (window) this.resumeIn(window, () => this.toast(message))
+      })
+      .finally(() => {
+        this.settingDefaultBrowser = false
+        if (!this.quitting) this.emitSoon()
+      })
   }
 
   private quitting = false
@@ -1726,4 +1833,13 @@ export class Browser implements TabHost {
 
 function short(id: ID): string {
   return id.slice(0, 8)
+}
+
+function defaultBrowserToast(result: DefaultBrowserResult, isPackaged: boolean): string | undefined {
+  if (result === 'set') return 'YARC is now your default browser'
+  if (result === 'prompted') return undefined
+  if (result === 'settings-opened') return isPackaged ? undefined : 'Install YARC first, then pick it in your system settings'
+  if (!isPackaged) return 'Install YARC first, then pick it in your system settings'
+  if (result === 'no-desktop-entry') return 'Add a desktop launcher for YARC first'
+  return 'Couldn’t set YARC as default. Pick it in your system settings'
 }

@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, type DragEvent, type MouseEvent, type ReactNod
 import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
 import { isAwayFromSaved, tabTitle } from '../../shared/tree'
-import type { ID, LiveInfo, TabItem } from '../../shared/types'
+import type { ID, LiveInfo, PinnedNode, TabItem } from '../../shared/types'
 import { arc, cx, dispatch, displayHost, openMenu } from './api'
 import { Favicon, Icon } from './icons'
 
@@ -39,7 +39,7 @@ export function readDrag(event: DragEvent): string | undefined {
   return event.dataTransfer.getData(DRAG_TYPE) || undefined
 }
 
-export function startDrag(event: DragEvent, id: string, kind: 'tab' | 'other' = 'tab'): void {
+export function startDrag(event: DragEvent, id: string, kind: PinnedNode['kind'] = 'tab'): void {
   event.dataTransfer.setData(DRAG_TYPE, id)
   if (kind === 'tab') event.dataTransfer.setData(DRAG_TAB_TYPE, '1')
   event.dataTransfer.effectAllowed = 'move'

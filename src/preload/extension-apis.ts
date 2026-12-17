@@ -6,10 +6,16 @@ type Invoke = (method: string, args: unknown[]) => Promise<{ value?: unknown; er
 
 // Serialized into the extension's main world: cannot reference module-level bindings.
 function install(invoke: Invoke): void {
-  type ChromeRuntime = { id?: string; lastError?: { message: string } | undefined }
+  type ChromeRuntime = {
+    id?: string
+    lastError?: { message: string } | undefined
+    getContexts?: (filter: unknown, callback?: (contexts: unknown[]) => void) => Promise<unknown[]> | undefined
+    ContextType?: Record<string, string>
+  }
   type ChromeGlobal = {
     runtime?: ChromeRuntime
     identity?: Record<string, unknown>
+    sidePanel?: Record<string, unknown>
   }
   const chrome = (globalThis as { chrome?: ChromeGlobal }).chrome
   const extensionId = chrome?.runtime?.id
@@ -48,6 +54,30 @@ function install(invoke: Invoke): void {
     }
   }
 
+  const settle = (pending: Promise<{ value?: unknown; error?: string }>, callback?: (...args: unknown[]) => void) => {
+    if (!callback) {
+      return pending.then((reply) => {
+        if (reply.error !== undefined) throw new Error(reply.error)
+        return reply.value
+      })
+    }
+    pending.then(
+      (reply) => {
+        if (reply.error !== undefined) {
+          runWithLastError(reply.error, () => callback())
+        } else if (reply.value === undefined) {
+          callback()
+        } else {
+          callback(reply.value)
+        }
+      },
+      (err: unknown) => {
+        runWithLastError(err instanceof Error ? err.message : String(err), () => callback())
+      }
+    )
+    return undefined
+  }
+
   const call =
     (method: string) =>
     (...rawArgs: unknown[]) => {
@@ -58,27 +88,7 @@ function install(invoke: Invoke): void {
       } catch (err) {
         pending = Promise.reject(err)
       }
-      if (!callback) {
-        return pending.then((reply) => {
-          if (reply.error !== undefined) throw new Error(reply.error)
-          return reply.value
-        })
-      }
-      pending.then(
-        (reply) => {
-          if (reply.error !== undefined) {
-            runWithLastError(reply.error, () => callback())
-          } else if (reply.value === undefined) {
-            callback()
-          } else {
-            callback(reply.value)
-          }
-        },
-        (err: unknown) => {
-          runWithLastError(err instanceof Error ? err.message : String(err), () => callback())
-        }
-      )
-      return undefined
+      return settle(pending, callback)
     }
 
   const identityApi = {
@@ -89,6 +99,57 @@ function install(invoke: Invoke): void {
     launchWebAuthFlow: call('identity.launchWebAuthFlow')
   }
   Object.defineProperty(chrome, 'identity', { value: identityApi, enumerable: true, configurable: true })
+
+  const sidePanelApi = {
+    setOptions: call('sidePanel.setOptions'),
+    getOptions: call('sidePanel.getOptions'),
+    open: call('sidePanel.open'),
+    close: call('sidePanel.close'),
+    setPanelBehavior: call('sidePanel.setPanelBehavior'),
+    getPanelBehavior: call('sidePanel.getPanelBehavior')
+  }
+  Object.defineProperty(chrome, 'sidePanel', { value: sidePanelApi, enumerable: true, configurable: true })
+
+  const baseRuntime = chrome.runtime
+  if (!baseRuntime) return
+  const nativeGetContexts = typeof baseRuntime.getContexts === 'function' ? baseRuntime.getContexts.bind(baseRuntime) : undefined
+
+  const getContexts = (filter: unknown, callback?: (contexts: unknown[]) => void) => {
+    const queryFilter = filter && typeof filter === 'object' ? filter : {}
+    const merged = (async (): Promise<{ value?: unknown; error?: string }> => {
+      const [nativeList, panelReply] = await Promise.all([
+        nativeGetContexts ? new Promise((resolve) => resolve(nativeGetContexts(queryFilter))).catch(() => []) : Promise.resolve([]),
+        invoke('runtime.getContexts', [queryFilter])
+      ])
+      if (panelReply.error !== undefined) return { error: panelReply.error }
+      const panelList = Array.isArray(panelReply.value) ? panelReply.value : []
+      const seen = new Set<string>()
+      const combined: unknown[] = []
+      for (const item of [...(Array.isArray(nativeList) ? nativeList : []), ...panelList]) {
+        const id = item && typeof item === 'object' && 'contextId' in item ? String((item as { contextId: unknown }).contextId) : ''
+        if (id && seen.has(id)) continue
+        if (id) seen.add(id)
+        combined.push(item)
+      }
+      return { value: combined }
+    })()
+    return settle(merged, callback as ((...args: unknown[]) => void) | undefined)
+  }
+
+  const contextTypes = {
+    TAB: 'TAB',
+    POPUP: 'POPUP',
+    BACKGROUND: 'BACKGROUND',
+    OFFSCREEN_DOCUMENT: 'OFFSCREEN_DOCUMENT',
+    SIDE_PANEL: 'SIDE_PANEL',
+    DEVELOPER_TOOLS: 'DEVELOPER_TOOLS'
+  }
+  try {
+    Object.defineProperty(baseRuntime, 'getContexts', { value: getContexts, enumerable: true, configurable: true })
+    if (!baseRuntime.ContextType) {
+      Object.defineProperty(baseRuntime, 'ContextType', { value: contextTypes, enumerable: true, configurable: true })
+    }
+  } catch {}
 }
 
 const isTopLevelExtensionFrame = typeof window !== 'undefined' && location.href.startsWith('chrome-extension://') && window === window.top

@@ -230,7 +230,7 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
       <div
         className={cx('row folder', node.open && 'open', cls)}
         draggable={!editing}
-        onDragStart={(event) => startDrag(event, node.id, 'other')}
+        onDragStart={(event) => startDrag(event, node.id, 'folder')}
         onDragOver={onDragOver}
         onDrop={(event) =>
           onDrop(event, pos === 'into' ? { section: 'pinned', folderId: node.id, index: node.children.length } : { section: 'pinned', folderId: parentId, index: pos === 'after' ? index + 1 : index })
@@ -275,7 +275,7 @@ function CanvasRow({ node, ctx, index, folderId, onDrop }: { node: PinnedCanvas;
     <div
       className={cx('row canvas', active && 'active', cls)}
       draggable={!editing}
-      onDragStart={(event) => startDrag(event, node.id, 'other')}
+      onDragStart={(event) => startDrag(event, node.id, 'canvas')}
       onDragOver={onDragOver}
       onDrop={(event) => onDrop(event, { section: 'pinned', folderId, index: pos === 'after' ? index + 1 : index })}
       onClick={(event: MouseEvent) => {

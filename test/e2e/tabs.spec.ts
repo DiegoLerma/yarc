@@ -651,3 +651,284 @@ test('in dark mode, an unstyled page that is still loading already shows white',
   await expect.poll(pageColorAt(id)).toEqual([255, 255, 255])
   expect((await state()).live[id]?.loading).toBe(true)
 })
+
+const wireExternalLinkTestDouble = (answer: { response: number; checkboxChecked: boolean }) =>
+  app.evaluate(({ dialog, shell }, reply) => {
+    const browser = (globalThis as any).arcBrowser
+    const profileSession = browser.profiles.get(browser.space.profileId).session
+    profileSession.protocol.handle('https', (request: Request) => {
+      const parsed = new URL(request.url)
+      if (parsed.hostname === 'other.example') {
+        return new Response(
+          `<!doctype html><title>Frame</title>
+          <button type="button" onclick="window.open('zoommtg://other.example/from-iframe-open')">Open from frame</button>
+          <a href="zoommtg://other.example/from-iframe-top" target="_top">Top from frame</a>`,
+          { headers: { 'content-type': 'text/html' } }
+        )
+      }
+      if (parsed.hostname === 'accounts.example') {
+        return new Response(
+          `<!doctype html><title>OAuth</title>
+          <a href="com.googleusercontent.apps.1234567890-abcdef:/oauth2redirect">Return to app</a>`,
+          { headers: { 'content-type': 'text/html' } }
+        )
+      }
+      if (parsed.pathname === '/with-frame') {
+        return new Response(
+          `<!doctype html><title>Zoom With Frame</title>
+          <button type="button" onclick="window.open('zoommtg://zoom.example/from-main-open')">Open popup link</button>
+          <iframe src="https://other.example/frame" width="400" height="200"></iframe>`,
+          { headers: { 'content-type': 'text/html' } }
+        )
+      }
+      if (parsed.pathname === '/meeting-auto') {
+        return new Response(
+          `<!doctype html><title>Zoom Auto</title>
+          <button type="button" onclick="location.href='zoommtg://zoom.example/join'">Join</button>
+          <script>location.href = 'zoommtg://zoom.example/auto-on-load'</script>`,
+          { headers: { 'content-type': 'text/html' } }
+        )
+      }
+      return new Response(
+        `<!doctype html><title>Zoom</title>
+        <button type="button" onclick="location.href='zoommtg://zoom.example/join'">Join</button>
+        <button type="button" onclick="location.href='zoommtg://zoom.example/click-first'; setTimeout(() => { location.href='zoommtg://zoom.example/click-second' }, 0)">Double</button>`,
+        { headers: { 'content-type': 'text/html' } }
+      )
+    })
+    const log = { dialogs: [] as { checkboxLabel?: string }[], opened: [] as string[] }
+    ;(globalThis as any).__externalLog = log
+    dialog.showMessageBox = (async (...args: any[]) => {
+      const options = args.length > 1 ? args[1] : args[0]
+      log.dialogs.push({ checkboxLabel: options?.checkboxLabel })
+      return reply
+    }) as typeof dialog.showMessageBox
+    shell.openExternal = (async (targetUrl: string) => {
+      log.opened.push(targetUrl)
+    }) as typeof shell.openExternal
+  }, answer)
+
+const controlRect = async (page: Awaited<ReturnType<typeof pageWithUrl>>, label: string) =>
+  page.evaluate((name) => {
+    const element = Array.from(document.querySelectorAll('button, a')).find((node) => node.textContent?.trim() === name)
+    if (!element) throw new Error(`missing control ${name}`)
+    const rect = element.getBoundingClientRect()
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  }, label)
+
+const clickControl = async (page: Awaited<ReturnType<typeof pageWithUrl>>, label: string) => {
+  // Playwright's locator actions on the main frame wait for scheduled navigations, which never clear after will-navigate cancels a custom scheme.
+  const point = await controlRect(page, label)
+  await page.mouse.click(point.x, point.y)
+}
+
+const focusControl = async (page: Awaited<ReturnType<typeof pageWithUrl>>, label: string) => {
+  await page.evaluate((name) => {
+    const element = Array.from(document.querySelectorAll('button, a')).find((node) => node.textContent?.trim() === name) as HTMLElement | undefined
+    if (!element) throw new Error(`missing control ${name}`)
+    element.focus()
+  }, label)
+}
+
+test('always allowing an external app link from an HTTPS site persists across restart, allows one auto-launch per tab, requires fresh gestures after, and can be blocked or forgotten in Settings', async () => {
+  await wireExternalLinkTestDouble({ response: 0, checkboxChecked: true })
+  await dispatch({ type: 'open', url: 'https://zoom.example/meeting', where: 'tab' })
+  const zoomPage = await pageWithUrl('https://zoom.example/meeting')
+  await expect(zoomPage.getByRole('button', { name: 'Join' })).toBeVisible()
+
+  await clickControl(zoomPage, 'Join')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
+    dialogs: [{ checkboxLabel: 'Always allow zoom.example to open zoommtg: links' }],
+    opened: ['zoommtg://zoom.example/join']
+  })
+
+  await clickControl(zoomPage, 'Double')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual([
+    'zoommtg://zoom.example/join',
+    'zoommtg://zoom.example/click-first'
+  ])
+  await zoomPage.evaluate(() => {
+    location.href = 'zoommtg://zoom.example/auto-blocked'
+  })
+  await zoomPage.evaluate(() => {
+    location.href = 'mailto:sentinel@zoom.example'
+  })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.dialogs.length)).toBe(2)
+  expect(await app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual([
+    'zoommtg://zoom.example/join',
+    'zoommtg://zoom.example/click-first',
+    'mailto:sentinel@zoom.example'
+  ])
+
+  await focusControl(zoomPage, 'Join')
+  await zoomPage.keyboard.press('Enter')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual([
+    'zoommtg://zoom.example/join',
+    'zoommtg://zoom.example/click-first',
+    'mailto:sentinel@zoom.example',
+    'zoommtg://zoom.example/join'
+  ])
+
+  await zoomPage.keyboard.press(' ')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual([
+    'zoommtg://zoom.example/join',
+    'zoommtg://zoom.example/click-first',
+    'mailto:sentinel@zoom.example',
+    'zoommtg://zoom.example/join',
+    'zoommtg://zoom.example/join'
+  ])
+
+  await openTab('/before-restart')
+  await restart()
+  await wireExternalLinkTestDouble({ response: 0, checkboxChecked: false })
+  await dispatch({ type: 'open', url: 'https://zoom.example/meeting-auto', where: 'tab' })
+  const autoZoom = await pageWithUrl('https://zoom.example/meeting-auto')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
+    dialogs: [],
+    opened: ['zoommtg://zoom.example/auto-on-load']
+  })
+
+  // A second gesture-free launch in the same tab is ignored until the user acts again.
+  await autoZoom.evaluate(() => {
+    location.href = 'zoommtg://zoom.example/auto-second'
+  })
+  await autoZoom.evaluate(() => {
+    location.href = 'mailto:sentinel-after-auto@zoom.example'
+  })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual([
+    'zoommtg://zoom.example/auto-on-load',
+    'mailto:sentinel-after-auto@zoom.example'
+  ])
+  expect(await app.evaluate(() => (globalThis as any).__externalLog.dialogs)).toEqual([])
+
+  await clickControl(autoZoom, 'Join')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual([
+    'zoommtg://zoom.example/auto-on-load',
+    'mailto:sentinel-after-auto@zoom.example',
+    'zoommtg://zoom.example/join'
+  ])
+
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'sites' } })
+  const settings = await overlay()
+  const zoomRow = settings.locator('.set-row', { hasText: 'Links to Zoom' })
+  await expect(zoomRow).toContainText('zoom.example')
+  await zoomRow.getByRole('combobox').selectOption('block')
+
+  await dispatch({ type: 'overlay', mode: { kind: 'none' } })
+  await clickControl(autoZoom, 'Join')
+  await autoZoom.evaluate(() => {
+    location.href = 'mailto:after-block@zoom.example'
+  })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual([
+    'zoommtg://zoom.example/auto-on-load',
+    'mailto:sentinel-after-auto@zoom.example',
+    'zoommtg://zoom.example/join',
+    'mailto:after-block@zoom.example'
+  ])
+
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'sites' } })
+  const settingsAgain = await overlay()
+  await settingsAgain.locator('.set-row', { hasText: 'Links to Zoom' }).getByRole('button', { name: 'Forget' }).click()
+  await expect(settingsAgain.locator('.set-row', { hasText: 'Links to Zoom' })).toHaveCount(0)
+
+  await dispatch({ type: 'overlay', mode: { kind: 'none' } })
+  await clickControl(autoZoom, 'Join')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.dialogs.length)).toBe(1)
+  expect(await app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual([
+    'zoommtg://zoom.example/auto-on-load',
+    'mailto:sentinel-after-auto@zoom.example',
+    'zoommtg://zoom.example/join',
+    'mailto:after-block@zoom.example',
+    'zoommtg://zoom.example/join'
+  ])
+})
+
+test('a third-party frame and popup links fall back to a one-time dialog instead of inheriting saved Always allow', async () => {
+  await wireExternalLinkTestDouble({ response: 0, checkboxChecked: false })
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.profiles.setSitePermission(browser.space.profileId, 'https://zoom.example', 'external:zoommtg', 'allow')
+  })
+
+  await dispatch({ type: 'open', url: 'https://zoom.example/with-frame', where: 'tab' })
+  const hostPage = await pageWithUrl('https://zoom.example/with-frame')
+  const frame = hostPage.frameLocator('iframe')
+  await expect(frame.getByRole('button', { name: 'Open from frame' })).toBeVisible()
+
+  await frame.getByRole('button', { name: 'Open from frame' }).click()
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
+    dialogs: [{ checkboxLabel: undefined }],
+    opened: ['zoommtg://other.example/from-iframe-open']
+  })
+
+  await frame.getByRole('link', { name: 'Top from frame' }).click()
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
+    dialogs: [{ checkboxLabel: undefined }, { checkboxLabel: undefined }],
+    opened: ['zoommtg://other.example/from-iframe-open', 'zoommtg://other.example/from-iframe-top']
+  })
+
+  await hostPage.getByRole('button', { name: 'Open popup link' }).click()
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
+    dialogs: [{ checkboxLabel: undefined }, { checkboxLabel: undefined }, { checkboxLabel: undefined }],
+    opened: [
+      'zoommtg://other.example/from-iframe-open',
+      'zoommtg://other.example/from-iframe-top',
+      'zoommtg://zoom.example/from-main-open'
+    ]
+  })
+})
+
+test('long reverse-DNS schemes still get a one-time dialog, plain HTTP cannot save Always allow, and blocked schemes are always refused', async () => {
+  await wireExternalLinkTestDouble({ response: 0, checkboxChecked: true })
+
+  await dispatch({ type: 'open', url: 'https://accounts.example/oauth', where: 'tab' })
+  const oauthPage = await pageWithUrl('https://accounts.example/oauth')
+  await expect(oauthPage.getByRole('link', { name: 'Return to app' })).toBeVisible()
+  await clickControl(oauthPage, 'Return to app')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
+    dialogs: [{ checkboxLabel: undefined }],
+    opened: ['com.googleusercontent.apps.1234567890-abcdef:/oauth2redirect']
+  })
+
+  await app.evaluate(() => {
+    ;(globalThis as any).__externalLog.dialogs.length = 0
+    ;(globalThis as any).__externalLog.opened.length = 0
+  })
+
+  await openTab('/plain-http')
+  const httpPage = await pageWithUrl('/plain-http')
+  await httpPage.evaluate(() => {
+    location.href = 'zoommtg://zoom.example/from-http'
+  })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
+    dialogs: [{ checkboxLabel: undefined }],
+    opened: ['zoommtg://zoom.example/from-http']
+  })
+
+  const rejected = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const profileId = browser.space.profileId
+    return [
+      browser.profiles.setSitePermission(profileId, 'http://zoom.example', 'external:zoommtg', 'allow'),
+      browser.profiles.setSitePermission(profileId, 'https://zoom.example', 'external:ms-msdt', 'allow'),
+      browser.profiles.setSitePermission(profileId, 'https://accounts.example', 'external:com.googleusercontent.apps.1234567890-abcdef', 'allow')
+    ]
+  })
+  expect(rejected).toEqual([false, false, false])
+
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.profiles.decisions(browser.space.profileId).set('https://zoom.example', 'external:ms-msdt', 'allow')
+    ;(globalThis as any).__externalLog.dialogs.length = 0
+    ;(globalThis as any).__externalLog.opened.length = 0
+  })
+  await dispatch({ type: 'open', url: 'https://zoom.example/meeting', where: 'tab' })
+  const zoomPage = await pageWithUrl('https://zoom.example/meeting')
+  await expect(zoomPage.getByRole('button', { name: 'Join' })).toBeVisible()
+  await zoomPage.evaluate(() => {
+    location.href = 'ms-msdt:/id%20PCWDiagnostic'
+  })
+  await clickControl(zoomPage, 'Join')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual(['zoommtg://zoom.example/join'])
+  expect(await app.evaluate(() => (globalThis as any).__externalLog.dialogs.length)).toBe(1)
+})

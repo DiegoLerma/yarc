@@ -45,6 +45,43 @@ const PERMISSIONS: Record<string, PromptText & { label: string }> = {
   'window-management': { label: 'Window management', icon: 'screen', wants: 'manage windows on all your displays' }
 }
 
+const EXTERNAL_APPS: Record<string, string> = {
+  mailto: 'your email app',
+  tel: 'your phone app',
+  sms: 'your messages app',
+  msteams: 'Microsoft Teams',
+  zoommtg: 'Zoom',
+  zoomus: 'Zoom',
+  slack: 'Slack',
+  spotify: 'Spotify',
+  discord: 'Discord',
+  vscode: 'Visual Studio Code',
+  steam: 'Steam',
+  figma: 'Figma',
+  notion: 'Notion',
+  webex: 'Webex',
+  facetime: 'FaceTime',
+  'ms-settings': 'Windows Settings'
+}
+
+const EXTERNAL_KEY = /^external:([a-z][a-z0-9+.-]{0,31})$/
+
+const MAX_APP_SCHEME_LABEL = 48
+
+export function externalAppName(scheme: string): string {
+  if (Object.hasOwn(EXTERNAL_APPS, scheme)) return EXTERNAL_APPS[scheme]
+  const label = scheme.length > MAX_APP_SCHEME_LABEL ? `${scheme.slice(0, MAX_APP_SCHEME_LABEL)}…` : scheme
+  return `the ${label}: app`
+}
+
+export function externalPermissionKey(scheme: string): string {
+  return `external:${scheme}`
+}
+
+export function externalSchemeOf(key: string): string | undefined {
+  return EXTERNAL_KEY.exec(key)?.[1]
+}
+
 export const PERMISSION_KEYS = Object.keys(PERMISSIONS)
 
 /** A page's or extension's origin; anything else (file:, data:, sandboxed frames) gets '' and is refused. */
@@ -62,7 +99,9 @@ export function siteName(origin: string): string {
 }
 
 export function permissionLabel(key: string): string {
-  return PERMISSIONS[key]?.label ?? key
+  const scheme = externalSchemeOf(key)
+  if (scheme) return `Links to ${externalAppName(scheme)}`
+  return Object.hasOwn(PERMISSIONS, key) ? PERMISSIONS[key].label : key
 }
 
 export function promptText(permission: string, mediaTypes?: ('video' | 'audio')[]): PromptText {

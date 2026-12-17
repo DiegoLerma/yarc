@@ -46,7 +46,6 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab }
   const favorites = profile?.favorites ?? []
   const right = state.settings.sidebarRight && !floating
-  const toolbar = showsToolbar(state)
   const canDropFavorite = favorites.length === 0 && (!dragId || !!dragTab)
   const canDropEmptyPin = space.pinned.length === 0
   const favDropActive = Boolean(canDropFavorite && hint && 'section' in hint && hint.section === 'favorites')
@@ -132,36 +131,22 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       }}
     >
       <ResizeHandle width={state.settings.sidebarWidth} right={right} />
-      {toolbar ? (
-        canDropFavorite ? (
-          <div className="favorites-toolbar-drop" data-drop-section="favorites" {...favoritesDropHandlers(true)}>
-            <div className="favorites-edge-hit" />
-            <div className={cx('drop-slot favorites-drop-slot', favSlotOpen && 'open', favDropActive && 'active')} aria-hidden={!favSlotOpen}>
-              <div className="drop-slot-inner">
-                <div className="drop-slot-box">Drop to add to Favorites</div>
-              </div>
-            </div>
-          </div>
-        ) : null
-      ) : (
-        <div
-          className={cx('sidebar-chrome', (dragging || favSlotOpen) && canDropFavorite && 'can-drop-favorite')}
-          data-drop-section={canDropFavorite ? 'favorites' : undefined}
-          {...favoritesDropHandlers(canDropFavorite)}
-        >
-          <div className="sidebar-chrome-bars">
-            <TopBar state={state} />
-            <AddressField state={state} />
-          </div>
-          {canDropFavorite ? (
-            <div className={cx('drop-slot favorites-drop-slot', favSlotOpen && 'open', favDropActive && 'active')} aria-hidden={!favSlotOpen}>
-              <div className="drop-slot-inner">
-                <div className="drop-slot-box">Drop to add to Favorites</div>
-              </div>
-            </div>
-          ) : null}
-        </div>
+      {showsToolbar(state) ? null : (
+        <>
+          <TopBar state={state} />
+          <AddressField state={state} />
+        </>
       )}
+
+      {canDropFavorite ? (
+        <div className="favorites-drop-zone" data-drop-section="favorites" {...favoritesDropHandlers(true)}>
+          <div className={cx('drop-slot favorites-drop-slot', favSlotOpen && 'open', favDropActive && 'active')} aria-hidden={!favSlotOpen}>
+            <div className="drop-slot-inner">
+              <div className="drop-slot-box">Drop to add to Favorites</div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {favorites.length > 0 ? (
         <div
@@ -238,8 +223,18 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
           <div className="divider">
             <hr />
             {space.today.length > 0 ? (
-              <button onClick={() => dispatch({ type: 'clearToday' })} title={withShortcut('Clear unpinned tabs', 'clearToday')}>
-                ↓ Clear
+              <button
+                className={cx(state.clearTodayArmed && 'armed')}
+                onKeyDown={(event) => {
+                  if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+                }}
+                onClick={(event) => {
+                  if (event.detail > 1) return
+                  dispatch({ type: 'clearToday' })
+                }}
+                title={withShortcut(state.clearTodayArmed ? 'Clear remaining unpinned tabs' : 'Clear unpinned tabs not in use', 'clearToday')}
+              >
+                {state.clearTodayArmed ? '↓ Clear all' : '↓ Clear'}
               </button>
             ) : null}
           </div>

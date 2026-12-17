@@ -146,6 +146,7 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
   const cmd = commandForInput(input, isMac, browser.state.settings.shortcuts)
   if (!cmd) return
   event.preventDefault()
+  if (cmd === 'clearToday' && input.isAutoRepeat) return
   runCommand(browser, cmd)
 }
 
@@ -270,13 +271,28 @@ async function afterYes(browser: Browser, question: Question | undefined, run: (
 
 const UNDOABLE = new Set<Action['type']>(['close', 'clearToday', 'move', 'moveToSpace', 'togglePin', 'addFavorite', 'newFolder', 'renameFolder', 'deleteFolder'])
 /** These take much away at once, with no question first: they say so, with a way back. */
-const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = { clearToday: 'Today cleared', deleteFolder: 'Folder deleted' }
+const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = { deleteFolder: 'Folder deleted' }
+
+const CLEAR_ARMED_TOAST_MS = 4500
+
+function sayClearToday(browser: Browser, step: number | undefined): void {
+  const kept = browser.space.today.length
+  if (step !== undefined) {
+    if (kept === 0) return browser.toast('Today cleared', { key: 'clearToday', press: { kind: 'undo', step } })
+    const message = kept === 1 ? 'Kept 1 tab in use · Clear again to close it' : `Kept ${kept} tabs in use · Clear again to close all`
+    return browser.toast(message, { key: 'clearToday', ms: CLEAR_ARMED_TOAST_MS, press: { kind: 'undo', step } })
+  }
+  if (!browser.tabs.isClearArmed(browser.state, browser.cur)) return
+  const message = kept === 1 ? 'This tab is in use · Clear again to close it' : `All ${kept} tabs are in use · Clear again to close all`
+  browser.toast(message, { key: 'clearToday', ms: CLEAR_ARMED_TOAST_MS })
+}
 
 export async function dispatch(browser: Browser, action: Action): Promise<void> {
   if (!UNDOABLE.has(action.type)) return perform(browser, action)
   const before = browser.sidebarUndo.beforeChange()
   await perform(browser, action)
   const step = browser.sidebarUndo.remember(before)
+  if (action.type === 'clearToday') return sayClearToday(browser, step)
   const said = SAYS_IT_CAN_BE_UNDONE[action.type]
   if (step !== undefined && said) browser.toast(said, { press: { kind: 'undo', step } })
 }
@@ -351,6 +367,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     }
     case 'devtoolsPopOut':
       return tab && browser.devtools.popOut(tab)
+    case 'closeSidePanel':
+      return browser.closeSidePanel()
     case 'newFolder':
       space.pinned.unshift({ kind: 'folder', id: newId(), name: action.name || 'New Folder', open: true, children: [] })
       return browser.changed()
@@ -709,7 +727,9 @@ function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settin
   if (patch.agentControl !== undefined || patch.agentPort !== undefined) void browser.agent?.sync()
   if (patch.syncSpaces !== undefined) browser.historySync?.spacesSwitched()
   if (patch.titleBarLocked && browser.window.overlayMode.kind === 'title-bar') browser.setOverlay({ kind: 'none' }, false)
-  if (patch.sidebarRight !== undefined || patch.titleBarLocked !== undefined) for (const other of browser.wins) if (other !== browser.cur) browser.inWin(other, () => browser.layout())
+  if (patch.sidebarRight !== undefined || patch.titleBarLocked !== undefined || patch.sidePanelWidth !== undefined) {
+    for (const other of browser.wins) if (other !== browser.cur) browser.inWin(other, () => browser.layout())
+  }
   browser.relayout()
   if (patch.addressInSidebar !== undefined) browser.reopenWindows()
 }

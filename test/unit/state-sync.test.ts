@@ -63,6 +63,7 @@ function sampleAppState(): AppState {
       devtoolsWidth: 480,
       devtoolsHeight: 320,
       devtoolsBottom: false,
+      sidePanelWidth: 380,
       sidebarRight: false,
       addressInSidebar: false,
       titleBarLocked: false,
