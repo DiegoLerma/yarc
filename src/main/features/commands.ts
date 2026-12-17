@@ -351,6 +351,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     }
     case 'devtoolsPopOut':
       return tab && browser.devtools.popOut(tab)
+    case 'closeSidePanel':
+      return browser.closeSidePanel()
     case 'newFolder':
       space.pinned.unshift({ kind: 'folder', id: newId(), name: action.name || 'New Folder', open: true, children: [] })
       return browser.changed()
@@ -709,7 +711,9 @@ function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settin
   if (patch.agentControl !== undefined || patch.agentPort !== undefined) void browser.agent?.sync()
   if (patch.syncSpaces !== undefined) browser.historySync?.spacesSwitched()
   if (patch.titleBarLocked && browser.window.overlayMode.kind === 'title-bar') browser.setOverlay({ kind: 'none' }, false)
-  if (patch.sidebarRight !== undefined || patch.titleBarLocked !== undefined) for (const other of browser.wins) if (other !== browser.cur) browser.inWin(other, () => browser.layout())
+  if (patch.sidebarRight !== undefined || patch.titleBarLocked !== undefined || patch.sidePanelWidth !== undefined) {
+    for (const other of browser.wins) if (other !== browser.cur) browser.inWin(other, () => browser.layout())
+  }
   browser.relayout()
   if (patch.addressInSidebar !== undefined) browser.reopenWindows()
 }
