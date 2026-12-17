@@ -35,6 +35,8 @@ export class Peek implements TabHost {
   onFoundInPage = (tab: LiveTab, result: Result) => this.browser.onFoundInPage(tab, result)
   adoptOpenedPage = (opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string) =>
     this.browser.adoptOpenedPage(opener, options, disposition, url)
+  siteDecisions = (profileId: string) => this.browser.siteDecisions(profileId)
+  onSitePermissionsChanged = () => this.browser.onSitePermissionsChanged()
   onTabFocus(): void {}
 
   onTabInput(_tab: LiveTab, e: Event, input: Input): void {
