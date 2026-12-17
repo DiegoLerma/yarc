@@ -1024,6 +1024,15 @@ that service (`src/preload/extension-apis.ts`), as in Brave with Google's push o
 and Superhuman's page stopped at *"Superhuman Mail failed to load"*. With *"Instance ID is currently disabled."*
 it takes its no-push path, the one it takes in Edge.
 
+Extensions' origin-private file system (`navigator.storage.getDirectory()`) threw `SecurityError` in every
+extension context, service worker, offscreen document and their workers alike, while web pages had it
+**[tested 2026-12-17, Electron 45]**: Electron only allows it for the schemes in
+`GetAdditionalAllowedSchemesForFileSystem`, which are the standard ones registered through
+`protocol.registerSchemesAsPrivileged`, and `chrome-extension:` isn't one unless it is listed there
+(`src/main/core/ui-origin.ts`). Superhuman runs its mail database (SQLite over this file system) in a worker of
+its offscreen document; without it the page stopped at *"Superhuman Mail needs to connect to the internet"*,
+its message for a background that couldn't start.
+
 Gaps seen in the extensions' logs, none of which stopped them: `contextMenus.update` and
 `extension.isAllowedFileSchemeAccess` aren't implemented by the library, `downloads.search` fails, and
 `windows.getCurrent()` returns `null` from a service worker until the library knows a tab. At launch the

@@ -52,7 +52,9 @@ export function uiPageUrl(page: string, query?: Record<string, string>): string 
 export function registerUiScheme(): void {
   protocol.registerSchemesAsPrivileged([
     { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
-    { scheme: 'crx', privileges: { bypassCSP: true } }
+    { scheme: 'crx', privileges: { bypassCSP: true } },
+    // Electron gives the origin-private file system only to the standard schemes registered here; Superhuman keeps its mail database in it.
+    { scheme: 'chrome-extension', privileges: { standard: true } }
   ])
 }
 

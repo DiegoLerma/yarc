@@ -82,6 +82,29 @@ test('an extension’s alarm fires, its offscreen document answers its messages,
   expect(rest).toEqual({ session: true, privacy: 'function' })
 })
 
+test('an extension keeps files in its private storage, from its service worker and from a worker of its offscreen document', async () => {
+  const saved = await runInExtension(
+    ['offscreen'],
+    `const root = await navigator.storage.getDirectory()
+    await root.getFileHandle('settings.txt', { create: true })
+    await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['WORKERS'], justification: 'a local database' })
+    return { service: 'saved', offscreen: await chrome.runtime.sendMessage('save') }`,
+    {
+      'offscreen.html': '<!doctype html><script src="offscreen.js"></script>',
+      'offscreen.js': `chrome.runtime.onMessage.addListener((_message, _sender, reply) => {
+        const worker = new Worker('database.js')
+        worker.onmessage = (event) => reply(event.data)
+        return true
+      })`,
+      'database.js': `navigator.storage.getDirectory()
+        .then((root) => root.getFileHandle('mail.db', { create: true }))
+        .then((file) => file.createSyncAccessHandle())
+        .then((handle) => { handle.write(new Uint8Array([1, 2, 3])); const size = handle.getSize(); handle.close(); postMessage(size) }, (error) => postMessage(error.name))`
+    }
+  )
+  expect(saved).toEqual({ service: 'saved', offscreen: 3 })
+})
+
 test('a native messaging host found by a relative path gets and sends whole messages, however the pipe splits them', async () => {
   test.skip(process.platform === 'win32', 'Windows finds hosts in the registry')
   const { key, id } = fixedId()
