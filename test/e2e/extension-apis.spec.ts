@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash, generateKeyPairSync } from 'node:crypto'
-import { app, base, extensionDir, openTab, pageWithUrl, space, state, useApp, userData } from './app'
+import { app, base, extensionDir, inActiveTab, openTab, pageWithUrl, space, state, useApp, userData } from './app'
 
 useApp()
 
@@ -94,6 +94,7 @@ test('an extension keeps files in its private storage, from its service worker a
       'offscreen.js': `chrome.runtime.onMessage.addListener((_message, _sender, reply) => {
         const worker = new Worker('database.js')
         worker.onmessage = (event) => reply(event.data)
+        worker.onerror = (event) => reply(event.message)
         return true
       })`,
       'database.js': `navigator.storage.getDirectory()
@@ -103,6 +104,25 @@ test('an extension keeps files in its private storage, from its service worker a
     }
   )
   expect(saved).toEqual({ service: 'saved', offscreen: 3 })
+})
+
+test('a web page reads only the extension files the extension shares, by fetch or by opening them', async () => {
+  const profileId = await profileInFront()
+  const id = await app.evaluate(
+    async (_electron, { profile, dir }) => (await (globalThis as any).arcBrowser.profiles.get(profile).session.extensions.loadExtension(dir)).id as string,
+    { profile: profileId, dir: extensionDir({
+      'manifest.json': { manifest_version: 3, name: 'shares one file', version: '1.0', web_accessible_resources: [{ resources: ['shared.html'], matches: ['<all_urls>'] }] },
+      'shared.html': '<!doctype html><body>shared</body>',
+      'private.html': '<!doctype html><body>private</body>'
+    }) }
+  )
+  await openTab('/a')
+  const read = (name: string) => inActiveTab(`fetch('chrome-extension://${id}/${name}').then((answer) => answer.text(), () => 'refused')`)
+  expect(await read('shared.html')).toContain('shared')
+  expect(await read('private.html')).toBe('refused')
+  await inActiveTab(`location.href = 'chrome-extension://${id}/private.html'`)
+  await expect.poll(() => app.evaluate(() => { const wc = (globalThis as any).arcBrowser.activeTab().wc; return !wc.isLoading() && wc.getURL() })).toContain('private.html')
+  expect(await inActiveTab('document.body?.innerText ?? ""')).not.toContain('private')
 })
 
 test('a native messaging host found by a relative path gets and sends whole messages, however the pipe splits them', async () => {

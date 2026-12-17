@@ -1032,6 +1032,10 @@ extension context, service worker, offscreen document and their workers alike, w
 (`src/main/core/ui-origin.ts`). Superhuman runs its mail database (SQLite over this file system) in a worker of
 its offscreen document; without it the page stopped at *"Superhuman Mail needs to connect to the internet"*,
 its message for a background that couldn't start.
+The same registration also makes `chrome-extension:` web-safe (`RegisterWebSafeScheme`, where Chrome uses the
+isolated variant), so what keeps web pages out of an extension's files is the extension URL loader and navigation
+throttle, which only serve `web_accessible_resources`; `test/e2e/extension-apis.spec.ts` checks it. Drop the entry
+once Electron lists the extension scheme for the file system itself.
 
 Gaps seen in the extensions' logs, none of which stopped them: `contextMenus.update` and
 `extension.isAllowedFileSchemeAccess` aren't implemented by the library, `downloads.search` fails, and
