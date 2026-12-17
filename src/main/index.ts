@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { Browser } from './browser'
 import { refuseCertificateErrors } from './core/certificate-exceptions'
 import { askForClientCertificates } from './core/client-certificates'
+import { syncLinuxDesktopEntry } from './core/default-browser'
 import { FaviconCache } from './core/favicon-cache'
 import { Extensions } from './net/extensions'
 import { urlArg } from './core/launch-args'
@@ -106,6 +107,7 @@ function installJumpList(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  syncLinuxDesktopEntry()
   let browser: Browser | undefined
   const pendingUrls = [urlArg(process.argv, process.cwd())].filter((u) => u !== undefined)
   let pendingTask: LaunchTask | undefined = taskArg(process.argv)

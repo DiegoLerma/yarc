@@ -16,10 +16,11 @@ import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problem
 import { directChromeWebStoreUrl, hostOf, originOf } from '../../shared/url'
 import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateOf } from './certificate-exceptions'
 import { wireChromeWebStoreTab } from './chrome-web-store'
-import { openExternalLink } from './external-links'
+import { isMainFrameExternalNav, openExternalLink, trackExternalGestures } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { perf } from './perf'
 import { IGNORE_APP_REGIONS, popupOptions, WEB_SCHEMES, wirePopup } from './popup'
+import type { SiteDecisions } from './site-permissions'
 import { googleSignInAgent, userAgentFor, yarcAgent } from './useragent'
 import { DARK_WINDOW_BG } from './window'
 
@@ -52,6 +53,8 @@ export interface TabHost {
   /** A link the user shift-clicked; return true if it opened in Peek instead of a new window. */
   peekLink?(tab: LiveTab, url: string): boolean
   onPopupBlocked?(tab: LiveTab, url: string): void
+  siteDecisions?(profileId: ID): SiteDecisions
+  onSitePermissionsChanged?(): void
 }
 
 const USER_ACTIVATION_MS = 5000
@@ -102,6 +105,10 @@ export class LiveTab {
   private lastUnrequestedPopup = 0
   private restoring = false
   private restoredUrl: string | undefined
+
+  get lastActivatedAt(): number {
+    return this.lastActivation
+  }
 
   get userActivated(): boolean {
     return Date.now() - this.lastActivation < USER_ACTIVATION_MS
@@ -372,14 +379,23 @@ export class LiveTab {
       this.crashed = true
       this.setProblem({ kind: 'crashed', host: hostOf(wc.getURL()) })
     })
+    const externalGestureId = trackExternalGestures(wc)
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseUp') this.lastClick = Date.now()
       if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'touchEnd') this.lastActivation = Date.now()
     })
+    const openExternal = (targetUrl: string, fromOwnMainFrame: boolean) => {
+      void openExternalLink(wc, targetUrl, {
+        gestureId: externalGestureId(),
+        fromOwnMainFrame,
+        decisions: this.host.siteDecisions?.(this.profileId),
+        onDecisionChanged: () => this.host.onSitePermissionsChanged?.()
+      })
+    }
     wc.on('will-navigate', (details) => {
       if (!WEB_SCHEMES.test(details.url)) {
         details.preventDefault()
-        void openExternalLink(wc, details.url, this.userActivated)
+        openExternal(details.url, isMainFrameExternalNav(wc, details))
         return
       }
       const clicked = Date.now() - this.lastClick < LINK_CLICK_MS
@@ -393,7 +409,7 @@ export class LiveTab {
     })
     wc.setWindowOpenHandler(({ url, disposition, features, postBody }) => {
       if (!WEB_SCHEMES.test(url)) {
-        void openExternalLink(wc, url, this.userActivated)
+        openExternal(url, false)
         return { action: 'deny' }
       }
       const directStoreUrl = directChromeWebStoreUrl(url)
@@ -424,7 +440,12 @@ export class LiveTab {
         createWindow: (options) => this.host.adoptOpenedPage(this, options, disposition as OpenDisposition, targetUrl)
       }
     })
-    wc.on('did-create-window', (win) => wirePopup(win, this.session))
+    wc.on('did-create-window', (win) =>
+      wirePopup(win, this.session, {
+        siteDecisions: () => this.host.siteDecisions?.(this.profileId),
+        onSitePermissionsChanged: () => this.host.onSitePermissionsChanged?.()
+      })
+    )
   }
 }
 

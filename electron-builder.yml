@@ -118,9 +118,13 @@ dmg:
 # ---------------------------------------------------------------- Linux (best effort)
 linux:
   icon: build/icon.png
-  category: Network
+  category: Network;WebBrowser
   synopsis: Open-source web browser
   maintainer: YARC contributors <yenebeb@users.noreply.github.com> # required by the deb
+  mimeTypes:
+    - application/xhtml+xml
+    - x-scheme-handler/about
+    - x-scheme-handler/unknown
   target:
     - target: AppImage
       arch: [x64]

@@ -150,6 +150,25 @@ test('closing one toast while the pointer is over another keeps that one', async
   await expect(cards(page)).toHaveText(['Keep me'])
 })
 
+test('replacing a keyed toast after time has passed resets its full duration without subtracting elapsed time', async () => {
+  const page = await firstToastOnAStoppedClock('Initial')
+  await cards(page).dispatchEvent('mousedown')
+  await expect(cards(page)).toHaveCount(0)
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.toast('First pass', { key: 'clearToday', ms: 4500 }))
+  await expect(cards(page)).toHaveText(['First pass'])
+  await app.context().clock.runFor(3000)
+  await expect(cards(page)).toHaveText(['First pass'])
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.toast('Today cleared', { key: 'clearToday' }))
+  await expect(cards(page)).toHaveText(['Today cleared'])
+  await app.context().clock.runFor(TOAST_MS - 100)
+  await expect(cards(page)).toHaveText(['Today cleared'])
+
+  await app.context().clock.runFor(200)
+  await expect(cards(page)).toHaveCount(0)
+})
+
 test('a toast during full screen leaves the full-screen warning showing', async () => {
   const page = await firstToast('Opening')
   await app.evaluate(() => {
