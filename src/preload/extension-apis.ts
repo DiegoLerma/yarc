@@ -7,7 +7,7 @@ type Invoke = (method: string, args: unknown[]) => Promise<Reply>
 
 // Serialized into the extension's main world: cannot reference module-level bindings.
 function install(invoke: Invoke): void {
-  type ChromeRuntime = { id?: string; lastError?: { message: string } | undefined; getManifest?: () => { permissions?: unknown[] } }
+  type ChromeRuntime = { id?: string; lastError?: { message: string } | undefined; getManifest?: () => { permissions?: unknown[]; optional_permissions?: unknown[] } }
   type ChromeGlobal = {
     runtime?: ChromeRuntime
     identity?: Record<string, unknown>
@@ -95,7 +95,7 @@ function install(invoke: Invoke): void {
     (reply: (args: unknown[]) => Reply) =>
     (...rawArgs: unknown[]) => {
       const callback = takeCallback(rawArgs)
-      return settle(Promise.resolve().then(() => reply(rawArgs)), callback)
+      return settle(Promise.resolve(reply(rawArgs)), callback)
     }
 
   const silentEvent = () => {
@@ -118,7 +118,9 @@ function install(invoke: Invoke): void {
   Object.defineProperty(chrome, 'identity', { value: identityApi, enumerable: true, configurable: true })
 
   // Chromium's own answers without Google's push service (gcm_api.cc, instance_id_api.cc); Superhuman's extension subscribes at startup.
-  if (!chrome.gcm && chrome.runtime?.getManifest?.().permissions?.includes('gcm')) {
+  const manifest = chrome.runtime?.getManifest?.()
+  // YARC grants every optional permission an extension asks for, so one that may ask for gcm gets its answers from the start.
+  if (!chrome.gcm && [...(manifest?.permissions ?? []), ...(manifest?.optional_permissions ?? [])].includes('gcm')) {
     const instanceIdDisabled = answer(() => ({ error: 'Instance ID is currently disabled.' }))
     const gcmApi = {
       MAX_MESSAGE_SIZE: 4096,

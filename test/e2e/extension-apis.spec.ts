@@ -320,7 +320,12 @@ test('an extension that subscribes to push messages at startup keeps running and
       token: await lastErrorOf((done) => chrome.instanceID.getToken({ authorizedEntity: '1', scope: 'GCM' }, done)),
       tokenPromise: await chrome.instanceID.getToken({ authorizedEntity: '1', scope: 'GCM' }).catch((error) => error.message),
       lastErrorAfter: chrome.runtime.lastError ?? null,
-      sent: await chrome.gcm.send({ destinationId: '1', messageId: 'm1', data: {} })
+      sent: await (async () => {
+        const message = { destinationId: '1', messageId: 'm1', data: {} }
+        const first = chrome.gcm.send(message)
+        message.messageId = 'm2'
+        return [await first, await chrome.gcm.send(message)]
+      })()
     }`
   )
   expect(withPush).toEqual({
@@ -329,9 +334,11 @@ test('an extension that subscribes to push messages at startup keeps running and
     token: 'Instance ID is currently disabled.',
     tokenPromise: 'Instance ID is currently disabled.',
     lastErrorAfter: null,
-    sent: 'm1'
+    sent: ['m1', 'm2']
   })
   expect(await runInExtension([], `return [typeof chrome.gcm, typeof chrome.instanceID]`)).toEqual(['undefined', 'undefined'])
+  const mayAskForPush = JSON.stringify({ manifest_version: 3, name: 'may ask for push', version: '1.0', optional_permissions: ['gcm'], background: { service_worker: 'bg.js' } })
+  expect(await runInExtension([], `return typeof chrome.gcm.register`, { 'manifest.json': mayAskForPush })).toBe('function')
 })
 
 test('regular site popups still allow opening about:blank child windows', async () => {
