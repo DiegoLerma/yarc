@@ -1,10 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="32" height="32">
-  <!-- YARC icon for 16-32px (tabs, taskbar, small Explorer views): icon.svg without the details that
-       turn to noise that small (skull, bandana tails, the patch's strap), with heavier shapes. -->
-  <path d="M36 142 L80 44 L124 142" fill="none" stroke="#5B12EE" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
-  <line x1="56" y1="120" x2="104" y2="120" stroke="#5B12EE" stroke-width="22"/>
-  <ellipse cx="96" cy="96" rx="17" ry="14" fill="#1E1B3A"/>
-  <path d="M44 68 Q80 56 116 68 L116 80 Q80 68 44 80 Z" fill="#EF3B3B"/>
-  <path d="M22 70 Q34 50 52 48 Q60 16 80 14 Q100 16 108 48 Q126 50 138 70 Q80 50 22 70 Z" fill="#1E1B3A"/>
-  <path d="M22 70 Q34 50 52 48 Q60 16 80 14 Q100 16 108 48 Q126 50 138 70" fill="none" stroke="#FBBF24" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+  <!-- Amatista at 16–32px. Widen the crescent and omit the star and shading. -->
+  <g transform="translate(80 80) scale(1.536) translate(-50 -51)">
+    <path d="M19 19C31 44 37 54 50 58C63 54 69 44 81 19M50 59V83" fill="none" stroke="white"
+          stroke-width="29" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M19 19C31 44 37 54 50 58C63 54 69 44 81 19M50 59V83" fill="none" stroke="#6735C5"
+          stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="59" cy="24" r="18.5" fill="white"/>
+    <circle cx="59" cy="24" r="14" fill="#FFBE32"/>
+    <circle cx="62" cy="21" r="9.5" fill="#2735BD"/>
+  </g>
 </svg>

@@ -1,7 +1,8 @@
-import type { BrowserWindow, BrowserWindowConstructorOptions, Input, Session } from 'electron'
+import type { BrowserWindow, BrowserWindowConstructorOptions, Input, Session, WebContents } from 'electron'
 import { commandForInput, type Shortcuts } from '../../shared/keymap'
-import { hostOf } from '../../shared/url'
-import { openExternalLink } from './external-links'
+import { hostOf, originOf } from '../../shared/url'
+import { isMainFrameExternalNav, openExternalLink, trackExternalGestures } from './external-links'
+import type { SiteDecisions } from './site-permissions'
 
 export const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
 /** Sites mark drag regions for their own desktop apps (Linear covers its whole page); Electron would apply them to our window, swallowing clicks. */
@@ -28,6 +29,8 @@ export interface PopupWiringOptions {
   onChildCreated?: (child: BrowserWindow) => void
   childOptions?: BrowserWindowConstructorOptions
   shortcuts?: () => Shortcuts | undefined
+  siteDecisions?: () => SiteDecisions | undefined
+  onSitePermissionsChanged?: () => void
 }
 
 export function popupOptions(session: Session, extra?: BrowserWindowConstructorOptions): BrowserWindowConstructorOptions {
@@ -54,12 +57,43 @@ export function popupTitle(url: string): string {
   return url.length > 80 ? `${url.slice(0, 80)}…` : url
 }
 
+/** Shares the opener tab's unrequested-popup limit while it stays on the same origin, then isolates the popup tree. */
+export function childPopupGuard(
+  openerWc: WebContents,
+  initialLastPopup: number,
+  cooldownMs: number,
+  allowOnOpener: (url: string, fromUrl: string) => { allowed: boolean; lastPopup: number }
+): NonNullable<PopupWiringOptions['allowChildPopup']> {
+  const openerOrigin = originOf(openerWc.getURL())
+  let lastPopup = initialLastPopup
+  return (url, { userActivated, fromUrl }) => {
+    if (userActivated) return true
+    if (openerWc.isDestroyed() || originOf(openerWc.getURL()) !== openerOrigin) {
+      if (Date.now() - lastPopup < cooldownMs) return false
+      lastPopup = Date.now()
+      return true
+    }
+    const result = allowOnOpener(url, fromUrl)
+    lastPopup = result.lastPopup
+    return result.allowed
+  }
+}
+
 export function wirePopup(win: BrowserWindow, session: Session, options?: PopupWiringOptions): void {
   const wc = win.webContents
   let lastActivation = 0
   let statusTitle: string | undefined
   const userActivated = (): boolean => Date.now() - lastActivation < USER_ACTIVATION_MS
   const urlAllowed = (url: string): boolean => (options?.allowUrl ? options.allowUrl(url) : WEB_SCHEMES.test(url))
+  const externalGestureId = trackExternalGestures(wc)
+  const openExternal = (targetUrl: string, fromOwnMainFrame: boolean): void => {
+    void openExternalLink(wc, targetUrl, {
+      gestureId: externalGestureId(),
+      fromOwnMainFrame,
+      decisions: options?.siteDecisions?.(),
+      onDecisionChanged: options?.onSitePermissionsChanged
+    })
+  }
   const show = (): void => {
     if (win.isDestroyed()) return
     if (statusTitle) {
@@ -136,17 +170,17 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
       }
     })
   } else {
-    wc.on('will-navigate', (event, url) => {
-      if (WEB_SCHEMES.test(url)) return
-      event.preventDefault()
-      void openExternalLink(wc, url, userActivated())
+    wc.on('will-navigate', (details) => {
+      if (WEB_SCHEMES.test(details.url)) return
+      details.preventDefault()
+      openExternal(details.url, isMainFrameExternalNav(wc, details))
     })
   }
 
   wc.setWindowOpenHandler(({ url }) => {
     if (options?.onCandidateUrl?.(url, true)) return { action: 'deny' }
     if (!urlAllowed(url)) {
-      if (!options?.allowUrl) void openExternalLink(wc, url, userActivated())
+      if (!options?.allowUrl) openExternal(url, false)
       return { action: 'deny' }
     }
     if (options?.allowChildPopup && !options.allowChildPopup(url, { userActivated: userActivated(), fromUrl: wc.getURL() })) {

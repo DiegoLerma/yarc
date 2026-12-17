@@ -1,5 +1,5 @@
 // The state's `activeSpaceId`, `activeItemId`, `splits` and `sidebarVisible` are always the current window's (docs/multi-window.md).
-import { paneIds, removePane } from '../../shared/split.ts'
+import { paneIds, removePane, splitOf } from '../../shared/split.ts'
 import { spaceItems } from '../../shared/tree.ts'
 import type { ID, PersistedState, Rect, Space, Split, WindowView } from '../../shared/types'
 
@@ -46,6 +46,21 @@ export function inAnyView(views: WindowView[], id: ID): boolean {
   return views.some(
     (v) => Object.values(v.selected).includes(id) || Object.values(v.splits).some((list) => list.some((sp) => paneIds(sp.root).includes(id)))
   )
+}
+
+export function shownInSpace(state: PersistedState, views: readonly WindowView[], spaceId: ID): Set<ID> {
+  const shown = new Set<ID>()
+  const space = state.spaces.find((candidate) => candidate.id === spaceId)
+  if (!space) return shown
+  for (const view of views) {
+    if (spaceOf(state, view) !== spaceId) continue
+    const active = selectedIn(state, space, view)
+    if (!active) continue
+    shown.add(active)
+    const split = splitOf(splitsIn(state, space, view), active)
+    if (split) for (const paneId of paneIds(split.root)) shown.add(paneId)
+  }
+  return shown
 }
 
 export function cascade(from: Rect, area: Rect, step = 22): Rect {

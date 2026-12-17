@@ -105,10 +105,30 @@
   cursor: row-resize;
 }
 
-.devtools-bar {
+.devtools-bar,
+.side-panel-bar {
   --pane-text: var(--text-2);
   --pane-icon: var(--text-3);
   --pane-edge: var(--line);
+}
+
+.side-panel-icon {
+  --side-panel-icon-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--side-panel-icon-size);
+  height: var(--side-panel-icon-size);
+  margin-left: var(--spacing-2xs);
+  margin-right: var(--spacing-xs);
+  flex-shrink: 0;
+}
+
+.side-panel-icon img {
+  width: var(--side-panel-icon-size);
+  height: var(--side-panel-icon-size);
+  border-radius: var(--radius-xs);
+  object-fit: contain;
 }
 
 .devtools-title {

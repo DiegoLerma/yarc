@@ -17,10 +17,11 @@ import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problem
 import { directChromeWebStoreUrl, hostOf, originOf } from '../../shared/url'
 import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateOf } from './certificate-exceptions'
 import { wireChromeWebStoreTab } from './chrome-web-store'
-import { openExternalLink } from './external-links'
+import { isMainFrameExternalNav, openExternalLink, trackExternalGestures } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { perf } from './perf'
-import { IGNORE_APP_REGIONS, isActivationInput, popupOptions, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
+import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
+import type { SiteDecisions } from './site-permissions'
 import { userAgentFor } from './useragent'
 import { DARK_WINDOW_BG } from './window'
 
@@ -54,6 +55,8 @@ export interface TabHost {
   peekLink?(tab: LiveTab, url: string): boolean
   onPopupBlocked?(tab: LiveTab, url: string, fromUrl?: string): void
   shortcuts?(): Shortcuts
+  siteDecisions?(profileId: ID): SiteDecisions
+  onSitePermissionsChanged?(): void
 }
 
 const LINK_CLICK_MS = 1000
@@ -103,6 +106,10 @@ export class LiveTab {
   private lastUnrequestedPopup = 0
   private restoring = false
   private restoredUrl: string | undefined
+
+  get lastActivatedAt(): number {
+    return this.lastActivation
+  }
 
   get userActivated(): boolean {
     return Date.now() - this.lastActivation < USER_ACTIVATION_MS
@@ -375,14 +382,23 @@ export class LiveTab {
       this.crashed = true
       this.setProblem({ kind: 'crashed', host: hostOf(wc.getURL()) })
     })
+    const externalGestureId = trackExternalGestures(wc)
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseUp') this.lastClick = Date.now()
       if (isActivationInput(input)) this.lastActivation = Date.now()
     })
+    const openExternal = (targetUrl: string, fromOwnMainFrame: boolean) => {
+      void openExternalLink(wc, targetUrl, {
+        gestureId: externalGestureId(),
+        fromOwnMainFrame,
+        decisions: this.host.siteDecisions?.(this.profileId),
+        onDecisionChanged: () => this.host.onSitePermissionsChanged?.()
+      })
+    }
     wc.on('will-navigate', (details) => {
       if (!WEB_SCHEMES.test(details.url)) {
         details.preventDefault()
-        void openExternalLink(wc, details.url, this.userActivated)
+        openExternal(details.url, isMainFrameExternalNav(wc, details))
         return
       }
       const clicked = Date.now() - this.lastClick < LINK_CLICK_MS
@@ -396,7 +412,7 @@ export class LiveTab {
     })
     wc.setWindowOpenHandler(({ url, disposition, features, postBody }) => {
       if (!WEB_SCHEMES.test(url)) {
-        void openExternalLink(wc, url, this.userActivated)
+        openExternal(url, false)
         return { action: 'deny' }
       }
       const directStoreUrl = directChromeWebStoreUrl(url)
@@ -421,24 +437,17 @@ export class LiveTab {
         createWindow: (options) => this.host.adoptOpenedPage(this, options, disposition as OpenDisposition, targetUrl)
       }
     })
-    wc.on('did-create-window', (win) => {
-      const openerOrigin = originOf(wc.getURL())
-      let lastPopup = this.lastUnrequestedPopup
+    wc.on('did-create-window', (win) =>
       wirePopup(win, this.session, {
         shortcuts: () => this.host.shortcuts?.(),
-        allowChildPopup: (url, { userActivated, fromUrl }) => {
-          if (userActivated) return true
-          if (this.destroyed || originOf(wc.getURL()) !== openerOrigin) {
-            if (Date.now() - lastPopup < UNREQUESTED_POPUP_MS) return false
-            lastPopup = Date.now()
-            return true
-          }
-          const allowed = this.allowUnrequestedPopup(url, fromUrl)
-          lastPopup = this.lastUnrequestedPopup
-          return allowed
-        }
+        siteDecisions: () => this.host.siteDecisions?.(this.profileId),
+        onSitePermissionsChanged: () => this.host.onSitePermissionsChanged?.(),
+        allowChildPopup: childPopupGuard(wc, this.lastUnrequestedPopup, UNREQUESTED_POPUP_MS, (url, fromUrl) => ({
+          allowed: this.allowUnrequestedPopup(url, fromUrl),
+          lastPopup: this.lastUnrequestedPopup
+        }))
       })
-    })
+    )
   }
 }
 

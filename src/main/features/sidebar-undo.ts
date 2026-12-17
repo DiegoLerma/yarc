@@ -72,7 +72,7 @@ export class SidebarUndo {
     for (const { item, loc } of returned) if (loc.kind === 'today') browser.tabs.cameBack(item, loc.spaceId)
     const here = returned.filter(({ loc }) => loc.kind === 'favorite' || loc.spaceId === browser.space.id).map(({ item }) => item.id)
     const selectedThen = step.was.spaceId === browser.space.id ? here.find((id) => id === step.was.selected) : undefined
-    const toSelect = selectedThen ?? (here.length === 1 ? here[0] : undefined)
+    const toSelect = selectedThen ?? (!browser.space.activeItemId && here.length === 1 ? here[0] : undefined)
     if (toSelect) browser.activate(toSelect)
     browser.relayout()
     // A canvas's files live in its profile's folder: back in a space of another profile, they go with it. Last, so a move that fails leaves the rest of the undo done.
