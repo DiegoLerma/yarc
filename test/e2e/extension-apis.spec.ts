@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash, generateKeyPairSync } from 'node:crypto'
-import { app, base, extensionDir, openTab, pageWithUrl, sidebar, space, state, useApp, userData } from './app'
+import { app, base, extensionDir, inActiveTab, openTab, pageWithUrl, sidebar, space, state, useApp, userData } from './app'
 
 useApp()
 
@@ -80,6 +80,49 @@ test('an extension’s alarm fires, its offscreen document answers its messages,
   // An unattended CI runner has had no input for a while, so it is idle or locked rather than active.
   expect(['active', 'idle', 'locked']).toContain(idle)
   expect(rest).toEqual({ session: true, privacy: 'function' })
+})
+
+test('an extension keeps files in its private storage, from its service worker and from a worker of its offscreen document', async () => {
+  const saved = await runInExtension(
+    ['offscreen'],
+    `const root = await navigator.storage.getDirectory()
+    await root.getFileHandle('settings.txt', { create: true })
+    await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['WORKERS'], justification: 'a local database' })
+    return { service: 'saved', offscreen: await chrome.runtime.sendMessage('save') }`,
+    {
+      'offscreen.html': '<!doctype html><script src="offscreen.js"></script>',
+      'offscreen.js': `chrome.runtime.onMessage.addListener((_message, _sender, reply) => {
+        const worker = new Worker('database.js')
+        worker.onmessage = (event) => reply(event.data)
+        worker.onerror = (event) => reply(event.message)
+        return true
+      })`,
+      'database.js': `navigator.storage.getDirectory()
+        .then((root) => root.getFileHandle('mail.db', { create: true }))
+        .then((file) => file.createSyncAccessHandle())
+        .then((handle) => { handle.write(new Uint8Array([1, 2, 3])); const size = handle.getSize(); handle.close(); postMessage(size) }, (error) => postMessage(error.name))`
+    }
+  )
+  expect(saved).toEqual({ service: 'saved', offscreen: 3 })
+})
+
+test('a web page reads only the extension files the extension shares, by fetch or by opening them', async () => {
+  const profileId = await profileInFront()
+  const id = await app.evaluate(
+    async (_electron, { profile, dir }) => (await (globalThis as any).arcBrowser.profiles.get(profile).session.extensions.loadExtension(dir)).id as string,
+    { profile: profileId, dir: extensionDir({
+      'manifest.json': { manifest_version: 3, name: 'shares one file', version: '1.0', web_accessible_resources: [{ resources: ['shared.html'], matches: ['<all_urls>'] }] },
+      'shared.html': '<!doctype html><body>shared</body>',
+      'private.html': '<!doctype html><body>private</body>'
+    }) }
+  )
+  await openTab('/a')
+  const read = (name: string) => inActiveTab(`fetch('chrome-extension://${id}/${name}').then((answer) => answer.text(), () => 'refused')`)
+  expect(await read('shared.html')).toContain('shared')
+  expect(await read('private.html')).toBe('refused')
+  await inActiveTab(`location.href = 'chrome-extension://${id}/private.html'`)
+  await expect.poll(() => app.evaluate(() => { const wc = (globalThis as any).arcBrowser.activeTab().wc; return !wc.isLoading() && wc.getURL() })).toContain('private.html')
+  expect(await inActiveTab('document.body?.innerText ?? ""')).not.toContain('private')
 })
 
 test('a native messaging host found by a relative path gets and sends whole messages, however the pipe splits them', async () => {
@@ -264,6 +307,38 @@ test('chrome.identity works from top-level extension pages with callback lastErr
     `chrome-extension://${extensionId}/frame.html`
   )
   expect(subframeResult).toEqual({ hasIdentity: false })
+})
+
+test('an extension that subscribes to push messages at startup keeps running and hears Chromium’s answers without Google’s push service', async () => {
+  const withPush = await runInExtension(
+    ['gcm'],
+    `chrome.gcm.onMessage.addListener(() => {})
+    const lastErrorOf = (start) => new Promise((resolve) => start(() => resolve(chrome.runtime.lastError?.message)))
+    return {
+      listening: chrome.gcm.onMessage.hasListeners(),
+      register: await lastErrorOf((done) => chrome.gcm.register(['1'], done)),
+      token: await lastErrorOf((done) => chrome.instanceID.getToken({ authorizedEntity: '1', scope: 'GCM' }, done)),
+      tokenPromise: await chrome.instanceID.getToken({ authorizedEntity: '1', scope: 'GCM' }).catch((error) => error.message),
+      lastErrorAfter: chrome.runtime.lastError ?? null,
+      sent: await (async () => {
+        const message = { destinationId: '1', messageId: 'm1', data: {} }
+        const first = chrome.gcm.send(message)
+        message.messageId = 'm2'
+        return [await first, await chrome.gcm.send(message)]
+      })()
+    }`
+  )
+  expect(withPush).toEqual({
+    listening: true,
+    register: 'Server error occurred.',
+    token: 'Instance ID is currently disabled.',
+    tokenPromise: 'Instance ID is currently disabled.',
+    lastErrorAfter: null,
+    sent: ['m1', 'm2']
+  })
+  expect(await runInExtension([], `return [typeof chrome.gcm, typeof chrome.instanceID]`)).toEqual(['undefined', 'undefined'])
+  const mayAskForPush = JSON.stringify({ manifest_version: 3, name: 'may ask for push', version: '1.0', optional_permissions: ['gcm'], background: { service_worker: 'bg.js' } })
+  expect(await runInExtension([], `return typeof chrome.gcm.register`, { 'manifest.json': mayAskForPush })).toBe('function')
 })
 
 test('regular site popups still allow opening about:blank child windows', async () => {
