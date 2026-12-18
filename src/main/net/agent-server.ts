@@ -13,15 +13,30 @@ export const objectSchema = (properties: object, required: string[] = []) => ({ 
 
 export type AgentContent = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: 'image/png' }
 
+export interface AgentCallContext {
+  client: string
+  kind: 'external' | 'panel'
+  spaceScope?: string
+  clientWaiting: () => boolean
+}
+
 export interface AgentToolHost {
   tools(): AgentTool[]
-  call(name: string, args: Record<string, unknown>, client: string, clientWaiting: () => boolean): Promise<AgentContent[]>
+  call(name: string, args: Record<string, unknown>, context: AgentCallContext): Promise<AgentContent[]>
   sessionsChanged(): void
 }
 
 export interface AgentSession {
   client: string
+  kind: 'external' | 'panel'
+  spaceScope?: string
+  panelToken?: string
   lastCall: number
+}
+
+export interface PanelTokenGrant {
+  spaceId: string
+  clientLabel: string
 }
 
 export const PROTOCOL_VERSIONS: readonly string[] = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
@@ -49,13 +64,37 @@ export function readOrCreateToken(file: string, fresh = false): string {
   return token
 }
 
+/** Constant-time bearer comparison for a single token string. */
+function tokenMatches(authorization: string | undefined, expected: string): boolean {
+  const given = Buffer.from(authorization ?? '')
+  const wanted = Buffer.from(`Bearer ${expected}`)
+  return given.length === wanted.length && timingSafeEqual(given, wanted)
+}
+
 /** Browsers send `Origin` on cross-origin requests and MCP clients don't, so no web page reaches the server; `Host` stops DNS rebinding. */
 export function refusal(headers: IncomingMessage['headers'], port: number, token: string): 401 | 403 | undefined {
-  if (headers.origin !== undefined) return 403
-  if (headers.host !== `127.0.0.1:${port}` && headers.host !== `localhost:${port}`) return 403
-  const given = Buffer.from(headers.authorization ?? '')
-  const wanted = Buffer.from(`Bearer ${token}`)
-  return given.length === wanted.length && timingSafeEqual(given, wanted) ? undefined : 401
+  return authorizeRequest(headers, port, token, new Map()).refused
+}
+
+export type AuthOutcome =
+  | { refused: 401 | 403 }
+  | { refused?: undefined; kind: 'external'; spaceScope?: undefined; clientLabel?: undefined; panelToken?: undefined }
+  | { refused?: undefined; kind: 'panel'; spaceScope: string; clientLabel: string; panelToken: string }
+
+/** Authorizes either external AI apps (only while `externalToken` is active) or an ephemeral in-memory panel token scoped to one space. */
+export function authorizeRequest(
+  headers: IncomingMessage['headers'],
+  port: number,
+  externalToken: string | undefined,
+  panelTokens: ReadonlyMap<string, PanelTokenGrant>
+): AuthOutcome {
+  if (headers.origin !== undefined) return { refused: 403 }
+  if (headers.host !== `127.0.0.1:${port}` && headers.host !== `localhost:${port}`) return { refused: 403 }
+  if (externalToken && tokenMatches(headers.authorization, externalToken)) return { kind: 'external' }
+  for (const [panelToken, grant] of panelTokens) {
+    if (tokenMatches(headers.authorization, panelToken)) return { kind: 'panel', spaceScope: grant.spaceId, clientLabel: grant.clientLabel, panelToken }
+  }
+  return { refused: 401 }
 }
 
 const rpcResult = (id: unknown, result: unknown) => ({ jsonrpc: '2.0', id, result })
@@ -66,25 +105,58 @@ export class AgentServer {
   private server: Server | undefined
   private readonly host: AgentToolHost
   private readonly port: number
-  private readonly token: string
+  private externalToken: string | undefined
+  private readonly panelTokens = new Map<string, PanelTokenGrant>()
   private readonly instructions: string
 
-  constructor(host: AgentToolHost, port: number, token: string, instructions: string) {
+  constructor(host: AgentToolHost, port: number, externalToken: string | undefined, instructions: string) {
     this.instructions = instructions
     this.host = host
     this.port = port
-    this.token = token
+    this.externalToken = externalToken
+  }
+
+  setExternalToken(token: string | undefined): void {
+    this.externalToken = token
+    if (!token) {
+      for (const [id, session] of this.sessions) if (session.kind === 'external') this.sessions.delete(id)
+      this.host.sessionsChanged()
+    }
+  }
+
+  grantPanelToken(spaceId: string, clientLabel: string): string {
+    const token = randomBytes(32).toString('base64url')
+    this.panelTokens.set(token, { spaceId, clientLabel })
+    return token
+  }
+
+  revokePanelToken(token: string): void {
+    this.panelTokens.delete(token)
+    let removed = false
+    for (const [id, session] of this.sessions) {
+      if (session.panelToken === token) {
+        this.sessions.delete(id)
+        removed = true
+      }
+    }
+    if (removed) this.host.sessionsChanged()
+  }
+
+  get hasPanelTokens(): boolean {
+    return this.panelTokens.size > 0
   }
 
   listen(): Promise<void> {
     const server = createServer((req, res) => {
-      const refused = refusal(req.headers, this.port, this.token)
-      if (refused) return res.writeHead(refused).end()
+      const auth = authorizeRequest(req.headers, this.port, this.externalToken, this.panelTokens)
+      if (auth.refused) return res.writeHead(auth.refused).end()
       if (req.url !== '/mcp') return res.writeHead(404).end()
       const sessionId = String(req.headers['mcp-session-id'] ?? '')
       const version = req.headers['mcp-protocol-version']
       if (req.method === 'DELETE') {
         if (!isSupportedProtocolVersion(version)) return res.writeHead(400).end()
+        const session = this.sessions.get(sessionId)
+        if (!session || session.kind !== auth.kind || session.spaceScope !== auth.spaceScope || session.panelToken !== auth.panelToken) return res.writeHead(404).end()
         this.endSession(sessionId)
         return res.writeHead(204).end()
       }
@@ -104,7 +176,14 @@ export class AgentServer {
             return res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify(rpcError(null, -32600, 'Invalid Request')))
           const id = randomBytes(16).toString('hex')
           const clientInfo = message.params?.clientInfo as { name?: unknown } | undefined
-          this.sessions.set(id, { client: typeof clientInfo?.name === 'string' ? clientInfo.name.slice(0, 60) : 'An AI app', lastCall: 0 })
+          const fallbackName = typeof clientInfo?.name === 'string' ? clientInfo.name.slice(0, 60) : 'An AI app'
+          this.sessions.set(id, {
+            client: auth.clientLabel ?? fallbackName,
+            kind: auth.kind,
+            spaceScope: auth.spaceScope,
+            panelToken: auth.panelToken,
+            lastCall: 0
+          })
           this.host.sessionsChanged()
           const result = {
             protocolVersion: negotiatedProtocolVersion(message.params?.protocolVersion),
@@ -119,7 +198,7 @@ export class AgentServer {
             .writeHead(400, { 'Content-Type': 'application/json' })
             .end(JSON.stringify(rpcError(message.id, -32600, `Unsupported MCP-Protocol-Version; supported: ${PROTOCOL_VERSIONS.join(', ')}`)))
         const session = this.sessions.get(sessionId)
-        if (!session) return res.writeHead(404).end()
+        if (!session || session.kind !== auth.kind || session.spaceScope !== auth.spaceScope || session.panelToken !== auth.panelToken) return res.writeHead(404).end()
         if (message.id === undefined) return res.writeHead(202).end()
         const reply = await this.answer(message as { id: unknown; method?: unknown; params?: Record<string, unknown> }, session, () => !res.destroyed && this.sessions.get(sessionId) === session)
         if (res.destroyed) return
@@ -143,6 +222,7 @@ export class AgentServer {
     this.server?.close()
     this.server?.closeAllConnections()
     this.server = undefined
+    this.panelTokens.clear()
     this.sessions.clear()
   }
 
@@ -160,7 +240,12 @@ export class AgentServer {
     this.host.sessionsChanged()
     try {
       const args = message.params?.arguments
-      const content = await this.host.call(name, args && typeof args === 'object' ? (args as Record<string, unknown>) : {}, session.client, clientWaiting)
+      const content = await this.host.call(name, args && typeof args === 'object' ? (args as Record<string, unknown>) : {}, {
+        client: session.client,
+        kind: session.kind,
+        spaceScope: session.spaceScope,
+        clientWaiting
+      })
       session.lastCall = Date.now()
       return rpcResult(message.id, { content })
     } catch (err) {

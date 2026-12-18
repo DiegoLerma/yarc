@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { actableItem, agentSpaces, readableArchive, rowLimit, untrusted } from '../../shared/agent'
+import { actableItem, agentSpaces, readableArchive, rowLimit, spaceAccess, untrusted, type AgentSpaceScope } from '../../shared/agent'
 import { MAX_PANES, paneIds, splitOf } from '../../shared/split'
 import { findItem } from '../../shared/tree'
 import type { ID } from '../../shared/types'
@@ -31,10 +31,10 @@ export class AgentOrganise {
     this.browser = browser
   }
 
-  run(name: string, args: Record<string, unknown>): AgentContent[] {
-    if (name === 'search_archive') return this.searchArchive(String(args.query ?? ''), rowLimit(args.limit))
+  run(name: string, args: Record<string, unknown>, scope?: AgentSpaceScope): AgentContent[] {
+    if (name === 'search_archive') return this.searchArchive(String(args.query ?? ''), rowLimit(args.limit), scope)
     const id = String(args.tab_id ?? '')
-    const allowed = this.actable(id)
+    const allowed = this.actable(id, scope)
     const state = this.browser.state
     if (name === 'select_tab') {
       this.browser.activate(id, false)
@@ -54,7 +54,8 @@ export class AgentOrganise {
       return done(args.pinned ? `Tab ${id} is pinned.` : `Tab ${id} is in Today.`)
     }
     if (name === 'move_tab') {
-      const target = agentSpaces(state).find((space) => space.id === args.space_id && space.agentAccess === 'act')
+      if (scope && args.space_id !== scope.spaceId) throw new Error('This AI chat session is scoped to its current space.')
+      const target = agentSpaces(state, scope).find((space) => space.id === args.space_id && spaceAccess(space, scope) === 'act')
       if (!target) throw new Error('No space with that id you may act in. Use list_spaces.')
       if (target.profileId !== allowed.space.profileId) throw new Error('Tabs move only between spaces of one profile: another profile is signed in to other accounts.')
       this.browser.tabs.moveToSpace(id, target.id)
@@ -65,7 +66,7 @@ export class AgentOrganise {
       return done(`Tab ${id} is on its own.`)
     }
     const partner = String(args.with_tab_id)
-    if (partner === id || this.actable(partner).space.id !== allowed.space.id) throw new Error('Split takes two different tabs of one space.')
+    if (partner === id || this.actable(partner, scope).space.id !== allowed.space.id) throw new Error('Split takes two different tabs of one space.')
     const target = splitOf(allowed.space.splits, partner)
     const panes = target ? paneIds(target.root) : [partner]
     if (panes.length >= MAX_PANES && !panes.includes(id)) throw new Error(`Tab ${partner} is in a split of ${MAX_PANES} tabs already.`)
@@ -73,8 +74,8 @@ export class AgentOrganise {
     return done(`Tabs ${partner} and ${id} are side by side.`)
   }
 
-  private actable(id: ID) {
-    const allowed = actableItem(this.browser.state, id)
+  private actable(id: ID, scope?: AgentSpaceScope) {
+    const allowed = actableItem(this.browser.state, id, scope)
     if (!allowed) throw new Error(`No tab ${id} in a space you may act in. Use list_tabs.`)
     return allowed
   }
@@ -85,9 +86,9 @@ export class AgentOrganise {
     change()
   }
 
-  private searchArchive(query: string, limit: number): AgentContent[] {
+  private searchArchive(query: string, limit: number, scope?: AgentSpaceScope): AgentContent[] {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-    const rows = readableArchive(this.browser.state)
+    const rows = readableArchive(this.browser.state, scope)
       .filter((entry) => words.every((word) => `${entry.title} ${entry.url}`.toLowerCase().includes(word)))
       .slice(0, limit)
       .map((entry) => ({ url: entry.url, title: entry.title, space_id: entry.spaceId, archived: new Date(entry.archivedAt).toISOString() }))

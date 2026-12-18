@@ -518,6 +518,39 @@ function AddressInSidebar() {
   )
 }
 
+function AiChat() {
+  return (
+    <div className="aic-scene">
+      <MiniWindow active={1}>
+        <div className="aic-split">
+          <div className="aic-page">
+            <i />
+            <i />
+            <i />
+            <i />
+          </div>
+          <div className="aic-panel">
+            <div className="aic-head">
+              <b />
+              <span />
+            </div>
+            <div className="aic-msg user" />
+            <div className="aic-msg reply">
+              <i />
+              <i />
+              <i />
+            </div>
+            <div className="aic-input">
+              <i />
+              <b />
+            </div>
+          </div>
+        </div>
+      </MiniWindow>
+    </div>
+  )
+}
+
 function AiHints() {
   return (
     <div className="aih-scene">
@@ -564,6 +597,7 @@ function ExtensionSidePanel() {
 }
 
 const PICTURES: Record<string, () => ReactNode> = {
+  'ai-chat': AiChat,
   'extension-side-panel': ExtensionSidePanel,
   'ai-hints': AiHints,
   'address-in-sidebar': AddressInSidebar,

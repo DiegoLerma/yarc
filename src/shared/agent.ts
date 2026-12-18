@@ -46,27 +46,38 @@ export function noteBlocks(notes: AgentNote[], paused: boolean, marker: string):
   return details.length ? [fromUser, untrusted(details.join('\n\n'), marker)] : [fromUser]
 }
 
-export const agentSpaces = (state: PersistedState): Space[] => state.spaces.filter((space) => !!space.agentAccess)
+export interface AgentSpaceScope {
+  spaceId: ID
+  /** Returns the panel's live effective access for `spaceId` (independent of external `space.agentAccess`). */
+  access: () => AgentAccess | undefined
+}
+
+export function spaceAccess(space: Space, scope?: AgentSpaceScope): AgentAccess | undefined {
+  if (!scope) return space.agentAccess
+  return space.id === scope.spaceId ? scope.access() : undefined
+}
+
+export const agentSpaces = (state: PersistedState, scope?: AgentSpaceScope): Space[] => state.spaces.filter((space) => !!spaceAccess(space, scope))
 
 /** Favorites are never reachable: they show in every space of a profile, so no one space's level speaks for them. */
-export function readableItem(state: PersistedState, id: ID): { item: TabItem; space: Space } | undefined {
+export function readableItem(state: PersistedState, id: ID, scope?: AgentSpaceScope): { item: TabItem; space: Space } | undefined {
   const found = findItem(state, id)
   if (!found || found.loc.kind === 'favorite') return undefined
   const spaceId = found.loc.spaceId
-  const space = agentSpaces(state).find((candidate) => candidate.id === spaceId)
+  const space = agentSpaces(state, scope).find((candidate) => candidate.id === spaceId)
   return space && { item: found.item, space }
 }
 
 /** Unlike history, the archive knows each tab's space. */
-export const readableArchive = (state: PersistedState): ArchivedTab[] => {
-  const readable = new Set(agentSpaces(state).map((space) => space.id))
+export const readableArchive = (state: PersistedState, scope?: AgentSpaceScope): ArchivedTab[] => {
+  const readable = new Set(agentSpaces(state, scope).map((space) => space.id))
   return state.archive.filter((entry) => readable.has(entry.spaceId))
 }
 
 /** History doesn't record which space a visit came from, so every space of the profile must be readable. */
-export const historyReadable = (state: PersistedState, profileId: ID): boolean => {
+export const historyReadable = (state: PersistedState, profileId: ID, scope?: AgentSpaceScope): boolean => {
   const spaces = state.spaces.filter((space) => space.profileId === profileId)
-  return spaces.length > 0 && spaces.every((space) => !!space.agentAccess)
+  return spaces.length > 0 && spaces.every((space) => !!spaceAccess(space, scope))
 }
 
 export interface AgentTabRow {
@@ -398,9 +409,9 @@ export function agentConnectSnippet(address: string, token: string, format: Agen
   return `claude mcp add --transport http yarc ${address} --header "Authorization: Bearer ${token}"`
 }
 
-export const actableItem = (state: PersistedState, id: ID): { item: TabItem; space: Space } | undefined => {
-  const readable = readableItem(state, id)
-  return readable?.space.agentAccess === 'act' ? readable : undefined
+export const actableItem = (state: PersistedState, id: ID, scope?: AgentSpaceScope): { item: TabItem; space: Space } | undefined => {
+  const readable = readableItem(state, id, scope)
+  return readable && spaceAccess(readable.space, scope) === 'act' ? readable : undefined
 }
 
 /** For allowing a site: the exact host. Anything shorter could give one owner's yes to another (every github.io site is someone else's). */
@@ -466,6 +477,8 @@ export interface AgentApproval {
   /** In words: "go to example.com". */
   action: string
   site: string
+  /** Set when triggered by YARC's built-in AI chat sidebar so the approval renders inside the sidebar. */
+  panelSpaceId?: ID
 }
 
 export interface AgentBarState {
@@ -473,6 +486,7 @@ export interface AgentBarState {
   paused: boolean
   notes: number
   approval?: AgentApproval
+  panelAction?: { label: string; spaceId: ID }
 }
 
 export type AgentAnswer = 'deny' | 'once' | 'site' | 'everything'

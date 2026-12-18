@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react'
 import type { AppState, Rect } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, withShortcut } from './api'
+import { activeSpace, arc, cx, dispatch, displayHost, showsToolbar, withShortcut } from './api'
 import { ExtensionBar } from './ExtensionBar'
 import { Icon } from './icons'
 import { findTab } from './sidebar-tree'
@@ -110,6 +110,22 @@ export function NavButtons({ state, ref }: { state: AppState; ref?: Ref<HTMLSpan
   )
 }
 
+export function AiChatButton({ state }: { state: AppState }) {
+  if (state.incognito) return null
+  return (
+    <button
+      className={cx('icon-btn ai-chat-button', state.settings.aiChatVisible && 'on')}
+      title={withShortcut('AI Chat', 'toggleAiChat')}
+      onClick={(event) => {
+        event.stopPropagation()
+        dispatch({ type: 'toggleAiChat' })
+      }}
+    >
+      <Icon name="sparkle" size={14} />
+    </button>
+  )
+}
+
 export function AddressField({ state, style }: { state: AppState; style?: React.CSSProperties }) {
   const { space, live } = currentPage(state)
   const activeItem = space.activeItemId ? findTab(state, space, space.activeItemId) : undefined
@@ -149,6 +165,7 @@ export function AddressField({ state, style }: { state: AppState; style?: React.
       <span className="extension-bar" onClick={(event) => event.stopPropagation()}>
         <ExtensionBar state={state} profileId={space.profileId} tab={live?.wcId} />
       </span>
+      {showsToolbar(state) ? <AiChatButton state={state} /> : null}
     </div>
   )
 }
