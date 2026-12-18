@@ -3,6 +3,7 @@ import { rmSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Browser } from './browser'
+import { PERSONAL_DESKTOP } from './core/app-icon-files'
 import { refuseCertificateErrors } from './core/certificate-exceptions'
 import { askForClientCertificates } from './core/client-certificates'
 import { syncLinuxDesktopEntry } from './core/default-browser'
@@ -21,6 +22,12 @@ import { browserUserAgent, googleSignInAgent, userAgentFor } from './core/userag
 if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe'].some((s) => app.commandLine.hasSwitch(s))) {
   console.error('YARC does not allow remote debugging')
   process.exit(1)
+}
+
+// Electron derives the Linux window class from its desktop name, ignoring
+// --class. Set it before any windows exist so the pinned launcher owns them.
+if (process.platform === 'linux' && app.isPackaged && app.getVersion().includes('+personal.')) {
+  app.setDesktopName(PERSONAL_DESKTOP)
 }
 
 // Chromium offers pages FedCM, but Electron has no sign-in prompt for it: Google's library asks it, gets "dismissed" and never opens its popup.
