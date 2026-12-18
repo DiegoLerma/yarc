@@ -35,12 +35,12 @@ Set a space to **Act**, connect Claude Code, and ask it in plain words. Some pro
 |---|---|---|
 | `list_spaces` | Read | The spaces set to Read or Act, with their level |
 | `list_tabs` | Read | Their pinned tabs (with folder) and Today tabs: url, title, loaded, selected |
-| `read_page` | Read | A tab's page as a compact accessibility tree (controls carry a `ref`), or its text. A sleeping tab is loaded in the background, without selecting it |
-| `find` | Read | Elements whose role or text matches a query |
+| `read_page` | Read | A tab's page as a compact accessibility tree (controls carry a `ref`, current value, and states such as `checked`/`selected`/`disabled`/`invalid`; fields marked as passwords, payment (`cc-*`), or one-time codes (`one-time-code`), or form controls whose `name`, `id`, label, or placeholder carries a sensitive token such as `card`, `cvv`, `cvc`, `csc`, `pin`, `ssn`, `otp`, `token`, `secret`, `api-key`, `security code`, or `verification code`, have their values redacted), or its text (with `offset` pagination). A sleeping tab is loaded in the background, without selecting it |
+| `find` | Read | Elements whose role, text, value, or link URL matches a query (links include their URL; values of password, payment, one-time-code, and token/secret-named controls are redacted) |
 | `screenshot` | Read | What a tab on screen shows. A tab that isn't in a window can't be captured yet |
 | `search_history` | Read | History of a profile whose every space is set to Read or Act, since history doesn't record which space a visit came from |
-| `inspect` | Read | Selectors for the element at a `ref` (from the zap picker, each with how many elements it matches) and the element with its ancestors: tag, id, classes, background and colour. What a Bend needs to name a part of a page |
-| `wait_for` | Read | Until the tab stops loading and, if given, shows a text |
+| `inspect` | Read | Live state (`href`, non-secret `value`, `checked`), selectors for the element at a `ref` (from the zap picker, each with how many elements it matches), and the element with its ancestors: tag, id, classes, background and colour |
+| `wait_for` | Read | Until the tab stops loading and, if given, shows `text` (case-insensitive) and/or an element with accessibility `role` (e.g. `option`, `listbox`, `dialog`) |
 | `list_bends`, `read_bend` | Read | The Bends that apply in a space set to Read or Act |
 | `open_tab` | Act | Opens an http(s) URL as a Today tab of an Act space and selects it |
 | `navigate` | Act | A URL, back, forward or reload |
@@ -53,7 +53,7 @@ Set a space to **Act**, connect Claude Code, and ask it in plain words. Some pro
 | `move_tab` | Act | Moves a tab to another Act space of the same profile (another profile is signed in to other accounts) |
 | `split` | Act | Two tabs of one space side by side, or a tab out of its split |
 
-It can't close pinned tabs, run JavaScript, change settings, or see favorites (they show in every space of a profile, so no one space speaks for them), incognito windows, cookies, saved passwords or files. A password a page shows as text is part of the page, like anything else it shows. The tabs it opens are Today tabs and archive like any other.
+It can't close pinned tabs, run JavaScript, change settings, or see favorites (they show in every space of a profile, so no one space speaks for them), incognito windows, cookies, saved passwords or files. A password or secret a page shows as ordinary text — or puts in an unmarked plain field whose `name`, `id`, label, and placeholder carry no sensitive token — is still readable like anything else on the page; redaction only covers fields marked with `type="password"`, payment (`cc-*`), password/OTP `autocomplete` tokens, or sensitive name/label tokens (such as `password`, `pass`, `pwd`, `pin`, `ssn`, `card`, `cc-number`, `cvv`, `cvc`, `cvn`, `csc`, `otp`, `token`, `secret`, `api-key`, `security code`, or `verification code`), and fails closed when a field cannot be inspected. `screenshot` still shows card numbers, one-time codes, and keys that `read_page` leaves out (only `type="password"` fields are masked by the page itself), and `find` and `inspect` include link URLs (which can contain reset links, magic links, or signed URLs). The tabs it opens are Today tabs and archive like any other.
 
 ## When it asks first
 
@@ -63,7 +63,7 @@ In an Act space the app works without asking, except where it could send what it
 
 - **Sending data**: a request other than GET right after its click or keystroke (a form, a script's POST), and any such request from a page it typed into, until that page navigates away. Pings, images and styles aren't asked about.
 - **A new site after reading**: opening or loading a site it hasn't been on this session, once it has read anything (a URL can carry what it read: `evil.example/?q=…`).
-- **A password or card field**: typing into one.
+- **A password, card, or secret-named field**: typing into one.
 
 The question covers the page area, dimmed, with the app waiting until it is answered; when no YARC window has focus, the Dock icon bounces (macOS), the taskbar button flashes (Windows) and a notification names it. The answers: *Deny*, *Allow Once*, *Allow on* the site (for the rest of the session), *Allow All for 30 min*. Escape denies; nothing on the keyboard allows. A question nobody answers is denied after two minutes. The session ends, and every allowance with it, when AI apps are turned off, the port or token changes, or Stop is pressed.
 
@@ -115,4 +115,4 @@ Found in review and left as they are for now:
 
 ## Code
 
-`net/agent-server.ts` (HTTP, token, JSON-RPC: a tools-only server written by hand, no SDK), `features/agent.ts` (sessions, pause, notes, the bar), `features/agent-tools.ts` and `agent-bends.ts` (the tools), `features/agent-approvals.ts` (what was allowed, the questions), `src/shared/agent.ts` (who may do what, when to ask, compacting a page), `core/page-devtools.ts` (reading a page) and `core/page-control.ts` (input and the request guard) through the DevTools protocol, `core/agent-bar-view.ts` (the bar), `features/agent-organise.ts` (tabs: select, close, pin, move, split, the archive). The level is `Space.agentAccess`, not synced: it is each computer's choice.
+`net/agent-server.ts` (HTTP, token, JSON-RPC: a tools-only server written by hand, no SDK), `features/agent.ts` (sessions, pause, notes, the bar), `features/agent-tools.ts` and `agent-bends.ts` (the tools), `features/agent-approvals.ts` (what was allowed, the questions), `src/shared/agent.ts` and `src/shared/agent-secrets.ts` (who may do what, when to ask, compacting a page, secret-field detection), `core/page-devtools.ts` (reading a page) and `core/page-control.ts` (input and the request guard) through the DevTools protocol, `core/agent-bar-view.ts` (the bar), `features/agent-organise.ts` (tabs: select, close, pin, move, split, the archive). The level is `Space.agentAccess`, not synced: it is each computer's choice.

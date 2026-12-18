@@ -93,7 +93,7 @@ async function connectApp(): Promise<AgentApp> {
 
 const shareSpace = async (access: Space['agentAccess'] | '') => dispatch({ type: 'updateSpace', id: (await space()).id, agentAccess: access })
 
-const refOf = (tree: string, role: string, name: string): number => Number(new RegExp(`${role} "${name}" \\[ref=(\\d+)\\]`).exec(tree)![1])
+const refOf = (tree: string, role: string, name: string): number => Number(new RegExp(`${role} "${name}"[^\\n]*\\[ref=(\\d+)\\]`).exec(tree)![1])
 
 const openedTabId = (result: ToolResult): string => /Opened tab ([\w-]+)/.exec(result.content[0].text!)![1]
 
@@ -633,6 +633,183 @@ test('an AI app finds a tab it closed in the archive, only while the space is sh
   expect(await agent.text('search_archive', { query: 'agent-organise-archived' })).toContain('/agent-organise-archived')
   await shareSpace('')
   expect(await agent.text('search_archive', { query: 'agent-organise-archived' })).not.toContain('/agent-organise-archived')
+})
+
+test('an AI app reads form values, states, pagination offsets, and link addresses via find and inspect', async () => {
+  const agent = await connectApp()
+  await shareSpace('act')
+  const tabId = await appOpensTab(agent, '/agent-form-reading')
+  const page = await pageWithUrl('/agent-form-reading')
+  await page.evaluate(() => {
+    document.body.innerHTML = `
+      <a href="https://linkedin.com/in/example-user">LinkedIn</a>
+      <label>Field <input id="field" value="Software" /></label>
+      <label>Current <input id="current" type="checkbox" checked /></label>
+      <label>Remote <input id="remote" type="checkbox" /></label>
+      <label>Mixed <input id="mixed" type="checkbox" /></label>
+      <label>Discard Note <input name="discard" value="keep-visible" /></label>
+      <p>${'Long paragraph content. '.repeat(40)}</p>
+    `
+    ;(document.getElementById('mixed') as HTMLInputElement).indeterminate = true
+  })
+
+  const tree = await agent.text('read_page', { tab_id: tabId })
+  expect(tree).toContain('textbox "Field" = "Software"')
+  expect(tree).toContain('textbox "Discard Note" = "keep-visible"')
+  expect(tree).toContain('checkbox "Current" [checked]')
+  expect(tree).toContain('checkbox "Remote" [unchecked]')
+  expect(tree).toContain('checkbox "Mixed" [mixed]')
+
+  const firstChunk = await agent.text('read_page', { tab_id: tabId, mode: 'text', max_chars: 500 })
+  expect(firstChunk).toContain('pass offset=500')
+  const nextChunk = await agent.text('read_page', { tab_id: tabId, mode: 'text', max_chars: 500, offset: 500 })
+  expect(nextChunk).toContain('Long paragraph content.')
+
+  const foundLink = await agent.text('find', { tab_id: tabId, query: 'linkedin' })
+  expect(foundLink).toContain('https://linkedin.com/in/example-user')
+
+  const linkRef = refOf(tree, 'link', 'LinkedIn')
+  expect(await agent.text('inspect', { tab_id: tabId, ref: linkRef })).toContain('href: https://linkedin.com/in/example-user')
+  const mixedRef = refOf(tree, 'checkbox', 'Mixed')
+  expect(await agent.text('inspect', { tab_id: tabId, ref: mixedRef })).toContain('checked: mixed')
+})
+
+test('secret fields stay hidden from read_page, find, and inspect across attributes, labels, shadow DOM, and contenteditable boxes', async () => {
+  const agent = await connectApp()
+  await shareSpace('act')
+  const tabId = await appOpensTab(agent, '/agent-form-secrets')
+  const page = await pageWithUrl('/agent-form-secrets')
+  await page.evaluate(() => {
+    document.body.innerHTML = `
+      <label>Secret <input id="pw" type="password" value="topsecret" /></label>
+      <label>Card <input id="card" autocomplete="cc-number" value="4242424242424242" /></label>
+      <label>Unmarked Card <input name="credit_card" value="4111222233334444" /></label>
+      <label>API Key <input id="api-key" readonly value="sk_live_987654321" /></label>
+      <label for="field-3">Billing API key</label><input id="field-3" value="sk_label_444555" />
+      <label for="field-4">Security code</label><input id="field-4" value="sec_code_777" />
+      <label>Exp Month <select id="exp" autocomplete="cc-exp-month"><option selected>09</option></select></label>
+      <div id="otp-box" contenteditable="true"><span id="otp-span">654321</span></div>
+      <div id="notes-box" contenteditable="true">Public editable note</div>
+      <div id="shadow-host"></div>
+    `
+    const shadowRoot = document.getElementById('shadow-host')!.attachShadow({ mode: 'open' })
+    shadowRoot.innerHTML = '<input autocomplete="CC-NUMBER" value="5555111122223333" />'
+  })
+
+  const tree = await agent.text('read_page', { tab_id: tabId })
+  expect(tree).toContain('Public editable note')
+  expect(tree).not.toContain('topsecret')
+  expect(tree).not.toContain('4242424242424242')
+  expect(tree).not.toContain('4111222233334444')
+  expect(tree).not.toContain('sk_live_987654321')
+  expect(tree).not.toContain('sk_label_444555')
+  expect(tree).not.toContain('sec_code_777')
+  expect(tree).not.toContain('654321')
+  expect(tree).not.toContain('5555111122223333')
+  expect(tree).not.toContain('option "09"')
+
+  const textBody = await agent.text('read_page', { tab_id: tabId, mode: 'text' })
+  expect(textBody).toContain('Public editable note')
+  expect(textBody).not.toContain('654321')
+
+  for (const leak of ['42424242', '41112222', 'sk_live_', 'sk_label_', 'sec_code_', '654321', '55551111']) {
+    expect(await agent.text('find', { tab_id: tabId, query: leak })).toContain('Nothing on the page matches')
+  }
+
+  const pwRef = refOf(tree, 'textbox', 'Secret')
+  const pwInspect = await agent.call('inspect', { tab_id: tabId, ref: pwRef })
+  expect(pwInspect.isError).not.toBe(true)
+  expect(pwInspect.content[0].text ?? '').toContain('input')
+  expect(pwInspect.content[0].text ?? '').not.toContain('topsecret')
+
+  const expRef = refOf(tree, 'combobox', 'Exp Month')
+  const expInspect = await agent.call('inspect', { tab_id: tabId, ref: expRef })
+  expect(expInspect.isError).not.toBe(true)
+  expect(expInspect.content[0].text ?? '').toContain('select')
+  expect(expInspect.content[0].text ?? '').not.toContain('value:')
+
+  const apiKeyRef = refOf(tree, 'textbox', 'API Key')
+  const apiKeyInspect = await agent.call('inspect', { tab_id: tabId, ref: apiKeyRef })
+  expect(apiKeyInspect.isError).not.toBe(true)
+  expect(apiKeyInspect.content[0].text ?? '').toContain('input')
+  expect(apiKeyInspect.content[0].text ?? '').not.toContain('sk_live_987654321')
+
+  const labelledKeyRef = refOf(tree, 'textbox', 'Billing API key')
+  const labelledKeyInspect = await agent.call('inspect', { tab_id: tabId, ref: labelledKeyRef })
+  expect(labelledKeyInspect.isError).not.toBe(true)
+  expect(labelledKeyInspect.content[0].text ?? '').toContain('input')
+  expect(labelledKeyInspect.content[0].text ?? '').not.toContain('sk_label_444555')
+
+  const otpSpanRef = await app.evaluate(async (_electron, targetTabId: string) => {
+    const wc = (globalThis as any).arcBrowser.live.get(targetTabId).wc
+    const attached = wc.debugger.isAttached()
+    if (!attached) wc.debugger.attach('1.3')
+    try {
+      const { root } = await wc.debugger.sendCommand('DOM.getDocument', { depth: -1 })
+      const { nodeId } = await wc.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: '#otp-span' })
+      const { node } = await wc.debugger.sendCommand('DOM.describeNode', { nodeId })
+      return node.backendNodeId as number
+    } finally {
+      if (!attached && wc.debugger.isAttached()) wc.debugger.detach()
+    }
+  }, tabId)
+  const otpSpanInspect = await agent.call('inspect', { tab_id: tabId, ref: otpSpanRef })
+  expect(otpSpanInspect.isError).not.toBe(true)
+  expect(otpSpanInspect.content[0].text ?? '').not.toContain('654321')
+
+  const unmarkedCardRef = refOf(tree, 'textbox', 'Unmarked Card')
+  const unmarkedCardType = agent.call('type', { tab_id: tabId, ref: unmarkedCardRef, text: '0000' })
+  await expect(await question()).toContainText(/password|card/i)
+  await answer('Deny')
+  expect((await unmarkedCardType).isError).toBe(true)
+
+  const labelledKeyType = agent.call('type', { tab_id: tabId, ref: labelledKeyRef, text: '0000' })
+  await expect(await question()).toContainText(/password|card/i)
+  await answer('Deny')
+  expect((await labelledKeyType).isError).toBe(true)
+})
+
+test('an AI app waits for list options and dialogs to appear and sees validation notices after acting', async () => {
+  const agent = await connectApp()
+  await shareSpace('act')
+  const tabId = await appOpensTab(agent, '/agent-form-notices')
+  const page = await pageWithUrl('/agent-form-notices')
+  await page.evaluate(() => {
+    document.body.innerHTML = `
+      <label>Study <input id="study" role="combobox" aria-autocomplete="list" /></label>
+      <div id="list" role="listbox"></div>
+      <label>Email <input id="email" aria-describedby="email-err" /></label>
+      <div id="email-err" role="alert"></div>
+      <div id="modal"></div>
+      <button id="validate" type="button">Check</button>
+    `
+    document.getElementById('study')!.addEventListener('input', () => {
+      setTimeout(() => {
+        document.getElementById('list')!.innerHTML = '<div role="option">Medicine</div><div role="option">Neurology</div>'
+      }, 150)
+    })
+    document.getElementById('validate')!.addEventListener('click', () => {
+      const email = document.getElementById('email') as HTMLInputElement
+      email.setAttribute('aria-invalid', 'true')
+      document.getElementById('email-err')!.textContent = 'Enter a valid email'
+      document.getElementById('modal')!.innerHTML = '<div role="dialog"><h3>Please review</h3></div>'
+    })
+  })
+
+  const tree = await agent.text('read_page', { tab_id: tabId })
+  const studyRef = refOf(tree, 'combobox', 'Study')
+  await agent.text('type', { tab_id: tabId, ref: studyRef, text: 'med' })
+  const waited = await agent.text('wait_for', { tab_id: tabId, role: 'option', text: 'medicine', timeout_ms: 5000 })
+  expect(waited).toContain('Found option matching')
+  expect(await agent.text('read_page', { tab_id: tabId })).toContain('option "Medicine"')
+
+  const checkRef = refOf(tree, 'button', 'Check')
+  const clickOut = await agent.text('click', { tab_id: tabId, ref: checkRef })
+  expect(clickOut).toContain('Notices on page:')
+  expect(clickOut).toContain('invalid textbox "Email" ("Enter a valid email")')
+  expect(clickOut).toContain('alert: "Enter a valid email"')
+  expect(await agent.text('wait_for', { tab_id: tabId, role: 'dialog', text: 'please review', timeout_ms: 3000 })).toContain('Found dialog matching')
+  expect(await agent.text('read_page', { tab_id: tabId })).toContain('textbox "Email" [invalid] error="Enter a valid email"')
 })
 
 test('AI Apps settings keeps the token masked in every format and copies each format with the real token', async () => {

@@ -1,9 +1,9 @@
 import type { LoadURLOptions, PostBody, WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { actableItem, AGENT_KEYS, type AxNode, AGENT_TOUCH_MS, agentSpaces, agentTabs, findInPage, historyReadable, isWebUrl, rowLimit, pageText, pageTree, readableItem, untrusted } from '../../shared/agent'
+import { actableItem, AGENT_KEYS, type AxNode, AGENT_TOUCH_MS, agentSpaces, agentTabs, axLines, axNoticeSecretCandidates, axSecretCandidates, axWaitSecretCandidates, findInPage, historyReadable, isWebUrl, matchesRoleAndText, rowLimit, pageNotices, pageText, pageTree, readableItem, untrusted } from '../../shared/agent'
 import type { ID } from '../../shared/types'
 import { clickAt, dragBetween, isGuarded, isSecretField, pressKey, scrollBy, typeInto } from '../core/page-control'
-import { accessibilityTree, elementChain, selectorsFor, viewportShot, type InspectedNode } from '../core/page-devtools'
+import { accessibilityTree, elementChain, elementState, secretFieldRefs, selectorsFor, viewportShot, type ElementState, type InspectedNode } from '../core/page-devtools'
 import { objectSchema, type AgentContent, type AgentTool } from '../net/agent-server'
 import type { Browser } from '../browser'
 import type { AgentApprovals } from './agent-approvals'
@@ -21,16 +21,24 @@ export const AGENT_TOOLS: AgentTool[] = [
   { name: 'list_tabs', description: 'Tabs in those spaces (pinned, with their folder, and Today): id, url, title, whether loaded and selected.', inputSchema: objectSchema({ space_id: { type: 'string', description: 'Only this space.' } }) },
   {
     name: 'read_page',
-    description: "A tab's page as a compact accessibility tree (interactive elements carry a ref), or its visible text. A sleeping tab is loaded first.",
-    inputSchema: objectSchema({ ...tabId, mode: { type: 'string', enum: ['tree', 'text'] }, max_chars: { type: 'number', description: 'Default 20000.' } }, ['tab_id'])
+    description: "A tab's page as a compact accessibility tree (controls include ref, value, and states like checked/selected/disabled/invalid), or its visible text.",
+    inputSchema: objectSchema(
+      {
+        ...tabId,
+        mode: { type: 'string', enum: ['tree', 'text'] },
+        max_chars: { type: 'number', description: 'Default 40000 for text, 20000 for tree.' },
+        offset: { type: 'number', description: 'Character offset when output was truncated. Default 0.' }
+      },
+      ['tab_id']
+    )
   },
   {
     name: 'inspect',
     description:
-      'What a Bend needs to name an element: selectors for the element at a ref (with how many elements on the page each matches), and the element and its ancestors with their tag, id, classes, background and colour, innermost first. A colour that won’t change is often painted by an ancestor.',
+      'Live element state (href, non-secret value, checked), selectors for the element at a ref (with how many elements on the page each matches), and the element and its ancestors with their tag, id, classes, background and colour, innermost first. A colour that won’t change is often painted by an ancestor.',
     inputSchema: objectSchema({ ...tabId, ...ref, levels: { type: 'number', description: 'Ancestors to include, default 6.' } }, ['tab_id', 'ref'])
   },
-  { name: 'find', description: 'Elements of a tab whose role or text contains every word of the query.', inputSchema: objectSchema({ ...tabId, query: { type: 'string' } }, ['tab_id', 'query']) },
+  { name: 'find', description: 'Elements whose role, text, value, or link URL contains every word of the query (links include URL).', inputSchema: objectSchema({ ...tabId, query: { type: 'string' } }, ['tab_id', 'query']) },
   { name: 'screenshot', description: "A PNG of what the tab's page shows, one pixel per CSS pixel. Only for a tab on screen in a YARC window.", inputSchema: objectSchema(tabId, ['tab_id']) },
   { name: 'search_history', description: 'Pages visited before, from the profiles whose every space you may read. Matches title or URL.', inputSchema: objectSchema({ query: { type: 'string' }, limit: { type: 'number', description: 'Default 30.' } }, ['query']) },
   {
@@ -52,13 +60,21 @@ export const AGENT_TOOLS: AgentTool[] = [
       ['tab_id']
     )
   },
-  { name: 'type', description: 'Types text into the field with this ref. A password or card field waits for the user’s yes.', inputSchema: objectSchema({ ...tabId, ...ref, text: { type: 'string' } }, ['tab_id', 'ref', 'text']) },
+  { name: 'type', description: 'Types text into the field with this ref. A password, card, or secret-named field waits for the user’s yes.', inputSchema: objectSchema({ ...tabId, ...ref, text: { type: 'string' } }, ['tab_id', 'ref', 'text']) },
   { name: 'press_key', description: `Presses one key in the tab: ${Object.keys(AGENT_KEYS).join(', ')}. No shortcuts.`, inputSchema: objectSchema({ ...tabId, key: { type: 'string', enum: Object.keys(AGENT_KEYS) } }, ['tab_id', 'key']) },
   { name: 'scroll', description: 'Scrolls the page up or down by about a screen.', inputSchema: objectSchema({ ...tabId, direction: { type: 'string', enum: ['up', 'down'] } }, ['tab_id', 'direction']) },
   {
     name: 'wait_for',
-    description: 'Waits until the tab stops loading and, if given, its text contains `text`. At most 30 s.',
-    inputSchema: objectSchema({ ...tabId, text: { type: 'string' }, timeout_ms: { type: 'number' } }, ['tab_id'])
+    description: 'Waits until loaded and, if given, `text` and/or an element with `role` (e.g. "option", "listbox", "dialog") appears. Max 30 s.',
+    inputSchema: objectSchema(
+      {
+        ...tabId,
+        text: { type: 'string', description: 'Case-insensitive text to wait for.' },
+        role: { type: 'string', description: 'Accessibility role to wait for (e.g. "option", "dialog").' },
+        timeout_ms: { type: 'number' }
+      },
+      ['tab_id']
+    )
   },
   ...ORGANISE_TOOLS,
   ...BEND_TOOLS
@@ -70,6 +86,24 @@ const text = (value: string): AgentContent[] => [{ type: 'text', text: value }]
 const fromPages = (value: string): AgentContent[] => text(untrusted(value, randomUUID()))
 const gone = (id: ID, acting: boolean) => new Error(`No tab ${id} in a space you may ${acting ? 'act' : 'read'} in any more. Use list_tabs.`)
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+const EMPTY_SECRETS: ReadonlySet<number> = new Set()
+
+async function verifyCandidates(page: WebContents, nodes: AxNode[], allCandidates: number[], toCheck: number[]): Promise<Set<number>> {
+  const secrets = new Set(allCandidates)
+  if (!toCheck.length) return secrets
+  const foundSecrets = await secretFieldRefs(page, nodes, toCheck)
+  for (const candidate of toCheck) {
+    if (!foundSecrets.has(candidate)) secrets.delete(candidate)
+  }
+  return secrets
+}
+
+function matchesWait(nodes: AxNode[], secrets: ReadonlySet<number>, wantedRole: string, wantedText: string): boolean {
+  const lines = axLines(nodes, secrets)
+  if (wantedRole) return matchesRoleAndText(lines, wantedRole, wantedText)
+  return lines.map((line) => `${line.name} ${line.value ?? ''} ${line.error ?? ''}`).join('\n').toLowerCase().includes(wantedText)
+}
 
 /** The load's error, if it failed; another navigation taking over (a redirect by script) isn't a failure. */
 async function load(page: WebContents, url: string, options?: LoadURLOptions): Promise<string | undefined> {
@@ -150,15 +184,18 @@ export class AgentTools {
     }
     if (name === 'screenshot') {
       if (!this.browser.wins.some((window) => window.open && window.main.isShown(this.browser.live.get(id)!.view)))
-        throw new Error('A screenshot needs the tab on screen in a YARC window, and this one isn’t. read_page works on any tab.')
+        throw new Error('A screenshot needs the tab on screen in a YARC window (this one is in the background). Use read_page (includes field values and states) or select_tab first.')
       return checked([{ type: 'image', data: (await viewportShot(page)).toString('base64'), mimeType: 'image/png' }])
     }
-    if (name === 'wait_for') return this.waitFor(id, page, String(args.text ?? ''), until, live)
+    if (name === 'wait_for') return this.waitFor(id, page, String(args.text ?? ''), String(args.role ?? ''), until, live)
     if (name === 'inspect') return checked(await this.inspect(page, Number(args.ref), Math.min(Math.max(Number(args.levels) || 6, 1), 20)))
     const nodes = checked(await accessibilityTree(page))
-    if (name === 'find') return fromPages(findInPage(nodes, String(args.query ?? '')))
-    const maxChars = Math.max(Number(args.max_chars) || 20_000, 500)
-    const body = args.mode === 'text' ? pageText(nodes, maxChars) : pageTree(nodes, maxChars)
+    const secrets = checked(await secretFieldRefs(page, nodes))
+    if (name === 'find') return fromPages(findInPage(nodes, String(args.query ?? ''), secrets))
+    const defaultMax = args.mode === 'text' ? 40_000 : 20_000
+    const maxChars = Math.max(Number(args.max_chars) || defaultMax, 500)
+    const offset = Math.max(0, Math.floor(Number(args.offset) || 0))
+    const body = args.mode === 'text' ? pageText(nodes, maxChars, secrets, offset) : pageTree(nodes, maxChars, secrets, offset)
     return fromPages(`${page.getURL()}\n${page.getTitle()}\n\n${body}`)
   }
 
@@ -193,8 +230,10 @@ export class AgentTools {
       await dragBetween(page, end('from'), end('to'))
     } else {
       const target = args.ref !== undefined ? Number(args.ref) : { x: Number(args.x), y: Number(args.y) }
-      if (name === 'type' && (await isSecretField(page, Number(args.ref))) && !(await this.approvals.allow({ url: page.getURL(), method: 'GET', navigation: false, secretField: true }, client)))
-        throw new Error('The user didn’t allow typing there.')
+      if (name === 'type' && (await isSecretField(page, Number(args.ref)))) {
+        if (!(await this.approvals.allow({ url: page.getURL(), method: 'GET', navigation: false, secretField: true }, client)))
+          throw new Error('The user didn’t allow typing there.')
+      }
       this.stillGuarded(id, page, live)
       this.approvals.inputSent(page)
       if (name === 'type') this.approvals.typedInto(page)
@@ -205,7 +244,17 @@ export class AgentTools {
     await sleep(SETTLE_MS)
     await loaded(page)
     this.still(id, false, page, live)
-    return fromPages(`Done. The tab is at ${page.getURL()}, “${page.getTitle()}”. Read it again to see what changed.`)
+    let noticeBlock = ''
+    if (name === 'click' || name === 'type' || name === 'press_key') {
+      const nodes = await accessibilityTree(page).catch((): AxNode[] => [])
+      const allCandidates = axSecretCandidates(nodes)
+      const noticeCandidates = axNoticeSecretCandidates(nodes, allCandidates)
+      const secrets = await verifyCandidates(page, nodes, allCandidates, noticeCandidates)
+      this.still(id, false, page, live)
+      const notices = pageNotices(nodes, secrets)
+      if (notices.length) noticeBlock = `\nNotices on page:\n${notices.map((entry) => `- ${entry}`).join('\n')}`
+    }
+    return fromPages(`Done. The tab is at ${page.getURL()}, “${page.getTitle()}”. Read it again to see what changed.${noticeBlock}`)
   }
 
   private async openTab(url: string, spaceId: string | undefined, client: string, live: () => boolean): Promise<AgentContent[]> {
@@ -260,9 +309,20 @@ export class AgentTools {
   }
 
   private async inspect(page: WebContents, target: number, levels: number): Promise<AgentContent[]> {
-    const [selectors, chain] = await Promise.all([selectorsFor(page, target).catch(() => []), elementChain(page, target, levels)])
+    const [state, selectors, chain] = await Promise.all([
+      elementState(page, target).catch((): ElementState => ({})),
+      selectorsFor(page, target).catch(() => []),
+      elementChain(page, target, levels)
+    ])
     const named = (node: InspectedNode) => `${node.tag}${node.id ? `#${node.id}` : ''}${node.classes ? `.${node.classes.trim().split(/\s+/).join('.')}` : ''}`
+    const stateLines: string[] = []
+    if (state.href) stateLines.push(`  href: ${state.href}`)
+    if (state.value !== undefined) stateLines.push(`  value: ${JSON.stringify(state.value)}`)
+    if (state.checked !== undefined) stateLines.push(`  checked: ${state.checked}`)
+    if (state.disabled) stateLines.push('  disabled: true')
+    if (state.placeholder) stateLines.push(`  placeholder: ${JSON.stringify(state.placeholder)}`)
     const lines = [
+      ...(stateLines.length ? ['Element state:', ...stateLines, ''] : []),
       'Selectors for the element (elements on the page each matches):',
       ...(selectors.length ? selectors.map((candidate) => `  ${candidate.selector} (${candidate.count})`) : ['  none found']),
       '',
@@ -278,19 +338,36 @@ export class AgentTools {
     if (tab && !this.browser.wins.some((window) => window.open && window.main.isShown(tab.view))) this.browser.activate(id, false)
   }
 
-  private async waitFor(id: ID, page: WebContents, wanted: string, until: number, live: () => boolean): Promise<AgentContent[]> {
+  private async waitFor(id: ID, page: WebContents, wanted: string, role: string, until: number, live: () => boolean): Promise<AgentContent[]> {
     await loaded(page, Math.max(0, until - Date.now()))
-    while (wanted && Date.now() < until) {
+    const wantedText = wanted.trim().toLowerCase()
+    const wantedRole = role.trim().toLowerCase()
+    while ((wantedText || wantedRole) && Date.now() < until) {
       this.still(id, false, page, live)
-      const sample = Promise.race([accessibilityTree(page), sleep(Math.max(0, until - Date.now())).then((): AxNode[] => [])])
-      const seen = pageText(await sample, Infinity).includes(wanted)
+      const remaining = Math.max(0, until - Date.now())
+      const seen = await Promise.race([
+        accessibilityTree(page).then(async (nodes): Promise<boolean> => {
+          const allCandidates = axSecretCandidates(nodes)
+          // Match with every candidate redacted first so polling costs zero DevTools describe calls unless the match depends on a field value or option.
+          if (matchesWait(nodes, new Set(allCandidates), wantedRole, wantedText)) return true
+          if (!matchesWait(nodes, EMPTY_SECRETS, wantedRole, wantedText)) return false
+          const toCheck = axWaitSecretCandidates(nodes, allCandidates, wantedRole, wantedText)
+          const secrets = await verifyCandidates(page, nodes, allCandidates, toCheck)
+          return matchesWait(nodes, secrets, wantedRole, wantedText)
+        }),
+        sleep(remaining).then(() => false)
+      ])
       if (seen && Date.now() <= until) {
         this.still(id, false, page, live)
+        if (wantedRole && wantedText) return text(`Found ${role} matching “${wanted}”.`)
+        if (wantedRole) return text(`Found ${role}.`)
         return text(`Found “${wanted}”.`)
       }
       await sleep(Math.min(500, Math.max(0, until - Date.now())))
     }
-    return text(wanted ? `“${wanted}” didn’t appear within the time.` : page.isLoading() ? 'Still loading.' : 'Loaded.')
+    if (wantedRole && wantedText) return text(`${role} matching “${wanted}” didn’t appear within the time.`)
+    if (wantedRole) return text(`No ${role} appeared within the time.`)
+    return text(wantedText ? `“${wanted}” didn’t appear within the time.` : page.isLoading() ? 'Still loading.' : 'Loaded.')
   }
 
   /** Access is checked again after each wait: the user may have changed the space, stopped AI apps, or the tab may have closed. */
