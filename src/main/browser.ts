@@ -1352,8 +1352,6 @@ export class Browser implements TabHost {
       width: area.width,
       height: Math.max(0, area.height - height)
     })
-    const space = this.space
-    const active = space.activeItemId && findItem(this.state, space.activeItemId) ? space.activeItemId : undefined
     const isFullscreen = Boolean(fullscreen && !fullscreen.destroyed)
     const visibleWcIds = this.visibleDebuggerWcIds()
     const activeDebuggers = this.extensions.activeDebuggers()
