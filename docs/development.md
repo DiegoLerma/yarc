@@ -25,6 +25,10 @@ pnpm dev             # start with hot reload
 | `pnpm dist:mac` | macOS DMGs in `release/` (run on a Mac) |
 | `pnpm dist:dir` | Unpacked app for quick local testing |
 
+## Editing the Day cycle icons
+
+The [artwork guide](../scripts/day-cycle/README.md) shows how to export all 96 drawings, edit a single quarter hour in a vector editor, and check the PNGs against the ones YARC uses.
+
 ## Releasing
 
 Releases are automatic, once a day: at 04:17 UTC, `main` is released if anything merged since the last release changes the app, so users get at most one update a day. Label a PR `release:now` to release it as soon as it merges (an urgent fix); Electron bumps are released at once too (below).
