@@ -270,8 +270,14 @@ test('regular site popups still allow opening about:blank child windows', async 
   await openTab(`${base}/popup-opener`)
   const opener = await pageWithUrl(`${base}/popup-opener`)
   await opener.evaluate((url) => {
-    window.open(url, 'auth', 'width=400,height=400')
+    const button = document.createElement('button')
+    button.textContent = 'Open'
+    button.addEventListener('click', () => {
+      window.open(url, 'auth', 'width=400,height=400')
+    })
+    document.body.prepend(button)
   }, `${base}/popup-parent`)
+  await opener.getByRole('button', { name: 'Open' }).click()
 
   await expect
     .poll(() =>

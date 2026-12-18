@@ -226,6 +226,7 @@ export class LittleWindow implements TabHost {
   storeFavicon = (dataUrl: string) => this.browser.storeFavicon(dataUrl)
   adoptOpenedPage = (opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string) =>
     this.browser.adoptOpenedPage(opener, options, disposition, url)
+  shortcuts = () => this.browser.shortcuts()
   siteDecisions = (profileId: string) => this.browser.siteDecisions(profileId)
   onSitePermissionsChanged = () => this.browser.onSitePermissionsChanged()
 
