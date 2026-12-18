@@ -1,4 +1,4 @@
-import { memo, type MouseEvent } from 'react'
+import { memo, type DragEvent, type MouseEvent } from 'react'
 import type { EditRequest } from '../../shared/ipc'
 import { MAX_PANES, paneIds, splitRows } from '../../shared/split'
 import { spaceItems } from '../../shared/tree'
@@ -7,6 +7,7 @@ import { cx, dispatch, openMenu } from './api'
 import { Favicon, Icon } from './icons'
 import {
   DROP_CLASS,
+  dropPosAt,
   hasDragItem,
   hasDragTab,
   liveTabTitle,
@@ -33,6 +34,7 @@ export interface Ctx {
   setHint: (hint: DropHint | undefined) => void
   dragging: boolean
   dragTab: TabItem | undefined
+  detachedIds: ReadonlySet<ID>
 }
 
 function itemTitle(state: AppState, item: TabItem): string {
@@ -47,6 +49,7 @@ export const FavoriteTile = memo(function FavoriteTile({
   item,
   live,
   active,
+  detached,
   dropPos,
   index,
   setHint,
@@ -55,32 +58,44 @@ export const FavoriteTile = memo(function FavoriteTile({
   item: TabItem
   live: LiveInfo | undefined
   active: boolean
+  detached: boolean
   dropPos: RowDrop | undefined
   index: number
   setHint: (hint: DropHint | undefined) => void
   onDrop: OnDrop
 }) {
+  const handleDrag = (event: DragEvent) => {
+    if (!hasDragTab(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'move'
+    const rect = event.currentTarget.getBoundingClientRect()
+    setHint({ id: item.id, pos: event.clientX < rect.left + rect.width / 2 ? 'before' : 'after' })
+  }
   return (
     <div
-      className={cx('favorite', active && 'active', live && 'live', dropPos && 'drop-into')}
-      title={liveTabTitle(item, live?.title)}
-      draggable
+      className={cx('favorite', active && 'active', live && 'live', detached && 'detached', dropPos && 'drop-into')}
+      title={detached ? `${liveTabTitle(item, live?.title)} — Open in Blank Window` : liveTabTitle(item, live?.title)}
+      draggable={!detached}
       onDragStart={(event) => startDrag(event, item.id)}
-      onDragOver={(event) => {
-        if (!hasDragTab(event)) return
-        event.preventDefault()
-        event.stopPropagation()
-        const rect = event.currentTarget.getBoundingClientRect()
-        setHint({ id: item.id, pos: event.clientX < rect.left + rect.width / 2 ? 'before' : 'after' })
-      }}
+      onDragEnter={handleDrag}
+      onDragOver={handleDrag}
       onDrop={(event) => {
-        if (hasDragTab(event)) onDrop(event, { section: 'favorites', index: dropPos === 'after' ? index + 1 : index })
+        if (!hasDragTab(event)) return
+        const rect = event.currentTarget.getBoundingClientRect()
+        const finalPos = event.clientX < rect.left + rect.width / 2 ? 'before' : 'after'
+        onDrop(event, { section: 'favorites', index: finalPos === 'after' ? index + 1 : index })
       }}
       onClick={() => dispatch({ type: 'activate', id: item.id })}
-      onAuxClick={(event) => event.button === 1 && dispatch({ type: 'close', id: item.id })}
+      onAuxClick={(event) => !detached && event.button === 1 && dispatch({ type: 'close', id: item.id })}
       onContextMenu={openMenu({ type: 'itemMenu', id: item.id })}
     >
       <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
+      {detached ? (
+        <span className="detached-dot" aria-label="Open in Blank Window">
+          <Icon name="external" size={10} />
+        </span>
+      ) : null}
     </div>
   )
 })
@@ -90,7 +105,7 @@ export function PinnedList({ nodes, ctx, onDrop, folderId }: { nodes: PinnedNode
 }
 
 export function SidebarList({ list, ctx, section, folderId, onDrop }: { list: (PinnedNode | TabItem)[]; ctx: Ctx; section: 'pinned' | 'today'; folderId?: ID; onDrop: OnDrop }) {
-  const { state, space, edit, setEdit, hint, setHint, dragTab } = ctx
+  const { state, space, edit, setEdit, hint, setHint, dragTab, detachedIds } = ctx
   const { rows, hidden } = splitRows(space.splits, list)
   const activeId = space.activeItemId
   const activeSplitIds = new Set<ID>()
@@ -118,9 +133,10 @@ export function SidebarList({ list, ctx, section, folderId, onDrop }: { list: (P
               live={state.live[node.id]}
               active={activeId === node.id}
               inSplit={activeSplitIds.has(node.id)}
+              detached={detachedIds.has(node.id)}
               editing={edit?.kind === 'rename' && edit.id === node.id}
               dropPos={dropPos}
-              canSplitDrop={!!dragTab && dragTab.id !== node.id}
+              canSplitDrop={!!dragTab && dragTab.id !== node.id && !detachedIds.has(node.id)}
               dragTab={splitting ? dragTab : undefined}
               dragLive={splitting ? dragLive : undefined}
               section={section}
@@ -165,32 +181,43 @@ function SplitRow({
   const splitting = (rowHint?.pos === 'split-left' || rowHint?.pos === 'split-right') && rowHint.beside && dragTab
   const reordering = rowHint?.pos === 'before' || rowHint?.pos === 'after'
 
+  const splitHintAt = (event: DragEvent): Extract<DropHint, { id: string }> => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    const offsetY = event.clientY - rect.top
+    let next: Extract<DropHint, { id: string }> = { id: key, pos: offsetY < rect.height / 2 ? 'before' : 'after' }
+    if (canSplit && offsetY > rect.height * 0.25 && offsetY < rect.height * 0.75) {
+      const halfWidth = rect.width / items.length
+      const half = Math.min(items.length - 1, Math.max(0, Math.floor((event.clientX - rect.left) / halfWidth)))
+      const left = event.clientX < rect.left + halfWidth * half + halfWidth / 2
+      if (items[half].id !== dragTab?.id) next = { id: key, pos: left ? 'split-left' : 'split-right', beside: items[half].id }
+    }
+    return next
+  }
+
+  const handleDrag = (event: DragEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'move'
+    const next = splitHintAt(event)
+    if (!rowHint || rowHint.pos !== next.pos || rowHint.beside !== next.beside) setHint(next)
+  }
+
   return (
     <div
       className={cx('row split-row', active && 'active', (reordering || splitting) && rowHint && DROP_CLASS[rowHint.pos])}
-      onDragOver={(event) => {
-        event.preventDefault()
-        event.stopPropagation()
-        const rect = event.currentTarget.getBoundingClientRect()
-        const offsetY = event.clientY - rect.top
-        let next: DropHint = { id: key, pos: offsetY < rect.height / 2 ? 'before' : 'after' }
-        if (canSplit && offsetY > rect.height * 0.25 && offsetY < rect.height * 0.75) {
-          const halfWidth = rect.width / items.length
-          const half = Math.min(items.length - 1, Math.max(0, Math.floor((event.clientX - rect.left) / halfWidth)))
-          const left = event.clientX < rect.left + halfWidth * half + halfWidth / 2
-          if (items[half].id !== dragTab?.id) next = { id: key, pos: left ? 'split-left' : 'split-right', beside: items[half].id }
-        }
-        if (!rowHint || rowHint.pos !== next.pos || rowHint.beside !== ('beside' in next ? next.beside : undefined)) setHint(next)
-      }}
+      data-drop-index={index}
+      onDragEnter={handleDrag}
+      onDragOver={handleDrag}
       onDrop={(event) => {
-        if (splitting && rowHint?.beside && dragTab) {
+        const finalHint = splitHintAt(event)
+        if ((finalHint.pos === 'split-left' || finalHint.pos === 'split-right') && finalHint.beside && dragTab) {
           event.preventDefault()
           event.stopPropagation()
           setHint(undefined)
-          dispatch({ type: 'placeInSplit', id: dragTab.id, target: rowHint.beside, side: rowHint.pos === 'split-left' ? 'left' : 'right' })
+          dispatch({ type: 'placeInSplit', id: dragTab.id, target: finalHint.beside, side: finalHint.pos === 'split-left' ? 'left' : 'right' })
           return
         }
-        const at = rowHint?.pos === 'after' ? after : index
+        const at = finalHint.pos === 'after' ? after : index
         onDrop(event, section === 'pinned' ? { section, folderId, index: at } : { section, index: at })
       }}
     >
@@ -223,18 +250,26 @@ function SplitRow({
 
 function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<PinnedNode, { kind: 'folder' }>; ctx: Ctx; index: number; parentId?: ID; onDrop: OnDrop }) {
   const pos = rowDropPos(ctx.hint, node.id)
-  const { onDragOver, cls } = useRowDrop(node.id, pos, ctx.setHint, 'into')
+  const { onDragEnter, onDragOver, cls } = useRowDrop(node.id, pos, ctx.setHint, 'into')
   const editing = ctx.edit?.kind === 'renameFolder' && ctx.edit.id === node.id
   return (
     <>
       <div
         className={cx('row folder', node.open && 'open', cls)}
+        data-drop-index={index}
         draggable={!editing}
         onDragStart={(event) => startDrag(event, node.id, 'folder')}
+        onDragEnter={onDragEnter}
         onDragOver={onDragOver}
-        onDrop={(event) =>
-          onDrop(event, pos === 'into' ? { section: 'pinned', folderId: node.id, index: node.children.length } : { section: 'pinned', folderId: parentId, index: pos === 'after' ? index + 1 : index })
-        }
+        onDrop={(event) => {
+          const finalPos = dropPosAt(event, 'into', false)
+          onDrop(
+            event,
+            finalPos === 'into'
+              ? { section: 'pinned', folderId: node.id, index: node.children.length }
+              : { section: 'pinned', folderId: parentId, index: finalPos === 'after' ? index + 1 : index }
+          )
+        }}
         onClick={() => dispatch({ type: 'toggleFolder', id: node.id })}
         onDoubleClick={() => ctx.setEdit({ kind: 'renameFolder', id: node.id })}
         onContextMenu={openMenu({ type: 'folderMenu', id: node.id })}
@@ -268,16 +303,21 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
 
 function CanvasRow({ node, ctx, index, folderId, onDrop }: { node: PinnedCanvas; ctx: Ctx; index: number; folderId?: ID; onDrop: OnDrop }) {
   const pos = rowDropPos(ctx.hint, node.id)
-  const { onDragOver, cls } = useRowDrop(node.id, pos, ctx.setHint, undefined)
+  const { onDragEnter, onDragOver, cls } = useRowDrop(node.id, pos, ctx.setHint, undefined)
   const editing = ctx.edit?.kind === 'renameCanvas' && ctx.edit.id === node.id
   const active = ctx.space.activeItemId === node.id
   return (
     <div
       className={cx('row canvas', active && 'active', cls)}
+      data-drop-index={index}
       draggable={!editing}
       onDragStart={(event) => startDrag(event, node.id, 'canvas')}
+      onDragEnter={onDragEnter}
       onDragOver={onDragOver}
-      onDrop={(event) => onDrop(event, { section: 'pinned', folderId, index: pos === 'after' ? index + 1 : index })}
+      onDrop={(event) => {
+        const finalPos = dropPosAt(event, undefined, false)
+        onDrop(event, { section: 'pinned', folderId, index: finalPos === 'after' ? index + 1 : index })
+      }}
       onClick={(event: MouseEvent) => {
         if (event.detail > 1) return
         dispatch({ type: 'activate', id: node.id })

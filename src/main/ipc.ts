@@ -32,7 +32,7 @@ export function registerIpc(browsers: Iterable<Browser>): void {
     if (!canvas) throw new Error('canvas IPC from a view that isn’t a canvas page')
     return canvas
   }
-  const historyOf = (browser: Browser) => browser.profiles.get(browser.space.profileId).history
+  const historyOf = (browser: Browser) => browser.profiles.get(browser.cur?.blank?.profileId ?? browser.space.profileId).history
 
   handleUi(IPC.action, (event, action: Action) => browserOf(event).dispatch(action))
   handleUi(IPC.getState, (event) => browserOf(event).snapshotFor(event.sender))

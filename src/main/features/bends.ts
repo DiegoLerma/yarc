@@ -13,6 +13,7 @@ import { syncedBends, type SidebarMap } from '../sync/sidebar-map'
 import { BoostImport } from './bend-boosts'
 import { BendFiles } from './bend-files'
 import { BendScreens } from './bend-screens'
+import { originSpaceIdForTab } from './blank-state'
 
 const MAX_FAILURES = 3
 const SAVE_DELAY_MS = 400
@@ -107,7 +108,12 @@ export class Bends implements BendHost {
     const browser = this.browser
     const itemId = browser.itemIdFor(page)
     const found = itemId ? findItem(browser.state, itemId) : undefined
-    const space = (found && found.loc.kind !== 'favorite' && browser.store.space(found.loc.spaceId)) || browser.space
+    const holder = itemId ? browser.blankWindowHolding(itemId) : undefined
+    const blankOriginSpaceId = holder?.blank && itemId ? originSpaceIdForTab(browser.state, holder.blank, itemId) : undefined
+    const space =
+      (found && found.loc.kind !== 'favorite' && browser.store.space(found.loc.spaceId)) ||
+      (blankOriginSpaceId && browser.store.space(blankOriginSpaceId)) ||
+      browser.space
     const dark = (space.appearance ?? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light')) === 'dark'
     return { spaceId: space.id, dark, incognito: false, colors: { color: space.color, color2: space.color2, dark } }
   }
@@ -304,7 +310,7 @@ export class Bends implements BendHost {
     const url = browser.activeTab()?.wc.getURL() ?? ''
     const first = site ? cleanSite(site) : bendable(url) ? pageHost(url) : ''
     const bend = newBend(newId(), first, this.nextOrder())
-    bend.when.spaces = [browser.space.id]
+    bend.when.spaces = [browser.spaceOfActiveTab().id]
     this.fresh.add(bend.id)
     this.put(bend)
     return bend
@@ -391,7 +397,8 @@ export class Bends implements BendHost {
   }
 
   private zapSomething(browser: Browser): void {
-    const here = this.forPage(browser).filter((bend) => bend.on && !bend.sites.includes(EVERY_SITE) && (!bend.when.spaces.length || bend.when.spaces.includes(browser.space.id)))
+    const activeSpaceId = browser.spaceOfActiveTab().id
+    const here = this.forPage(browser).filter((bend) => bend.on && !bend.sites.includes(EVERY_SITE) && (!bend.when.spaces.length || bend.when.spaces.includes(activeSpaceId)))
     const url = browser.activeTab()?.wc.getURL() ?? ''
     if (!bendable(url)) return browser.toast('Open a web page to zap part of it')
     this.edit(browser, (here[here.length - 1] ?? this.create(browser)).id, 'zap', true)
@@ -422,7 +429,7 @@ export class Bends implements BendHost {
         if (bend) this.put({ ...bend, on: op.on === true })
         return
       case 'spaces':
-        if (bend) this.put({ ...bend, when: { ...bend.when, spaces: op.choice === 'all' ? [] : [browser.space.id] } })
+        if (bend) this.put({ ...bend, when: { ...bend.when, spaces: op.choice === 'all' ? [] : [browser.spaceOfActiveTab().id] } })
         return
       case 'zap':
         return this.zap(op)

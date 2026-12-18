@@ -332,6 +332,20 @@ export function gatherSplit(space: Pick<Space, 'today' | 'pinned' | 'splits'>, i
   return { today: gather(space.today, ids), pinned: inFolders(space.pinned) }
 }
 
+/** Sidebar split rows assume every split's tabs stay adjacent in the underlying list. */
+export function gatherAllSplits(space: Pick<Space, 'today' | 'pinned' | 'splits'>): Pick<Space, 'today' | 'pinned'> {
+  let today = space.today
+  let pinned = space.pinned
+  const inFolders = (list: PinnedNode[], ids: ID[]): PinnedNode[] =>
+    gather(list, ids).map((node) => (node.kind === 'folder' ? { ...node, children: inFolders(node.children, ids) } : node))
+  for (const split of space.splits) {
+    const ids = paneIds(split.root)
+    today = gather(today, ids)
+    pinned = inFolders(pinned, ids)
+  }
+  return { today, pinned }
+}
+
 /** Reads a split saved by an older version (`itemIds` side by side) or returns it as is. */
 export function upgradeSplit(raw: { id: ID; root?: SplitGroup; itemIds?: ID[]; sizes?: number[] }): { id: ID; root: SplitGroup } | undefined {
   if (raw.root) return { id: raw.id, root: raw.root }

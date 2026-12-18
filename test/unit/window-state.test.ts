@@ -1,7 +1,21 @@
 // Several main windows share one sidebar; each shows its own space, tab, splits and sidebar.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyView, captureView, cascade, inAnyView, newView, shownInSpace, stateForView, viewFromState } from '../../src/main/features/window-state.ts'
+import {
+  applyView,
+  captureView,
+  cascade,
+  detachedBounds,
+  detachedOriginState,
+  inAnyView,
+  isPointOutsideAllWindows,
+  newView,
+  shownInSpace,
+  stateForView,
+  targetSpaceForTab,
+  viewFromState
+} from '../../src/main/features/window-state.ts'
+import { spaceItems } from '../../src/shared/tree.ts'
 import type { PersistedState, Split, TabItem, WindowView } from '../../src/shared/types.ts'
 
 const tab = (id: string): TabItem => ({ id, url: `https://${id}.example`, title: id, lastActive: 0 })
@@ -181,4 +195,183 @@ test('a stale split or deleted space in another window does not falsely protect 
   ]
   const shown = shownInSpace(state, views, 'home')
   assert.deepEqual([...shown], ['docs'])
+})
+
+// ---------------------------------------------------------------- canvases and detaching tabs
+
+test('a selected canvas stays selected when switching windows or building another window snapshot', () => {
+  const state = sidebar()
+  home(state).pinned.push({ kind: 'canvas', id: 'board-1', name: 'Board', lastActive: 0 })
+  home(state).activeItemId = 'board-1'
+  const first = viewFromState(state, 'first')
+  const second = newView('second', 'work')
+
+  applyView(state, second)
+  const snapshotForFirst = stateForView(state, first)
+  assert.equal(home(snapshotForFirst).activeItemId, 'board-1')
+
+  applyView(state, first)
+  assert.equal(home(state).activeItemId, 'board-1')
+})
+
+test('cascade clamps to the target display left and top edges too', () => {
+  const rightDisplay = { x: 1920, y: 40, width: 1920, height: 1040 }
+  assert.deepEqual(cascade({ x: 0, y: 0, width: 1200, height: 800 }, rightDisplay), { x: 1920, y: 40, width: 1200, height: 800 })
+})
+
+test('a detached tab opens in its own space, and a favorite stays in the origin space when profiles match', () => {
+  const state = sidebar()
+  state.profiles.push({ id: 'p2', name: 'Second', favorites: [tab('fav-second')] })
+  state.profiles[0].favorites.push(tab('fav-first'))
+  state.spaces.push({ id: 'personal', name: 'Personal', color: '#333', profileId: 'p2', pinned: [], today: [], splits: [] })
+  home(state).pinned.push({ kind: 'canvas', id: 'board-1', name: 'Board', lastActive: 0 })
+
+  assert.equal(targetSpaceForTab(state, 'jira', 'home'), 'work')
+  assert.equal(targetSpaceForTab(state, 'mail', 'work'), 'home')
+  assert.equal(targetSpaceForTab(state, 'fav-first', 'work'), 'work')
+  assert.equal(targetSpaceForTab(state, 'fav-second', 'home'), 'personal')
+  assert.equal(targetSpaceForTab(state, 'board-1', 'home'), undefined)
+  assert.equal(targetSpaceForTab(state, 'missing', 'home'), undefined)
+})
+
+test('detaching a plain background tab leaves the origin window alone, while a tab in a hidden split is removed from that split', () => {
+  const state = sidebar()
+  home(state).activeItemId = 'mail'
+
+  const plainBackground = detachedOriginState({
+    space: home(state),
+    tabId: 'news',
+    visibleItems: spaceItems(state, home(state)),
+    liveIds: new Set(['mail', 'news', 'docs']),
+    shownElsewhere: new Set(),
+    mru: ['mail', 'news', 'docs']
+  })
+  assert.equal(plainBackground.changed, false)
+  assert.equal(plainBackground.activeItemId, 'mail')
+  assert.deepEqual(plainBackground.splits, [])
+
+  home(state).splits = [split('s1', 'news', 'docs')]
+  const fromHiddenSplit = detachedOriginState({
+    space: home(state),
+    tabId: 'news',
+    visibleItems: spaceItems(state, home(state)),
+    liveIds: new Set(['mail', 'news', 'docs']),
+    shownElsewhere: new Set(),
+    mru: ['mail', 'news', 'docs']
+  })
+  assert.equal(fromHiddenSplit.changed, true)
+  assert.equal(fromHiddenSplit.activeItemId, 'mail')
+  assert.deepEqual(fromHiddenSplit.splits, [])
+})
+
+test('detaching the active tab picks a recent live tab that is not live in another window, or falls back cleanly', () => {
+  const state = sidebar()
+  home(state).activeItemId = 'news'
+
+  const skipThirdWindow = detachedOriginState({
+    space: home(state),
+    tabId: 'news',
+    visibleItems: spaceItems(state, home(state)),
+    liveIds: new Set(['news', 'docs', 'mail']),
+    shownElsewhere: new Set(['docs']),
+    mru: ['news', 'docs', 'mail']
+  })
+  assert.equal(skipThirdWindow.changed, true)
+  assert.equal(skipThirdWindow.activeItemId, 'mail')
+
+  const noneAvailable = detachedOriginState({
+    space: home(state),
+    tabId: 'news',
+    visibleItems: spaceItems(state, home(state)),
+    liveIds: new Set(['news', 'docs']),
+    shownElsewhere: new Set(['docs']),
+    mru: ['news', 'docs']
+  })
+  assert.equal(noneAvailable.changed, true)
+  assert.equal(noneAvailable.activeItemId, undefined)
+})
+
+test('detaching a tab from an active split dissolves a two-pane split to its partner and shrinks a three-pane split', () => {
+  const state = sidebar()
+  home(state).activeItemId = 'news'
+  home(state).splits = [split('s1', 'news', 'docs')]
+
+  const fromTwo = detachedOriginState({
+    space: home(state),
+    tabId: 'news',
+    visibleItems: spaceItems(state, home(state)),
+    liveIds: new Set(['news', 'docs']),
+    shownElsewhere: new Set(),
+    mru: ['news', 'docs']
+  })
+  assert.equal(fromTwo.changed, true)
+  assert.equal(fromTwo.activeItemId, 'docs')
+  assert.deepEqual(fromTwo.splits, [])
+
+  const threePane: Split = { id: 's3', root: { dir: 'row', children: [{ itemId: 'mail' }, { itemId: 'news' }, { itemId: 'docs' }], sizes: [1 / 3, 1 / 3, 1 / 3] } }
+  home(state).activeItemId = 'mail'
+  home(state).splits = [threePane]
+
+  const fromThreeInactivePane = detachedOriginState({
+    space: home(state),
+    tabId: 'news',
+    visibleItems: spaceItems(state, home(state)),
+    liveIds: new Set(['mail', 'news', 'docs']),
+    shownElsewhere: new Set(),
+    mru: ['mail', 'news', 'docs']
+  })
+  assert.equal(fromThreeInactivePane.changed, true)
+  assert.equal(fromThreeInactivePane.activeItemId, 'mail')
+  assert.equal(fromThreeInactivePane.splits.length, 1)
+  assert.deepEqual(
+    fromThreeInactivePane.splits[0].root.children.map((child) => ('itemId' in child ? child.itemId : '')),
+    ['mail', 'docs']
+  )
+})
+
+test('with exactly two monitors a detached window opens centered in the other monitor, clamped to its work area', () => {
+  const left = { x: -1920, y: 0, width: 1920, height: 1080 }
+  const right = { x: 0, y: 0, width: 1280, height: 720 }
+
+  assert.deepEqual(
+    detachedBounds({ originBounds: { x: -1700, y: 100, width: 1440, height: 900 }, originWorkArea: left, workAreas: [left, right] }),
+    { x: 0, y: 0, width: 1280, height: 720 }
+  )
+
+  assert.deepEqual(
+    detachedBounds({ originBounds: { x: 100, y: 80, width: 1000, height: 600 }, originWorkArea: right, workAreas: [left, right] }),
+    { x: -1460, y: 240, width: 1000, height: 600 }
+  )
+})
+
+test('with one monitor or three monitors without a drop point, a detached window cascades; with a drop point it lands on that monitor', () => {
+  const first = { x: 0, y: 25, width: 1440, height: 875 }
+  const second = { x: 1440, y: 0, width: 1920, height: 1080 }
+  const third = { x: 3360, y: 0, width: 1920, height: 1080 }
+
+  assert.deepEqual(
+    detachedBounds({ originBounds: { x: 100, y: 80, width: 1000, height: 700 }, originWorkArea: first, workAreas: [first, second, third] }),
+    { x: 122, y: 102, width: 1000, height: 700 }
+  )
+
+  assert.deepEqual(
+    detachedBounds({ originBounds: { x: 100, y: 80, width: 1000, height: 700 }, originWorkArea: first, workAreas: [first, second], dropPoint: { x: 3300, y: 10 } }),
+    { x: 2360, y: 0, width: 1000, height: 700 }
+  )
+})
+
+test('drop-outside detection requires being past the safety margin of every visible window', () => {
+  const first = { x: 100, y: 100, width: 800, height: 600 }
+  const second = { x: 1200, y: 100, width: 600, height: 500 }
+
+  assert.equal(isPointOutsideAllWindows({ x: 0, y: 0 }, []), false)
+  assert.equal(isPointOutsideAllWindows({ x: 500, y: 400 }, [first]), false)
+  assert.equal(isPointOutsideAllWindows({ x: 72, y: 400 }, [first]), false)
+  assert.equal(isPointOutsideAllWindows({ x: 928, y: 400 }, [first]), false)
+  assert.equal(isPointOutsideAllWindows({ x: 500, y: 72 }, [first]), false)
+  assert.equal(isPointOutsideAllWindows({ x: 500, y: 728 }, [first]), false)
+  assert.equal(isPointOutsideAllWindows({ x: 71, y: 400 }, [first]), true)
+  assert.equal(isPointOutsideAllWindows({ x: 1300, y: 300 }, [first, second]), false)
+  assert.equal(isPointOutsideAllWindows({ x: 1050, y: 300 }, [first, second]), true)
+  assert.equal(isPointOutsideAllWindows({ x: -300, y: 300 }, [first, second]), true)
 })

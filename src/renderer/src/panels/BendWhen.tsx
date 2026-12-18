@@ -128,7 +128,7 @@ export function BendWhen({ edit }: { edit: BendEdit }) {
           <button aria-pressed={!when.spaces.length} onClick={() => set({ spaces: [] })}>
             All
           </button>
-          {state.spaces.map((space) => (
+          {(state.blankWindow?.spaces ?? state.spaces).map((space) => (
             <button key={space.id} aria-pressed={when.spaces.includes(space.id)} onClick={() => toggleSpace(space.id)}>
               {space.name}
             </button>

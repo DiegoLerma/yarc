@@ -1,6 +1,6 @@
 import { arrangementOf, faviconsIn, sameArrangement, takeBack, type SidebarArrangement, type SidebarStep } from '../../shared/sidebar-undo'
 import type { ID } from '../../shared/types'
-import { removeFromSplits } from '../../shared/split'
+import { gatherAllSplits, removeFromSplits } from '../../shared/split'
 import { findItem, profileOfItem, spaceCanvases } from '../../shared/tree'
 import type { Browser } from '../browser'
 
@@ -66,8 +66,10 @@ export class SidebarUndo {
     for (const id of left) browser.forgetSleep(id)
     for (const space of browser.state.spaces) {
       for (const id of left) space.splits = removeFromSplits(space.splits, id)
+      if (space.splits.length) Object.assign(space, gatherAllSplits(space))
       if (space.activeItemId && left.includes(space.activeItemId)) space.activeItemId = undefined
     }
+    browser.reconcileBlankWindows()
     const returned = cameBack.flatMap((id) => findItem(browser.state, id) ?? [])
     for (const { item, loc } of returned) if (loc.kind === 'today') browser.tabs.cameBack(item, loc.spaceId)
     const here = returned.filter(({ loc }) => loc.kind === 'favorite' || loc.spaceId === browser.space.id).map(({ item }) => item.id)

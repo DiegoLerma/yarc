@@ -10,6 +10,8 @@ import type { Browser } from '../browser'
 import { chromeInstalled } from '../core/chrome'
 import type { LiveTab } from '../core/tab'
 import type { Settings } from '../../shared/types'
+import { isAllowedBlankCommand, originSpaceIdForTab } from './blank-state'
+import { canOpenTabInNewWindow, openTabInNewWindow, returnAllFromBlank, returnTabFromBlank } from './window-detach'
 
 const WEB_LINK = /^https?:/i
 
@@ -32,14 +34,42 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
   const sep = () => {
     if (items.length && items[items.length - 1].type !== 'separator') items.push({ type: 'separator' })
   }
+  const isLittleWindow = tab.host !== browser && !browser.wins.some((window) => window.open && window.peek?.tab === tab)
+  const canOpenInTab = !isLittleWindow || !!browser.spaceForProfile(tab.profileId)
+  const openInTab = (url: string, where: 'tab' | 'background' | 'split') => {
+    if (!isLittleWindow) return browser.tabs.open(url, where, { openerId: tab.itemId })
+    if (!browser.spaceForProfile(tab.profileId)) {
+      browser.toast('No Space uses this profile')
+      return
+    }
+    const open = () => {
+      const targetSpace = browser.spaceForProfile(tab.profileId)
+      if (!targetSpace) return
+      if (where === 'split') {
+        if (browser.space.profileId !== tab.profileId) browser.spaces.switchSpace(targetSpace.id)
+        const item = browser.tabs.newTab(url, { activate: false, spaceId: browser.space.id, inBlank: false })
+        return browser.splits.splitWith(item.id)
+      }
+      browser.tabs.newTab(url, { activate: where === 'tab', spaceId: targetSpace.id, inBlank: false })
+    }
+    const main = browser.preferredMainWindow()
+    if (main) {
+      browser.inWin(main, open)
+      if (where !== 'background') main.main.win.focus()
+    } else {
+      browser.ensureWindow()
+      open()
+      if (where !== 'background') browser.focusWindow()
+    }
+  }
 
   if (p.linkURL) {
     // Loaded from main, which Chromium doesn't stop from opening local URLs a web page could never navigate to itself.
     if (WEB_LINK.test(p.linkURL) || (/^file:/i.test(p.linkURL) && /^file:/i.test(p.pageURL))) {
-      items.push({ label: 'Open Link in New Tab', click: () => browser.tabs.open(p.linkURL, 'background', { openerId: tab.itemId }) })
+      items.push({ label: 'Open Link in New Tab', enabled: canOpenInTab, click: () => openInTab(p.linkURL, 'background') })
       if (WEB_LINK.test(p.linkURL) && tab.host === browser) items.push({ label: 'Open Link in Peek', click: () => browser.peekLink(tab, p.linkURL) })
       items.push(
-        { label: 'Open Link in Split View', click: () => browser.tabs.open(p.linkURL, 'split') },
+        { label: 'Open Link in Split View', enabled: canOpenInTab, click: () => openInTab(p.linkURL, 'split') },
         { label: 'Open Link in a Little Window', click: () => browser.openLittle(p.linkURL) },
         { label: 'Open Link in Incognito Window', click: () => browser.openIncognito(p.linkURL) }
       )
@@ -49,9 +79,9 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
   }
   if (p.mediaType === 'image' && p.srcURL) {
     if (WEB_LINK.test(p.srcURL) || /^(data:image\/|blob:https?:)/i.test(p.srcURL)) {
-      items.push({ label: 'Open Image in New Tab', click: () => browser.tabs.open(p.srcURL, 'background', { openerId: tab.itemId }) })
+      items.push({ label: 'Open Image in New Tab', enabled: canOpenInTab, click: () => openInTab(p.srcURL, 'background') })
     }
-    if (!browser.incognito && (WEB_LINK.test(p.srcURL) || /^data:image\//i.test(p.srcURL))) {
+    if (!browser.incognito && !browser.cur.blank && (WEB_LINK.test(p.srcURL) || /^data:image\//i.test(p.srcURL))) {
       items.push(addToCanvasItem(browser, 'Add Image to Canvas', (canvasId) => void browser.canvases.addImage(tab, p.srcURL, canvasId)))
     }
     items.push(
@@ -86,9 +116,9 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
     const short = text.length > 24 ? `${text.slice(0, 24)}…` : text
     items.push(
       { role: 'copy' },
-      { label: `Search ${SEARCH_ENGINES[engine].name} for “${short}”`, click: () => browser.tabs.open(searchUrl(text, engine), 'tab', { openerId: tab.itemId }) }
+      { label: `Search ${SEARCH_ENGINES[engine].name} for “${short}”`, enabled: canOpenInTab, click: () => openInTab(searchUrl(text, engine), 'tab') }
     )
-    if (!browser.incognito) items.push(addToCanvasItem(browser, 'Add Selection to Canvas', (canvasId) => void browser.canvases.addSelection(tab, text, canvasId)))
+    if (!browser.incognito && !browser.cur.blank) items.push(addToCanvasItem(browser, 'Add Selection to Canvas', (canvasId) => void browser.canvases.addSelection(tab, text, canvasId)))
     sep()
   }
   if (!p.linkURL && !p.isEditable && !p.selectionText.trim() && p.mediaType === 'none') {
@@ -103,7 +133,7 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
       { label: 'Copy URL', click: () => browser.dispatch({ type: 'copyUrl' }) }
     )
     if (chromeInstalled()) items.push({ label: 'Open in Chrome', click: () => browser.dispatch({ type: 'openInChrome', id: tab.itemId }) })
-    items.push({ type: 'separator' }, { label: 'View Page Source', click: () => browser.tabs.open(`view-source:${wc.getURL()}`, 'tab', { openerId: tab.itemId }) })
+    items.push({ type: 'separator' }, { label: 'View Page Source', enabled: canOpenInTab, click: () => openInTab(`view-source:${wc.getURL()}`, 'tab') })
     sep()
   }
   const fromExtensions = browser.extensions.contextMenuItems(tab, p)
@@ -135,6 +165,11 @@ async function savePageAs(browser: Browser, wc: WebContents): Promise<void> {
 function commandRunner(browser: Browser): (cmd: CommandId) => () => void {
   return (cmd) => () => {
     browser.useFocused()
+    if (browser.cur?.blank && !isAllowedBlankCommand(cmd)) {
+      browser.ensureWindow()
+      browser.focusWindow()
+      return browser.runCommand(cmd)
+    }
     const win = browser.window?.win
     if (win && !win.isDestroyed()) {
       browser.focusWindow()
@@ -265,22 +300,75 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
   const { item, loc } = found
   const live = browser.live.get(id)
   const url = live?.wc.getURL() || item.url
-  const d = (a: Parameters<Browser['dispatch']>[0]) => () => void browser.dispatch(a)
+  const dispatchAction = (action: Parameters<Browser['dispatch']>[0]) => () => void browser.dispatch(action)
+  const origin = browser.cur
+
+  if (origin.blank) {
+    const blank = origin.blank
+    const originSpace = browser.store.space(originSpaceIdForTab(state, blank, id))
+    const returnLabel = originSpace ? `Return to ${originSpace.name}` : 'Return to Main Window'
+    const items: MenuItemConstructorOptions[] = [
+      { label: returnLabel, enabled: canOpenTabInNewWindow(origin, id), click: () => void returnTabFromBlank(browser, id) },
+      ...(blank.held.length > 1
+        ? [{ label: 'Return All Tabs', enabled: !origin.fullscreenTab, click: () => returnAllFromBlank(browser, origin, { closeWindow: true, openMainIfMissing: true }) }]
+        : []),
+      { type: 'separator' }
+    ]
+    if (blank.activeItemId && blank.activeItemId !== id) items.push({ label: 'Open in Split View', click: dispatchAction({ type: 'splitWith', id }) })
+    if (blank.splits.some((split) => paneIds(split.root).includes(id))) items.push({ label: 'Remove from Split View', click: dispatchAction({ type: 'unsplit', id }) })
+    items.push(
+      { label: 'Duplicate', click: dispatchAction({ type: 'duplicate', id }) },
+      { label: 'Copy URL', click: () => clipboard.writeText(url) },
+      { label: 'Rename…', click: () => requestEdit(browser, { kind: 'rename', id }) }
+    )
+    if (live?.info().audible || live?.wc.isAudioMuted()) items.push({ label: live.wc.isAudioMuted() ? 'Unmute Tab' : 'Mute Tab', click: dispatchAction({ type: 'mute', id }) })
+    items.push({ label: 'Open in Chrome', click: dispatchAction({ type: 'openInChrome', id }) }, { type: 'separator' })
+    items.push({ label: loc.kind === 'today' ? 'Close Tab' : 'Close (keep in sidebar)', click: dispatchAction({ type: 'close', id }) })
+    return Menu.buildFromTemplate(items)
+  }
+
+  const holder = browser.blankWindowHolding(id)
+  if (holder) {
+    return Menu.buildFromTemplate([
+      {
+        label: 'Focus Blank Window',
+        click: () => {
+          const current = browser.blankWindowHolding(id)
+          if (current && current.open && !current.main.win.isDestroyed() && current.blank?.activeItemId === id) {
+            if (current.main.win.isMinimized()) current.main.win.restore()
+            current.main.win.focus()
+          } else {
+            browser.activate(id)
+          }
+        }
+      },
+      { label: 'Bring Back to This Window', enabled: canOpenTabInNewWindow(holder, id), click: () => void returnTabFromBlank(browser, id, { target: origin }) },
+      { type: 'separator' },
+      { label: 'Copy URL', click: () => clipboard.writeText(url) },
+      { label: 'Open in Chrome', click: dispatchAction({ type: 'openInChrome', id }) }
+    ])
+  }
+
   const space = browser.store.activeSpace
   const items: MenuItemConstructorOptions[] = []
   if (loc.kind === 'today') {
-    items.push({ label: 'Pin Tab', click: d({ type: 'togglePin', id }) }, { label: 'Add to Favorites', click: d({ type: 'addFavorite', id }) })
+    items.push({ label: 'Pin Tab', click: dispatchAction({ type: 'togglePin', id }) }, { label: 'Add to Favorites', click: dispatchAction({ type: 'addFavorite', id }) })
   } else if (loc.kind === 'pinned') {
-    items.push({ label: 'Unpin Tab', click: d({ type: 'togglePin', id }) }, { label: 'Add to Favorites', click: d({ type: 'addFavorite', id }) })
+    items.push({ label: 'Unpin Tab', click: dispatchAction({ type: 'togglePin', id }) }, { label: 'Add to Favorites', click: dispatchAction({ type: 'addFavorite', id }) })
   } else {
-    items.push({ label: 'Remove from Favorites', click: d({ type: 'move', id, to: { section: 'today', index: 0 } }) })
+    items.push({ label: 'Remove from Favorites', click: dispatchAction({ type: 'move', id, to: { section: 'today', index: 0 } }) })
   }
-  if (item.savedUrl && isAwayFromSaved(item, url)) items.push({ label: 'Back to Pinned URL', click: d({ type: 'resetToSaved', id }) })
+  if (item.savedUrl && isAwayFromSaved(item, url)) items.push({ label: 'Back to Pinned URL', click: dispatchAction({ type: 'resetToSaved', id }) })
   items.push({ type: 'separator' })
-  if (space.activeItemId && space.activeItemId !== id) items.push({ label: 'Open in Split View', click: d({ type: 'splitWith', id }) })
-  if (space.splits.some((sp) => paneIds(sp.root).includes(id))) items.push({ label: 'Remove from Split View', click: d({ type: 'unsplit', id }) })
+  if (space.activeItemId && space.activeItemId !== id) items.push({ label: 'Open in Split View', click: dispatchAction({ type: 'splitWith', id }) })
+  if (space.splits.some((split) => paneIds(split.root).includes(id))) items.push({ label: 'Remove from Split View', click: dispatchAction({ type: 'unsplit', id }) })
   items.push(
-    { label: 'Duplicate', click: d({ type: 'duplicate', id }) },
+    {
+      label: browser.incognito ? 'Open in New Window' : 'Move to Blank Window',
+      enabled: canOpenTabInNewWindow(origin, id),
+      click: () => void openTabInNewWindow(browser, id, { origin })
+    },
+    { label: 'Duplicate', click: dispatchAction({ type: 'duplicate', id }) },
     { label: 'Copy URL', click: () => clipboard.writeText(url) },
     { label: 'Rename…', click: () => requestEdit(browser, { kind: 'rename', id }) }
   )
@@ -288,31 +376,41 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
     items.push({
       label: 'Move to Space',
       submenu: state.spaces
-        .filter((s) => s.id !== loc.spaceId)
-        .map((s) => ({ label: `${s.emoji ?? ''} ${s.name}`.trim(), click: d({ type: 'moveToSpace', id, spaceId: s.id }) }))
+        .filter((other) => other.id !== loc.spaceId)
+        .map((other) => ({ label: `${other.emoji ?? ''} ${other.name}`.trim(), click: dispatchAction({ type: 'moveToSpace', id, spaceId: other.id }) }))
     })
   }
-  if (live?.info().audible || live?.wc.isAudioMuted()) items.push({ label: live.wc.isAudioMuted() ? 'Unmute Tab' : 'Mute Tab', click: d({ type: 'mute', id }) })
-  items.push({ label: 'Open in Chrome', click: d({ type: 'openInChrome', id }) }, { type: 'separator' })
-  if (loc.kind !== 'today' && live) items.push({ label: 'Unload Tab', click: d({ type: 'unload', id }) })
-  items.push({ label: loc.kind === 'today' ? 'Close Tab' : 'Close (keep in sidebar)', click: d({ type: 'close', id }) })
+  if (live?.info().audible || live?.wc.isAudioMuted()) items.push({ label: live.wc.isAudioMuted() ? 'Unmute Tab' : 'Mute Tab', click: dispatchAction({ type: 'mute', id }) })
+  items.push({ label: 'Open in Chrome', click: dispatchAction({ type: 'openInChrome', id }) }, { type: 'separator' })
+  if (loc.kind !== 'today' && live) items.push({ label: 'Unload Tab', click: dispatchAction({ type: 'unload', id }) })
+  items.push({ label: loc.kind === 'today' ? 'Close Tab' : 'Close (keep in sidebar)', click: dispatchAction({ type: 'close', id }) })
   return Menu.buildFromTemplate(items)
 }
 
 export function buildSplitMenu(browser: Browser, id: string): Menu | undefined {
-  const split = browser.store.activeSpace.splits.find((sp) => paneIds(sp.root).includes(id))
+  const origin = browser.cur
+  const splits = origin.blank ? origin.blank.splits : browser.store.activeSpace.splits
+  const split = splits.find((candidate) => paneIds(candidate.root).includes(id))
   if (!split) return undefined
-  const m = splitMenuModel(split.root, id)
-  const d = (a: Parameters<Browser['dispatch']>[0]) => () => void browser.dispatch(a)
+  const model = splitMenuModel(split.root, id)
+  const dispatchAction = (action: Parameters<Browser['dispatch']>[0]) => () => void browser.dispatch(action)
+  const windowItem: MenuItemConstructorOptions = origin.blank
+    ? { label: 'Return Tab to Space', enabled: canOpenTabInNewWindow(origin, id), click: () => void returnTabFromBlank(browser, id) }
+    : {
+        label: browser.incognito ? 'Open Tab in New Window' : 'Move Tab to Blank Window',
+        enabled: canOpenTabInNewWindow(origin, id),
+        click: () => void openTabInNewWindow(browser, id, { origin })
+      }
   return Menu.buildFromTemplate([
-    { label: m.moveBack.label, enabled: m.moveBack.enabled, click: d({ type: 'moveInSplit', id, delta: -1 }) },
-    { label: m.moveForward.label, enabled: m.moveForward.enabled, click: d({ type: 'moveInSplit', id, delta: 1 }) },
+    { label: model.moveBack.label, enabled: model.moveBack.enabled, click: dispatchAction({ type: 'moveInSplit', id, delta: -1 }) },
+    { label: model.moveForward.label, enabled: model.moveForward.enabled, click: dispatchAction({ type: 'moveInSplit', id, delta: 1 }) },
     { type: 'separator' },
-    { label: m.addAfter.label, enabled: m.canAdd, click: d({ type: 'addSplit', id, side: m.addAfter.side }) },
-    { label: m.addBefore.label, enabled: m.canAdd, click: d({ type: 'addSplit', id, side: m.addBefore.side }) },
+    { label: model.addAfter.label, enabled: model.canAdd, click: dispatchAction({ type: 'addSplit', id, side: model.addAfter.side }) },
+    { label: model.addBefore.label, enabled: model.canAdd, click: dispatchAction({ type: 'addSplit', id, side: model.addBefore.side }) },
     { type: 'separator' },
-    { label: 'Separate Tab from Split', click: d({ type: 'separateFromSplit', id }) },
-    { label: m.convert, click: d({ type: 'flipSplit', id }) },
+    { label: 'Separate Tab from Split', click: dispatchAction({ type: 'separateFromSplit', id }) },
+    windowItem,
+    { label: model.convert, click: dispatchAction({ type: 'flipSplit', id }) },
     { type: 'separator' },
     { label: 'Share Split View…', enabled: false }
   ])

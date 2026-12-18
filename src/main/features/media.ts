@@ -68,6 +68,13 @@ export class Media implements FloatingHost {
 
   backToTab(id: ID): void {
     if (!findItem(this.browser.state, id)) return
+    const holder = this.browser.blankWindowHolding(id)
+    if (holder) {
+      this.browser.inWin(holder, () => this.browser.activate(id))
+      holder.main.win.focus()
+      return
+    }
+    this.browser.ensureWindow()
     this.browser.focusWindow()
     this.browser.activate(id)
   }

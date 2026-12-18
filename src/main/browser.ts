@@ -95,6 +95,8 @@ import { MainWindow, PAD, type ViewSlot } from './core/window'
 import { setAppIcon } from './core/app-icon'
 import { setUiReduceMotion } from './core/ui-view'
 import { StateTarget } from './features/state-sender'
+import { addHeldTab, allHeldIds, blankSpaceOf, originSpaceIdForTab, projectBlankState, projectMainState, reconcileBlank, type BlankWorkspace } from './features/blank-state'
+import { returnAllFromBlank } from './features/window-detach'
 import { applyView, captureView, cascade, newView, selectedIn, spaceOf, splitsIn, stateForView, viewFromState } from './features/window-state'
 
 const HOUSEKEEPING_EVERY = 5 * 60_000
@@ -105,7 +107,7 @@ const SIDEBAR_REVEAL_GRACE_PX = 32
 const HIDE_ON_LEAVE_DELAY_MS = 300
 const TITLE_BAR_GRACE_PX = 16
 
-class WindowSession {
+export class WindowSession {
   peek: Peek | undefined
   sidebarReveal = false
   tabDrag: ID | undefined
@@ -118,11 +120,16 @@ class WindowSession {
   layout: AppState['layout'] = { content: { x: 0, y: 0, width: 0, height: 0 }, views: [] }
   uiTarget = new StateTarget()
   overlayTarget = new StateTarget()
+  lastFocusedAt = 0
+  blank: BlankWorkspace | undefined
 
   constructor(
     readonly main: MainWindow,
-    readonly view: WindowView
-  ) {}
+    readonly view: WindowView,
+    blank?: BlankWorkspace
+  ) {
+    this.blank = blank
+  }
 
   get open(): boolean {
     return !this.main.win.isDestroyed()
@@ -292,6 +299,140 @@ export class Browser implements TabHost {
     return this.store.activeSpace
   }
 
+  private focusSeq = 0
+
+  private nextFocusOrder(): number {
+    return ++this.focusSeq
+  }
+
+  mainWindows(): WindowSession[] {
+    return this.wins.filter((window) => window.open && !window.blank && !window.replaced)
+  }
+
+  blankWindows(): WindowSession[] {
+    return this.wins.filter((window) => window.open && !!window.blank && !window.replaced)
+  }
+
+  blankWindowHolding(id: ID): WindowSession | undefined {
+    return this.wins.find((window) => window.open && !window.replaced && window.blank?.held.includes(id))
+  }
+
+  preferredMainWindow(): WindowSession | undefined {
+    if (this.cur?.open && !this.cur.blank && !this.cur.replaced) return this.cur
+    return this.mainWindows().sort((first, second) => second.lastFocusedAt - first.lastFocusedAt)[0]
+  }
+
+  heldTabIds(): Set<ID> {
+    return allHeldIds(this.blankWindows().map((window) => window.blank!))
+  }
+
+  windowByElectronId(id: number | undefined): WindowSession | undefined {
+    return id !== undefined ? this.wins.find((window) => window.open && window.main.win.id === id) : undefined
+  }
+
+  focusedWindow(): WindowSession | undefined {
+    const focused = BrowserWindow.getFocusedWindow()
+    return focused ? this.wins.find((window) => window.open && window.main.win === focused) : undefined
+  }
+
+  spaceIdOfWindow(window: WindowSession): ID {
+    if (window.blank) return window.blank.homeSpaceId
+    return window === this.cur ? this.state.activeSpaceId : window.view.activeSpaceId
+  }
+
+  liveIds(): Set<ID> {
+    return new Set([...this.live.entries()].filter(([, live]) => !live.destroyed).map(([liveId]) => liveId))
+  }
+
+  spaceForProfile(profileId: ID, preferredSpaceId?: ID): Space | undefined {
+    if (preferredSpaceId) {
+      const preferred = this.store.space(preferredSpaceId)
+      if (preferred && preferred.profileId === profileId) return preferred
+    }
+    if (!this.cur?.blank && this.space.profileId === profileId) return this.space
+    return this.state.spaces.find((space) => space.profileId === profileId)
+  }
+
+  spaceOfActiveTab(): Space {
+    const blank = this.cur?.blank
+    if (!blank) return this.space
+    const spaceId = blank.activeItemId ? originSpaceIdForTab(this.state, blank, blank.activeItemId) : blank.homeSpaceId
+    return this.spaceForProfile(blank.profileId, spaceId) ?? this.space
+  }
+
+  syncReplacementTab(item: TabItem, window: WindowSession): void {
+    const live = this.liveFor(item)
+    live.loadIfEmpty()
+    this.extensions.rehomeTab(live, window.main.win, { syncActive: false })
+    this.extensions.selectTab(live)
+  }
+
+  /** Used to restore per-window active state after electron-chrome-extensions clears it globally. */
+  extensionWindowState(profileId: ID): { expectedActive: Map<BaseWindow, WebContents>; managedWindows: Set<BaseWindow> } {
+    const expectedActive = new Map<BaseWindow, WebContents>()
+    const managedWindows = new Set<BaseWindow>()
+    const heldIds = this.heldTabIds()
+    for (const window of this.wins) {
+      if (!window.open || window.replaced || window.main.win.isDestroyed()) continue
+      managedWindows.add(window.main.win)
+      if (window.peek && !window.peek.tab.destroyed) {
+        if (window.peek.tab.profileId === profileId) expectedActive.set(window.main.win, window.peek.tab.wc)
+        continue
+      }
+      const activeId = window.blank
+        ? window.blank.activeItemId
+        : window === this.cur
+          ? this.space.activeItemId
+          : window.view.selected[window.view.activeSpaceId]
+      if (!activeId || (!window.blank && heldIds.has(activeId))) continue
+      const liveTab = this.live.get(activeId)
+      if (liveTab && !liveTab.destroyed && liveTab.profileId === profileId) {
+        expectedActive.set(window.main.win, liveTab.wc)
+      }
+    }
+    for (const little of this.openLittles()) {
+      managedWindows.add(little.win)
+      if (little.profile.id === profileId && little.activeWebContents) {
+        expectedActive.set(little.win, little.activeWebContents)
+      }
+    }
+    return { expectedActive, managedWindows }
+  }
+
+  get sidebarVisible(): boolean {
+    return this.cur?.blank ? this.cur.view.sidebarVisible : this.state.settings.sidebarVisible
+  }
+
+  set sidebarVisible(visible: boolean) {
+    if (this.cur?.blank) this.cur.view.sidebarVisible = visible
+    else this.state.settings.sidebarVisible = visible
+  }
+
+  closeTabById(id: ID): void {
+    const holder = this.blankWindowHolding(id)
+    if (holder) return this.inWin(holder, () => this.tabs.close(id))
+    const target = this.cur?.blank ? this.preferredMainWindow() : this.cur
+    if (target) this.inWin(target, () => this.tabs.close(id))
+    else this.tabs.close(id)
+  }
+
+  reconcileBlankWindows(): void {
+    const liveIds = this.liveIds()
+    for (const window of this.blankWindows()) {
+      const blank = window.blank!
+      const { removedIds, empty } = reconcileBlank(this.state, blank, { mru: this.tabs.mru, liveIds })
+      if (empty) {
+        if (window.open) window.main.win.close()
+      } else if (removedIds.length > 0) {
+        this.inWin(window, () => {
+          const nextFound = blank.activeItemId ? findItem(this.state, blank.activeItemId) : undefined
+          if (nextFound) this.syncReplacementTab(nextFound.item, window)
+          this.layout()
+        })
+      }
+    }
+  }
+
   /** Call before start(), so pages load with last run's session cookies. Waits a second at most. */
   async restoreSessions(): Promise<void> {
     const restored = this.profiles.restoreSessionCookies(this.state.profiles.map((profile) => profile.id))
@@ -360,10 +501,11 @@ export class Browser implements TabHost {
     }
   }
 
-  openWindow(view = this.unopenedOrNewView(), background = false): WindowSession {
-    const window = new WindowSession(new MainWindow(view.bounds, background, this.drawsWindowButtons()), view)
+  openWindow(view = this.unopenedOrNewView(), background = false, blank?: BlankWorkspace): WindowSession {
+    const window = new WindowSession(new MainWindow(view.bounds, background, this.drawsWindowButtons()), view, blank)
+    if (!background) window.lastFocusedAt = this.nextFocusOrder()
     this.wins.push(window)
-    logInfo(`${this.incognito ? 'incognito ' : ''}window ${short(view.id)} opened`)
+    logInfo(`${this.incognito ? 'incognito ' : blank ? 'blank ' : ''}window ${short(view.id)} opened`)
     this.use(window)
     const win = window.main.win
     if (view.maximized) win.maximize()
@@ -390,6 +532,7 @@ export class Browser implements TabHost {
       () => window.main.toasts?.raise()
     )
     win.on('focus', () => {
+      window.lastFocusedAt = this.nextFocusOrder()
       this.use(window)
       this.defaultBrowser = defaultBrowserState()
       this.saveAsLastFocused(window)
@@ -432,6 +575,15 @@ export class Browser implements TabHost {
     const windowId = win.id
     // Detach the pages before the window goes, so they stay alive for the other windows.
     win.on('close', () => {
+      if (window.blank && !window.replaced) {
+        returnAllFromBlank(this, window, { focus: !this.quitting, allowFullscreen: true })
+      }
+      if (!window.replaced) {
+        const survivor =
+          this.wins.find((other) => other !== window && other.open && !other.blank && !other.replaced) ??
+          this.wins.find((other) => other !== window && other.open && !other.replaced)
+        if (survivor) this.extensions.rehomeWindowTabs(win, survivor.main.win)
+      }
       window.main.show([])
       window.main.setTop(undefined)
     })
@@ -446,7 +598,7 @@ export class Browser implements TabHost {
       const kind = window.main.overlayMode.kind
       if (mouse.type === 'mouseDown' && (kind === 'command' || kind === 'switcher')) this.inWin(window, () => this.setOverlay({ kind: 'none' }, false))
     })
-    const active = this.space.activeItemId
+    const active = blank ? blank.activeItemId : this.space.activeItemId
     if (active && this.hasItem(active)) this.activate(active)
     else this.layout()
     return window
@@ -457,8 +609,10 @@ export class Browser implements TabHost {
     this.useFocused()
     const from = this.cur?.open ? this.cur.main.win.getNormalBounds() : undefined
     const bounds = from ? cascade(from, screen.getDisplayMatching(from).workArea) : undefined
-    const view = newView(newId(), this.state.activeSpaceId, bounds)
-    this.state.windows.push(view)
+    const reuseSaved = this.mainWindows().length === 0
+    const view = reuseSaved ? this.unopenedOrNewView() : newView(newId(), this.state.activeSpaceId, bounds)
+    if (!reuseSaved) this.state.windows.push(view)
+    else if (bounds && !view.bounds) view.bounds = bounds
     const window = this.openWindow(view)
     this.store.save()
     // Showing moves the focus, which would close a command bar opened before.
@@ -476,7 +630,12 @@ export class Browser implements TabHost {
       old.replaced = true
       const panel = old.main.overlayMode
       this.inWin(old, () => this.setOverlay({ kind: 'none' }, false))
-      const fresh = this.openWindow(old.view, old !== front)
+      if (old.blank && !old.main.win.isDestroyed()) {
+        old.view.bounds = old.main.win.getNormalBounds()
+        old.view.maximized = old.main.win.isMaximized()
+      }
+      const fresh = this.openWindow(old.view, old !== front, old.blank)
+      this.extensions.rehomeWindowTabs(old.main.win, fresh.main.win)
       fresh.main.win.once('show', () => {
         if (!old.main.win.isDestroyed()) old.main.win.close()
         if (panel.kind === 'settings') this.resumeIn(fresh, () => this.setOverlay(panel))
@@ -493,7 +652,9 @@ export class Browser implements TabHost {
     window.peek?.destroy()
     window.peek = undefined
     if (this.wins.length) {
-      if (!this.quitting && !window.replaced) this.state.windows = this.state.windows.filter((view) => view !== window.view)
+      if (!window.blank && !this.quitting && !window.replaced && this.mainWindows().length > 0) {
+        this.state.windows = this.state.windows.filter((view) => view !== window.view)
+      }
       if (this.cur === window) this.use(this.wins[this.wins.length - 1])
       for (const other of this.wins) if (this.waitsForPage(other)) this.inWin(other, () => this.layout())
       if (this.extensions.activeDebuggers().length > 0) this.scheduleDebuggerRelayout()
@@ -514,9 +675,9 @@ export class Browser implements TabHost {
   private use(window: WindowSession): void {
     if (window === this.cur) return
     if (!window.open && this.wins.length) logProblem(`window ${short(window.view.id)} made current after it closed`)
-    if (this.cur) captureView(this.state, this.cur.view)
+    if (this.cur && !this.cur.blank) captureView(this.state, this.cur.view)
     this.cur = window
-    applyView(this.state, window.view)
+    if (!window.blank) applyView(this.state, window.view)
   }
 
   inWin(window: WindowSession, run: () => void): void {
@@ -541,7 +702,7 @@ export class Browser implements TabHost {
   }
 
   captureCurrent(): void {
-    if (!this.cur) return
+    if (!this.cur || this.cur.blank) return
     const curViewLost = this.wins.length > 0 && (!this.cur.open || !this.state.windows.includes(this.cur.view))
     if (curViewLost && this.reportedLost !== this.cur) logProblem(`saving while the current window ${short(this.cur.view.id)} is closed or not saved`)
     this.reportedLost = curViewLost ? this.cur : undefined
@@ -550,12 +711,13 @@ export class Browser implements TabHost {
 
   private describeWindows(): string {
     const cur = this.cur
-    const flags = cur ? `${cur.open ? '' : ' (closed)'}${this.state.windows.includes(cur.view) ? '' : ' (not saved)'}` : ''
+    const flags = cur ? `${cur.open ? '' : ' (closed)'}${!cur.blank && !this.state.windows.includes(cur.view) ? ' (not saved)' : ''}` : ''
     const ids = (list: { id: ID }[]) => list.map((view) => short(view.id)).join(', ')
     return `${this.incognito ? 'incognito' : 'main'}: current ${cur ? short(cur.view.id) + flags : 'none'}, open [${ids(this.wins.map((window) => window.view))}], saved [${ids(this.state.windows)}]`
   }
 
   private saveAsLastFocused(window: WindowSession): void {
+    if (window.blank) return
     const list = this.state.windows
     const index = list.indexOf(window.view)
     if (index < 0 || index === list.length - 1) return
@@ -570,7 +732,8 @@ export class Browser implements TabHost {
 
   inspect(tab: LiveTab, x: number, y: number): void {
     if (!this.docksDevtools(tab)) return tab.wc.inspectElement(x, y)
-    if (this.space.activeItemId !== tab.itemId) this.activate(tab.itemId)
+    const activeId = this.cur.blank ? this.cur.blank.activeItemId : this.space.activeItemId
+    if (activeId !== tab.itemId) this.activate(tab.itemId)
     void this.devtools.inspect(tab, x, y)
   }
 
@@ -581,7 +744,7 @@ export class Browser implements TabHost {
   sidebarOrigin(win: BaseWindow): Point | undefined {
     const window = this.wins.find((open) => open.main.win === win)
     if (!window) return undefined
-    const sidebarVisible = window === this.cur ? this.state.settings.sidebarVisible : window.view.sidebarVisible
+    const sidebarVisible = window.blank ? window.view.sidebarVisible : window === this.cur ? this.state.settings.sidebarVisible : window.view.sidebarVisible
     // Windows, Linux with the toolbar: what asks is in it, never in the revealed sidebar.
     return sidebarVisible || window.main.captionHeight() > 0 ? { x: 0, y: 0 } : window.main.sidebarOrigin()
   }
@@ -601,6 +764,7 @@ export class Browser implements TabHost {
   }
 
   private saveBounds(window: WindowSession): void {
+    if (window.blank) return
     const win = window.main.win
     if (win.isDestroyed() || win.isFullScreen()) return
     const bounds = win.getNormalBounds()
@@ -730,9 +894,11 @@ export class Browser implements TabHost {
   private snapshotWith(window: WindowSession, live: AppState['live'], mode = window.main.overlayMode): AppState {
     const win = window.main.win
     const open = !win.isDestroyed()
-    const windowState = this.withColorPreview(window, window === this.cur ? this.state : stateForView(this.state, window.view))
+    const baseState = window.blank
+      ? projectBlankState(this.state, window.blank, window.view.sidebarVisible)
+      : projectMainState(this.withColorPreview(window, window === this.cur ? this.state : stateForView(this.state, window.view)), this.heldTabIds())
     return {
-      ...windowState,
+      ...baseState,
       live,
       downloads: this.downloads.items,
       extensions: this.extensionList,
@@ -745,7 +911,7 @@ export class Browser implements TabHost {
       sidebarReveal: window.sidebarReveal,
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
-      clearTodayArmed: this.tabs.isClearArmed(windowState, window) || undefined,
+      clearTodayArmed: (!window.blank && this.tabs.isClearArmed(baseState, window)) || undefined,
       seaMoving: !this.state.settings.reduceMotion && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
       sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,
@@ -857,8 +1023,9 @@ export class Browser implements TabHost {
       waitingChanged: () => this.resumeIn(window, () => this.syncPrompts()),
       failed: () => this.resumeIn(window, () => this.toast('YARC couldn’t ask its question, so nothing was changed. Try again.'))
     })
-    const { color, color2 } = this.space
-    return window.main.questions.ask({ ...question, theme: { color, color2, appearance: appearanceOf(this.space) } })
+    const themeSpace = this.spaceOfActiveTab()
+    const { color, color2 } = themeSpace
+    return window.main.questions.ask({ ...question, theme: { color, color2, appearance: appearanceOf(themeSpace) } })
   }
 
   private toastedDownloads = new Map<ID, WindowSession>()
@@ -938,7 +1105,7 @@ export class Browser implements TabHost {
 
   activeTab(): LiveTab | undefined {
     if (this.cur.peek && !this.cur.peek.tab.destroyed) return this.cur.peek.tab
-    const id = this.space.activeItemId
+    const id = this.cur.blank ? this.cur.blank.activeItemId : this.space.activeItemId
     const tab = id ? this.live.get(id) : undefined
     return tab && !tab.destroyed ? tab : undefined
   }
@@ -1015,7 +1182,7 @@ export class Browser implements TabHost {
   }
 
   stampActiveLeft(nextId?: ID, now = Date.now()): void {
-    const previousId = this.space.activeItemId
+    const previousId = this.cur?.blank ? this.cur.blank.activeItemId : this.space.activeItemId
     if (!previousId || previousId === nextId) return
     const previousTab = findItem(this.state, previousId)?.item
     if (previousTab) previousTab.lastActive = now
@@ -1024,6 +1191,43 @@ export class Browser implements TabHost {
   }
 
   activate(id: ID, focus = true): void {
+    if (this.cur.blank) {
+      const otherHolder = this.blankWindowHolding(id)
+      if (otherHolder && otherHolder !== this.cur) {
+        this.inWin(otherHolder, () => this.activate(id, focus))
+        if (focus) otherHolder.main.win.focus()
+        return
+      }
+      if (!this.cur.blank.held.includes(id)) {
+        if (!this.hasItem(id)) return
+        this.ensureWindow()
+        this.activate(id, focus)
+        if (focus) this.focusWindow()
+        return
+      }
+      const found = findItem(this.state, id)
+      if (!found) return
+      this.closePeek()
+      const now = Date.now()
+      this.stampActiveLeft(id, now)
+      this.cur.blank.activeItemId = id
+      found.item.lastActive = now
+      this.tabs.used(id)
+      const tab = this.liveFor(found.item)
+      tab.loadIfEmpty()
+      this.extensions.rehomeTab(tab, this.window.win, { syncActive: false })
+      this.extensions.selectTab(tab)
+      this.layout()
+      if (focus && this.pageInFront()) tab.wc.focus()
+      this.changed()
+      return
+    }
+    const holder = this.blankWindowHolding(id)
+    if (holder) {
+      this.inWin(holder, () => this.activate(id, focus))
+      if (focus) holder.main.win.focus()
+      return
+    }
     const canvas = findCanvas(this.state, id)
     if (canvas) return this.activateCanvas(id, focus)
     const found = findItem(this.state, id)
@@ -1044,6 +1248,7 @@ export class Browser implements TabHost {
     this.tabs.used(id)
     const tab = this.liveFor(found.item)
     tab.loadIfEmpty()
+    this.extensions.rehomeTab(tab, this.window.win, { syncActive: false })
     this.extensions.selectTab(tab)
     this.layout()
     if (focus && this.pageInFront()) tab.wc.focus()
@@ -1053,7 +1258,7 @@ export class Browser implements TabHost {
   focusWhatIsShown(): void {
     const tab = this.activeTab()
     if (tab) return tab.wc.focus()
-    const canvasId = this.space.activeItemId
+    const canvasId = this.cur.blank ? undefined : this.space.activeItemId
     if (canvasId && findCanvas(this.state, canvasId)) return this.canvases.page(canvasId).wc.focus()
     this.window.win.webContents.focus()
   }
@@ -1074,7 +1279,7 @@ export class Browser implements TabHost {
   }
 
   private syncTrafficLights(): void {
-    this.window.setTrafficLights(this.state.settings.sidebarVisible || showsPeekingSidebar(this.window.overlayMode), trafficLightsAt(this.frame()))
+    this.window.setTrafficLights(this.sidebarVisible || showsPeekingSidebar(this.window.overlayMode), trafficLightsAt(this.frame()))
   }
 
   private peekArea(): Rect {
@@ -1085,13 +1290,14 @@ export class Browser implements TabHost {
   }
 
   private frame(): WindowFrame {
-    const settings = this.state.settings
+    const sidebarVisible = this.sidebarVisible
+    const settings = sidebarVisible === this.state.settings.sidebarVisible ? this.state.settings : { ...this.state.settings, sidebarVisible }
     return {
       size: this.window.size(),
       content: this.cur.layout.content,
       peekArea: this.peekArea(),
       settings,
-      sidebarRevealed: !settings.sidebarVisible && showsPeekingSidebar(this.window.overlayMode),
+      sidebarRevealed: !sidebarVisible && showsPeekingSidebar(this.window.overlayMode),
       captionHeight: this.window.captionHeight(),
       topBarHeight: this.window.topBarHeight(settings.titleBarLocked)
     }
@@ -1101,15 +1307,18 @@ export class Browser implements TabHost {
     const mainWindow = this.window
     if (!mainWindow || mainWindow.win.isDestroyed()) return
     const settings = this.state.settings
+    const sidebarVisible = this.sidebarVisible
     const fullscreen = this.cur.fullscreenTab
     const laidOut = stopwatch('layout')
-    let content = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen, settings.titleBarLocked)
+    let content = mainWindow.contentRect(sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen, settings.titleBarLocked)
     this.syncTrafficLights()
-    mainWindow.setAppearance(appearanceOf(this.space))
+    const activeSpace = this.cur.blank ? blankSpaceOf(this.state, this.cur.blank) : this.space
+    mainWindow.setAppearance(appearanceOf(activeSpace))
     const views: AppState['layout']['views'] = []
     let splitId: ID | undefined
     const devtools: NonNullable<AppState['layout']['devtools']> = []
     const debuggers: NonNullable<AppState['layout']['debuggers']> = []
+    const shownTabs: LiveTab[] = []
     let pageArea: Rectangle | undefined
     const belowBar = (area: Rectangle, height = PANE_BAR): Rectangle => ({
       x: area.x,
@@ -1162,14 +1371,18 @@ export class Browser implements TabHost {
         })
       }
       this.show(elsewhere ? [] : [{ view: fullscreen.view, rect: fullRect }])
+      if (!elsewhere) shownTabs.push(fullscreen)
       views.push({ id: fullscreen.itemId, rect: fullRect, ...(elsewhere ? { elsewhere: true } : {}) })
     } else {
-      const activeTab = active ? this.live.get(active) : undefined
+      const heldElsewhere = this.cur.blank ? undefined : this.heldTabIds()
+      const candidateActive = activeSpace.activeItemId && !heldElsewhere?.has(activeSpace.activeItemId) ? activeSpace.activeItemId : undefined
+      const activeForLayout = candidateActive && findItem(this.state, candidateActive) ? candidateActive : undefined
+      const activeTab = activeForLayout ? this.live.get(activeForLayout) : undefined
       const visiblePanel = this.incognito
         ? undefined
         : this.extensions.visibleSidePanel(
             mainWindow.win.id,
-            space.profileId,
+            activeSpace.profileId,
             activeTab && !activeTab.destroyed ? activeTab.wc.id : undefined,
             keepElsewhere ? (view) => this.ownedElsewhere(view) : undefined
           )
@@ -1177,16 +1390,16 @@ export class Browser implements TabHost {
       const workArea = panelDocked?.main ?? content
       layoutArea = workArea
       const slots: ViewSlot[] = []
-      const canvas = !active && space.activeItemId ? findCanvas(this.state, space.activeItemId) : undefined
+      const canvas = !this.cur.blank && !activeForLayout && activeSpace.activeItemId ? findCanvas(this.state, activeSpace.activeItemId) : undefined
       if (canvas) {
         const stage = this.canvases.page(canvas.canvas.id).stage
         const elsewhere = keepElsewhere && this.ownedElsewhere(stage)
         if (!elsewhere) slots.push({ view: stage, rect: workArea })
         views.push({ id: canvas.canvas.id, rect: workArea, ...(elsewhere ? { elsewhere: true } : {}) })
-      } else if (active) {
-        const split = splitOf(space.splits, active)
+      } else if (activeForLayout) {
+        const split = splitOf(activeSpace.splits, activeForLayout)
         splitId = split?.id
-        const panes = split ? layoutPanes(split.root, workArea) : [{ id: active, rect: workArea }]
+        const panes = (split ? layoutPanes(split.root, workArea) : [{ id: activeForLayout, rect: workArea }]).filter((pane) => !heldElsewhere?.has(pane.id))
         for (const pane of panes) {
           const item = findItem(this.state, pane.id)?.item
           if (!item) continue
@@ -1210,13 +1423,19 @@ export class Browser implements TabHost {
             const bar = { x, y, width, height: PANE_BAR }
             const rect = belowBar(area, debuggerInfo ? PANE_BAR * 2 : PANE_BAR)
             if (debuggerInfo) debuggers.push({ id: pane.id, extensionId: debuggerInfo.extensionId, extensionName: debuggerInfo.extensionName, rect: { x, y: y + PANE_BAR, width, height: PANE_BAR } })
-            if (!tab.problem && !elsewhere) slots.push({ view: tab.view, rect })
+            if (!tab.problem && !elsewhere) {
+              slots.push({ view: tab.view, rect })
+              shownTabs.push(tab)
+            }
             views.push({ id: pane.id, rect, bar, ...(elsewhere ? { elsewhere: true } : {}) })
             tab.sampleBarColor()
           } else {
             const rect = debuggerInfo ? belowBar(area) : area
             if (debuggerInfo) debuggers.push({ id: pane.id, extensionId: debuggerInfo.extensionId, extensionName: debuggerInfo.extensionName, rect: { x: area.x, y: area.y, width: area.width, height: PANE_BAR } })
-            if (!tab.problem && !elsewhere) slots.push({ view: tab.view, rect })
+            if (!tab.problem && !elsewhere) {
+              slots.push({ view: tab.view, rect })
+              shownTabs.push(tab)
+            }
             views.push({ id: pane.id, rect, ...(elsewhere ? { elsewhere: true } : {}) })
             pageArea = area
           }
@@ -1238,6 +1457,9 @@ export class Browser implements TabHost {
       }
       this.show(slots)
     }
+    for (const shown of shownTabs) {
+      if (mainWindow.isShown(shown.view)) this.extensions.rehomeTab(shown, mainWindow.win, { syncActive: false })
+    }
     this.cur.layout = { content: pageArea ?? layoutArea, views, splitId, devtools, sidePanel, debuggers }
     this.tabs.hidden.shown(views.map((view) => view.id))
     mainWindow.toasts?.place(pageArea ?? layoutArea)
@@ -1248,6 +1470,7 @@ export class Browser implements TabHost {
     this.syncPrompts()
     this.syncMirrors()
     this.media.sync(this.tabsInSight())
+    this.extensions.reconcileAll()
     this.emitSoon()
     laidOut()
     for (const other of this.wins) if (other !== this.cur && this.waitsForPage(other)) this.inWin(other, () => this.layout())
@@ -1494,7 +1717,7 @@ export class Browser implements TabHost {
   private pagesOnScreen(): number[] {
     const ids: number[] = []
     if (this.cur.peek && !this.cur.peek.tab.destroyed) ids.push(this.cur.peek.tab.wc.id)
-    const active = this.space.activeItemId
+    const active = this.cur.blank ? this.cur.blank.activeItemId : this.space.activeItemId
     const activeFirst = [...this.cur.layout.views.map((pane) => pane.id)].sort((first, second) => Number(second === active) - Number(first === active))
     for (const id of activeFirst) {
       const tab = this.live.get(id)
@@ -1543,6 +1766,7 @@ export class Browser implements TabHost {
   openPeek(profileId: ID, url: string): void {
     this.dropPeek()
     this.cur.peek = new Peek(this, this.profiles.get(profileId), url)
+    this.extensions.selectTab(this.cur.peek.tab)
     this.window.setTop(this.cur.peek.tab.view, peekRects(this.peekArea()).card)
     this.setOverlay(this.peekMode())
     this.cur.peek.tab.wc.focus()
@@ -1559,7 +1783,9 @@ export class Browser implements TabHost {
     this.cur.peek = undefined
     this.window.setTop(undefined)
     this.setOverlay({ kind: 'none' }, false)
-    const id = this.tabs.takeInAsTodayTab(peek.release(), this.space)
+    const targetSpace = this.cur.blank ? (this.store.space(this.cur.blank.homeSpaceId) ?? this.space) : this.space
+    const id = this.tabs.takeInAsTodayTab(peek.release(), targetSpace)
+    if (this.cur.blank) addHeldTab(this.cur.blank, id, { activate: !split })
     if (split) this.splits.splitWith(id)
     else this.activate(id)
   }
@@ -1570,6 +1796,7 @@ export class Browser implements TabHost {
     this.cur.peek = undefined
     if (!this.window.win.isDestroyed()) this.window.setTop(undefined)
     peek.destroy()
+    this.extensions.reconcileAll()
     this.emitSoon()
   }
 
@@ -1750,7 +1977,7 @@ export class Browser implements TabHost {
     this.aiHints.tabClosed(tab.itemId)
     this.blockedPopups.delete(tab.itemId)
     const found = findItem(this.state, tab.itemId)
-    if (found?.loc.kind === 'today') this.tabs.close(tab.itemId)
+    if (found?.loc.kind === 'today') this.closeTabById(tab.itemId)
     else {
       this.live.delete(tab.itemId)
       this.layout()
@@ -1773,7 +2000,23 @@ export class Browser implements TabHost {
   }
 
   onTabFocus(tab: LiveTab): void {
-    this.use(this.winOf(tab))
+    const owner = this.winOf(tab)
+    this.use(owner)
+    if (owner.blank) {
+      if (owner.blank.activeItemId === tab.itemId) return
+      const split = splitOf(owner.blank.splits, tab.itemId)
+      if (split && paneIds(split.root).includes(owner.blank.activeItemId ?? '')) {
+        const now = Date.now()
+        this.stampActiveLeft(tab.itemId, now)
+        owner.blank.activeItemId = tab.itemId
+        const item = findItem(this.state, tab.itemId)?.item
+        if (item) item.lastActive = now
+        this.tabs.used(tab.itemId)
+        this.extensions.selectTab(tab)
+        this.emitSoon()
+      }
+      return
+    }
     const space = this.space
     if (space.activeItemId === tab.itemId) return
     const split = splitOf(space.splits, tab.itemId)
@@ -1784,6 +2027,7 @@ export class Browser implements TabHost {
       const item = findItem(this.state, tab.itemId)?.item
       if (item) item.lastActive = now
       this.tabs.used(tab.itemId)
+      this.extensions.selectTab(tab)
       this.relayout()
     }
   }
@@ -1821,13 +2065,50 @@ export class Browser implements TabHost {
     this.winOf(tab).main.sendToOverlay(IPC.find, { matches: result.matches, active: result.activeMatchOrdinal })
   }
 
+  canAdoptOpenedPage(opener: LiveTab): boolean {
+    return !!this.spaceForProfile(opener.profileId)
+  }
+
   adoptOpenedPage(opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string): WebContents {
-    this.use(this.winOf(opener))
-    const openerItem = findItem(this.state, opener.itemId)
-    const spaceId = openerItem && openerItem.loc.kind !== 'favorite' ? openerItem.loc.spaceId : this.space.id
-    const space = this.store.space(spaceId)!
+    const openerItem = opener.host === this ? findItem(this.state, opener.itemId) : undefined
+    const heldInBlank = opener.host === this ? this.blankWindowHolding(opener.itemId) : undefined
+    const peekWindow = this.wins.find((window) => window.open && window.peek?.tab === opener)
+    const shownWindow = opener.host === this ? this.wins.find((window) => window.open && window.main.isShown(opener.view)) : undefined
+    const matchingBlank =
+      heldInBlank?.blank?.profileId === opener.profileId
+        ? heldInBlank
+        : peekWindow?.blank?.profileId === opener.profileId
+          ? peekWindow
+          : undefined
+    let targetWindow: WindowSession
+    if (matchingBlank) {
+      targetWindow = matchingBlank
+    } else if (shownWindow && !shownWindow.blank) {
+      targetWindow = shownWindow
+    } else if (peekWindow && !peekWindow.blank) {
+      targetWindow = peekWindow
+    } else {
+      const main = this.preferredMainWindow()
+      if (main) {
+        targetWindow = main
+      } else {
+        this.ensureWindow()
+        targetWindow = this.cur
+      }
+    }
+    this.use(targetWindow)
+    const preferredSpaceId = matchingBlank?.blank
+      ? heldInBlank
+        ? originSpaceIdForTab(this.state, matchingBlank.blank, opener.itemId)
+        : matchingBlank.blank.homeSpaceId
+      : openerItem && openerItem.loc.kind !== 'favorite'
+        ? openerItem.loc.spaceId
+        : undefined
+    const space = this.spaceForProfile(opener.profileId, preferredSpaceId)
+    if (!space) throw new Error(`No space available for profile ${opener.profileId}`)
     const item: TabItem = { id: newId(), url, title: url, lastActive: Date.now() }
     space.today.splice(todayInsertIndex(space, opener.itemId), 0, item)
+    if (matchingBlank?.blank) addHeldTab(matchingBlank.blank, item.id, { activate: disposition !== 'background-tab' })
     let tab: LiveTab
     if (options) {
       tab = new LiveTab(this, item.id, opener.profileId, opener.session, undefined, adoptedTabView(options))
@@ -1835,9 +2116,9 @@ export class Browser implements TabHost {
       tab = new LiveTab(this, item.id, opener.profileId, opener.session, url)
     }
     this.live.set(item.id, tab)
-    this.extensions.addTab(tab, this.window.win)
+    this.extensions.addTab(tab, targetWindow.main.win)
     if (disposition === 'background-tab') this.changed()
-    else setImmediate(() => this.activate(item.id))
+    else setImmediate(() => this.resumeIn(targetWindow, () => this.activate(item.id)))
     return tab.wc
   }
 
@@ -1850,17 +2131,18 @@ export class Browser implements TabHost {
     const little = new LittleWindow(this, this.profiles.get(profileId), url, bounds)
     this.tourEvent('littleArc')
     this.littles.add(little)
+    this.extensions.reconcile(profileId)
     little.win.on('closed', () => this.littles.delete(little))
     return little
   }
 
   private littleProfile(url?: string): ID {
     const known = (id: ID | undefined) => (id && this.store.profile(id) ? id : undefined)
-    return known(this.state.littleArc.profileByHost[hostOf(url ?? '')]) ?? known(this.state.settings.littleArcProfileId) ?? this.space.profileId
+    return known(this.state.littleArc.profileByHost[hostOf(url ?? '')]) ?? known(this.state.settings.littleArcProfileId) ?? this.cur?.blank?.profileId ?? this.space.profileId
   }
 
-  archiveLittle(page: Pick<TabItem, 'url' | 'title' | 'favicon'>, spaceId: ID): void {
-    this.tabs.archiveClosed(page, spaceId)
+  archiveLittle(page: Pick<TabItem, 'url' | 'title' | 'favicon'>, spaceId: ID, profileId?: ID): void {
+    this.tabs.archiveClosed(page, spaceId, profileId)
     this.changed()
     // Little Windows close after the state was written for quitting.
     if (this.quitting) this.store.flush()
@@ -2000,7 +2282,9 @@ export class Browser implements TabHost {
   }
 
   ensureWindow(): void {
-    if (!this.cur?.open) this.openWindow()
+    const main = this.preferredMainWindow()
+    if (main) this.use(main)
+    else this.openWindow()
   }
 
   focusWindow(): void {
