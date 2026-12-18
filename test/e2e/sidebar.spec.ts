@@ -47,6 +47,14 @@ async function moveWindowOffThePointer(): Promise<void> {
 const onlyNewWindowLeft = async () =>
   (await state()).windows.length === 1 && (await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)) === 1 && app.windows().filter((page) => page.url().includes('index.html')).length === 1
 
+async function moveAddressTo(place: 'sidebar' | 'toolbar'): Promise<void> {
+  const previous = await sidebar()
+  await dispatch({ type: 'settings', patch: { addressInSidebar: place === 'sidebar' } })
+  // After Electron replaces the window, the only sidebar Playwright lists can still be the old one.
+  await expect.poll(() => previous.isClosed(), 'the old sidebar has closed').toBe(true)
+  await expect.poll(onlyNewWindowLeft, 'the window was opened again in its place, not beside it').toBe(true)
+}
+
 async function revealHiddenSidebar(): Promise<void> {
   await dispatch({ type: 'settings', patch: { sidebarVisible: false } })
   await dispatch({ type: 'sidebarReveal', show: true })
@@ -133,9 +141,8 @@ test('on Windows and Linux, the address can move to the sidebar: the strip acros
   test.skip(process.platform === 'darwin', 'Windows and Linux only: on macOS the address is always in the sidebar')
   const tab = await openTab('/address-in-sidebar')
 
-  await dispatch({ type: 'settings', patch: { addressInSidebar: true } })
+  await moveAddressTo('sidebar')
   await expect.poll(async () => (await state()).layout.content.y, 'the page reaches up to the top').toBe(8)
-  await expect.poll(onlyNewWindowLeft, 'the window was opened again in its place, not beside it').toBe(true)
   expect(await activeTabId()).toBe(tab)
   const ui = await sidebar()
   await expect.poll(() => ui.evaluate(() => (navigator as any).windowControlsOverlay?.visible ?? false), 'no native window buttons').toBe(false)
@@ -178,9 +185,8 @@ test('on Windows and Linux, the address can move to the sidebar: the strip acros
   await pressInActiveTab('S', ['control', 'shift'])
   await expect.poll(async () => (await state()).layout.content.y, 'and unlocks it').toBe(8)
 
-  await dispatch({ type: 'settings', patch: { addressInSidebar: false } })
+  await moveAddressTo('toolbar')
   await expect.poll(async () => (await state()).layout.content.y, 'the strip is back').toBe(32)
-  await expect.poll(onlyNewWindowLeft).toBe(true)
   await expect.poll(async () => (await sidebar()).evaluate(() => (navigator as any).windowControlsOverlay?.visible), 'the native buttons are back').toBe(true)
 })
 
@@ -559,8 +565,7 @@ test('Reduce motion in Settings turns off animations across the main window, ove
 /** Windows and Linux keep the puzzle button in the toolbar unless the address is in the sidebar. */
 async function peekingSidebarWithPuzzleButton(): Promise<Page> {
   if (process.platform !== 'darwin') {
-    await dispatch({ type: 'settings', patch: { addressInSidebar: true } })
-    await expect.poll(onlyNewWindowLeft, 'the window was opened again for the address in the sidebar').toBe(true)
+    await moveAddressTo('sidebar')
     // The old window's overlay page can still be listed for a moment, and overlay() would return it.
     await expect.poll(() => app.windows().filter((page) => page.url().includes('overlay.html')).length).toBeLessThanOrEqual(1)
   }
