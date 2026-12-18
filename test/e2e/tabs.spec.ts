@@ -33,13 +33,72 @@ import {
 
 useApp()
 
-test('a link that opens in a new window opens as a new tab at the top of Today', async () => {
+test('a link that opens in a new window opens as an active tab above its opener in Today', async () => {
   await openTab('/one')
 
   await (await pageWithUrl('/one')).locator('#blank').click()
 
   await expect.poll(async () => (await space()).today[0]?.url).toBe(`${base}/child-of-one`)
   await expect.poll(async () => (await space()).activeItemId).toBe((await space()).today[0].id)
+})
+
+test('links opened or duplicated from a Today tab appear right above it', async () => {
+  const opener = await openTab('/one')
+  await openTab('/above-a')
+  await openTab('/above-b')
+  await dispatch({ type: 'activate', id: opener })
+
+  await (await pageWithUrl('/one')).locator('#blank').click()
+  await expect.poll(async () => (await space()).today.map((tab) => tab.url.replace(base, ''))).toEqual([
+    '/above-b',
+    '/above-a',
+    '/child-of-one',
+    '/one'
+  ])
+
+  await dispatch({ type: 'duplicate', id: opener })
+  await expect.poll(async () => (await space()).today.map((tab) => tab.url.replace(base, ''))).toEqual([
+    '/above-b',
+    '/above-a',
+    '/child-of-one',
+    '/one',
+    '/one'
+  ])
+  const afterDuplicate = (await space()).today
+  expect(afterDuplicate[3].id).not.toBe(opener)
+  expect(afterDuplicate[4].id).toBe(opener)
+})
+
+test('duplicating a pinned tab opens the copy at the top of Today', async () => {
+  await openTab('/existing-today')
+  const pinned = await openTab('/pin-opener')
+  await dispatch({ type: 'togglePin', id: pinned })
+
+  await dispatch({ type: 'duplicate', id: pinned })
+  await expect.poll(async () => (await space()).today.map((tab) => tab.url.replace(base, ''))).toEqual([
+    '/pin-opener',
+    '/existing-today'
+  ])
+})
+
+test('a link opened from the later pane of a Today split lands above the split row without separating its panes', async () => {
+  const leftId = await openTab('/left')
+  await dispatch({ type: 'open', url: `${base}/right`, where: 'split' })
+  await expect.poll(async () => (await state()).layout.views.length).toBe(2)
+  const rightId = (await space()).activeItemId!
+  await openTab('/top-tab')
+  expect((await space()).today.map((tab) => tab.id).slice(1)).toEqual([rightId, leftId])
+
+  await dispatch({ type: 'activate', id: leftId })
+  await (await pageWithUrl('/left')).locator('#blank').click()
+
+  await expect.poll(async () => (await space()).today.map((tab) => tab.url.replace(base, ''))).toEqual([
+    '/top-tab',
+    '/child-of-left',
+    '/right',
+    '/left'
+  ])
+  expect((await space()).today.map((tab) => tab.id).slice(2)).toEqual([rightId, leftId])
 })
 
 test('a pinned tab remembers its address, and closing it goes back there', async () => {
