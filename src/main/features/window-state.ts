@@ -73,16 +73,16 @@ export function cascade(from: Rect, area: Rect, step = 22): Rect {
   return { x, y, width, height }
 }
 
-function spaceOf(state: PersistedState, view: WindowView): ID {
+export function spaceOf(state: PersistedState, view: WindowView): ID {
   return state.spaces.some((s) => s.id === view.activeSpaceId) ? view.activeSpaceId : state.spaces[0].id
 }
 
-function selectedIn(state: PersistedState, space: Space, view: WindowView): ID | undefined {
+export function selectedIn(state: PersistedState, space: Space, view: WindowView): ID | undefined {
   const id = view.selected[space.id]
   return id && spaceItems(state, space).some((i) => i.id === id) ? id : undefined
 }
 
-function splitsIn(state: PersistedState, space: Space, view: WindowView): Split[] {
+export function splitsIn(state: PersistedState, space: Space, view: WindowView): Split[] {
   const list = view.splits[space.id]
   if (!list?.length) return []
   const here = new Set(spaceItems(state, space).map((i) => i.id))

@@ -194,6 +194,37 @@ next to the bundle. A missing preload logs `Preload file not found at …`.
   or `contextMenus.update`. `storage.sync` falls back to local. All background pages are persistent.
 - The library warns below Electron 35 (`checkVersion`).
 
+### Extension `chrome.debugger` policy
+
+Electron's `wc.debugger` runs as a trusted DevTools client without Chrome's
+`ExtensionDevToolsClientHost` restrictions, so YARC enforces an explicit, case-sensitive allowlist
+for both CDP commands (`ALLOWED_CDP_METHODS`) and CDP events (`ALLOWED_CDP_EVENTS`) in
+`src/main/net/extension-debugger-policy.ts`.
+
+- **Who may attach:** top-level extension pages and service workers whose manifest declares
+  `"debugger"`, targeting only `http:`/`https:`/`about:blank` tabs in the same profile that contain
+  no restricted subframes (`file:`, `yarc:`, `devtools:`, extension stores, or another extension's
+  frames). One debugger owns a tab at a time; native DevTools takes precedence and detaches the
+  extension.
+- **What is refused:** any unlisted or future CDP command or event (including `Target.*`,
+  `Browser.*`, `Storage.*`, `Debugger.*`, `HeapProfiler.*`, `Fetch.*`, `Console.*`, `Log.*`,
+  `Network.*ExtraInfo`, `Network.webSocket*`, cookie and local-file methods), other extensions'
+  content-script execution contexts and network requests, and navigations or redirects toward
+  restricted origins (detached synchronously on `did-start-navigation` / `did-redirect-navigation`
+  before the request starts). Synthetic `Input.*` events are excluded from YARC's `lastClick`,
+  `lastActivation`, and external-app gesture detection (`core/page-devtools.ts`, `core/tab.ts`,
+  `core/external-links.ts`).
+- **Coexistence with YARC page tools:** while an extension is attached to a tab, YARC's forced
+  light/dark color scheme override is paused (restored on detach) and internal `withDebugger`
+  callers (whole-page capture, agent read/screenshot) reject on that tab until the extension
+  detaches or the user clicks **Cancel** on the debugger banner.
+- **How to add a method or event:** audit that it stays strictly tab-scoped (cannot read local
+  files, access cookies/storage of other origins, escape the tab, or cross into another extension's
+  world), add its exact case-sensitive name to `ALLOWED_CDP_METHODS` or `ALLOWED_CDP_EVENTS` in
+  `src/main/net/extension-debugger-policy.ts`, add any parameter or event-filtering guard needed in
+  `extension-debugger.ts`, and cover it in `test/unit/extension-debugger.test.ts` and
+  `test/e2e/extension-debugger.spec.ts`.
+
 Sources: package tarball `dist/` and README · Electron extension docs at the v45.2.1 tag:
 https://github.com/electron/electron/blob/v45.2.1/docs/api/extensions.md ·
 reference shell: https://github.com/samuelmaddock/electron-browser-shell/tree/master/packages/shell/browser

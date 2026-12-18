@@ -9,7 +9,7 @@ import { findItem } from '../../shared/tree'
 import type { SwipeHint } from '../../shared/ipc'
 import type { AppState, Rect, SidePanelLayout } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsToolbar, useAppState, useSpaceTheme } from './api'
-import { partitionOf } from './ExtensionBar'
+import { DebuggerBars, partitionOf } from './ExtensionBar'
 import { Icon } from './icons'
 import { Sea } from './sea/Sea'
 import { Sidebar } from './Sidebar'
@@ -44,7 +44,10 @@ function App() {
   if (!state || !space) return null
   const s = state.settings
   const hidden = !s.sidebarVisible
-  const fullscreenPage = state.layout.views.length === 1 && state.layout.content.x === 0 && state.layout.content.y === 0
+  const fullscreenPage =
+    state.layout.views.length === 1 &&
+    state.layout.content.x === 0 &&
+    (state.layout.content.y === 0 || Boolean(state.layout.debuggers?.some((bar) => bar.fullscreen)))
   const toolbar = showsToolbar(state)
 
   return (
@@ -72,6 +75,7 @@ function App() {
         )
       ) : null}
       <ContentDecor state={state} />
+      <DebuggerBars state={state} />
       <DevtoolsBars state={state} />
       <SidePanelChrome state={state} />
       <AgentEdges state={state} />
@@ -140,7 +144,7 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
   return (
     <>
       {/* Shows in the page's rounded corners, so bar and page read as one card. */}
-      <div className="pane-card" style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height + view.rect.height, background: color }} />
+      <div className="pane-card" style={{ left: bar.x, top: bar.y, width: bar.width, height: view.rect.y + view.rect.height - bar.y, background: color }} />
       <div
         className={cx('pane-bar', active && 'active', isDarkRgb(color) && 'dark')}
         style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height, background: color }}
@@ -259,7 +263,7 @@ function ContentDecor({ state }: { state: AppState }) {
       {active ? (
         <div
           className="focus-ring"
-          style={{ left: active.bar.x - 3, top: active.bar.y - 3, width: active.bar.width + 6, height: active.bar.height + active.rect.height + 6 }}
+          style={{ left: active.bar.x - 3, top: active.bar.y - 3, width: active.bar.width + 6, height: active.rect.y + active.rect.height - active.bar.y + 6 }}
         />
       ) : null}
       {dividers(split.root, content).map((d) => {
