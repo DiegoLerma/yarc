@@ -138,28 +138,58 @@ interface Ranked {
   score: number
 }
 
-function bestMatch(result: SearchResult, query: ParsedQuery, alias?: string): { match: Match; length: number } {
-  const byTitle = Math.max(matchParsed(result.title, query), alias ? matchParsed(alias, query) : Match.none) as Match
+function bestMatch(result: SearchResult, query: ParsedQuery, alias?: string): { match: Match; length: number; matched: string } {
+  const titleMatch = matchParsed(result.title, query)
+  const aliasMatch = alias ? matchParsed(alias, query) : Match.none
+  const useAlias = !!alias && (aliasMatch > titleMatch || (aliasMatch === titleMatch && aliasMatch !== Match.none && foldText(alias).length < foldText(result.title).length))
+  const byName = useAlias
+    ? { match: aliasMatch, length: alias.length, matched: alias }
+    : { match: titleMatch, length: result.title.length, matched: result.title }
   // A past search matches on what was searched, not on the engine's URL.
-  if (!result.url || result.kind === 'pastSearch') return { match: byTitle, length: result.title.length }
+  if (!result.url || result.kind === 'pastSearch') return byName
   const url = bareUrl(result.url)
   const byUrl = matchParsed(url, query)
-  return byUrl > byTitle ? { match: byUrl, length: url.length } : { match: byTitle, length: result.title.length }
+  return byUrl > byName.match ? { match: byUrl, length: url.length, matched: url } : byName
 }
 
 const aliasOf = (candidate: Candidate): string | undefined => (candidate.source === 'command' ? candidate.alias : undefined)
 
 const OWN_BASE = 500
 const HISTORY_BASE = 200
+const WEAK_COMMAND_BASE = 100
+const STRONG_COMMAND_COVERAGE = 0.5
+const MIN_COMMAND_TOP_HIT = 4
+
+function commandCoverage(matched: string, query: ParsedQuery): number {
+  return Math.min(1, query.text.length / Math.max(1, foldText(matched).length))
+}
+
+function isStrongCommand(match: Match, matched: string, query: ParsedQuery): boolean {
+  if (match !== Match.start) return false
+  const coverage = commandCoverage(matched, query)
+  return coverage === 1 || (query.text.length >= MIN_COMMAND_TOP_HIT && coverage >= STRONG_COMMAND_COVERAGE)
+}
+
+function isCommandTopHit(match: Match, matched: string, query: ParsedQuery): boolean {
+  if (isStrongCommand(match, matched, query)) return true
+  if (match !== Match.start || query.text.length < MIN_COMMAND_TOP_HIT) return false
+  if (query.hasSpace) return true
+  const folded = foldText(matched)
+  const after = folded[query.text.length]
+  return !after || WORD_BREAK.test(after)
+}
 
 function rankOne(candidate: Candidate, query: ParsedQuery, now: number): Ranked | undefined {
-  const { match, length } = bestMatch(candidate.result, query, aliasOf(candidate))
+  const { match, length, matched } = bestMatch(candidate.result, query, aliasOf(candidate))
   if (match === Match.none) return undefined
   const coverage = Math.min(1, query.rawLength / Math.max(1, length))
   let within = 0
   switch (candidate.source) {
     case 'command':
-      within = OWN_BASE + coverage * 200 + 30
+      within =
+        match === Match.start && !isStrongCommand(match, matched, query)
+          ? WEAK_COMMAND_BASE + commandCoverage(matched, query) * 100
+          : OWN_BASE + coverage * 200 + 30
       break
     case 'canvas':
       within = OWN_BASE + coverage * 200 + 20
@@ -192,9 +222,13 @@ export function rank(candidates: Candidate[], query: string, now = Date.now()): 
 }
 
 function isTopHitParsed(candidate: Candidate, query: ParsedQuery, typedUrl: boolean): boolean {
+  if (!query.text) return false
   const { result } = candidate
-  if (candidate.source === 'command' || candidate.source === 'tab' || candidate.source === 'canvas')
-    return bestMatch(result, query, aliasOf(candidate)).match === Match.start
+  if (candidate.source === 'command') {
+    const { match, matched } = bestMatch(result, query, candidate.alias)
+    return isCommandTopHit(match, matched, query)
+  }
+  if (candidate.source === 'tab' || candidate.source === 'canvas') return bestMatch(result, query).match === Match.start
   if (candidate.source !== 'history' || typedUrl || result.kind === 'pastSearch' || !result.url || query.hasSpace) return false
   return foldText(bareUrl(result.url)).startsWith(query.text)
 }
@@ -208,10 +242,13 @@ export function isTopHit(candidate: Candidate, query: string, typedUrl: boolean)
 export function arrange(query: string, typed: SearchResult, candidates: Candidate[], now = Date.now(), limit = 20): SearchResult[] {
   const parsed = parseQuery(query)
   const ranked = rankParsed(candidates, parsed, now)
-  const best = ranked[0]
-  if (!best || !isTopHitParsed(best, parsed, typed.kind === 'url')) return [typed, ...ranked.map((item) => item.result)].slice(0, limit)
+  const best = ranked.find((item) => isTopHitParsed(item, parsed, typed.kind === 'url'))
+  if (!best) return [typed, ...ranked.map((item) => item.result)].slice(0, limit)
   // Typing a site's name completes to the site itself when it was visited, not to its busiest page.
-  const top = (best.source === 'history' && ranked.find((item) => item.source === 'history' && isRootOf(item.result.url, best.result.url))) || best
+  const top =
+    (best.source === 'history' &&
+      ranked.find((item) => item.source === 'history' && isTopHitParsed(item, parsed, false) && isRootOf(item.result.url, best.result.url))) ||
+    best
   const rest = ranked.filter((item) => item !== top).map((item) => item.result)
   return [top.result, typed, ...rest].slice(0, limit)
 }
