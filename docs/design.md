@@ -52,14 +52,14 @@ Three surfaces keep their own colours:
 
 `--font` is `-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, sans-serif`, at a 13px base.
 
-One font is shipped: Space Grotesk 700, Latin only (`src/renderer/src/fonts/`, SIL Open Font License, credited in `NOTICE`). `--font-display` uses it for the welcome's titles and the "Y·RC" wordmark, whose A is the Captain logo, and for the two moments that stop you: the question card and a page that didn't load. Everywhere else headings are the system font. It is bundled and served from `yarc://ui/`, never fetched.
+One font is shipped: Space Grotesk 700, Latin only (`src/renderer/src/fonts/`, SIL Open Font License, credited in `NOTICE`). `--font-display` uses it for the welcome's titles and the wordmark, whose Y is the logo, and for the two moments that stop you: the question card and a page that didn't load. Everywhere else headings are the system font. It is bundled and served from `yarc://ui/`, never fetched.
 
 | Token | Size / weight | Used for |
 |---|---|---|
 | `--type-7xl` | 116 / 700, `--font-display` | "Hello." |
 | `--type-6xl` | 84 / 700, `--font-display` | "All aboard." |
 | `--type-5xl` | 60 / 700, `--font-display` | "Changing ships?" |
-| `--type-wordmark` | 44 / 700, `--font-display` | The "Y·RC" wordmark |
+| `--type-wordmark` | 44 / 700, `--font-display` | The wordmark |
 | `--type-4xl` | 26 / 700 | About title, a page that didn't load (`--font-display`) |
 | `--type-title` | 22 | Welcome and What's New card titles |
 | `--type-3xl` | 20 | Command bar input, Settings section title |
@@ -117,11 +117,11 @@ Shadows: `--active-shadow` for a selected row or tab, `--shadow-lg` for every fl
 
 An animated sea behind the welcome, the start page and any space whose background is Sea (`src/renderer/src/sea/`). Its shape is `src/shared/sea.ts`; its colours are `--sea-*` tokens.
 
-- **Three times of day**, one per welcome screen: `night` (navy sky, gold moon, stars), `dawn` (violet into peach, a low sun, faint stars) and `sunrise` (lilac, a large pale sun, no stars). Each has `--sea-<time>-sky` (a gradient), `-disc`, `-glow` and `-wave-1` (back) to `-wave-4` (front). Stars are `--sea-star`.
+- **Three times of day**, one per welcome screen: `night` (the icon's night blue, gold moon, stars), `dawn` (violet into peach, a low sun, faint stars) and `sunrise` (lilac, a large pale sun, no stars). Each has `--sea-<time>-sky` (a gradient), `-disc`, `-glow` and `-wave-1` (back) to `-wave-4` (front). Stars are `--sea-star`.
 - **Four waves**, each a sine path twice the box's width that slides left by half and loops: 38, 26, 18 and 12 seconds, back to front. Only `transform` animates; there is no blur over the waves.
 - **In step everywhere.** A wave's `animation-delay` is minus the time since the start of its loop (`wavePhase`), so the overlay, the window and the practice page show the same sea.
 - **Moving only when seen.** Waves and stars run only with `data-moving` on `.sea` (the sea shows in the active tab of the focused window); otherwise they are paused. Reduce Motion stops them.
-- **Gold** `--gold` `#f5c451` is the moon and the welcome's first button.
+- **Gold** `--gold` `#ffbe32`, the gold of the icon's moon, is the moon and the welcome's first button.
 - **A space's background** is Colour or Sea (`Space.background`, the space editor). A new install's first space starts on the Sea; new and imported spaces keep their colour. A Sea space is always light (`appearanceOf` in `src/shared/sea.ts`), so the editor hides Appearance. Its colour is the Sea's (and the accent): the waves are it mixed toward `--white` and `--black`. Its second colour is the Sky's, mixed toward white into `--sea-horizon`; without one the sky stays sunrise.
 - **Favicons on light spaces** get `--favicon-edge`, a half-pixel dark halo: pages follow the system's appearance, so with macOS in dark mode a site like GitHub serves a white favicon that vanishes on a light tile.
 - **Frost.** On a Sea space the sidebar sits on `--sea-frost`, white-lilac at 72%: about as light as a colour background, with no `backdrop-filter`. The revealed sidebar puts the frost over `--panel`, since a page is under it.
@@ -135,7 +135,7 @@ A new profile opens on a full-window welcome in the overlay (`panels/Onboarding.
 - **Changing ships?** (dawn): the browsers found, in a card on `--panel` with the space's primary button; the Arc line changes on 22 December 2026 (`arcLine`).
 - **All aboard.** (sunrise): what came over, the default-browser row, and "Left on the old ship" after an Arc import; Skip the Tour (white outline) and Show Me Around (white, `--sea-ink-strong`).
 
-Text on the night and dawn sky is `--sea-light-text` `#f4f3f8` and `--sea-light-text-2` `#d4d1e6`; on the sunrise sky `--sea-ink-strong` `#1b1840` and `--sea-ink`. The wordmark's A is `panels/captain-on-dark.svg`: the Captain with his A lightened to `#b9adff` so it reads on the night sky, an artwork file like `build/icon.svg`.
+Text on the night and dawn sky is `--sea-light-text` `#f4f3f8` and `--sea-light-text-2` `#d4d1e6`; on the sunrise sky `--sea-ink-strong` `#1b1840` and `--sea-ink`. The wordmark's Y is `panels/wordmark-y.svg`: `build/icon.svg` cropped to its artwork, whose white outline keeps it readable on the night sky.
 
 Leaving, the welcome sinks below the window edge in `--duration-sink`, then the sidebar slides in (`slide-in`), hidden until then. With Reduce Motion the welcome fades out instead.
 
