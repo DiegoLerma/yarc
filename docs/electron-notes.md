@@ -190,7 +190,7 @@ next to the bundle. A missing preload logs `Preload file not found at …`.
   (`minimumManifestVersion: 3`). Note that any
   **Electron `session.webRequest` listener takes precedence over `chrome.webRequest`** for that
   event, and Electron keeps only **one listener per event per session**.
-- No `chrome.commands`, `tabs.move/duplicate/discard/captureVisibleTab`, `action.enable/disable`,
+- No `chrome.commands`, `tabs.move/duplicate/discard`, `action.enable/disable`,
   or `contextMenus.update`. `storage.sync` falls back to local. All background pages are persistent.
 - The library warns below Electron 35 (`checkVersion`).
 
