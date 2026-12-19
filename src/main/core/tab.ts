@@ -22,7 +22,7 @@ import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { perf } from './perf'
 import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
 import type { SiteDecisions } from './site-permissions'
-import { userAgentFor } from './useragent'
+import { googleSignInAgent, userAgentFor, yarcAgent } from './useragent'
 import { DARK_WINDOW_BG } from './window'
 
 export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window' | 'other'
@@ -155,7 +155,14 @@ export class LiveTab {
     if (targetUrl !== this.restoredUrl) this.restoredUrl = undefined
     this.wantedUrl = targetUrl
     try {
-      await this.wc.loadURL(targetUrl)
+      const ua = this.session.getUserAgent()
+      const signInAgent = googleSignInAgent(targetUrl, ua)
+      // loadURL's userAgent changes the old page even if it vetoes the navigation. On exit change only the request.
+      const leaving = !signInAgent && this.wc.getUserAgent() === yarcAgent(ua)
+      await this.wc.loadURL(targetUrl, {
+        userAgent: this.neverLoaded ? signInAgent : undefined,
+        extraHeaders: leaving ? `User-Agent: ${userAgentFor(targetUrl, ua)}` : undefined
+      })
       this.loadAttempts = 0
       if (this.restoredUrl === targetUrl) this.restoredUrl = undefined
     } catch (err) {
