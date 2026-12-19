@@ -616,3 +616,14 @@ test('showing the sidebar while the extensions list is open over the peeking one
   expect(await sidebarShown()).toBe(true)
   await expect.poll(overlayKind).toBe('none')
 })
+
+test('hovering anywhere in the sidebar reveals the Clear button', async () => {
+  await openTab('/one')
+  const ui = await sidebar()
+  const clearButton = ui.getByRole('button', { name: /Clear/ })
+
+  await ui.mouse.move(600, 300)
+  await expect(clearButton).toHaveCSS('opacity', '0')
+  await ui.locator('.space-name').hover()
+  await expect(clearButton).toHaveCSS('opacity', '1')
+})
