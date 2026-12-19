@@ -11,6 +11,7 @@ import {
   type Session,
   type WebContents
 } from 'electron'
+import type { Shortcuts } from '../../shared/keymap'
 import type { ID, LiveInfo } from '../../shared/types'
 import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problems'
 import { directChromeWebStoreUrl, hostOf, originOf } from '../../shared/url'
@@ -19,7 +20,7 @@ import { wireChromeWebStoreTab } from './chrome-web-store'
 import { isMainFrameExternalNav, openExternalLink, trackExternalGestures } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { perf } from './perf'
-import { IGNORE_APP_REGIONS, popupOptions, WEB_SCHEMES, wirePopup } from './popup'
+import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
 import type { SiteDecisions } from './site-permissions'
 import { userAgentFor } from './useragent'
 import { DARK_WINDOW_BG } from './window'
@@ -52,12 +53,12 @@ export interface TabHost {
   interceptLink?(tab: LiveTab, url: string): boolean
   /** A link the user shift-clicked; return true if it opened in Peek instead of a new window. */
   peekLink?(tab: LiveTab, url: string): boolean
-  onPopupBlocked?(tab: LiveTab, url: string): void
+  onPopupBlocked?(tab: LiveTab, url: string, fromUrl?: string): void
+  shortcuts?(): Shortcuts
   siteDecisions?(profileId: ID): SiteDecisions
   onSitePermissionsChanged?(): void
 }
 
-const USER_ACTIVATION_MS = 5000
 const LINK_CLICK_MS = 1000
 /** One unrequested window is always allowed: clicks in a cross-site frame ("Sign in with Google") don't reach the tab's input events. */
 const UNREQUESTED_POPUP_MS = 30_000
@@ -302,6 +303,15 @@ export class LiveTab {
     if (!this.wc.isDestroyed()) this.wc.close()
   }
 
+  allowUnrequestedPopup(url: string, fromUrl?: string): boolean {
+    if (Date.now() - this.lastUnrequestedPopup < UNREQUESTED_POPUP_MS) {
+      if (!this.destroyed) this.host.onPopupBlocked?.(this, url, fromUrl)
+      return false
+    }
+    this.lastUnrequestedPopup = Date.now()
+    return true
+  }
+
   private wire(): void {
     const wc = this.wc
     wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
@@ -375,7 +385,7 @@ export class LiveTab {
     const externalGestureId = trackExternalGestures(wc)
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseUp') this.lastClick = Date.now()
-      if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'touchEnd') this.lastActivation = Date.now()
+      if (isActivationInput(input)) this.lastActivation = Date.now()
     })
     const openExternal = (targetUrl: string, fromOwnMainFrame: boolean) => {
       void openExternalLink(wc, targetUrl, {
@@ -407,13 +417,7 @@ export class LiveTab {
       }
       const directStoreUrl = directChromeWebStoreUrl(url)
       const targetUrl = directStoreUrl ?? url
-      if (!this.userActivated) {
-        if (Date.now() - this.lastUnrequestedPopup < UNREQUESTED_POPUP_MS) {
-          this.host.onPopupBlocked?.(this, targetUrl)
-          return { action: 'deny' }
-        }
-        this.lastUnrequestedPopup = Date.now()
-      }
+      if (!this.userActivated && !this.allowUnrequestedPopup(targetUrl)) return { action: 'deny' }
       if (this.host.openedByApp?.(this, targetUrl, postBody)) return { action: 'deny' }
       // Input events from a real mouse carry no modifiers; a featureless new window right after a click is a shift-click.
       const shiftClicked = disposition === 'new-window' && !features && Date.now() - this.lastClick < LINK_CLICK_MS
@@ -435,8 +439,13 @@ export class LiveTab {
     })
     wc.on('did-create-window', (win) =>
       wirePopup(win, this.session, {
+        shortcuts: () => this.host.shortcuts?.(),
         siteDecisions: () => this.host.siteDecisions?.(this.profileId),
-        onSitePermissionsChanged: () => this.host.onSitePermissionsChanged?.()
+        onSitePermissionsChanged: () => this.host.onSitePermissionsChanged?.(),
+        allowChildPopup: childPopupGuard(wc, this.lastUnrequestedPopup, UNREQUESTED_POPUP_MS, (url, fromUrl) => ({
+          allowed: this.allowUnrequestedPopup(url, fromUrl),
+          lastPopup: this.lastUnrequestedPopup
+        }))
       })
     )
   }
