@@ -39,7 +39,7 @@ import type {
   WindowView
 } from '../shared/types'
 import { sameRect } from '../shared/state-sync'
-import { layoutPanes, PANE_BAR, paneIds, splitOf } from '../shared/split'
+import { layoutPanes, PANE_BAR, paneIds, splitOf, todayInsertIndex } from '../shared/split'
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
 import { addressAfterNavigation, hostOf, originOf } from '../shared/url'
@@ -1692,7 +1692,7 @@ export class Browser implements TabHost {
     const spaceId = openerItem && openerItem.loc.kind !== 'favorite' ? openerItem.loc.spaceId : this.space.id
     const space = this.store.space(spaceId)!
     const item: TabItem = { id: newId(), url, title: url, lastActive: Date.now() }
-    space.today.unshift(item)
+    space.today.splice(todayInsertIndex(space, opener.itemId), 0, item)
     let tab: LiveTab
     if (options) {
       tab = new LiveTab(this, item.id, opener.profileId, opener.session, undefined, adoptedTabView(options))

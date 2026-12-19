@@ -16,9 +16,10 @@ import {
   sideAt,
   splitMenuModel,
   splitRows,
+  todayInsertIndex,
   upgradeSplit
 } from '../../src/shared/split.ts'
-import type { SplitGroup, SplitNode } from '../../src/shared/types.ts'
+import type { SplitGroup, SplitNode, TabItem } from '../../src/shared/types.ts'
 
 /** A split written the way it looks: row(A, column(B, C)) is A on the left, B above C on the right. */
 function shape(node: SplitNode | undefined): string {
@@ -312,4 +313,29 @@ test('panes in a space narrower than the gap between them are empty, never negat
     assert.ok(rect.width >= 0 && rect.height >= 0)
     assert.ok(rect.x >= 10 && rect.x + rect.width <= 14, `${rect.x}+${rect.width} stays inside 10..14`)
   }
+})
+
+test('a tab opened from a Today tab lands right above it, and repeated opens stay in click order above the opener', () => {
+  const tabItem = (id: string): TabItem => ({ id, url: `https://${id}.example`, title: id, lastActive: 0 })
+  const space = { today: ['A', 'B', 'parent', 'C'].map(tabItem), splits: [] }
+  assert.equal(todayInsertIndex(space), 0)
+  assert.equal(todayInsertIndex(space, 'pinned'), 0)
+
+  for (const child of ['first', 'second', 'third']) {
+    space.today.splice(todayInsertIndex(space, 'parent'), 0, tabItem(child))
+  }
+  assert.deepEqual(
+    space.today.map((item) => item.id),
+    ['A', 'B', 'first', 'second', 'third', 'parent', 'C']
+  )
+})
+
+test('a tab opened from any pane of a Today split lands above the split row without separating its panes', () => {
+  const tabItem = (id: string): TabItem => ({ id, url: `https://${id}.example`, title: id, lastActive: 0 })
+  const space = {
+    today: ['top', 'left', 'right', 'bottom'].map(tabItem),
+    splits: [{ id: 's1', root: newSplitRoot('left', 'right', 'right') }]
+  }
+  assert.equal(todayInsertIndex(space, 'left'), 1)
+  assert.equal(todayInsertIndex(space, 'right'), 1)
 })

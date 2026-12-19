@@ -228,7 +228,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       browser.window.sendToOverlay(IPC.find, { step: cmd === 'findNext' ? 1 : -1 })
       return
     case 'duplicate':
-      if (tab) browser.tabs.newTab(tab.wc.getURL())
+      if (tab) browser.tabs.newTab(tab.wc.getURL(), { openerId: tab.itemId })
       return
     case 'focusPage':
       return void tab?.wc.focus()
@@ -307,7 +307,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.tabs.close(action.id)
     case 'open':
       browser.setOverlay({ kind: 'none' }, false)
-      return browser.tabs.open(action.url, action.where, action.splitAt)
+      return browser.tabs.open(action.url, action.where, { splitAt: action.splitAt })
     case 'reopenClosed':
       return browser.tabs.reopenClosed()
     case 'showLog':
@@ -322,7 +322,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.tabs.resetToSaved(action.id)
     case 'duplicate': {
       const item = findItem(browser.state, action.id)?.item
-      if (item) browser.tabs.newTab(browser.live.get(action.id)?.wc.getURL() || item.url)
+      if (item) browser.tabs.newTab(browser.live.get(action.id)?.wc.getURL() || item.url, { openerId: action.id })
       return
     }
     case 'rename': {
