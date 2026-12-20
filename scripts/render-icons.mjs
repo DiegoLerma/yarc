@@ -6,7 +6,7 @@
 // Writes build/icon-mac.png (the artwork on a macOS app tile; macOS 26 boxes icons that aren't one),
 // build/icon.png (Linux) and build/icon.ico (Windows: icon-small.svg up to 32px, icon.svg above).
 import { app, BrowserWindow } from 'electron'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const build = join(import.meta.dirname, '..', 'build')
@@ -57,11 +57,14 @@ function ico(entries) {
 async function renderDayCycle(win, directory) {
   if (!directory) throw new Error('Expected a directory of exported Day cycle SVGs')
   const { drawings } = await import('./day-cycle/export.mjs')
+  const mac = join(directory, 'mac')
+  if (!existsSync(mac)) mkdirSync(mac)
   for (const { name } of drawings) {
     const source = readFileSync(join(directory, name + '.svg'), 'utf8')
     writeFileSync(join(directory, name + '.png'), await render(win, source, 256))
+    writeFileSync(join(mac, name + '.png'), await render(win, onTile(source), 256))
   }
-  console.log(`Rendered ${drawings.length} Day cycle icons in ${directory}`)
+  console.log(`Rendered ${drawings.length} Day cycle icons in ${directory} and Dock tiles in ${mac}`)
 }
 
 app.whenReady().then(async () => {
