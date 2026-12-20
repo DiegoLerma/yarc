@@ -641,7 +641,11 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       if (mode.kind !== 'capture' || !page || browser.incognito) return
       return browser.canvases.capture(page, action.rect, action.to, action.whole)
     }
+    case 'clickSpaceIcon':
     case 'spaceMenu':
+      if (action.type === 'clickSpaceIcon' && action.id !== browser.state.activeSpaceId) {
+        return browser.spaces.switchSpace(action.id)
+      }
       return buildSpaceMenu(browser, action.id)?.popup({ window: browser.window.win })
     case 'sidebarMenu':
       return buildSidebarMenu(browser).popup({ window: browser.window.win })

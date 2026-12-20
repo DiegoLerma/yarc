@@ -52,6 +52,7 @@ export type Action =
   | { type: 'saveLiveFolder'; id?: ID; name: string; source: LiveSource }
   | { type: 'refreshLiveFolder'; id: ID }
   | { type: 'switchSpace'; id: ID }
+  | { type: 'clickSpaceIcon'; id: ID }
   | { type: 'switchSpaceRelative'; delta: 1 | -1 }
   | { type: 'createSpace'; name: string; emoji?: string; color: string; color2?: string; appearance?: Space['appearance']; background?: Space['background']; profileId?: ID | 'new'; profileName?: string }
   /** `color2: ''` goes back to one color, `appearance: ''` to following YARC's own. */
