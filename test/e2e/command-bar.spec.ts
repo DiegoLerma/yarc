@@ -207,3 +207,57 @@ test('the command bar sits centred on the window at 35% of its height with the s
   await expect(shortBar.locator('.command .result').first()).toBeVisible()
   await expect.poll(() => barOnWindow(shortBar)).toMatchObject({ size: { width: 760, height: 360 }, laidOut: true, insideWindow: true })
 })
+
+test('searching inside a site whose query starts like its own address does not autocomplete the site URL', async () => {
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+  await input.pressSequentially('you')
+  await expect(bar.locator('.command .tab-hint')).toContainText('Search YouTube')
+
+  await pressInOverlay('Tab')
+  await expect(bar.locator('.command .site-chip')).toHaveText(/YouTube$/)
+
+  await input.pressSequentially('yoga')
+  await expect(input).toHaveValue('yoga')
+  await input.press('Enter')
+  await expect.poll(async () => (await space()).today[0]?.url).toBe('https://www.youtube.com/results?search_query=yoga')
+})
+
+test('pressing Enter immediately after changing the query opens the new query instead of the previous top hit', async () => {
+  const one = await openTab('/one')
+  await openTab('/two')
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+
+  await input.fill('page one')
+  await expect(bar.locator('.result.sel')).toContainText('Page one')
+
+  await input.fill('page one extra')
+  await input.press('Enter')
+
+  await expect.poll(async () => (await space()).today.length).toBe(3)
+  expect(await activeTabId()).not.toBe(one)
+  expect((await space()).today[0]?.url).toContain('page%20one%20extra')
+})
+
+test('editing the query resets arrow selection even when returning to the same text', async () => {
+  const one = await openTab('/one')
+  await openTab('/two')
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+
+  await input.fill('one')
+  await expect(bar.locator('.result.sel .t')).toHaveText('one')
+  await expect(bar.locator('.result').nth(1).locator('.t')).toHaveText('Page one')
+
+  await input.press('ArrowDown')
+  await expect(bar.locator('.result.sel .t')).toHaveText('Page one')
+
+  await input.press('x')
+  await input.press('Backspace')
+  await expect(bar.locator('.result.sel .t')).toHaveText('one')
+
+  await input.press('Enter')
+  await expect.poll(async () => (await space()).today.length).toBe(3)
+  expect(await activeTabId()).not.toBe(one)
+})

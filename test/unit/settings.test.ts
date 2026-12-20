@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { validSettingsPatch } from '../../src/shared/settings.ts'
 import type { Settings } from '../../src/shared/types.ts'
 
-const current = { theme: 'system', reduceMotion: false, searchEngine: 'google', archiveAfterHours: 12, adblock: true, adblockAllowlist: [] } as unknown as Settings
+const current = { theme: 'system', appIcon: 'dynamic', reduceMotion: false, searchEngine: 'google', archiveAfterHours: 12, adblock: true, adblockAllowlist: [] } as unknown as Settings
 
 test('a settings change keeps the settings that exist, with the type they already have', () => {
   assert.deepEqual(validSettingsPatch(current, { archiveAfterHours: 24, adblock: false, reduceMotion: true, madeUp: 1 }, true), {
@@ -19,9 +19,13 @@ test('a settings change drops numbers that are not finite and lists that are not
   assert.deepEqual(validSettingsPatch(current, { adblockAllowlist: ['a.com'] }, true), { adblockAllowlist: ['a.com'] })
 })
 
-test('the theme and search engine take only the values YARC knows', () => {
-  assert.deepEqual(validSettingsPatch(current, { theme: 'dark', searchEngine: 'duckduckgo' }, true), { theme: 'dark', searchEngine: 'duckduckgo' })
-  assert.deepEqual(validSettingsPatch(current, { theme: 'pink', searchEngine: 'altavista' }, true), {})
+test('the theme, app icon and search engine take only the values YARC knows', () => {
+  assert.deepEqual(validSettingsPatch(current, { theme: 'dark', appIcon: 'classic', searchEngine: 'duckduckgo' }, true), {
+    theme: 'dark',
+    appIcon: 'classic',
+    searchEngine: 'duckduckgo'
+  })
+  assert.deepEqual(validSettingsPatch(current, { theme: 'pink', appIcon: 'neon', searchEngine: 'altavista' }, true), {})
 })
 
 test('a settings change that is not an object changes nothing', () => {

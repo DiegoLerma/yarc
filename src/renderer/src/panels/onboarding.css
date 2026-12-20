@@ -172,9 +172,9 @@
 
 .wordmark img {
   width: 0.75em;
-  height: 0.86em;
-  --baseline-nudge: -0.02em;
-  margin: 0 var(--spacing-4xs) var(--baseline-nudge);
+  height: 0.76em;
+  --baseline-nudge: -0.03em;
+  margin: 0 0 var(--baseline-nudge);
 }
 
 /* Changing ships? */

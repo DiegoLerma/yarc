@@ -1,5 +1,6 @@
-import { useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import logo from '../../../../build/icon.svg'
+import { APP_ICON_MODES, dayIcon, DYNAMIC_ICON_SLOTS, formatSlotTime, msUntilNextSlot, slotForDate } from '../../../shared/day-cycle'
 import { cleanMatch } from '../../../shared/link-routes'
 import { permissionLabel, siteName, type SitePermissionRow } from '../../../shared/permissions'
 import { THEMES } from '../../../shared/settings'
@@ -43,8 +44,31 @@ const LITTLE_CLOSE_OPTIONS: HoursOption[] = [
   { hours: 0, label: 'Never' }
 ]
 
+function useLiveIconSlot(enabled: boolean): number {
+  const [slot, setSlot] = useState(() => slotForDate())
+  useEffect(() => {
+    if (!enabled) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const tick = () => {
+      clearTimeout(timer)
+      const now = new Date()
+      setSlot(slotForDate(now))
+      timer = setTimeout(tick, msUntilNextSlot(now))
+    }
+    tick()
+    window.addEventListener('focus', tick)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('focus', tick)
+    }
+  }, [enabled])
+  return slot
+}
+
 export function Settings({ state, section: initial = 'general', close }: { state: AppState; section?: Section; close: () => void }) {
   const [section, setSection] = useState<Section>(initial)
+  const liveSlot = useLiveIconSlot(state.settings.appIcon === 'dynamic')
+  const activeLogo = state.settings.appIcon === 'dynamic' ? dayIcon(liveSlot) : logo
   const current = SECTIONS.find((entry) => entry.id === section)!
   const onNavKey = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -68,7 +92,7 @@ export function Settings({ state, section: initial = 'general', close }: { state
             className="set-nav-item"
             onClick={() => setSection(entry.id)}
           >
-            <span className="set-nav-icon">{entry.icon ? <Icon name={entry.icon} size={15} stroke={2} /> : <img src={logo} alt="" />}</span>
+            <span className="set-nav-icon">{entry.icon ? <Icon name={entry.icon} size={15} stroke={2} /> : <img src={activeLogo} alt="" />}</span>
             {entry.label}
           </button>
         ))}
@@ -81,7 +105,7 @@ export function Settings({ state, section: initial = 'general', close }: { state
           </button>
         </header>
         <div className="set-body" key={section}>
-          {section === 'general' && <General state={state} />}
+          {section === 'general' && <General state={state} liveSlot={liveSlot} />}
           {section === 'traffic' && <TrafficControl state={state} />}
           {section === 'profiles' && <Profiles state={state} />}
           {section === 'sync' && <SyncSettings state={state} />}
@@ -90,14 +114,42 @@ export function Settings({ state, section: initial = 'general', close }: { state
           {section === 'extensions' && <ExtensionSettings state={state} />}
           {section === 'shortcuts' && <ShortcutSettings shortcuts={state.settings.shortcuts} />}
           {section === 'agents' && <AgentSettings state={state} />}
-          {section === 'about' && <About version={state.appVersion} />}
+          {section === 'about' && <About version={state.appVersion} iconSrc={activeLogo} />}
         </div>
       </section>
     </div>
   )
 }
 
-function General({ state }: { state: AppState }) {
+function IconPreview({ liveSlot }: { liveSlot: number }) {
+  const [preview, setPreview] = useState<number | null>(null)
+  const slot = preview ?? liveSlot
+  const time = formatSlotTime(slot)
+  const last = DYNAMIC_ICON_SLOTS - 1
+  return (
+    <Row title="Day cycle preview" hint={preview === null ? 'Current time' : time}>
+      <img className="set-icon-preview" src={dayIcon(slot)} alt="" />
+      <input
+        type="range"
+        className="set-range"
+        aria-label="Preview time of day"
+        aria-valuetext={time}
+        style={{ '--pct': (slot / last) * 100 + '%' } as CSSProperties}
+        min={0}
+        max={last}
+        value={slot}
+        onChange={(event) => setPreview(Number(event.target.value))}
+      />
+      {preview === null ? (
+        <span className="set-value">{time}</span>
+      ) : (
+        <button className="btn" onClick={() => setPreview(null)}>Now</button>
+      )}
+    </Row>
+  )
+}
+
+function General({ state, liveSlot }: { state: AppState; liveSlot: number }) {
   const settings = state.settings
   // Local value so the slider stays smooth while main catches up.
   const [width, setWidth] = useState(settings.sidebarWidth)
@@ -149,6 +201,22 @@ function General({ state }: { state: AppState }) {
             ))}
           </div>
         </Row>
+        <Row title="App icon" hint="Day cycle follows the sun and moon in your local time.">
+          <div className="set-seg" role="radiogroup" aria-label="App icon">
+            {APP_ICON_MODES.map((mode) => (
+              <button
+                key={mode.value}
+                role="radio"
+                aria-checked={settings.appIcon === mode.value}
+                className={settings.appIcon === mode.value ? 'on' : ''}
+                onClick={() => patch({ appIcon: mode.value })}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+        </Row>
+        {settings.appIcon === 'dynamic' && <IconPreview liveSlot={liveSlot} />}
         <Row title="Sidebar width">
           <input
             type="range"
@@ -450,10 +518,10 @@ function Import() {
   )
 }
 
-function About({ version }: { version: string }) {
+function About({ version, iconSrc }: { version: string; iconSrc: string }) {
   return (
     <div className="set-about">
-      <img className="logo" src={logo} alt="" />
+      <img className="logo" src={iconSrc} alt="" />
       <h2>YARC</h2>
       <p className="set-about-version">{version ? `Version ${version}` : 'Development build'}</p>
       <p>Yarrr! An open-source browser for people who liked Arc. Not affiliated with The Browser Company.</p>
