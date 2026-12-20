@@ -25,9 +25,9 @@ pnpm dev             # start with hot reload
 | `pnpm dist:mac` | macOS DMGs in `release/` (run on a Mac) |
 | `pnpm dist:dir` | Unpacked app for quick local testing |
 
-## Editing the Day cycle icons
-
-The [artwork guide](../scripts/day-cycle/README.md) shows how to export all 96 drawings, edit a single quarter hour in a vector editor, and check the PNGs against the ones YARC uses.
+**Day cycle icons.** Edit [the shared drawing](../scripts/day-cycle/artwork.mts) and run `node scripts/day-cycle/export.mjs ../my-cycle` with a fresh directory.
+You can edit a single SVG there and save it in `scripts/day-cycle/` (for example, `1415.svg`) to keep that edit across exports.
+Run `pnpm exec electron scripts/render-icons.mjs --day-cycle ../my-cycle` to render the SVGs in that directory. Review the PNGs and copy the changed ones to `src/renderer/public/day-cycle/`.
 
 ## Releasing
 

@@ -54,9 +54,21 @@ function ico(entries) {
   return Buffer.concat([header, ...entries.map((e) => e.png)])
 }
 
+async function renderDayCycle(win, directory) {
+  if (!directory) throw new Error('Expected a directory of exported Day cycle SVGs')
+  const { drawings } = await import('./day-cycle/export.mjs')
+  for (const { name } of drawings) {
+    const source = readFileSync(join(directory, name + '.svg'), 'utf8')
+    writeFileSync(join(directory, name + '.png'), await render(win, source, 256))
+  }
+  console.log(`Rendered ${drawings.length} Day cycle icons in ${directory}`)
+}
+
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: 1024, height: 1024, show: false, frame: false, transparent: true, webPreferences: { offscreen: true } })
   await win.loadURL('data:text/html,<style>html,body{margin:0;background:transparent}img{display:block}</style><img>')
+
+  if (process.argv[2] === '--day-cycle') return renderDayCycle(win, process.argv[3])
 
   const full = svg('icon.svg')
   const small = svg('icon-small.svg')
@@ -67,8 +79,7 @@ app.whenReady().then(async () => {
   for (const size of sizes) entries.push({ size, png: await render(win, size <= 32 ? small : full, size) })
   writeFileSync(join(build, 'icon.ico'), ico(entries))
   console.log(`Wrote build/icon-mac.png, build/icon.png and build/icon.ico (${sizes.join(', ')} px)`)
-  app.quit()
-}).catch((error) => {
+}).then(() => app.quit()).catch((error) => {
   console.error(error)
   app.exit(1)
 })
