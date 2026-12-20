@@ -1,4 +1,4 @@
-import type { Rect, Settings } from './types.ts'
+import type { OverlayMode, Rect, Settings } from './types.ts'
 
 export const SIDEBAR_PAD = 8
 export const SIDEBAR_GAP = 6
@@ -15,3 +15,5 @@ export const SIDEBAR_CSS_LENGTHS = {
   '--top-bar-height': TOP_BAR_HEIGHT,
   '--url-field-height': URL_FIELD_HEIGHT
 }
+
+export const showsPeekingSidebar = (mode: OverlayMode): boolean => mode.kind === 'sidebar' || (mode.kind === 'extensions' && !!mode.overSidebar)

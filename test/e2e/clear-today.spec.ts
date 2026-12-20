@@ -7,6 +7,12 @@ const todayUrls = async () => (await space()).today.map((tab) => tab.url.replace
 const inTab = <T>(id: string, code: string) =>
   app.evaluate((_electron, [tabId, source]) => (globalThis as any).arcBrowser.live.get(tabId).wc.executeJavaScript(source), [id, code] as const) as Promise<T>
 
+// Until the new window has the focus, what the test does next still lands in the first one.
+async function openSecondWindowInFront(): Promise<void> {
+  await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() === (globalThis as any).arcBrowser.wins[1]?.main.win)).toBe(true)
+}
+
 test('clicking Clear keeps the active tab and arms Clear all', async () => {
   await openTab('/one')
   const two = await openTab('/two')
@@ -153,8 +159,7 @@ test('first Clear protects a Today tab visible in a second window on the same sp
   const secondTab = await openTab('/second')
   await dispatch({ type: 'activate', id: firstTab })
 
-  await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
-  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+  await openSecondWindowInFront()
   await dispatch({ type: 'activate', id: secondTab })
 
   await dispatch({ type: 'clearToday' })
@@ -174,8 +179,7 @@ test('first Clear still protects a pane displayed in another window after its sp
   await expect.poll(async () => (await state()).layout.views.length).toBe(2)
   await dispatch({ type: 'activate', id: firstTab })
 
-  await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
-  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(2)
+  await openSecondWindowInFront()
   const thirdTab = await openTab('/third')
   await dispatch({ type: 'activate', id: thirdTab })
 

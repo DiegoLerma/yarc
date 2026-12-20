@@ -3,13 +3,13 @@
   --bg: #fbfaff;
   --text: #1d1b26;
   --muted: #5f5b70;
-  --accent: #5b12ee;
+  --accent: #6735c5;
   --code: rgba(0, 0, 0, 0.06);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0b0d17;
+    --bg: #0d0b21;
     --text: #f4f3f8;
     --muted: #a6a3b8;
     --accent: #b9a6ff;
@@ -101,13 +101,13 @@ footer {
 }
 
 body.sea {
-  --bg: #0b0d17;
+  --bg: #0d0b21;
   --text: #f4f3f8;
   --muted: #a6a3b8;
-  --accent: #f5c451;
+  --accent: #ffbe32;
   color-scheme: dark;
   min-height: 100vh;
-  background: linear-gradient(180deg, #0b0d17 55%, #152447);
+  background: linear-gradient(180deg, #0d0b21 55%, #1c1a78);
 }
 
 .sea h1 {
@@ -117,14 +117,14 @@ body.sea {
 
 .sea .home .download {
   border-radius: 4px;
-  color: #0b0d17;
+  color: #0d0b21;
 }
 
 .sea .chip {
   display: inline-block;
   margin: 24px 0 0;
   padding: 4px 12px;
-  border: 1px solid rgba(245, 196, 81, 0.45);
+  border: 1px solid rgba(255, 190, 50, 0.45);
   border-radius: 6px;
   color: var(--accent);
   font-size: 14px;

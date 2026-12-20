@@ -355,3 +355,15 @@ export function splitRows(splits: Split[], list: { id: ID }[]): { rows: Map<ID, 
   }
   return { rows, hidden }
 }
+
+/** Where a tab opened from `openerId` lands in Today: right above the opener (or its split row), else at the top. */
+export function todayInsertIndex(space: Pick<Space, 'today' | 'splits'>, openerId?: ID): number {
+  if (!openerId) return 0
+  const openerIndex = space.today.findIndex((item) => item.id === openerId)
+  if (openerIndex < 0) return 0
+  const split = splitOf(space.splits, openerId)
+  if (!split) return openerIndex
+  const ids = new Set(paneIds(split.root))
+  const firstSplitIndex = space.today.findIndex((item) => ids.has(item.id))
+  return firstSplitIndex >= 0 ? firstSplitIndex : openerIndex
+}

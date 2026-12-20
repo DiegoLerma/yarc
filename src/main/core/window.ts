@@ -2,6 +2,7 @@ import { nativeTheme, screen, WebContentsView, type BrowserWindow, type BrowserW
 import { release } from 'node:os'
 import { IPC } from '../../shared/ipc'
 import { sameRect } from '../../shared/state-sync'
+import { showsPeekingSidebar } from '../../shared/sidebar-geometry'
 import type { OverlayMode } from '../../shared/types'
 import type { AgentBarView } from './agent-bar-view'
 import { perf } from './perf'
@@ -246,7 +247,7 @@ export class MainWindow {
 
   /** <browser-action-list> measures its anchor inside the view showing the sidebar, not the window. */
   sidebarOrigin(): Point {
-    if (this.overlayMode.kind !== 'sidebar' || !this.overlay) return { x: 0, y: 0 }
+    if (!showsPeekingSidebar(this.overlayMode) || !this.overlay) return { x: 0, y: 0 }
     const { x, y } = this.overlay.getBounds()
     return { x, y }
   }
