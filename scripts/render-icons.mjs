@@ -2,11 +2,12 @@
 // so they look exactly like the SVGs. Run it after changing either SVG, and commit the results:
 //
 //   pnpm exec electron scripts/render-icons.mjs
+//   pnpm exec electron scripts/render-icons.mjs --day-cycle <directory of exported SVGs>
 //
 // Writes build/icon-mac.png (the artwork on a macOS app tile; macOS 26 boxes icons that aren't one),
 // build/icon.png (Linux) and build/icon.ico (Windows: icon-small.svg up to 32px, icon.svg above).
 import { app, BrowserWindow } from 'electron'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const build = join(import.meta.dirname, '..', 'build')
@@ -54,9 +55,24 @@ function ico(entries) {
   return Buffer.concat([header, ...entries.map((e) => e.png)])
 }
 
+async function renderDayCycle(win, directory) {
+  if (!directory) throw new Error('Expected a directory of exported Day cycle SVGs')
+  const { drawings } = await import('./day-cycle/export.mjs')
+  const mac = join(directory, 'mac')
+  if (!existsSync(mac)) mkdirSync(mac)
+  for (const { name } of drawings) {
+    const source = readFileSync(join(directory, name + '.svg'), 'utf8')
+    writeFileSync(join(directory, name + '.png'), await render(win, source, 256))
+    writeFileSync(join(mac, name + '.png'), await render(win, onTile(source), 256))
+  }
+  console.log(`Rendered ${drawings.length} Day cycle icons in ${directory} and Dock tiles in ${mac}`)
+}
+
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: 1024, height: 1024, show: false, frame: false, transparent: true, webPreferences: { offscreen: true } })
   await win.loadURL('data:text/html,<style>html,body{margin:0;background:transparent}img{display:block}</style><img>')
+
+  if (process.argv[2] === '--day-cycle') return renderDayCycle(win, process.argv[3])
 
   const full = svg('icon.svg')
   const small = svg('icon-small.svg')
@@ -67,8 +83,7 @@ app.whenReady().then(async () => {
   for (const size of sizes) entries.push({ size, png: await render(win, size <= 32 ? small : full, size) })
   writeFileSync(join(build, 'icon.ico'), ico(entries))
   console.log(`Wrote build/icon-mac.png, build/icon.png and build/icon.ico (${sizes.join(', ')} px)`)
-  app.quit()
-}).catch((error) => {
+}).then(() => app.quit()).catch((error) => {
   console.error(error)
   app.exit(1)
 })
