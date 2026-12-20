@@ -1,6 +1,7 @@
 // What YARC asks of a page through the DevTools protocol; nothing else attaches a debugger.
 import { WebContentsView, type WebContents } from 'electron'
-import type { AgentPick, AxNode } from '../../shared/agent'
+import { axSecretCandidates, domAttribute, nodeHasSecretAttributes, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, type AgentPick, type AxNode, type DescribedDomNode } from '../../shared/agent'
+import { LIVE_SECRET_PREAMBLE, SECRET_DESCENDANT_SELECTOR } from '../../shared/agent-secrets'
 import { logError } from './log'
 import { zapTargetAt } from './page-scripts'
 
@@ -82,15 +83,132 @@ export async function centerOf(wc: WebContents, ref: number): Promise<{ x: numbe
   return { x: (quad[0] + quad[2] + quad[4] + quad[6]) / 4, y: (quad[1] + quad[3] + quad[5] + quad[7]) / 4 }
 }
 
-/** CDP lists a node's attributes as name, value, name, value… */
-export const attributeOf = (attributes: string[] = [], name: string): string => attributes.find((_entry, index) => index % 2 === 1 && attributes[index - 1] === name) ?? ''
-
 export interface InspectedNode {
   tag: string
   id: string
   classes: string
   background: string
   color: string
+}
+
+export interface ElementState {
+  href?: string
+  value?: string
+  checked?: boolean | 'mixed'
+  disabled?: boolean
+  placeholder?: string
+}
+
+/** True when `target` or any pierced shadow/descendant subtree is marked as password, payment, OTP, or a secret-named control (fails closed on CDP errors or truncated subtrees). */
+export async function describeNodeIsSecret(
+  send: (method: string, params?: object) => Promise<unknown>,
+  target: { backendNodeId: number } | { objectId: string }
+): Promise<boolean> {
+  try {
+    const initial = (await send('DOM.describeNode', { ...target, depth: 2, pierce: true })) as { node?: DescribedDomNode }
+    if (nodeHasSecretAttributes(initial.node)) return true
+    if (nodeNeedsDeepSecretCheck(initial.node)) {
+      const tag = (initial.node?.localName || initial.node?.nodeName || '').toLowerCase()
+      if (tag === 'html' || tag === 'body' || tag === '#document') return true
+      const deep = (await send('DOM.describeNode', { ...target, depth: -1, pierce: true })) as { node?: DescribedDomNode }
+      return nodeHasSecretAttributes(deep.node) || nodeHasUnexpandedChildren(deep.node)
+    }
+    return false
+  } catch {
+    return true
+  }
+}
+
+/** Checks live DOM secret markers (including `<label>`, `aria-labelledby`, `title`, and editable ancestors), failing closed on CDP errors. */
+export async function liveNodeIsSecret(
+  send: (method: string, params?: object) => Promise<unknown>,
+  backendNodeId: number
+): Promise<boolean> {
+  let objectId: string | undefined
+  try {
+    const { object } = (await send('DOM.resolveNode', { backendNodeId })) as { object?: { objectId?: string } }
+    objectId = object?.objectId
+    if (!objectId) return true
+    const { result } = (await send('Runtime.callFunctionOn', {
+      objectId,
+      arguments: [{ value: false }, { value: SECRET_DESCENDANT_SELECTOR }],
+      functionDeclaration: `function (shouldRedact, secretSelector) {
+        if (!this || this.nodeType !== 1) return true
+        ${LIVE_SECRET_PREAMBLE}
+        return liveSecret
+      }`,
+      returnByValue: true
+    })) as { result?: { value?: boolean } }
+    return result?.value !== false
+  } catch {
+    return true
+  } finally {
+    if (objectId) await send('Runtime.releaseObject', { objectId }).catch(() => {})
+  }
+}
+
+/** Checks candidate AX nodes across light DOM and Shadow DOM, failing closed on CDP errors or truncated subtrees. */
+export function secretFieldRefs(wc: WebContents, nodes: AxNode[], candidates?: number[]): Promise<Set<number>> {
+  const candidateRefs = candidates ?? axSecretCandidates(nodes)
+  if (!candidateRefs.length) return Promise.resolve(new Set())
+  return withDebugger(wc, async () => {
+    const send = (method: string, params?: object) => wc.debugger.sendCommand(method, params)
+    const secrets = new Set<number>()
+    await Promise.all(
+      candidateRefs.map(async (backendNodeId) => {
+        if (await describeNodeIsSecret(send, { backendNodeId })) secrets.add(backendNodeId)
+      })
+    )
+    return secrets
+  }).catch(() => new Set(candidateRefs))
+}
+
+/** Live form/link state for `inspect`: href, checked, and non-secret value (fields marked as password, payment, OTP, or secret-named are omitted, fail-closed from main). */
+export function elementState(wc: WebContents, ref: number): Promise<ElementState> {
+  return withDebugger(wc, async () => {
+    const send = (method: string, params?: object) => wc.debugger.sendCommand(method, params)
+    const redactValue = await describeNodeIsSecret(send, { backendNodeId: ref })
+    const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object?: { objectId?: string } }
+    if (!object?.objectId) return {}
+    try {
+      const { result } = (await send('Runtime.callFunctionOn', {
+        objectId: object.objectId,
+        arguments: [{ value: redactValue }, { value: SECRET_DESCENDANT_SELECTOR }],
+        functionDeclaration: `function (shouldRedact, secretSelector) {
+          if (!this || this.nodeType !== 1) return {}
+          const state = {}
+          const link = this.matches?.('a[href]') ? this : this.closest?.('a[href]')
+          if (link?.href) state.href = String(link.href).slice(0, 500)
+          ${LIVE_SECRET_PREAMBLE}
+          if (tag === 'input' && (inputType === 'checkbox' || inputType === 'radio')) {
+            state.checked = inputType === 'checkbox' && this.indeterminate ? 'mixed' : !!this.checked
+          } else if (this.hasAttribute?.('aria-checked')) {
+            const ariaChecked = attr('aria-checked')
+            if (ariaChecked === 'true' || ariaChecked === 'false') state.checked = ariaChecked === 'true'
+            else if (ariaChecked === 'mixed') state.checked = 'mixed'
+          } else if (!liveSecret && tag === 'select') {
+            const selected = this.options?.[this.selectedIndex]
+            const value = (selected?.text || this.value || '').trim()
+            if (value) state.value = value.slice(0, 300)
+          } else if (!liveSecret && ((tag === 'input' && inputType !== 'hidden') || tag === 'textarea')) {
+            const value = String(this.value ?? '').trim()
+            if (value) state.value = value.slice(0, 300)
+          } else if (!liveSecret && (this.isContentEditable || attr('role') === 'spinbutton' || attr('role') === 'combobox')) {
+            const value = String(attr('aria-valuetext') || attr('aria-valuenow') || this.textContent || '').replace(/\\s+/g, ' ').trim()
+            if (value) state.value = value.slice(0, 300)
+          }
+          if (this.disabled || attr('aria-disabled') === 'true') state.disabled = true
+          const placeholder = attr('placeholder').trim()
+          if (placeholder && !state.value) state.placeholder = placeholder.slice(0, 120)
+          return state
+        }`,
+        returnByValue: true
+      })) as { result?: { value?: ElementState } }
+      return result?.value ?? {}
+    } finally {
+      await send('Runtime.releaseObject', { objectId: object.objectId }).catch(() => {})
+    }
+  })
 }
 
 /** Ranked selectors for the element at a ref, from the zap picker: the ones matching it alone first. */
@@ -122,7 +240,7 @@ export function elementChain(wc: WebContents, ref: number, levels: number): Prom
       const chain: InspectedNode[] = []
       for (let node = byId.get(nodeIds[0]); node && node.nodeType !== 9 && chain.length < levels; node = parentOf.get(node.nodeId)) {
         if (node.nodeType !== 1) continue
-        const attribute = (name: string) => attributeOf(node!.attributes, name)
+        const attribute = (name: string) => domAttribute(node!.attributes, name)
         const { computedStyle } = (await send('CSS.getComputedStyleForNode', { nodeId: node.nodeId })) as { computedStyle: { name: string; value: string }[] }
         const style = (name: string) => computedStyle.find((entry) => entry.name === name)?.value ?? ''
         const image = style('background-image')
