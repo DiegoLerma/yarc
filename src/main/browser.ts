@@ -25,7 +25,7 @@ import { fileKind } from '../shared/bend-formats'
 import type { BendsPanel } from '../shared/bend-views'
 import { withPin } from '../shared/extension-pins'
 import { IPC, type ToastMessage, type ToastPress } from '../shared/ipc'
-import type { CommandId } from '../shared/keymap'
+import type { CommandId, Shortcuts } from '../shared/keymap'
 import { findCanvas, findItem, itemsWithFavicon, profileOfItem } from '../shared/tree'
 import type {
   AppState,
@@ -39,10 +39,10 @@ import type {
   WindowView
 } from '../shared/types'
 import { sameRect } from '../shared/state-sync'
-import { layoutPanes, PANE_BAR, paneIds, splitOf } from '../shared/split'
+import { layoutPanes, PANE_BAR, paneIds, splitOf, todayInsertIndex } from '../shared/split'
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
-import { addressAfterNavigation, hostOf } from '../shared/url'
+import { addressAfterNavigation, hostOf, originOf } from '../shared/url'
 import { appearanceOf } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
@@ -92,6 +92,7 @@ import { WhatsNew } from './features/whats-new'
 import { Practice } from './features/practice'
 import { Updater } from './update/updater'
 import { MainWindow, PAD, type ViewSlot } from './core/window'
+import { setAppIcon } from './core/app-icon'
 import { setUiReduceMotion } from './core/ui-view'
 import { StateTarget } from './features/state-sender'
 import { applyView, captureView, cascade, newView, stateForView, viewFromState } from './features/window-state'
@@ -254,6 +255,7 @@ export class Browser implements TabHost {
     this.aiHints.sync(this.state.settings.aiHints)
     nativeTheme.themeSource = this.store.state.settings.theme
     setUiReduceMotion(this.store.state.settings.reduceMotion)
+    setAppIcon(this.store.state.settings.appIcon)
     this.ownBends = new Bends(this)
     this.agent = new Agent(this)
   }
@@ -499,6 +501,7 @@ export class Browser implements TabHost {
     this.media.reset()
     for (const tab of this.live.values()) tab.destroy()
     this.live.clear()
+    this.blockedPopups.clear()
     if (this.incognito) this.dispose()
   }
 
@@ -820,10 +823,12 @@ export class Browser implements TabHost {
     return [...Browser.all]
   }
 
-  syncReduceMotion(on: boolean): void {
-    setUiReduceMotion(on)
+  syncAppearance({ reduceMotion, appIcon }: Partial<AppState['settings']>): void {
+    if (reduceMotion !== undefined) setUiReduceMotion(reduceMotion)
+    if (appIcon !== undefined) setAppIcon(appIcon)
     for (const owner of this.everyController()) {
-      owner.state.settings.reduceMotion = on
+      if (reduceMotion !== undefined) owner.state.settings.reduceMotion = reduceMotion
+      if (appIcon !== undefined) owner.state.settings.appIcon = appIcon
       if (owner === this) continue
       if (!owner.main) owner.changed()
       else owner.emitSoon()
@@ -852,6 +857,8 @@ export class Browser implements TabHost {
   }
 
   private toastedDownloads = new Map<ID, WindowSession>()
+  private blockedPopups = new Map<ID, { id: number; url: string; openerOrigin: string }>()
+  private nextBlockedPopup = 0
 
   /** In the window its first toast showed in, so "Downloaded" takes the place of "Downloading" there even when another window is current by then. */
   private toastOfDownload(text: string, id: ID): void {
@@ -870,6 +877,7 @@ export class Browser implements TabHost {
     if (press?.kind === 'undo') return this.sidebarUndo.undoStep(Number(press.step))
     if (press?.kind === 'adblockOn') return void dispatch(this, { type: 'adblockOn', turnedOff: Number(press.turnedOff) })
     if (press?.kind === 'aiHintsOn') return void dispatch(this, { type: 'aiHintsOn', turnedOff: Number(press.turnedOff) })
+    if (press?.kind === 'openPopup') return this.openBlockedPopup(press.tabId, Number(press.id))
     if (press?.kind !== 'download') return
     const download = this.downloads.items.find((item) => item.id === press.id)
     if (download?.state === 'completed') void this.downloads.open(download.id, false, this.window.win)
@@ -992,6 +1000,7 @@ export class Browser implements TabHost {
     if (!tab) return
     this.media.gone(id)
     this.aiHints.tabClosed(id)
+    this.blockedPopups.delete(id)
     this.live.delete(id)
     for (const window of this.wins) {
       if (window.open) window.main.detach(tab.view)
@@ -1450,9 +1459,47 @@ export class Browser implements TabHost {
     this.emitSoon()
   }
 
-  onPopupBlocked(tab: LiveTab, url: string): void {
+  onPopupBlocked(tab: LiveTab, url: string, fromUrl?: string): void {
     if (this.winOf(tab) !== this.cur) return
-    this.toast(`Blocked a pop-up from ${hostOf(tab.wc.getURL()) || 'this page'}${hostOf(url) ? ` to ${hostOf(url)}` : ''}`)
+    const openerUrl = tab.wc.getURL()
+    const openerOrigin = originOf(openerUrl)
+    const validOrigin = openerOrigin && openerOrigin !== 'null' ? openerOrigin : ''
+    const parsed = URL.parse(url)
+    const openable = !!(parsed && (parsed.protocol === 'http:' || parsed.protocol === 'https:'))
+    const text = `Blocked a pop-up from ${hostOf(fromUrl ?? '') || hostOf(openerUrl) || 'this page'}${hostOf(url) ? ` to ${hostOf(url)}` : ''}`
+    if (openable && validOrigin && this.live.get(tab.itemId) === tab) {
+      const id = ++this.nextBlockedPopup
+      this.blockedPopups.set(tab.itemId, { id, url, openerOrigin: validOrigin })
+      this.toast(text, { key: `popup:${tab.itemId}`, press: { kind: 'openPopup', tabId: tab.itemId, id } })
+      return
+    }
+    this.blockedPopups.delete(tab.itemId)
+    this.toast(text, { key: `popup:${tab.itemId}` })
+  }
+
+  shortcuts(): Shortcuts {
+    return this.state.settings.shortcuts ?? {}
+  }
+
+  private openBlockedPopup(tabId: ID, id: number): void {
+    const blocked = this.blockedPopups.get(tabId)
+    if (!blocked || blocked.id !== id) return
+    this.blockedPopups.delete(tabId)
+    const opener = this.live.get(tabId)
+    if (!opener || opener.destroyed) return
+    const openerOrigin = originOf(opener.wc.getURL())
+    if (!openerOrigin || openerOrigin === 'null' || openerOrigin !== blocked.openerOrigin) return
+    const parsed = URL.parse(blocked.url)
+    if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) return
+    const openerItem = findItem(this.state, opener.itemId)
+    const space =
+      (openerItem && openerItem.loc.kind !== 'favorite' ? this.store.space(openerItem.loc.spaceId) : undefined) ??
+      (this.space.profileId === opener.profileId ? this.space : this.state.spaces.find((candidate) => candidate.profileId === opener.profileId))
+    if (!space) return
+    const open = () => this.tabs.newTab(blocked.url, { spaceId: space.id })
+    const openerWindow = this.winOf(opener)
+    if (openerWindow) this.resumeIn(openerWindow, open)
+    else open()
   }
 
   siteDecisions(profileId: ID): SiteDecisions {
@@ -1551,6 +1598,8 @@ export class Browser implements TabHost {
       persist = true
     }
     if (change.navigated && change.url) {
+      const blocked = this.blockedPopups.get(tab.itemId)
+      if (blocked && originOf(change.url) !== blocked.openerOrigin) this.blockedPopups.delete(tab.itemId)
       if (!change.restored) this.recordHistory(tab, (history) => history.visit(change.url!, tab.wc.getTitle()))
       this.adblock.resetCount(tab.wc)
       const aiSite = this.aiHints.arrivedAt(tab.itemId, change.url, this.state.settings)
@@ -1568,6 +1617,7 @@ export class Browser implements TabHost {
     if (this.live.get(tab.itemId) !== tab) return
     this.media.gone(tab.itemId)
     this.aiHints.tabClosed(tab.itemId)
+    this.blockedPopups.delete(tab.itemId)
     const found = findItem(this.state, tab.itemId)
     if (found?.loc.kind === 'today') this.tabs.close(tab.itemId)
     else {
@@ -1646,7 +1696,7 @@ export class Browser implements TabHost {
     const spaceId = openerItem && openerItem.loc.kind !== 'favorite' ? openerItem.loc.spaceId : this.space.id
     const space = this.store.space(spaceId)!
     const item: TabItem = { id: newId(), url, title: url, lastActive: Date.now() }
-    space.today.unshift(item)
+    space.today.splice(todayInsertIndex(space, opener.itemId), 0, item)
     let tab: LiveTab
     if (options) {
       tab = new LiveTab(this, item.id, opener.profileId, opener.session, undefined, adoptedTabView(options))

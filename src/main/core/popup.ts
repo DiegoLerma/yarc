@@ -1,15 +1,29 @@
-import type { BrowserWindow, BrowserWindowConstructorOptions, Session } from 'electron'
+import type { BrowserWindow, BrowserWindowConstructorOptions, Input, Session, WebContents } from 'electron'
 import { commandForInput, type Shortcuts } from '../../shared/keymap'
+import { hostOf, originOf } from '../../shared/url'
 import { isMainFrameExternalNav, openExternalLink, trackExternalGestures } from './external-links'
 import type { SiteDecisions } from './site-permissions'
 
 export const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
 /** Sites mark drag regions for their own desktop apps (Linear covers its whole page); Electron would apply them to our window, swallowing clicks. */
 export const IGNORE_APP_REGIONS = '*, *::before, *::after { -webkit-app-region: no-drag !important; app-region: no-drag !important; }'
+export const USER_ACTIVATION_MS = 5000
+/** Chromium's net::ERR_ABORTED when the user stops or navigates away during a load. */
+const ABORTED = -3
+
+export function isActivationInput(input: Pick<Input, 'type'>): boolean {
+  return (
+    input.type === 'mouseDown' ||
+    input.type === 'mouseUp' ||
+    input.type === 'keyDown' ||
+    input.type === 'rawKeyDown' ||
+    input.type === 'touchEnd'
+  )
+}
 
 export interface PopupWiringOptions {
   allowUrl?: (url: string) => boolean
-  allowChildPopup?: (url: string) => boolean
+  allowChildPopup?: (url: string, context: { userActivated: boolean; fromUrl: string }) => boolean
   onCandidateUrl?: (url: string, isMainFrame: boolean) => boolean
   onBlockedUrl?: (url: string, isMainFrame: boolean) => void
   onChildCreated?: (child: BrowserWindow) => void
@@ -43,8 +57,34 @@ export function popupTitle(url: string): string {
   return url.length > 80 ? `${url.slice(0, 80)}…` : url
 }
 
+/** Shares the opener tab's unrequested-popup limit while it stays on the same origin, then isolates the popup tree. */
+export function childPopupGuard(
+  openerWc: WebContents,
+  initialLastPopup: number,
+  cooldownMs: number,
+  allowOnOpener: (url: string, fromUrl: string) => { allowed: boolean; lastPopup: number }
+): NonNullable<PopupWiringOptions['allowChildPopup']> {
+  const openerOrigin = originOf(openerWc.getURL())
+  let lastPopup = initialLastPopup
+  return (url, { userActivated, fromUrl }) => {
+    if (userActivated) return true
+    if (openerWc.isDestroyed() || originOf(openerWc.getURL()) !== openerOrigin) {
+      if (Date.now() - lastPopup < cooldownMs) return false
+      lastPopup = Date.now()
+      return true
+    }
+    const result = allowOnOpener(url, fromUrl)
+    lastPopup = result.lastPopup
+    return result.allowed
+  }
+}
+
 export function wirePopup(win: BrowserWindow, session: Session, options?: PopupWiringOptions): void {
   const wc = win.webContents
+  let lastActivation = 0
+  let statusTitle: string | undefined
+  const userActivated = (): boolean => Date.now() - lastActivation < USER_ACTIVATION_MS
+  const urlAllowed = (url: string): boolean => (options?.allowUrl ? options.allowUrl(url) : WEB_SCHEMES.test(url))
   const externalGestureId = trackExternalGestures(wc)
   const openExternal = (targetUrl: string, fromOwnMainFrame: boolean): void => {
     void openExternalLink(wc, targetUrl, {
@@ -55,15 +95,42 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
     })
   }
   const show = (): void => {
+    if (win.isDestroyed()) return
+    if (statusTitle) {
+      win.setTitle(statusTitle)
+      return
+    }
     const url = wc.getURL()
-    if (url && !win.isDestroyed()) win.setTitle(popupTitle(url))
+    if (url && urlAllowed(url)) win.setTitle(popupTitle(url))
   }
+  wc.on('input-event', (_event, input) => {
+    if (isActivationInput(input)) lastActivation = Date.now()
+  })
   wc.on('page-title-updated', (event) => {
     event.preventDefault()
     show()
   })
-  wc.on('did-navigate', show)
-  wc.on('did-navigate-in-page', show)
+  wc.on('did-navigate', () => {
+    statusTitle = undefined
+    show()
+  })
+  wc.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
+    if (!isMainFrame) return
+    statusTitle = undefined
+    show()
+  })
+  wc.on('did-fail-load', (_event, errorCode, _errorDescription, url, isMainFrame) => {
+    if (!isMainFrame || errorCode === ABORTED || win.isDestroyed()) return
+    const site = hostOf(url) || hostOf(wc.getURL())
+    statusTitle = site ? `Couldn’t load – ${site}` : 'Couldn’t load'
+    show()
+  })
+  wc.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return
+    const site = hostOf(wc.getURL())
+    statusTitle = site ? `Page stopped working – ${site}` : 'Page stopped working'
+    show()
+  })
   wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
   wc.on('before-input-event', (event, input) => {
     const command = commandForInput(input, process.platform === 'darwin', options?.shortcuts?.())
@@ -112,12 +179,13 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
 
   wc.setWindowOpenHandler(({ url }) => {
     if (options?.onCandidateUrl?.(url, true)) return { action: 'deny' }
-    const allowed = options?.allowUrl ? options.allowUrl(url) : WEB_SCHEMES.test(url)
-    if (!allowed) {
+    if (!urlAllowed(url)) {
       if (!options?.allowUrl) openExternal(url, false)
       return { action: 'deny' }
     }
-    if (options?.allowChildPopup && !options.allowChildPopup(url)) return { action: 'deny' }
+    if (options?.allowChildPopup && !options.allowChildPopup(url, { userActivated: userActivated(), fromUrl: wc.getURL() })) {
+      return { action: 'deny' }
+    }
     return { action: 'allow', overrideBrowserWindowOptions: popupOptions(session, options?.childOptions) }
   })
   wc.on('did-create-window', (child) => {
