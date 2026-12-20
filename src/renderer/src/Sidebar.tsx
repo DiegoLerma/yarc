@@ -308,7 +308,7 @@ function BottomBar({ ctx }: { ctx: Ctx }) {
               key={space.id}
               className={cx('space-dot', space.id === currentSpace.id && 'active', over && 'drop-into')}
               title={space.name}
-              onClick={() => dispatch(space.id === currentSpace.id ? { type: 'spaceMenu', id: space.id } : { type: 'switchSpace', id: space.id })}
+              onClick={(event) => event.detail <= 1 && dispatch({ type: 'clickSpaceIcon', id: space.id })}
               onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}
               onDragOver={(event) => {
                 event.preventDefault()

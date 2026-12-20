@@ -44,6 +44,50 @@ test("a new install starts with the Personal space and the sidebar, and clicking
   expect(await capturedMenuLabels('spaceMenu')).toContain('Edit Space…')
 })
 
+test('quickly clicking back to the previous space switches back instead of opening its menu', async () => {
+  const personal = await space()
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#3fa7d6', profileId: personal.profileId })
+  const ui = await sidebar()
+  await expect(ui.locator('.space-dot.active')).toHaveAttribute('title', 'Work')
+  await captureNextMenu('spaceMenu')
+
+  const activeNames = await ui.locator('.sidebar').evaluate(async (sidebar) => {
+    const clickSpace = (name: string) => {
+      const button = sidebar.querySelector(`.space-dot[title="${name}"]`)!
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      return window.arc.getState().then((snapshot) => snapshot.spaces.find((space) => space.id === snapshot.activeSpaceId)?.name)
+    }
+    return Promise.all([clickSpace('Personal'), clickSpace('Work')])
+  })
+
+  expect(activeNames).toEqual(['Personal', 'Work'])
+  expect(await app.evaluate(() => Boolean((globalThis as any).spaceMenu))).toBe(false)
+})
+
+test('double-clicking another space switches to it without opening its menu', async () => {
+  const personal = await space()
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#3fa7d6', profileId: personal.profileId })
+  const ui = await sidebar()
+  await expect(ui.locator('.space-dot.active')).toHaveAttribute('title', 'Work')
+  await captureNextMenu('spaceMenu')
+
+  await ui.locator('.space-dot[title="Personal"]').dblclick()
+
+  await expect(ui.locator('.space-dot.active')).toHaveAttribute('title', 'Personal')
+  expect(await app.evaluate(() => Boolean((globalThis as any).spaceMenu))).toBe(false)
+})
+
+test('pressing Enter on another space icon switches to it', async () => {
+  const personal = await space()
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#3fa7d6', profileId: personal.profileId })
+  const ui = await sidebar()
+  await expect(ui.locator('.space-dot.active')).toHaveAttribute('title', 'Work')
+
+  await ui.locator('.space-dot[title="Personal"]').press('Enter')
+
+  await expect(ui.locator('.space-dot.active')).toHaveAttribute('title', 'Personal')
+})
+
 test("a bookmarks file with only a restyled first space gives the new install's space that look, and says so", async () => {
   await importBookmarksFile(`<DL><p><DT><H3 YARC_SPACE="" YARC_EMOJI="📚" YARC_COLOR="#e8590c">📚 Personal</H3><DL><p></DL><p></DL><p>`)
 

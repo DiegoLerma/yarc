@@ -1,11 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
-import { TOAST_MS, type ToastMessage } from '../../shared/ipc'
+import { TOAST_MS, type ToastMessage, type ToastPress } from '../../shared/ipc'
 import { arc } from './api'
 import './base.css'
 import './toast.css'
 
 const MAX_SHOWN = 3
+
+const ACTION_LABELS: Partial<Record<ToastPress['kind'], string>> = {
+  openPopup: 'Open',
+  undo: 'Undo',
+  adblockOn: 'Undo',
+  aiHintsOn: 'Undo'
+}
 
 interface Toast extends ToastMessage {
   id: number
@@ -42,13 +49,20 @@ function Card({ toast, paused, onDone }: { toast: Toast; paused: boolean; onDone
         </button>
       </div>
     )
+  const actionLabel = press ? ACTION_LABELS[press.kind] : undefined
   return (
     <div className="toast" role="status" onMouseDown={onDone}>
       {toast.text}
       {/* Its mouse-down stays with it: the card closes on one, and would be gone before the click. */}
-      {press?.kind === 'undo' || press?.kind === 'adblockOn' || press?.kind === 'aiHintsOn' ? (
-        <button type="button" className="toast-undo" onMouseDown={(event) => event.stopPropagation()} onClick={pressed}>
-          Undo
+      {actionLabel ? (
+        <button
+          key={press?.kind === 'openPopup' ? press.id : undefined}
+          type="button"
+          className="toast-action"
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={pressed}
+        >
+          {actionLabel}
         </button>
       ) : null}
     </div>

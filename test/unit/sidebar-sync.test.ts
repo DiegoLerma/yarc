@@ -34,6 +34,7 @@ const SETTINGS = {
   floatVideos: true,
   shortcuts: {},
   theme: 'system',
+  appIcon: 'classic',
   reduceMotion: false,
   syncHistory: false,
   syncSpaces: true,

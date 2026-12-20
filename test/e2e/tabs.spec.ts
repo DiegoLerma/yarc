@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PinnedFolder } from '../../src/shared/types'
@@ -15,6 +15,7 @@ import {
   hits,
   inActiveTab,
   openTab,
+  otherSite,
   overlay,
   overlayKind,
   pageWithUrl,
@@ -32,13 +33,72 @@ import {
 
 useApp()
 
-test('a link that opens in a new window opens as a new tab at the top of Today', async () => {
+test('a link that opens in a new window opens as an active tab above its opener in Today', async () => {
   await openTab('/one')
 
   await (await pageWithUrl('/one')).locator('#blank').click()
 
   await expect.poll(async () => (await space()).today[0]?.url).toBe(`${base}/child-of-one`)
   await expect.poll(async () => (await space()).activeItemId).toBe((await space()).today[0].id)
+})
+
+test('links opened or duplicated from a Today tab appear right above it', async () => {
+  const opener = await openTab('/one')
+  await openTab('/above-a')
+  await openTab('/above-b')
+  await dispatch({ type: 'activate', id: opener })
+
+  await (await pageWithUrl('/one')).locator('#blank').click()
+  await expect.poll(async () => (await space()).today.map((tab) => tab.url.replace(base, ''))).toEqual([
+    '/above-b',
+    '/above-a',
+    '/child-of-one',
+    '/one'
+  ])
+
+  await dispatch({ type: 'duplicate', id: opener })
+  await expect.poll(async () => (await space()).today.map((tab) => tab.url.replace(base, ''))).toEqual([
+    '/above-b',
+    '/above-a',
+    '/child-of-one',
+    '/one',
+    '/one'
+  ])
+  const afterDuplicate = (await space()).today
+  expect(afterDuplicate[3].id).not.toBe(opener)
+  expect(afterDuplicate[4].id).toBe(opener)
+})
+
+test('duplicating a pinned tab opens the copy at the top of Today', async () => {
+  await openTab('/existing-today')
+  const pinned = await openTab('/pin-opener')
+  await dispatch({ type: 'togglePin', id: pinned })
+
+  await dispatch({ type: 'duplicate', id: pinned })
+  await expect.poll(async () => (await space()).today.map((tab) => tab.url.replace(base, ''))).toEqual([
+    '/pin-opener',
+    '/existing-today'
+  ])
+})
+
+test('a link opened from the later pane of a Today split lands above the split row without separating its panes', async () => {
+  const leftId = await openTab('/left')
+  await dispatch({ type: 'open', url: `${base}/right`, where: 'split' })
+  await expect.poll(async () => (await state()).layout.views.length).toBe(2)
+  const rightId = (await space()).activeItemId!
+  await openTab('/top-tab')
+  expect((await space()).today.map((tab) => tab.id).slice(1)).toEqual([rightId, leftId])
+
+  await dispatch({ type: 'activate', id: leftId })
+  await (await pageWithUrl('/left')).locator('#blank').click()
+
+  await expect.poll(async () => (await space()).today.map((tab) => tab.url.replace(base, ''))).toEqual([
+    '/top-tab',
+    '/child-of-left',
+    '/right',
+    '/left'
+  ])
+  expect((await space()).today.map((tab) => tab.id).slice(2)).toEqual([rightId, leftId])
 })
 
 test('a pinned tab remembers its address, and closing it goes back there', async () => {
@@ -652,6 +712,251 @@ test('in dark mode, an unstyled page that is still loading already shows white',
   expect((await state()).live[id]?.loading).toBe(true)
 })
 
+const pressInPopup = (keyCode: string, modifiers: string[]) =>
+  app.evaluate(
+    ({ BrowserWindow }, [key, held]) => {
+      const main = (globalThis as any).arcBrowser.window.win
+      const win = BrowserWindow.getAllWindows().find((candidate) => candidate !== main)!
+      win.webContents.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: held as any })
+      win.webContents.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers: held as any })
+    },
+    [keyCode, modifiers] as const
+  )
+
+test('a sized popup window respects reload and close shortcuts, including custom ones', async () => {
+  await openTab('/popup-keys-opener')
+  const opener = await pageWithUrl('/popup-keys-opener')
+  await opener.evaluate(() => {
+    if (!window.open('/popup-keys-target', '_blank', 'width=420,height=520')) throw new Error('popup blocked')
+  })
+  await expect.poll(() => hits.filter((hit) => hit === '/popup-keys-target').length).toBe(1)
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(2)
+
+  const mod = process.platform === 'darwin' ? 'meta' : 'control'
+  await pressInPopup('R', [mod])
+  await expect.poll(() => hits.filter((hit) => hit === '/popup-keys-target').length).toBe(2)
+
+  await pressInPopup('R', [mod, 'shift'])
+  await expect.poll(() => hits.filter((hit) => hit === '/popup-keys-target').length).toBe(3)
+
+  const customReload = process.platform === 'darwin' ? 'Cmd+Shift+U' : 'Ctrl+Shift+U'
+  await dispatch({ type: 'settings', patch: { shortcuts: { reload: [customReload] } } })
+  await pressInPopup('U', [mod, 'shift'])
+  await expect.poll(() => hits.filter((hit) => hit === '/popup-keys-target').length).toBe(4)
+
+  await pressInPopup('T', [mod])
+  await pressInPopup('W', [mod])
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+  expect(await overlayKind()).toBe('none')
+})
+
+test('a popup window whose page fails to load says so in its title and recovers on reload', async () => {
+  await openTab('/popup-fail-opener')
+  const opener = await pageWithUrl('/popup-fail-opener')
+  const target = `${otherSite()}/down-once`
+  await opener.evaluate((url) => {
+    if (!window.open(url, '_blank', 'width=420,height=520')) throw new Error('popup blocked')
+  }, target)
+  const popupTitleNow = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const main = (globalThis as any).arcBrowser.window.win
+      return BrowserWindow.getAllWindows().find((win) => win !== main)?.getTitle()
+    })
+  await expect.poll(popupTitleNow).toBe('Couldn’t load – localhost')
+
+  const mod = process.platform === 'darwin' ? 'meta' : 'control'
+  await pressInPopup('R', [mod])
+  await expect.poll(() => hits.filter((hit) => hit === '/down-once').length).toBe(2)
+  await expect.poll(popupTitleNow).toBe(`Not Secure – ${new URL(target).host}`)
+})
+
+test('chained unrequested popups share the opener tab’s limit across nested popup windows', async () => {
+  await openTab('/popup-chain-opener')
+  const opener = await pageWithUrl('/popup-chain-opener')
+  await opener.evaluate(() => {
+    const button = document.createElement('button')
+    button.textContent = 'Open A'
+    button.addEventListener('click', () => {
+      window.open('/popup-chain-a', '_blank', 'width=420,height=520')
+    })
+    document.body.prepend(button)
+  })
+  await opener.getByRole('button', { name: 'Open A' }).click()
+  const popupA = await pageWithUrl('/popup-chain-a')
+
+  const openedB = await popupA.evaluate(() => Boolean(window.open('/popup-chain-b', '_blank', 'width=400,height=400')))
+  expect(openedB).toBe(true)
+  const popupB = await pageWithUrl('/popup-chain-b')
+
+  const openedC = await popupB.evaluate(() => Boolean(window.open('/popup-chain-c', '_blank', 'width=400,height=400')))
+  expect(openedC).toBe(false)
+  await expect((await toasts()).locator('.toasts .toast', { hasText: 'Blocked a pop-up' })).toBeVisible()
+  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(3)
+  expect(hits.filter((hit) => hit === '/popup-chain-c')).toHaveLength(0)
+})
+
+test('a blocked popup toast coalesces per tab and its Open button opens the page in the opener’s profile', async () => {
+  await dispatch({ type: 'createSpace', name: 'Work', emoji: '🧪', color: '#3fa7d6', profileId: 'new' })
+  const workSpace = await space()
+  const openerId = await openTab('/popup-block-opener')
+  const opener = await pageWithUrl('/popup-block-opener')
+  const secondHost = otherSite()
+
+  await opener.evaluate(() => {
+    window.open('/popup-allowed-first', '_blank', 'width=400,height=400')
+    window.open('/popup-blocked-first', '_blank', 'width=400,height=400')
+  })
+
+  const toastPage = await toasts()
+  const cards = toastPage.locator('.toasts .toast')
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first()).toContainText('Blocked a pop-up')
+  await expect(cards.first()).toContainText('127.0.0.1')
+  const openButton = cards.first().getByRole('button', { name: 'Open' })
+  await expect(openButton).toBeVisible()
+
+  // Holding mouse down while another blocked popup replaces the toast must not release-click the new URL.
+  const box = (await openButton.boundingBox())!
+  await toastPage.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await toastPage.mouse.down()
+  await opener.evaluate((other) => {
+    window.open(`${other}/popup-blocked-latest`, '_blank', 'width=400,height=400')
+  }, secondHost)
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first()).toContainText('localhost')
+  await toastPage.mouse.up()
+
+  expect(await activeTabId()).toBe(openerId)
+  expect(hits.filter((hit) => hit === '/popup-blocked-first')).toHaveLength(0)
+  expect(hits.filter((hit) => hit === '/popup-blocked-latest')).toHaveLength(0)
+  await expect(openButton).toBeVisible()
+
+  // A click arriving from an earlier, superseded toast must neither open the newer URL nor drop it.
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    const current = browser.blockedPopups.get(id)
+    browser.toastPressed({ kind: 'openPopup', tabId: id, id: current.id - 1 })
+  }, openerId)
+  expect(await activeTabId()).toBe(openerId)
+  expect(hits.filter((hit) => hit === '/popup-blocked-latest')).toHaveLength(0)
+
+  await openButton.click()
+  await expect.poll(activeTabId).not.toBe(openerId)
+  const openedId = await activeTabId()
+  await expect.poll(async () => (await state()).live[openedId]?.url).toBe(`${secondHost}/popup-blocked-latest`)
+  const openedProfileId = await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.live.get(id)?.profileId as string | undefined, openedId)
+  expect(openedProfileId).toBe(workSpace.profileId)
+  expect((await space()).id).toBe(workSpace.id)
+})
+
+test('a blocked non-web popup shows no Open button, even after replacing a web popup toast', async () => {
+  await openTab('/popup-nonweb-opener')
+  const opener = await pageWithUrl('/popup-nonweb-opener')
+  await opener.evaluate(() => {
+    window.open('/popup-nonweb-first', '_blank', 'width=400,height=400')
+    window.open('/popup-nonweb-web-blocked', '_blank', 'width=400,height=400')
+  })
+
+  const cards = (await toasts()).locator('.toasts .toast')
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first().getByRole('button', { name: 'Open' })).toBeVisible()
+
+  await opener.evaluate(() => {
+    window.open('data:text/html,<p>nope</p>', '_blank')
+  })
+
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first()).toContainText('Blocked a pop-up')
+  await expect(cards.first().getByRole('button', { name: 'Open' })).toHaveCount(0)
+})
+
+test('a blocked popup Open button does nothing after the opener navigates to another site', async () => {
+  const openerId = await openTab('/popup-stale-opener')
+  const opener = await pageWithUrl('/popup-stale-opener')
+  const secondHost = otherSite()
+  await opener.evaluate(() => {
+    window.open('/popup-stale-allowed', '_blank', 'width=400,height=400')
+    window.open('/popup-stale-blocked', '_blank', 'width=400,height=400')
+  })
+
+  const cards = (await toasts()).locator('.toasts .toast')
+  const openButton = cards.first().getByRole('button', { name: 'Open' })
+  await expect(openButton).toBeVisible()
+  await cards.first().hover()
+
+  await opener.evaluate((other) => {
+    location.href = `${other}/moved-elsewhere`
+  }, secondHost)
+  await expect.poll(async () => (await state()).live[openerId]?.url).toBe(`${secondHost}/moved-elsewhere`)
+
+  const tabsBefore = (await space()).today.length
+  await openButton.click()
+  await expect(cards).toHaveCount(0)
+
+  const moved = await pageWithUrl('/moved-elsewhere')
+  await moved.evaluate(() => {
+    window.open('/popup-fresh-blocked', '_blank', 'width=400,height=400')
+  })
+  await expect(cards.first()).toContainText('localhost')
+  await expect(cards.first().getByRole('button', { name: 'Open' })).toBeVisible()
+  await cards.first().getByRole('button', { name: 'Open' }).click()
+
+  await expect.poll(activeTabId).not.toBe(openerId)
+  const openedId = await activeTabId()
+  await expect.poll(async () => (await state()).live[openedId]?.url).toBe(`${secondHost}/popup-fresh-blocked`)
+  expect((await space()).today.length).toBe(tabsBefore + 1)
+  expect(hits.filter((hit) => hit === '/popup-stale-blocked')).toHaveLength(0)
+})
+
+test('a popup left open after its opener moves to another site cannot block or toast over the new site', async () => {
+  const openerId = await openTab('/popup-moved-opener')
+  const opener = await pageWithUrl('/popup-moved-opener')
+  await opener.evaluate(() => {
+    const button = document.createElement('button')
+    button.textContent = 'Open popup'
+    button.addEventListener('click', () => {
+      window.open('/popup-moved-child-a', '_blank', 'width=420,height=520')
+    })
+    document.body.prepend(button)
+  })
+  await opener.getByRole('button', { name: 'Open popup' }).click()
+  const popupA = await pageWithUrl('/popup-moved-child-a')
+
+  const secondHost = otherSite()
+  await opener.evaluate((other) => {
+    location.href = `${other}/popup-moved-next-site`
+  }, secondHost)
+  await expect.poll(async () => (await state()).live[openerId]?.url).toBe(`${secondHost}/popup-moved-next-site`)
+
+  const openedB = await popupA.evaluate(() => Boolean(window.open('/popup-moved-child-b', '_blank', 'width=400,height=400')))
+  expect(openedB).toBe(true)
+  const popupB = await pageWithUrl('/popup-moved-child-b')
+  const openedC = await popupB.evaluate(() => Boolean(window.open('/popup-moved-child-c', '_blank', 'width=400,height=400')))
+  expect(openedC).toBe(false)
+
+  // Expire the click from the old site so the new site relies strictly on its own unrequested-popup quota.
+  const stillActivated = await app.evaluate((_electron, id) => {
+    const tab = (globalThis as any).arcBrowser.live.get(id)
+    tab.lastActivation = 0
+    return tab.userActivated as boolean
+  }, openerId)
+  expect(stillActivated).toBe(false)
+
+  const nextSite = await pageWithUrl('/popup-moved-next-site')
+  const openedFromNextSite = await nextSite.evaluate(() => Boolean(window.open('/popup-moved-next-allowed', '_blank', 'width=400,height=400')))
+  expect(openedFromNextSite).toBe(true)
+  await pageWithUrl('/popup-moved-next-allowed')
+
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.blockedPopups.size)).toBe(0)
+  await nextSite.evaluate(() => {
+    window.open('/popup-moved-next-blocked', '_blank', 'width=400,height=400')
+  })
+  const cards = (await toasts()).locator('.toasts .toast')
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first()).toContainText('Blocked a pop-up from localhost')
+  expect(hits.filter((hit) => hit === '/popup-moved-child-c')).toHaveLength(0)
+})
+
 const wireExternalLinkTestDouble = (answer: { response: number; checkboxChecked: boolean }) =>
   app.evaluate(({ dialog, shell }, reply) => {
     const browser = (globalThis as any).arcBrowser
@@ -721,6 +1026,9 @@ const clickControl = async (page: Awaited<ReturnType<typeof pageWithUrl>>, label
   const point = await controlRect(page, label)
   await page.mouse.click(point.x, point.y)
 }
+
+// On macOS Playwright's mouse click lands on the page around a frame from another site, never in the frame.
+const clickInFrame = (control: Locator) => control.evaluate((element) => (element as HTMLElement).click())
 
 const focusControl = async (page: Awaited<ReturnType<typeof pageWithUrl>>, label: string) => {
   await page.evaluate((name) => {
@@ -855,13 +1163,13 @@ test('a third-party frame and popup links fall back to a one-time dialog instead
   const frame = hostPage.frameLocator('iframe')
   await expect(frame.getByRole('button', { name: 'Open from frame' })).toBeVisible()
 
-  await frame.getByRole('button', { name: 'Open from frame' }).click()
+  await clickInFrame(frame.getByRole('button', { name: 'Open from frame' }))
   await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
     dialogs: [{ checkboxLabel: undefined }],
     opened: ['zoommtg://other.example/from-iframe-open']
   })
 
-  await frame.getByRole('link', { name: 'Top from frame' }).click()
+  await clickInFrame(frame.getByRole('link', { name: 'Top from frame' }))
   await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog)).toEqual({
     dialogs: [{ checkboxLabel: undefined }, { checkboxLabel: undefined }],
     opened: ['zoommtg://other.example/from-iframe-open', 'zoommtg://other.example/from-iframe-top']

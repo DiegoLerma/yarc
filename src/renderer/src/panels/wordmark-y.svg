@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 9 140 142">
+  <!-- The Y of the welcome's wordmark: build/icon.svg cropped to its artwork. -->
+  <defs>
+    <linearGradient id="amethyst" gradientUnits="userSpaceOnUse" x1="15" y1="21" x2="84" y2="34">
+      <stop stop-color="#8454E8"/>
+      <stop offset=".32" stop-color="#7543D8"/>
+      <stop offset=".57" stop-color="#6735C5"/>
+      <stop offset=".84" stop-color="#592BAE"/>
+      <stop offset="1" stop-color="#502599"/>
+    </linearGradient>
+    <linearGradient id="shadow" gradientUnits="userSpaceOnUse" x1="54" y1="63" x2="65" y2="87">
+      <stop stop-color="#502599" stop-opacity="0"/>
+      <stop offset=".36" stop-color="#502599" stop-opacity=".34"/>
+      <stop offset=".75" stop-color="#32175F" stop-opacity=".63"/>
+      <stop offset="1" stop-color="#32175F"/>
+    </linearGradient>
+    <linearGradient id="night" x1=".25" y1="0" x2=".68" y2="1">
+      <stop stop-color="#4B6BF7"/>
+      <stop offset=".5" stop-color="#2735BD"/>
+      <stop offset="1" stop-color="#161052"/>
+    </linearGradient>
+    <clipPath id="arms">
+      <path clip-rule="evenodd" d="M0 0H100V100H0Z M59 7.5a16.5 16.5 0 1 0 0 33a16.5 16.5 0 1 0 0 -33Z"/>
+    </clipPath>
+    <clipPath id="eclipse">
+      <circle cx="59" cy="24" r="13.5"/>
+    </clipPath>
+  </defs>
+  <g transform="translate(80 80) scale(1.536) translate(-50 -51)">
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="21">
+      <path d="M19 19C31 44 37 54 50 58C63 54 69 44 81 19M50 59V83" stroke="white" stroke-width="27.7"/>
+      <circle cx="59" cy="24" r="18.1" fill="white"/>
+      <path d="M50 59V83" stroke="url(#amethyst)"/>
+      <path d="M19 19C31 44 37 54 50 58C63 54 69 44 81 19" clip-path="url(#arms)" stroke="url(#amethyst)"/>
+      <path d="M50 59V83" stroke="url(#shadow)"/>
+    </g>
+    <circle cx="59" cy="24" r="13.5" fill="#FFBE32"/>
+    <circle cx="64" cy="20.5" r="13.5" fill="url(#night)" clip-path="url(#eclipse)"/>
+    <!-- North Star -->
+    <path transform="translate(54.8 26.8) scale(.675)" fill="white"
+          d="M0 -12.5 1.94 -2.08 8.1 0 1.94 1.94 0 8.05 -1.94 1.94 -8.1 0 -1.94 -2.08Z"/>
+  </g>
+</svg>

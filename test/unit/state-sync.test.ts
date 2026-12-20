@@ -75,6 +75,7 @@ function sampleAppState(): AppState {
       littleArcProfileId: '',
       peekPinnedLinks: true,
       theme: 'system',
+      appIcon: 'classic',
       reduceMotion: false,
       adblock: true,
       adblockAllowlist: [],

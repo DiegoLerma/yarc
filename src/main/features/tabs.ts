@@ -1,5 +1,5 @@
 import type { DropTarget } from '../../shared/actions'
-import { paneIds, removeFromSplits, splitOf } from '../../shared/split'
+import { paneIds, removeFromSplits, splitOf, todayInsertIndex } from '../../shared/split'
 import { containsNode, findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceItems, stripKind, walkPinned } from '../../shared/tree'
 import type { ID, PersistedState, PinnedNode, PinnedTab, Space, SplitAt, TabItem } from '../../shared/types'
 import { resolveInput } from '../../shared/url'
@@ -59,16 +59,18 @@ export class Tabs {
     return item.id
   }
 
-  newTab(url: string, opts: { activate?: boolean; spaceId?: ID } = {}): TabItem {
-    const space = (opts.spaceId && this.browser.store.space(opts.spaceId)) || this.browser.space
+  newTab(url: string, opts: { activate?: boolean; spaceId?: ID; openerId?: ID } = {}): TabItem {
+    const openerFound = !opts.spaceId && opts.openerId ? findItem(this.browser.state, opts.openerId) : undefined
+    const openerSpaceId = openerFound && openerFound.loc.kind !== 'favorite' ? openerFound.loc.spaceId : undefined
+    const space = (opts.spaceId && this.browser.store.space(opts.spaceId)) || (openerSpaceId && this.browser.store.space(openerSpaceId)) || this.browser.space
     const item: TabItem = { id: newId(), url, title: url, lastActive: Date.now() }
-    space.today.unshift(item)
+    space.today.splice(todayInsertIndex(space, opts.openerId), 0, item)
     if (opts.activate !== false) this.browser.activate(item.id)
     else this.browser.changed()
     return item
   }
 
-  open(input: string, where: 'tab' | 'current' | 'split' | 'background' | 'little' = 'tab', splitAt?: SplitAt): void {
+  open(input: string, where: 'tab' | 'current' | 'split' | 'background' | 'little' = 'tab', opts: { splitAt?: SplitAt; openerId?: ID } = {}): void {
     const url = resolveInput(input, this.browser.state.settings.searchEngine)
     if (where === 'little') return void this.browser.openLittle(url)
     if (where === 'current') {
@@ -78,9 +80,9 @@ export class Tabs {
     }
     if (where === 'split') {
       const item = this.newTab(url, { activate: false })
-      return this.browser.splits.splitWith(item.id, splitAt)
+      return this.browser.splits.splitWith(item.id, opts.splitAt)
     }
-    this.newTab(url, { activate: where === 'tab' })
+    this.newTab(url, { activate: where === 'tab', openerId: opts.openerId })
   }
 
   nextActiveAfter(space: Space, closedId: ID, splitPartner?: ID): ID | undefined {

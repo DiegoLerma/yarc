@@ -293,7 +293,8 @@ export function listenBeforeSendHeaders(ses: Session, extensions?: HeaderRewrite
   ses.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
     // Chrome sends its client hints before its other headers.
     const hints = clientHintsFor(details.url, process.versions.chrome, process.platform)
-    const headers = { ...hints, ...details.requestHeaders, 'User-Agent': userAgentFor(details.url, app.userAgentFallback) }
+    const agent = details.resourceType === 'mainFrame' ? details.webContents?.getUserAgent() : details.requestHeaders['User-Agent']
+    const headers = { ...hints, ...details.requestHeaders, 'User-Agent': userAgentFor(details.url, ses.getUserAgent(), agent) }
     callback({ requestHeaders: extensions?.(details, headers) ?? headers })
   })
 }
