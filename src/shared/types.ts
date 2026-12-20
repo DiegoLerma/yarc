@@ -1,3 +1,4 @@
+import type { AppIconMode } from './day-cycle'
 import type { Shortcuts } from './keymap'
 import type { LinkRoute } from './link-routes'
 import type { PageProblem } from './page-problems'
@@ -148,6 +149,7 @@ export interface Settings {
   /** Links from pinned tabs and favorites to other sites open in Peek instead of replacing the page. */
   peekPinnedLinks: boolean
   theme: 'system' | 'light' | 'dark'
+  appIcon: AppIconMode
   reduceMotion: boolean
   adblock: boolean
   adblockAllowlist: string[]

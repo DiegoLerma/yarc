@@ -26,6 +26,8 @@ directories:
 # There are no native (.node) modules: SQLite comes from node:sqlite.
 files:
   - out/**
+  - build/icon.png
+  - build/icon-mac.png
   - package.json
   - "!**/node_modules/**/*.{map,d.ts,d.mts,d.cts,tsbuildinfo}"
 asar: true

@@ -739,7 +739,7 @@ function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settin
   if (patch.aiHints !== undefined) browser.dropAiNoticesSwitchedOff()
   if (patch.theme) nativeTheme.themeSource = patch.theme
   if (patch.autoUpdate !== undefined) browser.updater.sync()
-  if (clean.reduceMotion !== undefined) browser.syncReduceMotion(clean.reduceMotion)
+  if (clean.reduceMotion !== undefined || clean.appIcon !== undefined) browser.syncAppearance(clean)
   if (patch.agentControl !== undefined || patch.agentPort !== undefined) void browser.agent?.sync()
   if (patch.syncSpaces !== undefined) browser.historySync?.spacesSwitched()
   if (patch.titleBarLocked && browser.window.overlayMode.kind === 'title-bar') browser.setOverlay({ kind: 'none' }, false)
