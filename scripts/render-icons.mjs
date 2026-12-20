@@ -2,6 +2,7 @@
 // so they look exactly like the SVGs. Run it after changing either SVG, and commit the results:
 //
 //   pnpm exec electron scripts/render-icons.mjs
+//   pnpm exec electron scripts/render-icons.mjs --day-cycle <directory of exported SVGs>
 //
 // Writes build/icon-mac.png (the artwork on a macOS app tile; macOS 26 boxes icons that aren't one),
 // build/icon.png (Linux) and build/icon.ico (Windows: icon-small.svg up to 32px, icon.svg above).
