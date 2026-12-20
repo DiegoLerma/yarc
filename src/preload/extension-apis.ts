@@ -137,8 +137,8 @@ function install(invoke: Invoke): void {
 
   // Chromium's own answers without Google's push service (gcm_api.cc, instance_id_api.cc); Superhuman's extension subscribes at startup.
   const manifest = chrome.runtime?.getManifest?.()
-  // YARC grants every optional permission an extension asks for, so one that may ask for gcm gets its answers from the start.
-  if (!chrome.gcm && [...(manifest?.permissions ?? []), ...(manifest?.optional_permissions ?? [])].includes('gcm')) {
+  const mayUseGcm = [...(manifest?.permissions ?? []), ...(manifest?.optional_permissions ?? [])].includes('gcm')
+  if (!chrome.gcm && mayUseGcm) {
     const instanceIdDisabled = answer(() => ({ error: 'Instance ID is currently disabled.' }))
     const gcmApi = {
       MAX_MESSAGE_SIZE: 4096,

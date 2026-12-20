@@ -1021,7 +1021,10 @@ has, as Edge says of itself): an extension with the `gcm` permission gets the an
 that service (`src/preload/extension-apis.ts`), as in Brave with Google's push off. Superhuman's extension
 (2026-12-17) subscribes at the top of its service worker; with `chrome.gcm` missing the rest of it never ran
 and Superhuman's page stopped at *"Superhuman Mail failed to load"*. With *"Instance ID is currently disabled."*
-it takes its no-push path, the one it takes in Edge.
+it takes its no-push path, the one it takes in Edge. `gcm.register` answers *"Server error occurred."*,
+`gcm.unregister` *"Function was called with invalid parameters."* and `gcm.send` the message's id: what Chromium
+itself answers since it turned the three off for every extension (`kExtensionGcmMakeRegisterNoOp` and
+`kExtensionGcmMakeSendNoOp` in `gcm_api.cc`, 2026-11-30; Firebase retired that server API in 2019).
 
 Extensions' origin-private file system (`navigator.storage.getDirectory()`) threw `SecurityError` in every
 extension context, service worker, offscreen document and their workers alike, while web pages had it
@@ -1035,6 +1038,10 @@ The same registration also makes `chrome-extension:` web-safe (`RegisterWebSafeS
 isolated variant), so what keeps web pages out of an extension's files is the extension URL loader and navigation
 throttle, which only serve `web_accessible_resources`; `test/e2e/extension-apis.spec.ts` checks it. Drop the entry
 once Electron lists the extension scheme for the file system itself.
+It changes no extension's origin, since Electron already made `chrome-extension:` standard in every process
+(`ElectronContentClient::AddAdditionalSchemes`), so what an extension saved before keeps working
+**[tested 2026-12-20, Electron 45]**: on one profile started without the entry and then with it, `localStorage`,
+IndexedDB, Cache Storage and `chrome.storage.local` kept their values; extension pages have no cookies either way.
 
 Gaps seen in the extensions' logs, none of which stopped them: `contextMenus.update` and
 `extension.isAllowedFileSchemeAccess` aren't implemented by the library, `downloads.search` fails, and

@@ -106,7 +106,7 @@ test('an extension keeps files in its private storage, from its service worker a
   expect(saved).toEqual({ service: 'saved', offscreen: 3 })
 })
 
-test('a web page reads only the extension files the extension shares, by fetch or by opening them', async () => {
+test('a web page reads only the extension files the extension shares, by fetch, in a frame or by opening them', async () => {
   const profileId = await profileInFront()
   const id = await app.evaluate(
     async (_electron, { profile, dir }) => (await (globalThis as any).arcBrowser.profiles.get(profile).session.extensions.loadExtension(dir)).id as string,
@@ -120,6 +120,8 @@ test('a web page reads only the extension files the extension shares, by fetch o
   const read = (name: string) => inActiveTab(`fetch('chrome-extension://${id}/${name}').then((answer) => answer.text(), () => 'refused')`)
   expect(await read('shared.html')).toContain('shared')
   expect(await read('private.html')).toBe('refused')
+  await inActiveTab(`new Promise((loaded) => document.body.append(Object.assign(document.createElement('iframe'), { src: 'chrome-extension://${id}/private.html', onload: loaded })))`)
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.activeTab().wc.mainFrame.frames[0].executeJavaScript('document.body?.innerText ?? ""'))).not.toContain('private')
   await inActiveTab(`location.href = 'chrome-extension://${id}/private.html'`)
   await expect.poll(() => app.evaluate(() => { const wc = (globalThis as any).arcBrowser.activeTab().wc; return !wc.isLoading() && wc.getURL() })).toContain('private.html')
   expect(await inActiveTab('document.body?.innerText ?? ""')).not.toContain('private')

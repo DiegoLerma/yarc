@@ -49,11 +49,11 @@ export function uiPageUrl(page: string, query?: Record<string, string>): string 
 }
 
 /** Before app ready. Electron keeps only the last call, so it repeats electron-chrome-extensions' crx:. */
-export function registerUiScheme(): void {
+export function registerSchemes(): void {
   protocol.registerSchemesAsPrivileged([
     { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
     { scheme: 'crx', privileges: { bypassCSP: true } },
-    // Electron gives the origin-private file system only to the standard schemes registered here; Superhuman keeps its mail database in it.
+    // Electron gives the origin-private file system only to the standard schemes registered here.
     { scheme: 'chrome-extension', privileges: { standard: true } }
   ])
 }
