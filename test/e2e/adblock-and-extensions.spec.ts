@@ -233,6 +233,53 @@ test('an extension’s request rules block and redirect what a page loads', asyn
   expect(scripts.filter((script) => hits.includes(script))).toEqual(['/dnr-redirected.js', '/dnr-kept.js'])
 })
 
+test('a header rule preserves the identity of a new Google sign-in tab and its cross-site requests', async () => {
+  await openTab('/before-sign-in')
+  const rule = {
+    id: 1,
+    action: { type: 'modifyHeaders', requestHeaders: [{ header: 'X-Dnr-Test', operation: 'set', value: 'active' }] },
+    condition: { urlFilter: '||static.example^', resourceTypes: ['xmlhttprequest'] }
+  }
+  await installAndHear(
+    {
+      'manifest.json': {
+        manifest_version: 3,
+        name: 'request headers',
+        version: '1.0',
+        permissions: ['declarativeNetRequest'],
+        host_permissions: ['<all_urls>'],
+        background: { service_worker: 'bg.js' }
+      },
+      'bg.js': `chrome.declarativeNetRequest.updateDynamicRules({ addRules: [${JSON.stringify(rule)}] }).then(() => console.log('rule ready'))`
+    },
+    'rule ready'
+  )
+  await app.evaluate(() => {
+    const { session } = (globalThis as any).arcBrowser.activeTab().wc as Electron.WebContents
+    session.protocol.handle('https', () => new Response('Sign in'))
+  })
+  await openTab('https://accounts.google.com/signin')
+  const agent = await inActiveTab('navigator.userAgent')
+  expect(agent).toContain(' YARC ')
+  const [asset, main] = await app.evaluate(async () => {
+    const browser = (globalThis as any).arcBrowser
+    const wc: Electron.WebContents = browser.activeTab().wc
+    wc.session.protocol.unhandle('https')
+    const sent = (url: string) => new Promise<Record<string, string>>((resolve) => {
+      wc.session.webRequest.onSendHeaders({ urls: [url] }, (details) => resolve(details.requestHeaders))
+    })
+    const asset = sent('https://static.example/*')
+    await wc.executeJavaScript("fetch('https://static.example/asset', { mode: 'no-cors' }).catch(() => undefined)")
+    const headers = await asset
+    const main = sent('https://accounts.google.com/*')
+    browser.openExternalUrl('https://accounts.google.com/signin')
+    return [headers, await main]
+  })
+  expect(asset['X-Dnr-Test']).toBe('active')
+  expect(asset['User-Agent']).toBe(agent)
+  expect(main['User-Agent']).toBe(agent)
+})
+
 test('ad-block CSP and an extension’s response header rule work together, and each stops when turned off or removed', async () => {
   await expect.poll(adblockReady).toBe(true)
   const tabId = await openTab('/adblock-csp')
@@ -455,7 +502,7 @@ async function revealHiddenSidebar(side: 'left' | 'right'): Promise<Page> {
   return overlay()
 }
 
-test('an extension opened from the puzzle button’s list opens inside the window, with the sidebar on the left, on the right, and hidden on the right', async () => {
+test('an extension opened from the puzzle button’s list opens inside the window, with the sidebar on the left, on the right, and hidden on the right, where the list keeps the sidebar out', async () => {
   const id = await installExtension(popupExtension('popover open'))
   await openTab('/popover-open')
   const ui = await sidebar()
@@ -478,11 +525,18 @@ test('an extension opened from the puzzle button’s list opens inside the windo
   }
 
   if (process.platform !== 'darwin') return
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: '', appearance: 'dark' })
   const revealed = await revealHiddenSidebar('right')
   await puzzleButton(revealed).click()
   await expect.poll(overlayKind).toBe('extensions')
+  const stripWidth = await revealed.evaluate(() => window.innerWidth)
+  const strip = await app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.getBounds())
+  expect(strip.x, 'the list opens over the sidebar, on the right').toBeGreaterThan(width / 2)
   const card = (await revealed.locator('.popover').boundingBox())!
-  expect(card.x, 'the list opens beside the hidden sidebar').toBeGreaterThan((await revealed.evaluate(() => window.innerWidth)) / 2)
+  expect(card.x >= 0 && card.x + card.width <= stripWidth, 'the list fits in the sidebar').toBe(true)
+  const floatingSidebar = (await revealed.locator('.sidebar.floating').boundingBox())!
+  expect(floatingSidebar.x + floatingSidebar.width, 'the sidebar stays out on the right under the list').toBeGreaterThan(stripWidth - 20)
+  expect(await revealed.evaluate(() => document.documentElement.dataset.appearance), 'the sidebar keeps its space’s dark look').toBe('dark')
   await openFromList(revealed)
 })
 

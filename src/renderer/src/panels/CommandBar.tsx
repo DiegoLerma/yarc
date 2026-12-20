@@ -27,15 +27,23 @@ const isTabResult = (result: SearchResult) => result.kind === 'tab' || result.ki
 
 export function CommandBar({ state, mode, close }: { state: AppState; mode: Extract<OverlayMode, { kind: 'command' }>; close: () => void }) {
   const [query, setQuery] = useState(mode.initial ?? '')
-  const [local, setLocal] = useState<SearchResult[]>([])
+  const [local, setLocal] = useState<{ query: string; items: SearchResult[] }>()
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [sel, setSel] = useState(0)
   const [suffix, setSuffix] = useState('')
   const [site, setSite] = useState<{ site: SiteSearch; backspaceRestores: string }>()
   const typing = useRef(false)
+  const submitToken = useRef(0)
   const input = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const target = mode.target ?? 'tab'
+
+  useEffect(
+    () => () => {
+      submitToken.current += 1
+    },
+    []
+  )
 
   useEffect(() => {
     input.current?.focus()
@@ -45,9 +53,9 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
   useEffect(() => {
     if (site) return
     let alive = true
-    void arc.search(query).then((found) => {
+    void arc.search(query).then((items) => {
       if (!alive) return
-      setLocal(found)
+      setLocal({ query, items })
       setSel(0)
     })
     const suggestTimer = setTimeout(() => void arc.suggest(query).then((fetched) => alive && setSuggestions(fetched)), 120)
@@ -62,22 +70,25 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
       const words = query.trim()
       return words ? [{ kind: 'suggestion', id: 'site', title: words, subtitle: `Search ${site.site.name}`, url: siteSearchUrl(site.site, words) } satisfies SearchResult] : []
     }
-    const seen = new Set(local.map((result) => result.title.toLowerCase()))
+    const localItems = local?.items ?? []
+    const seen = new Set(localItems.map((result) => result.title.toLowerCase()))
     const extra: SearchResult[] = suggestions
       .filter((suggestion) => !seen.has(suggestion.toLowerCase()))
       .map((suggestion) => ({ kind: 'suggestion', id: `sug:${suggestion}`, title: suggestion, url: suggestion, subtitle: '' }))
-    const suggested = local.filter((result) => result.section).length
-    return [...local, ...extra].slice(0, MAX_RESULTS + suggested)
+    const suggested = localItems.filter((result) => result.section).length
+    return [...localItems, ...extra].slice(0, MAX_RESULTS + suggested)
   }, [local, suggestions, site, query])
 
   const tabSite = site ? undefined : matchSiteSearch(query)
 
   useEffect(() => {
+    if (!typing.current || !query || site) return setSuffix('')
+    if (local?.query !== query) return
     const top = results[0]
-    if (!typing.current || !query || !top?.url || !/^https?:/i.test(top.url)) return setSuffix('')
+    if (!top?.url || !/^https?:/i.test(top.url)) return setSuffix('')
     const shown = completionText(top.url)
     setSuffix(shown.toLowerCase().startsWith(query.toLowerCase()) ? shown.slice(query.length) : '')
-  }, [results, query])
+  }, [results, query, site, local])
 
   useLayoutEffect(() => {
     if (suffix) input.current?.setSelectionRange(query.length, query.length + suffix.length)
@@ -88,9 +99,10 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
   }, [sel])
 
   const run = (result: SearchResult | undefined, alt = false) => {
+    submitToken.current += 1
     if (!result) {
       const url = site ? `https://${site.site.keyword}` : query.trim() ? query : ''
-      if (url) dispatch({ type: 'open', url, where: target, splitAt: mode.splitAt })
+      if (url) dispatch({ type: 'open', url, where: alt ? 'split' : target, splitAt: target === 'split' ? mode.splitAt : undefined })
       return
     }
     if (isTabResult(result) && result.target) {
@@ -140,12 +152,15 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
             typing.current = (event.nativeEvent as InputEvent).inputType?.startsWith('insert') ?? false
             const shown = query + suffix
             const typedThroughCompletion = typing.current && suffix && shown.toLowerCase().startsWith(value.toLowerCase())
+            submitToken.current += 1
+            setSel(0)
             setSuffix(typedThroughCompletion ? shown.slice(value.length) : '')
             setQuery(value)
           }}
           onKeyDown={(event) => {
             if (event.key === 'Tab' && !event.shiftKey && tabSite) {
               event.preventDefault()
+              submitToken.current += 1
               typing.current = false
               setSite({ site: tabSite, backspaceRestores: query })
               setQuery('')
@@ -158,22 +173,36 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
               if (results.length) setSel((selected) => (selected + (event.shiftKey ? -1 : 1) + results.length) % results.length)
             } else if (event.key === 'Backspace' && site && !query) {
               event.preventDefault()
+              submitToken.current += 1
               typing.current = false
               setQuery(site.backspaceRestores)
               setSite(undefined)
+              setSel(0)
             } else if (suffix && (event.key === 'ArrowRight' || event.key === 'End')) {
+              submitToken.current += 1
               typing.current = false
               setQuery(query + suffix)
               setSuffix('')
+              setSel(0)
             } else if (event.key === 'ArrowDown') {
               event.preventDefault()
-              setSel((selected) => Math.min(results.length - 1, selected + 1))
+              setSel((selected) => (results.length ? Math.min(results.length - 1, selected + 1) : 0))
             } else if (event.key === 'ArrowUp') {
               event.preventDefault()
               setSel((selected) => Math.max(0, selected - 1))
             } else if (event.key === 'Enter') {
               event.preventDefault()
-              run(results[sel], event.shiftKey)
+              const split = event.shiftKey
+              if (site || local?.query === query) return run(results[sel], split)
+              const token = ++submitToken.current
+              void arc
+                .search(query)
+                .then((found) => {
+                  if (submitToken.current === token) run(found[0], split)
+                })
+                .catch(() => {
+                  if (submitToken.current === token) run(undefined, split)
+                })
             }
           }}
         />

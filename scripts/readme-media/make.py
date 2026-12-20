@@ -11,7 +11,7 @@ STILLS = {'split': 'split-view.png', 'peek': 'peek.png'}
 WIDTH = 1088
 HERO_WIDTH = 1600
 # The night sky of yenebeb.nl/yarc and the welcome screen, so the hero sits in the same sea as the banner above it.
-NIGHT_HIGH, NIGHT_LOW = (11, 13, 23), (26, 32, 72)
+NIGHT_HIGH, NIGHT_LOW = (13, 11, 33), (29, 26, 92)
 ARROW = [(0, 0), (0, 17), (4.5, 13), (7.5, 20), (10, 19), (7, 12.5), (12.5, 12.5)]
 
 

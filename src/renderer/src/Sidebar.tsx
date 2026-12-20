@@ -139,8 +139,18 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         <div className="divider">
           <hr />
           {space.today.length > 0 ? (
-            <button onClick={() => dispatch({ type: 'clearToday' })} title={withShortcut('Clear unpinned tabs', 'clearToday')}>
-              ↓ Clear
+            <button
+              className={cx(state.clearTodayArmed && 'armed')}
+              onKeyDown={(event) => {
+                if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+              }}
+              onClick={(event) => {
+                if (event.detail > 1) return
+                dispatch({ type: 'clearToday' })
+              }}
+              title={withShortcut(state.clearTodayArmed ? 'Clear remaining unpinned tabs' : 'Clear unpinned tabs not in use', 'clearToday')}
+            >
+              {state.clearTodayArmed ? '↓ Clear all' : '↓ Clear'}
             </button>
           ) : null}
         </div>
@@ -298,7 +308,7 @@ function BottomBar({ ctx }: { ctx: Ctx }) {
               key={space.id}
               className={cx('space-dot', space.id === currentSpace.id && 'active', over && 'drop-into')}
               title={space.name}
-              onClick={() => dispatch(space.id === currentSpace.id ? { type: 'spaceMenu', id: space.id } : { type: 'switchSpace', id: space.id })}
+              onClick={(event) => event.detail <= 1 && dispatch({ type: 'clickSpaceIcon', id: space.id })}
               onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}
               onDragOver={(event) => {
                 event.preventDefault()

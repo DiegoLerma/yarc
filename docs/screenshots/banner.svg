@@ -12,15 +12,42 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,san
 @media (prefers-reduced-motion:reduce){.bob,.drift{animation:none}.sink{animation-duration:.01s;animation-delay:0s}}
 </style>
 <defs>
-<linearGradient id="deep" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22355e"/><stop offset="1" stop-color="#0f1a33"/></linearGradient>
+<linearGradient id="deep" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2531a6"/><stop offset="1" stop-color="#161052"/></linearGradient>
 <linearGradient id="arcsail" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5f6d"/><stop offset="1" stop-color="#4f6bff"/></linearGradient>
 <clipPath id="above"><rect x="-200" y="-400" width="400" height="402"/></clipPath>
+<linearGradient id="amethyst" gradientUnits="userSpaceOnUse" x1="15" y1="21" x2="84" y2="34">
+<stop stop-color="#8454E8"/>
+<stop offset=".32" stop-color="#7543D8"/>
+<stop offset=".57" stop-color="#6735C5"/>
+<stop offset=".84" stop-color="#592BAE"/>
+<stop offset="1" stop-color="#502599"/>
+</linearGradient>
+<linearGradient id="shadow" gradientUnits="userSpaceOnUse" x1="54" y1="63" x2="65" y2="87">
+<stop stop-color="#502599" stop-opacity="0"/>
+<stop offset=".36" stop-color="#502599" stop-opacity=".34"/>
+<stop offset=".75" stop-color="#32175F" stop-opacity=".63"/>
+<stop offset="1" stop-color="#32175F"/>
+</linearGradient>
+<linearGradient id="night" x1=".25" y1="0" x2=".68" y2="1">
+<stop stop-color="#4B6BF7"/>
+<stop offset=".5" stop-color="#2735BD"/>
+<stop offset="1" stop-color="#161052"/>
+</linearGradient>
+<clipPath id="arms">
+<path clip-rule="evenodd" d="M0 0H100V100H0Z M59 7.5a16.5 16.5 0 1 0 0 33a16.5 16.5 0 1 0 0 -33Z"/>
+</clipPath>
+<clipPath id="eclipse">
+<circle cx="59" cy="24" r="13.5"/>
+</clipPath>
 </defs>
-<rect width="1280" height="600" rx="16" fill="#0b0d17"/>
+<rect width="1280" height="600" rx="16" fill="#0d0b21"/>
 <rect x="0" y="408" width="1280" height="192" fill="url(#deep)"/>
-<line x1="0" y1="408" x2="1280" y2="408" stroke="#f5c451" stroke-opacity=".35"/>
-<rect x="72" y="56" width="334" height="36" rx="6" fill="#f5c451" fill-opacity=".12" stroke="#f5c451" stroke-opacity=".45"/>
-<text x="88" y="80" font-size="18" font-weight="600" fill="#f5c451">The open-source Arc alternative</text>
+<line x1="0" y1="408" x2="1280" y2="408" stroke="#ffbe32" stroke-opacity=".35"/>
+<g fill="#f4f3f8"><circle cx="820" cy="70" r="1.6" opacity=".7"/><circle cx="930" cy="150" r="1.2" opacity=".5"/><circle cx="1010" cy="60" r="1.4" opacity=".6"/><circle cx="1210" cy="210" r="1.5" opacity=".6"/><circle cx="880" cy="250" r="1.2" opacity=".45"/><circle cx="1060" cy="270" r="1.4" opacity=".5"/><circle cx="1230" cy="70" r="1.2" opacity=".5"/><circle cx="560" cy="330" r="1.2" opacity=".4"/></g>
+<circle cx="1120" cy="140" r="46" fill="#ffbe32"/><circle cx="1137" cy="128" r="46" fill="#0d0b21"/>
+<path transform="translate(1128 138) scale(2.6)" fill="#f4f3f8" d="M0 -12.5 1.94 -2.08 8.1 0 1.94 1.94 0 8.05 -1.94 1.94 -8.1 0 -1.94 -2.08Z"/>
+<rect x="72" y="56" width="334" height="36" rx="6" fill="#ffbe32" fill-opacity=".12" stroke="#ffbe32" stroke-opacity=".45"/>
+<text x="88" y="80" font-size="18" font-weight="600" fill="#ffbe32">The open-source Arc alternative</text>
 <text x="72" y="160" font-size="60" font-weight="800" fill="#f4f3f8" letter-spacing="-1.5">Your browser, your data,</text>
 <text x="72" y="230" font-size="60" font-weight="800" fill="#f4f3f8" letter-spacing="-1.5">free to change ships.</text>
 <text x="74" y="280" font-size="22" fill="#a6a3b8">No account · no telemetry · no YARC servers</text>
@@ -59,39 +86,29 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,san
 <rect x="1" y="-150" width="58" height="30" rx="2" fill="#f4f3f8"/><text class="flag" x="9" y="-128">Arc</text></g></g>
 <g transform="translate(680 508) scale(1.0)"><g class="bob">
 <path d="M-34 22 Q-44 30 -58 27 M34 22 Q44 30 58 27" stroke="#fff" stroke-opacity=".6" stroke-width="2.5" fill="none"/>
-<path d="M-42 -6 Q0 -14 42 -6 L15 26 Q0 32 -15 26 Z" fill="#2d2014"/><path d="M-42 -6 Q0 -14 42 -6" stroke="#f5c451" stroke-width="3" fill="none"/>
+<path d="M-42 -6 Q0 -14 42 -6 L15 26 Q0 32 -15 26 Z" fill="#2d2014"/><path d="M-42 -6 Q0 -14 42 -6" stroke="#ffbe32" stroke-width="3" fill="none"/>
 <line x1="0" y1="-6" x2="0" y2="-170" stroke="#e8dcc0" stroke-width="3.5"/>
-<path d="M-58 -134 Q0 -144 58 -134 Q67 -82 58 -30 Q0 -20 -58 -30 Q-67 -82 -58 -134 Z" fill="#f5c451"/>
+<path d="M-58 -134 Q0 -144 58 -134 Q67 -82 58 -30 Q0 -20 -58 -30 Q-67 -82 -58 -134 Z" fill="#fff8ec"/>
 <line x1="-64" y1="-136" x2="64" y2="-136" stroke="#e8dcc0" stroke-width="3"/><line x1="-62" y1="-28" x2="62" y2="-28" stroke="#e8dcc0" stroke-width="3"/>
-<svg x="-26" y="-108" width="52" height="52" viewBox="0 0 160 160">
-  
-  
-  <path d="M38 140 L80 40 L122 140" fill="none" stroke="#5B12EE" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
-  <line x1="54" y1="118" x2="106" y2="118" stroke="#5B12EE" stroke-width="20"/>
-  
-  <path d="M52 74 Q70 94 92 92 L116 89" fill="none" stroke="#1E1B3A" stroke-width="3.5" stroke-linecap="round"/>
-  <ellipse cx="94" cy="95" rx="13" ry="11" fill="#1E1B3A"/>
-  
-  <path d="M114 70 Q130 62 142 68 Q130 74 118 76 Z" fill="#EF3B3B"/>
-  <path d="M114 73 Q128 84 126 100 Q118 88 110 78 Z" fill="#DC2626"/>
-  <circle cx="114" cy="72" r="4.5" fill="#DC2626"/>
-  
-  <path d="M48 66 Q80 56 112 66 L112 75 Q80 65 48 75 Z" fill="#EF3B3B"/>
-  
-  <path d="M28 68 Q38 52 54 50 Q62 22 80 20 Q98 22 106 50 Q122 52 132 68 Q80 50 28 68 Z" fill="#1E1B3A"/>
-  <path d="M28 68 Q38 52 54 50 Q62 22 80 20 Q98 22 106 50 Q122 52 132 68" fill="none" stroke="#FBBF24" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-  
-  <line x1="72" y1="45" x2="88" y2="54" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
-  <line x1="88" y1="45" x2="72" y2="54" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="80" cy="37" r="6.5" fill="#FFFFFF"/>
-  <circle cx="77.5" cy="37" r="1.8" fill="#1E1B3A"/>
-  <circle cx="82.5" cy="37" r="1.8" fill="#1E1B3A"/>
+<svg x="-40" y="-122" width="80" height="80" viewBox="0 0 160 160">
+<g transform="translate(80 80) scale(1.536) translate(-50 -51)">
+<g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="21">
+<path d="M19 19C31 44 37 54 50 58C63 54 69 44 81 19M50 59V83" stroke="white" stroke-width="27.7"/>
+<circle cx="59" cy="24" r="18.1" fill="white"/>
+<path d="M50 59V83" stroke="url(#amethyst)"/>
+<path d="M19 19C31 44 37 54 50 58C63 54 69 44 81 19" clip-path="url(#arms)" stroke="url(#amethyst)"/>
+<path d="M50 59V83" stroke="url(#shadow)"/>
+</g>
+<circle cx="59" cy="24" r="13.5" fill="#FFBE32"/>
+<circle cx="64" cy="20.5" r="13.5" fill="url(#night)" clip-path="url(#eclipse)"/>
+<path transform="translate(54.8 26.8) scale(.675)" fill="white" d="M0 -12.5 1.94 -2.08 8.1 0 1.94 1.94 0 8.05 -1.94 1.94 -8.1 0 -1.94 -2.08Z"/>
+</g>
 </svg>
-<rect x="1" y="-188" width="36" height="22" fill="#0b0d17" stroke="#f5c451" stroke-width="1.5"/><circle cx="19" cy="-180" r="4.5" fill="#fff"/>
+<rect x="1" y="-188" width="36" height="22" fill="#0d0b21" stroke="#ffbe32" stroke-width="1.5"/><circle cx="19" cy="-180" r="4.5" fill="#fff"/>
 <path d="M10 -171 L28 -175 M10 -175 L28 -171" stroke="#fff" stroke-width="2.2"/></g></g>
 <g transform="translate(0 532)">
-<path class="drift slow" d="M0 22 Q20.0 0 40 22 T80 22 T120 22 T160 22 T200 22 T240 22 T280 22 T320 22 T360 22 T400 22 T440 22 T480 22 T520 22 T560 22 T600 22 T640 22 T680 22 T720 22 T760 22 T800 22 T840 22 T880 22 T920 22 T960 22 T1000 22 T1040 22 T1080 22 T1120 22 T1160 22 T1200 22 T1240 22 T1280 22 T1320 22 T1360 22 T1400 22 T1440 22 T1480 22 T1520 22 T1560 22 T1600 22 T1640 22 T1680 22 T1720 22 T1760 22 T1800 22 T1840 22 T1880 22 T1920 22 T1960 22 T2000 22 T2040 22 T2080 22 T2120 22 T2160 22 T2200 22 T2240 22 T2280 22 T2320 22 T2360 22 T2400 22 T2440 22 T2480 22 T2520 22 T2560 22 V200 H0Z" fill="#22355e"/>
-<path class="drift" d="M0 40 Q20.0 22 40 40 T80 40 T120 40 T160 40 T200 40 T240 40 T280 40 T320 40 T360 40 T400 40 T440 40 T480 40 T520 40 T560 40 T600 40 T640 40 T680 40 T720 40 T760 40 T800 40 T840 40 T880 40 T920 40 T960 40 T1000 40 T1040 40 T1080 40 T1120 40 T1160 40 T1200 40 T1240 40 T1280 40 T1320 40 T1360 40 T1400 40 T1440 40 T1480 40 T1520 40 T1560 40 T1600 40 T1640 40 T1680 40 T1720 40 T1760 40 T1800 40 T1840 40 T1880 40 T1920 40 T1960 40 T2000 40 T2040 40 T2080 40 T2120 40 T2160 40 T2200 40 T2240 40 T2280 40 T2320 40 T2360 40 T2400 40 T2440 40 T2480 40 T2520 40 T2560 40 V200 H0Z" fill="#152447"/>
-<path class="drift" d="M0 40 Q20.0 22 40 40 T80 40 T120 40 T160 40 T200 40 T240 40 T280 40 T320 40 T360 40 T400 40 T440 40 T480 40 T520 40 T560 40 T600 40 T640 40 T680 40 T720 40 T760 40 T800 40 T840 40 T880 40 T920 40 T960 40 T1000 40 T1040 40 T1080 40 T1120 40 T1160 40 T1200 40 T1240 40 T1280 40 T1320 40 T1360 40 T1400 40 T1440 40 T1480 40 T1520 40 T1560 40 T1600 40 T1640 40 T1680 40 T1720 40 T1760 40 T1800 40 T1840 40 T1880 40 T1920 40 T1960 40 T2000 40 T2040 40 T2080 40 T2120 40 T2160 40 T2200 40 T2240 40 T2280 40 T2320 40 T2360 40 T2400 40 T2440 40 T2480 40 T2520 40 T2560 40" fill="none" stroke="#f5c451" stroke-opacity=".7" stroke-width="2"/>
+<path class="drift slow" d="M0 22 Q20.0 0 40 22 T80 22 T120 22 T160 22 T200 22 T240 22 T280 22 T320 22 T360 22 T400 22 T440 22 T480 22 T520 22 T560 22 T600 22 T640 22 T680 22 T720 22 T760 22 T800 22 T840 22 T880 22 T920 22 T960 22 T1000 22 T1040 22 T1080 22 T1120 22 T1160 22 T1200 22 T1240 22 T1280 22 T1320 22 T1360 22 T1400 22 T1440 22 T1480 22 T1520 22 T1560 22 T1600 22 T1640 22 T1680 22 T1720 22 T1760 22 T1800 22 T1840 22 T1880 22 T1920 22 T1960 22 T2000 22 T2040 22 T2080 22 T2120 22 T2160 22 T2200 22 T2240 22 T2280 22 T2320 22 T2360 22 T2400 22 T2440 22 T2480 22 T2520 22 T2560 22 V200 H0Z" fill="#2531a6"/>
+<path class="drift" d="M0 40 Q20.0 22 40 40 T80 40 T120 40 T160 40 T200 40 T240 40 T280 40 T320 40 T360 40 T400 40 T440 40 T480 40 T520 40 T560 40 T600 40 T640 40 T680 40 T720 40 T760 40 T800 40 T840 40 T880 40 T920 40 T960 40 T1000 40 T1040 40 T1080 40 T1120 40 T1160 40 T1200 40 T1240 40 T1280 40 T1320 40 T1360 40 T1400 40 T1440 40 T1480 40 T1520 40 T1560 40 T1600 40 T1640 40 T1680 40 T1720 40 T1760 40 T1800 40 T1840 40 T1880 40 T1920 40 T1960 40 T2000 40 T2040 40 T2080 40 T2120 40 T2160 40 T2200 40 T2240 40 T2280 40 T2320 40 T2360 40 T2400 40 T2440 40 T2480 40 T2520 40 T2560 40 V200 H0Z" fill="#1c1a78"/>
+<path class="drift" d="M0 40 Q20.0 22 40 40 T80 40 T120 40 T160 40 T200 40 T240 40 T280 40 T320 40 T360 40 T400 40 T440 40 T480 40 T520 40 T560 40 T600 40 T640 40 T680 40 T720 40 T760 40 T800 40 T840 40 T880 40 T920 40 T960 40 T1000 40 T1040 40 T1080 40 T1120 40 T1160 40 T1200 40 T1240 40 T1280 40 T1320 40 T1360 40 T1400 40 T1440 40 T1480 40 T1520 40 T1560 40 T1600 40 T1640 40 T1680 40 T1720 40 T1760 40 T1800 40 T1840 40 T1880 40 T1920 40 T1960 40 T2000 40 T2040 40 T2080 40 T2120 40 T2160 40 T2200 40 T2240 40 T2280 40 T2320 40 T2360 40 T2400 40 T2440 40 T2480 40 T2520 40 T2560 40" fill="none" stroke="#ffbe32" stroke-opacity=".7" stroke-width="2"/>
 </g>
 </svg>

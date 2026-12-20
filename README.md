@@ -169,7 +169,7 @@ Arc's shortcuts work. **Mod** is `⌘` on macOS and `Ctrl` on Windows. The full 
 | Close tab (unload if pinned) | `⌘W` | `Ctrl+W` / `Ctrl+F4` |
 | Reopen closed tab | `⌘⇧T` | `Ctrl+Shift+T` |
 | Pin / unpin tab | `⌘D` | `Ctrl+D` |
-| Clear unpinned (Today) tabs | `⌘⇧K` | `Ctrl+Shift+K` |
+| Clear unpinned (Today) tabs (twice to clear tabs in use) | `⌘⇧K` | `Ctrl+Shift+K` |
 | Next / previous tab | `⌘⌥↓` / `⌘⌥↑` | `Ctrl+Alt+↓` / `Ctrl+Alt+↑` |
 | Recent-tab switcher | `⌃Tab` / `⌃⇧Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | Next / previous space | `⌘⌥→` / `⌘⌥←` | `Ctrl+Alt+→` / `Ctrl+Alt+←` |
