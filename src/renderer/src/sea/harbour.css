@@ -117,14 +117,14 @@
 }
 
 .harbour-details[data-moving] .harbour-path {
-  animation: harbour-glint var(--duration-harbour-glint) steps(18) infinite alternate;
+  animation: harbour-glint var(--duration-glint) steps(18) infinite alternate;
 }
 
 .harbour-details[data-moving] .harbour-gulls {
   --flight-start: 60% 10%;
   --flight-end: -60% -12%;
 
-  animation: harbour-flight var(--duration-harbour-flight) steps(216) infinite;
+  animation: harbour-flight var(--duration-flight) steps(216) infinite;
 }
 
 @keyframes harbour-swell {
@@ -170,7 +170,7 @@
 
 .harbour ~ .start-surface :is(.start-good-parts h2, .start-links) {
   color: var(--sea-ink-strong);
-  text-shadow: var(--harbour-text-shadow);
+  text-shadow: var(--harbour-text-glow) var(--white);
 }
 
 .harbour:not([data-night]) ~ .start-surface {
@@ -179,5 +179,5 @@
 
 .harbour[data-night] ~ .start-surface :is(.start-good-parts h2, .start-links) {
   color: var(--sea-light-text);
-  text-shadow: var(--harbour-text-shadow-night);
+  text-shadow: var(--harbour-text-shadow) var(--sea-deep);
 }

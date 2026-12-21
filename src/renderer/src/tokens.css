@@ -111,8 +111,8 @@
   --duration-indeterminate: 1.1s;
   --duration-sink: 0.6s;
   --duration-twinkle: 4s;
-  --duration-harbour-glint: 3s;
-  --duration-harbour-flight: 36s;
+  --duration-glint: 3s;
+  --duration-flight: 36s;
   --ease: ease-out;
   --ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.1);
   --gold: #ffbe32;
@@ -129,8 +129,8 @@
   --sea-moon-halo: 0 0 80px 20px;
   --sea-sun-halo: 0 0 120px 40px;
   --sea-north-star-glow: drop-shadow(0 0 6px rgb(244 243 248 / 0.8));
-  --harbour-text-shadow: 0 0 6px var(--white);
-  --harbour-text-shadow-night: 0 1px 4px var(--sea-deep);
+  --harbour-text-glow: 0 0 6px;
+  --harbour-text-shadow: 0 1px 4px;
   --sea-night-sky-1: #0d0b21;
   --sea-night-sky-2: #131036;
   --sea-night-sky-3: #19164c;
