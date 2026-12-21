@@ -1091,6 +1091,24 @@ plus an extension's deepest file must stay under it (a test profile in a deep te
 
 ---
 
+## 12. Media device labels stay hidden before permission **[tested 2026-12-21, Linux, Electron 45.8.2]**
+
+Electron's `setPermissionCheckHandler` only returns `GRANTED` or `DENIED` (`electron_permission_manager.cc`
+never returns `PermissionStatus::ASK`), so `media` returns `true` for undecided sites to keep sites like
+Google Meet from reading `navigator.permissions.query({ name: 'camera' | 'microphone' })` as permanently
+blocked. Returning `true` unconditionally also satisfied Chromium's device-enumeration checks, exposing
+every camera, microphone and speaker name and device ID via `navigator.mediaDevices.enumerateDevices()`
+without permission; auto-granting `speaker-selection` leaked audio outputs separately.
+
+In Electron 45's C++ layer, `permissions.query` passes `embeddingOrigin` without `securityOrigin`, whereas
+`CheckMediaAccessPermission` (`enumerateDevices`) always passes `securityOrigin` (`web_contents_permission_helper.cc`).
+Denying undecided `media` checks when `details.securityOrigin !== undefined` and removing `speaker-selection`
+from `AUTO_GRANT` (`src/main/core/profiles.ts`) hides all device labels and IDs until granted—matching
+Chrome, Brave and Helium—while `permissions.query` still reports `granted` for Meet and Teams. Once
+microphone access is granted, Chromium exposes both microphones and speakers and allows `setSinkId()`.
+
+---
+
 ## Summary of choices
 
 | Topic | Choice |

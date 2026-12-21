@@ -22,11 +22,15 @@ export interface ProfileRuntime {
 }
 
 /** display-capture: a page can only ask after a click, and the screen picker it opens is the user's consent (share-picker.ts). */
-const AUTO_GRANT = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'speaker-selection', 'display-capture', 'screen-wake-lock'])
+const AUTO_GRANT = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'display-capture', 'screen-wake-lock'])
 const PROMPT = new Set(['media', 'geolocation', 'notifications', 'midi', 'midiSysex', 'clipboard-read', 'idle-detection', 'hid', 'serial', 'usb', 'window-management'])
 const MEDIA_VETO_MS = 60 * 60_000
 
-/** Reported "granted" until blocked: Electron's check can't say "ask", and Meet reads "denied" as blocked and never requests. */
+/**
+ * Reported "granted" to permissions.query until blocked: Electron's check can't say "ask", and Meet reads "denied" as
+ * blocked and never requests. Device enumeration (CheckMediaAccessPermission) passes securityOrigin and stays denied
+ * until granted so camera, microphone and speaker names stay hidden (docs/electron-notes.md).
+ */
 const ASK_ON_REQUEST = new Set(['media'])
 
 function crossOrigin(url: string, embedding: string | undefined): boolean {
@@ -250,7 +254,8 @@ export class Profiles {
       if (!top) return false
       const type = (details as { mediaType?: string }).mediaType
       const media = type === 'video' || type === 'audio' ? [type as MediaType] : undefined
-      return this.permissionQueue.decided(profileId, top, permission, media) ?? ASK_ON_REQUEST.has(permission)
+      const askOnRequest = ASK_ON_REQUEST.has(permission) && details.securityOrigin === undefined
+      return this.permissionQueue.decided(profileId, top, permission, media) ?? askOnRequest
     })
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {
       if (AUTO_GRANT.has(permission)) return callback(true)

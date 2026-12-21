@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { app, base, dispatch, inActiveTab, openTab, sidebar, state, useApp } from './app'
+import { app, base, dispatch, inActiveTab, openTab, restart, sidebar, state, useApp } from './app'
 
 useApp()
 
@@ -18,6 +18,37 @@ test('a site finds camera and microphone allowed, so sites like Meet ask for the
   }, base)
 
   expect(await cameraAndMicrophone()).toEqual(['denied', 'denied'])
+})
+
+type ListedDevice = { kind: string; label: string; deviceId: string }
+const listedDevices = () =>
+  inActiveTab<ListedDevice[]>(`navigator.mediaDevices.enumerateDevices().then((devices) => devices.map(({ kind, label, deviceId }) => ({ kind, label, deviceId })))`)
+
+test('camera, microphone and speaker names stay hidden until the site is granted access, while Meet still sees camera and microphone askable', async () => {
+  await restart({}, ['--use-fake-device-for-media-stream'])
+  await openTab('/media-devices')
+
+  expect(await cameraAndMicrophone()).toEqual(['granted', 'granted'])
+  const before = await listedDevices()
+  expect(before.length).toBeGreaterThan(0)
+  expect(before.filter((device) => device.label || device.deviceId)).toEqual([])
+
+  // Allowing the microphone reveals microphones and speakers, while camera names stay hidden.
+  await app.evaluate((_electron, origin) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.profiles.decisions(browser.space.profileId).set(origin, 'media:audio', 'allow')
+  }, base)
+  const afterAudio = await listedDevices()
+  expect(afterAudio.some((device) => device.kind === 'audioinput' && device.label.length > 0 && device.deviceId.length > 0)).toBe(true)
+  expect(afterAudio.some((device) => device.kind === 'audiooutput' && device.label.length > 0 && device.deviceId.length > 0)).toBe(true)
+  expect(afterAudio.filter((device) => device.kind === 'videoinput' && (device.label || device.deviceId))).toEqual([])
+
+  await app.evaluate((_electron, origin) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.profiles.decisions(browser.space.profileId).set(origin, 'media:video', 'allow')
+  }, base)
+  const afterVideo = await listedDevices()
+  expect(afterVideo.some((device) => device.kind === 'videoinput' && device.label.length > 0 && device.deviceId.length > 0)).toBe(true)
 })
 
 const isPlaying = (id: string) => app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.get(tabId).playing as boolean, id)
