@@ -117,6 +117,12 @@ const paths: Record<string, ReactNode> = {
       <path d="M20 20l-4-4" />
     </>
   ),
+  compass: (
+    <>
+      <circle cx="12" cy="12" r="9.5" />
+      <path d="m16.5 7.5-2.8 6.2-6.2 2.8 2.8-6.2z" />
+    </>
+  ),
   globe: (
     <>
       <circle cx="12" cy="12" r="9" />

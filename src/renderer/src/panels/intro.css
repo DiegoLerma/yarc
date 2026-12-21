@@ -192,39 +192,22 @@
   background: var(--hover);
 }
 
-.tour-dots {
-  display: inline-flex;
-  gap: var(--spacing-2xs);
-}
-
-.tour-dots i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--line);
-}
-
-.tour-dots i.done {
-  background: color-mix(in oklab, var(--accent) 45%, transparent);
-}
-
-.tour-dots i.on {
-  width: 16px;
-  border-radius: var(--radius-2xs);
-  background: var(--accent);
-}
-
 .panel.tour-float {
+  --text: var(--glass-ink);
+  --text-2: var(--glass-soft);
+  --hover: var(--on-dark-hover);
   inset: 0;
-  left: 0;
   transform: none;
   display: flex;
   flex-direction: column;
-  padding: var(--spacing-lg) var(--spacing-xl) var(--spacing-lg) var(--spacing-2xl);
-  border-radius: var(--radius-3xl);
-  background:
-    linear-gradient(135deg, color-mix(in oklab, var(--space) 22%, transparent), transparent 60%),
-    var(--panel);
+  gap: var(--spacing-2xs);
+  padding: var(--spacing-md) var(--spacing-3xl) var(--spacing-lg);
+  border-radius: var(--radius-welcome);
+  border-color: var(--glass-edge);
+  background: var(--welcome-glass), var(--glass-frost);
+  box-shadow: var(--glass-shadow);
+  color: var(--text);
+  font-family: var(--font-welcome);
   animation: tour-rise var(--duration-rise) var(--ease);
 }
 
@@ -235,55 +218,118 @@
   }
 }
 
-.tour-float-head {
+.tour-float-head,
+.tour-float-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-right: calc(-1 * var(--spacing-xs));
+  gap: var(--spacing-md);
 }
 
 .tour-float h2 {
-  margin: var(--spacing-2xs) 0 var(--spacing-2xs);
-  font-size: var(--type-2xl);
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  margin: 0;
+  font-size: var(--type-3xl);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+.tour-float .icon-btn {
+  margin-left: auto;
+  margin-right: calc(-1 * var(--spacing-xs));
+}
+
+.tour-dots {
+  display: inline-flex;
+  gap: var(--spacing-2xs);
+}
+
+.tour-dots i {
+  width: var(--spacing-xs);
+  height: var(--spacing-xs);
+  border-radius: var(--radius-pill);
+  background: var(--on-dark-press);
+}
+
+.tour-dots i.done {
+  background: var(--glass-ink);
+}
+
+.tour-dots i.on {
+  width: var(--spacing-2xl);
+  background: var(--glass-link);
 }
 
 .tour-float p {
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  color-scheme: dark;
   margin: 0;
+  font-size: var(--type-xl);
+  line-height: 1.4;
   color: var(--text-2);
-  font-size: var(--type-md);
-  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
-.tour-float .kbd {
-  font-size: var(--type-sm);
-  color: var(--text);
+.tour-float kbd, .tour-float strong {
+  color: var(--glass-link);
+  font: inherit;
+  font-weight: 650;
 }
 
 .tour-float-foot {
-  margin-top: auto;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
+  justify-content: flex-end;
 }
 
-.tour-float-foot .spacer {
-  flex: 1;
+.tour-float-foot button {
+  border-radius: var(--radius-lg);
+  font-size: var(--type-lg);
+  font-weight: 550;
+  padding: var(--spacing-xs) var(--spacing-lg);
 }
 
-.tour-try {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-2xs) var(--spacing-md);
-  border-radius: var(--radius-pill);
-  font-size: var(--type-sm);
-  font-weight: 600;
-  color: var(--accent);
-  background: color-mix(in oklab, var(--accent) 14%, transparent);
+.tour-float-foot .tour-start {
+  background: var(--welcome-action);
+  box-shadow: var(--welcome-button-shadow);
+  color: var(--sea-deep);
 }
 
-.tour-try .kbd {
-  background: var(--panel);
+.tour-float-foot button:not(.tour-start):hover {
+  background: var(--on-dark-press);
+  filter: brightness(1.1);
+}
+
+.tour-float button:focus-visible {
+  outline: 2px solid var(--glass-link);
+}
+
+@media (max-width: 420px) {
+  .panel.tour-float {
+    padding: var(--spacing-md) var(--spacing-lg);
+    border-radius: var(--radius-3xl);
+  }
+
+  .tour-float h2 {
+    font-size: var(--type-2xl);
+  }
+
+  .tour-float p, .tour-float-foot button {
+    font-size: var(--type-md);
+  }
+
+  .tour-float-foot button {
+    padding: var(--spacing-xs) var(--spacing-sm);
+  }
+}
+
+@media (max-width: 290px) {
+  .tour-dots {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .panel.tour-float {
+    background: var(--glass-solid);
+  }
 }

@@ -84,10 +84,10 @@ export type Action =
   | { type: 'lockTitleBar' }
   | { type: 'windowButton'; button: 'minimize' | 'maximize' | 'close' }
   | { type: 'overlay'; mode: OverlayMode }
-  /** After the welcome's waves sank. `tour`: Show Me Around. */
+  /** After the welcome leaves the window. `tour`: Show Me Around. */
   | { type: 'finishOnboarding'; tour: boolean }
-  | { type: 'endTour' }
-  /** On the practice tab; `step`: the card to start on (See it → on the start surface). */
+  | { type: 'endTour'; browse?: boolean }
+  /** On the practice tab; `step`: the card to start on (Try Split View in Explore YARC). */
   | { type: 'startTour'; step?: TourStep }
   /** The tour card's Skip this one and Back. */
   | { type: 'moveTourCard'; to: 'next' | 'back' }

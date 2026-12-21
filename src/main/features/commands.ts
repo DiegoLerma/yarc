@@ -473,8 +473,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'moveTourCard':
       return browser.practice.move(action.to)
     case 'endTour':
-      browser.tour = undefined
-      return browser.setOverlay({ kind: 'none' })
+      return browser.practice.end(action.browse)
     case 'settings':
       if (action.patch.aiHints !== undefined) setAiHintsEverywhere(browser, action.patch.aiHints)
       return changeSettings(browser, action.patch)

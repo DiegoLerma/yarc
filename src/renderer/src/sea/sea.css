@@ -30,11 +30,6 @@
   --sea-sky-2: color-mix(in oklab, color-mix(in oklab, var(--sky-tint) 18%, var(--white)), var(--time-sky-2) var(--sea-sky-dark));
 }
 
-[data-sea-dark] {
-  --sea-ink: var(--sea-light-text-2);
-  --sea-ink-strong: var(--sea-light-text);
-}
-
 .sea-star {
   --star-size: 2px;
 

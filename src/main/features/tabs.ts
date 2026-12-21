@@ -59,11 +59,11 @@ export class Tabs {
     return item.id
   }
 
-  newTab(url: string, opts: { activate?: boolean; spaceId?: ID; openerId?: ID } = {}): TabItem {
+  newTab(url: string, opts: { title?: string; activate?: boolean; spaceId?: ID; openerId?: ID } = {}): TabItem {
     const openerFound = !opts.spaceId && opts.openerId ? findItem(this.browser.state, opts.openerId) : undefined
     const openerSpaceId = openerFound && openerFound.loc.kind !== 'favorite' ? openerFound.loc.spaceId : undefined
     const space = (opts.spaceId && this.browser.store.space(opts.spaceId)) || (openerSpaceId && this.browser.store.space(openerSpaceId)) || this.browser.space
-    const item: TabItem = { id: newId(), url, title: url, lastActive: Date.now() }
+    const item: TabItem = { id: newId(), url, title: opts.title ?? url, lastActive: Date.now() }
     space.today.splice(todayInsertIndex(space, opts.openerId), 0, item)
     if (opts.activate !== false) this.browser.activate(item.id)
     else this.browser.changed()
@@ -316,7 +316,6 @@ export class Tabs {
   togglePin(id: ID): void {
     const found = findItem(this.browser.state, id)
     if (!found) return
-    this.browser.tourEvent('togglePin')
     const item = found.item
     const space = found.loc.kind === 'favorite' ? this.browser.space : this.browser.store.space(found.loc.spaceId)!
     found.loc.list.splice(found.loc.index, 1)
@@ -329,6 +328,8 @@ export class Tabs {
       delete unpinned.savedUrl
       space.today.unshift(unpinned)
     }
+    // The next tour step can insert a tab at the front of Today, invalidating the index above.
+    this.browser.tourEvent('togglePin')
     this.browser.changed()
   }
 

@@ -480,6 +480,7 @@ test('Reduce motion in Settings turns off animations across the main window, ove
     page.locator(selector).first().evaluate((element) => Number.parseFloat(getComputedStyle(element).animationDuration))
   const hasReduceMotion = (page: Awaited<ReturnType<typeof sidebar>>) => page.evaluate(() => document.documentElement.hasAttribute('data-reduce-motion'))
 
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'sea' })
   await app.evaluate(() => (globalThis as any).arcBrowser.window.win.focus())
   const mainSidebar = await sidebar()
   await expect.poll(async () => (await state()).seaMoving).toBe(true)

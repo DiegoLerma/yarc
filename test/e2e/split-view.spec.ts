@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { app, base, dispatch, openTab, overlay, sidebar, space, state, useApp } from './app'
+import { app, base, dispatch, openTab, overlay, pageWithUrl, sidebar, space, state, useApp } from './app'
 
 useApp()
 
@@ -62,6 +62,57 @@ async function openTabsInSidebar(names: string[]): Promise<string[]> {
   for (const name of names) await expect((await sidebar()).locator('.row .title', { hasText: `Page ${name}` })).toBeVisible()
   return ids
 }
+
+test('Try Split View names the unopened tab and confirms the split after dropping it', async () => {
+  const ui = await sidebar()
+  await ui.getByRole('button', { name: 'Explore YARC', exact: true }).click()
+  await ui.getByRole('button', { name: 'Try Split View' }).click()
+
+  const practice = await pageWithUrl('yarc://practice/')
+  const guide = await overlay()
+  await expect(guide.locator('.tour-float p')).toContainText('Second tab')
+  await expect(ui.locator('.row:not(.active) .title', { hasText: 'Second tab' })).toBeVisible()
+  await expect(practice.locator('[aria-current="step"]')).toContainText('Put two tabs side by side')
+  await expect.poll(() => practice.locator('.harbour-captain').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+
+  await dragRow(ui, 'Second tab', 'dragstart')
+  await expect.poll(async () => {
+    await dragOverPage(guide, 'dragover', 0.9, 0.5)
+    return guide.locator('.split-drop-zone.right').isVisible()
+  }).toBe(true)
+  await dragOverPage(guide, 'drop', 0.9, 0.5)
+  await dragRow(ui, 'Second tab', 'dragend')
+
+  const second = await pageWithUrl('yarc://practice/?second')
+  await expect(second.locator('h1')).toHaveText('Two tabs, one view.')
+  await expect(second.locator('p')).toContainText('divider')
+  await expect(practice.locator('li.done')).toContainText('Put two tabs side by side')
+  await expect(guide.locator('.tour-float h2')).toHaveText('Little Window')
+  await guide.getByRole('button', { name: 'Back' }).click()
+  await expect(guide.locator('.tour-float p')).toContainText('divider')
+})
+
+test('opening Second tab first points back to Practice tab, and both panes stay usable in the smallest window', async () => {
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(520, 360))
+  await dispatch({ type: 'startTour', step: 'split' })
+  const ui = await sidebar()
+  const guide = await overlay()
+  const practice = await pageWithUrl('yarc://practice/')
+  await ui.locator('.row .title', { hasText: 'Second tab' }).click()
+  const second = await pageWithUrl('yarc://practice/?second')
+  await expect(guide.locator('.tour-float p')).toContainText('Practice tab')
+  await expect(second.locator('p')).toContainText('Practice tab')
+
+  const first = (await space()).today.find((item) => item.url === 'yarc://practice/')!
+  await dispatch({ type: 'splitWith', id: first.id })
+  await expect(second.locator('h1')).toHaveText('Two tabs, one view.')
+  await expect(practice.locator('li[aria-current]')).toContainText('Little Window')
+  for (const pane of [practice, second]) {
+    await expect.poll(() => pane.locator('.practice').evaluate((page) => page.scrollHeight <= page.clientHeight && page.scrollWidth <= page.clientWidth)).toBe(true)
+  }
+  await expect(ui.locator('.pane-bar [title="Close tab"]')).toHaveCount(2)
+  for (const close of await ui.locator('.pane-bar [title="Close tab"]').all()) await expect(close).toBeInViewport({ ratio: 1 })
+})
 
 test('dragging sidebar tabs onto the page and onto a split row builds a split, and a drag let go elsewhere changes nothing', async () => {
   const [, dragB] = await openTabsInSidebar(['drag-a', 'drag-b', 'drag-c'])

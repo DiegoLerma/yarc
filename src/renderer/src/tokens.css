@@ -6,6 +6,7 @@
   --space: #7c6cf2;
   --space-2: var(--space);
   --font: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, sans-serif;
+  --font-welcome: 'Space Grotesk Variable', var(--font);
   --font-display: 'Space Grotesk', var(--font);
   --bg: color-mix(in oklab, var(--space) 26%, #f4f2fb);
   --bg-2: color-mix(in oklab, var(--space-2) 40%, #e8e4f6);
@@ -84,6 +85,7 @@
   --radius-xl: 12px;
   --radius-2xl: 14px;
   --radius-3xl: 16px;
+  --radius-welcome: 26px;
   --radius-pill: 999px;
   --type-3xs: 9px;
   --type-2xs: 10px;
@@ -118,7 +120,6 @@
   --gold: #ffbe32;
   --sea-star: #f4f3f8;
   --sea-ink: #36315f;
-  --sea-ink-strong: #1b1840;
   --sea-light-text: #f4f3f8;
   --sea-light-text-2: #d4d1e6;
   --sea-frost: rgb(240 237 252 / 0.72);
@@ -129,8 +130,13 @@
   --sea-moon-halo: 0 0 80px 20px;
   --sea-sun-halo: 0 0 120px 40px;
   --sea-north-star-glow: drop-shadow(0 0 6px rgb(244 243 248 / 0.8));
-  --harbour-text-glow: 0 0 6px;
-  --harbour-text-shadow: 0 1px 4px;
+  --welcome-zenith: #09122d;
+  --welcome-sky: #173160;
+  --welcome-horizon: #5479a4;
+  --welcome-morning: #c9dafc;
+  --welcome-glass: linear-gradient(125deg, #1f2847b8, #0a132fc4 49%, #262143b8);
+  --welcome-action: linear-gradient(160deg, #ffe2a5, #ffc36f);
+  --welcome-button-shadow: inset 0 1px 1px #ffffff70, inset 0 -1px 2px #1c12473b, 0 3px 9px #13183220;
   --sea-night-sky-1: #0d0b21;
   --sea-night-sky-2: #131036;
   --sea-night-sky-3: #19164c;
@@ -215,4 +221,26 @@
   --tile: rgb(255 255 255 / 0.07);
   --vibrant-1: color-mix(in srgb, color-mix(in oklab, var(--space) 32%, #17161b) 84%, transparent);
   --vibrant-2: color-mix(in srgb, color-mix(in oklab, var(--space-2) 24%, #131217) 88%, transparent);
+}
+
+:root {
+  --glass-solid: #b7d5f3;
+  --glass-frost: linear-gradient(146deg,#bddbf5f7,#d2dbefee 61%,#ffe1c6fa);
+  --glass-link: #362564;
+  --glass-ink: #11142e;
+  --glass-soft: #222442;
+  --glass-field: #e1edff47;
+  --glass-edge: #edfbffab;
+  --glass-shadow:  0 14px 29px -10px #10275347, 0 3px 6px #1627571c, 0 0 0 .75px #284d812b, inset 1px 1px 1px #f6fcffb0, inset 0 -4px 10px -6px #e5efffab;
+}
+
+:root[data-appearance='dark'], .space-emoji-picker, .onboarding-card, .start-guide, .sea-pic-explore, .page-practice, .tour-float {
+  --glass-solid: #192d50;
+  --glass-frost: linear-gradient(151deg,#314e71f2,#142747fa 66%,#19192df5);
+  --glass-link: #ffe2a7;
+  --glass-ink: #fffaf3;
+  --glass-soft: #f1efff;
+  --glass-field: #d3e1ff1c;
+  --glass-edge: #bde5ff6b;
+  --glass-shadow:  0 14px 29px -10px #10153375, 0 3px 6px #19234026, 0 0 0 .75px #10234045, inset 1px 1px 1px #dff8ff5e, inset 0 -4px 10px -6px #c8e3ff33;
 }

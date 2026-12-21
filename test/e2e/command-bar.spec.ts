@@ -166,6 +166,49 @@ test('with the command bar open, a click on New Tab keeps it open, and a click o
 const resizeWindow = (width: number, height: number) =>
   app.evaluate((_electron, [width, height]) => (globalThis as any).arcBrowser.window.win.setContentSize(width, height), [width, height] as const)
 
+test('Explore YARC opens only on request, and hiding the invitation lasts across restarts', async () => {
+  const start = await sidebar()
+  const invitation = start.getByRole('button', { name: 'Explore YARC', exact: true })
+  const tips = start.getByRole('navigation', { name: 'Explore YARC' })
+  await expect(invitation).toBeVisible()
+  await expect(tips).toBeHidden()
+
+  await invitation.press('Enter')
+  await expect(tips).toBeVisible()
+  await start.keyboard.press('Tab')
+  await expect(tips.getByRole('button', { name: 'Set Up Sync' })).toBeFocused()
+  await start.keyboard.press('Escape')
+  await expect(tips).toBeHidden()
+  await expect(invitation).toBeFocused()
+  await invitation.click()
+  await tips.getByRole('button', { name: 'Set Up Sync' }).click()
+  await expect.poll(overlayMode).toMatchObject({ kind: 'settings', section: 'sync' })
+  await closeOverlay()
+  await expect(tips).toBeHidden()
+
+  await start.getByRole('button', { name: 'Hide Explore YARC for good' }).click()
+  await expect(invitation).toBeHidden()
+  await restart()
+  const reopened = await sidebar()
+  await expect(reopened.locator('.start-search')).toBeVisible()
+  await expect(reopened.locator('.start-guide')).toHaveCount(0)
+})
+
+test('Explore YARC leaves search usable in the smallest window', async () => {
+  const start = await sidebar()
+  await resizeWindow(520, 360)
+  await expect.poll(() => start.evaluate(() => [innerWidth, innerHeight])).toEqual([520, 360])
+  const search = start.locator('.start-search')
+  const tips = start.getByRole('navigation', { name: 'Explore YARC' })
+  await start.getByRole('button', { name: 'Explore YARC', exact: true }).click()
+  await expect(tips).toBeVisible()
+  const field = (await search.boundingBox())!
+  expect((await tips.boundingBox())!.y).toBeGreaterThan(field.y + field.height)
+  await search.click()
+  await expect.poll(overlayKind).toBe('command')
+  await expect(tips).toBeHidden()
+})
+
 /** Where the bar is on the window, once the overlay has been laid out for the window's current size. */
 async function barOnWindow(bar: Page) {
   const box = (await bar.locator('.panel.command').boundingBox())!
