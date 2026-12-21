@@ -8,6 +8,7 @@ import type { Browser } from '../browser'
 import { NetRules } from './declarative-net-request'
 import { ExtensionApis } from './extension-apis'
 import { ExtensionCaptureTab } from './extension-capture-tab'
+import { ExtensionDebuggers, type DebuggerIndicator, type ExtensionDebuggerHost } from './extension-debugger'
 import { ExtensionGrants, type Grant } from './extension-grants'
 import { ExtensionSidePanels, type ExtensionSidePanelHost, type VisibleSidePanel } from './extension-side-panel'
 import { isInside, UnpackedFolders, unpackedProblem } from './unpacked-extensions'
@@ -34,11 +35,14 @@ interface ProfileExtensions {
   grants: ExtensionGrants
   rules: NetRules
   sidePanels: ExtensionSidePanels
+  apis: ExtensionApis
+  debuggers: ExtensionDebuggers
   unpacked: UnpackedFolders
 }
 
 export class Extensions {
   private byProfile = new Map<ID, ProfileExtensions>()
+  private watchedTabs = new WeakSet<WebContents>()
   private selecting = false
 
   constructor(private browser: Browser) {}
@@ -72,6 +76,7 @@ export class Extensions {
     })
     const sidePanelHost = this.sidePanelHost(rt.id)
     const sidePanels = new ExtensionSidePanels(apis, sidePanelHost, join(b.profiles.dir(rt.id), 'extension-side-panel.json'))
+    const debuggers = new ExtensionDebuggers(apis, this.debuggerHost(rt.id))
     const captureTab = new ExtensionCaptureTab(apis, {
       activeTabInWindow: (windowId) => this.activeTabInWindow(rt.id, windowId),
       granted: (id) => grants.get(id)
@@ -137,7 +142,7 @@ export class Extensions {
       const origin = b.sidebarOrigin(clickedWindow.win) ?? { x: 0, y: 0 }
       menu.popup({ window: clickedWindow.win, x: Math.floor(anchorRect.x + origin.x), y: Math.floor(anchorRect.y + anchorRect.height + origin.y) })
     })
-    this.byProfile.set(rt.id, { library: ext, session: rt.session, folder, grants, rules, sidePanels, unpacked })
+    this.byProfile.set(rt.id, { library: ext, session: rt.session, folder, grants, rules, sidePanels, apis, debuggers, unpacked })
     // After the library's preload (registered above), so `chrome` already has its APIs to copy.
     const filePath = join(__dirname, '../preload/extension-browser.js')
     rt.session.registerPreloadScript({ id: 'yarc-browser-namespace', type: 'frame', filePath })
@@ -157,6 +162,8 @@ export class Extensions {
     // Electron still lists an extension while it emits extension-unloaded for it; updates/reloads also fire this, so keep persisted panel behavior until remove().
     rt.session.extensions.on('extension-unloaded', (_event, unloaded) => {
       sidePanels.unloadExtension(unloaded.id)
+      apis.forgetExtension(unloaded.id)
+      debuggers.detachExtension(unloaded.id, false)
       captureTab.revokeExtension(unloaded.id)
       refresh(unloaded.id)
     })
@@ -240,6 +247,8 @@ export class Extensions {
     } else await uninstallExtension(extensionId, { session: profile.session, extensionsPath: profile.folder })
     this.browser.setExtensionPin(profileId, extensionId, false)
     profile.sidePanels.removeExtension(extensionId)
+    profile.apis.forgetExtension(extensionId)
+    profile.debuggers.detachExtension(extensionId, false)
     profile.grants.forget(extensionId)
     await profile.rules.forget(extensionId)
     await profile.session.clearStorageData({ origin: `chrome-extension://${extensionId}` })
@@ -250,7 +259,13 @@ export class Extensions {
     const profile = this.byProfile.get(tab.profileId)
     if (!profile) return
     const tabId = tab.wc.id
-    tab.wc.once('destroyed', () => profile.sidePanels.tabRemoved(tabId))
+    if (!this.watchedTabs.has(tab.wc)) {
+      this.watchedTabs.add(tab.wc)
+      tab.wc.once('destroyed', () => {
+        profile.sidePanels.tabRemoved(tabId)
+        profile.debuggers.tabRemoved(tabId)
+      })
+    }
     this.selecting = true
     try {
       profile.library.addTab(tab.wc, win)
@@ -259,8 +274,8 @@ export class Extensions {
     }
   }
 
-  visibleSidePanel(windowId: number, profileId: ID, activeTabId?: number): VisibleSidePanel | undefined {
-    return this.byProfile.get(profileId)?.sidePanels.visibleFor(windowId, activeTabId)
+  visibleSidePanel(windowId: number, profileId: ID, activeTabId?: number, keepElsewhere?: (view: View) => boolean): VisibleSidePanel | undefined {
+    return this.byProfile.get(profileId)?.sidePanels.visibleFor(windowId, activeTabId, keepElsewhere)
   }
 
   isSidePanelView(view: View): boolean {
@@ -315,6 +330,53 @@ export class Extensions {
       },
       onInput: (windowId: number, event, input): void => {
         browser.handleSidePanelInput(windowId, event, input)
+      }
+    }
+  }
+
+  debuggerOf(tab: LiveTab): DebuggerIndicator | undefined {
+    if (tab.destroyed) return undefined
+    return this.byProfile.get(tab.profileId)?.debuggers.indicatorFor(tab.wc.id)
+  }
+
+  activeDebuggers(): Array<{ profileId: ID; tabId: number; extensionId: string; extensionName: string }> {
+    const active: Array<{ profileId: ID; tabId: number; extensionId: string; extensionName: string }> = []
+    for (const [profileId, entry] of this.byProfile) {
+      for (const session of entry.debuggers.activeSessions()) {
+        active.push({ profileId, ...session })
+      }
+    }
+    return active
+  }
+
+  detachDebuggerByUser(tab: LiveTab): boolean {
+    if (tab.destroyed) return false
+    return this.byProfile.get(tab.profileId)?.debuggers.detachByUser(tab.wc.id) ?? false
+  }
+
+  detachExtensionDebuggerByUser(profileId: ID, extensionId: string, excludeTabIds?: ReadonlySet<number>): void {
+    this.byProfile.get(profileId)?.debuggers.detachExtension(extensionId, true, excludeTabIds)
+  }
+
+  private debuggerHost(profileId: ID): ExtensionDebuggerHost {
+    const browser = this.browser
+    const toTarget = (tab: LiveTab) => ({ tabId: tab.wc.id, wc: tab.wc, title: tab.wc.getTitle(), url: tab.wc.getURL() })
+    return {
+      tabForId: (tabId: number) => {
+        for (const tab of browser.live.values()) {
+          if (!tab.destroyed && tab.profileId === profileId && tab.wc.id === tabId) return toTarget(tab)
+        }
+        return undefined
+      },
+      listTabs: () => {
+        const targets = []
+        for (const tab of browser.live.values()) {
+          if (!tab.destroyed && tab.profileId === profileId) targets.push(toTarget(tab))
+        }
+        return targets
+      },
+      onDebuggerChanged: (): void => {
+        browser.scheduleDebuggerRelayout()
       }
     }
   }

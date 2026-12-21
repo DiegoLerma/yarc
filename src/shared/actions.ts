@@ -43,6 +43,7 @@ export type Action =
   | { type: 'devtools'; id?: ID }
   | { type: 'devtoolsPopOut'; id?: ID }
   | { type: 'closeSidePanel' }
+  | { type: 'detachDebugger'; id?: ID; profileId?: ID; extensionId?: string }
   | { type: 'newFolder'; name?: string }
   | { type: 'toggleFolder'; id: ID }
   | { type: 'renameFolder'; id: ID; name: string }
