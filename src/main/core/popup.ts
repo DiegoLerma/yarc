@@ -23,6 +23,7 @@ export function isActivationInput(input: Pick<Input, 'type'>): boolean {
 }
 
 export interface PopupWiringOptions {
+  rendererOpened?: boolean
   allowUrl?: (url: string) => boolean
   allowChildPopup?: (url: string, context: { userActivated: boolean; fromUrl: string }) => boolean
   onCandidateUrl?: (url: string, isMainFrame: boolean) => boolean
@@ -179,7 +180,7 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
   }
 
   // Wired after allowUrl/onCandidateUrl guards so blocked redirects stay prevented.
-  reloadRedirectsAcrossIdentity(wc, true)
+  reloadRedirectsAcrossIdentity(wc, Boolean(options?.rendererOpened))
 
   wc.setWindowOpenHandler(({ url }) => {
     if (options?.onCandidateUrl?.(url, true)) return { action: 'deny' }
@@ -192,9 +193,9 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
     }
     return { action: 'allow', overrideBrowserWindowOptions: popupOptions(session, options?.childOptions) }
   })
-  wc.on('did-create-window', (child) => {
+  wc.on('did-create-window', (child, details) => {
     options?.onChildCreated?.(child)
-    if (!child.isDestroyed()) wirePopup(child, session, options)
+    if (!child.isDestroyed()) wirePopup(child, session, { ...options, rendererOpened: !details.postBody })
   })
   show()
 }

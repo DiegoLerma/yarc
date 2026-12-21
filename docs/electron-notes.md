@@ -380,14 +380,20 @@ How the boundary between reduced Chrome and `YARC` stays consistent:
   embedded sign-in fetches) keep the page's UA.
 - `LiveTab.load` (`src/main/core/tab.ts`) passes `userAgent` on first load (`neverLoaded`) and
   `extraHeaders` on a live tab so an outgoing page that cancels `beforeunload` never sees the new UA.
-- **Redirects across the boundary start a new load** [tested 2026-12-21, Electron 45.8.2]. A main-frame
-  redirect into or out of Google sign-in would otherwise commit with the previous page's
-  `navigator.userAgent`, and calling `setUserAgent()` in `did-redirect-navigation` crashes Chromium
-  (SIGTRAP). `reloadRedirectsAcrossIdentity` (`src/main/core/useragent.ts`) cancels such a redirect
-  and calls `loadURL(url, { userAgent })` while preserving redirect cookies. It is wired on tabs and
-  web popups **after** their own URL guards (`wirePopup`), with `forceInitialOverride` for popups and
-  adopted `window.open` tabs so Google OAuth popups get `YARC` in `navigator.userAgent` on their
-  redirect while preserving `window.opener`.
+- **Redirects and `window.open` across the boundary start a `loadURL` with the target UA**
+  [tested 2026-12-21, Electron 45.8.2]. A main-frame redirect into or out of Google sign-in would
+  otherwise commit with the previous page's `navigator.userAgent`, and calling `setUserAgent()` in
+  `did-redirect-navigation` crashes Chromium (SIGTRAP). `reloadRedirectsAcrossIdentity`
+  (`src/main/core/useragent.ts`) cancels such a redirect and calls `loadURL(url, { userAgent })`
+  while preserving redirect cookies (trade-off: the reloaded request drops `Referer`, sends
+  `Sec-Fetch-Site: none`, and turns a 307/308 POST redirect into GET because Electron 45 does not
+  expose the redirect method in `will-redirect`). For renderer-opened windows (`window.open` popups
+  and adopted tabs), Chromium also ignores `setUserAgent()` until `loadURL` marks the entry, so on
+  the first `did-start-navigation` to a Google sign-in origin `reloadRedirectsAcrossIdentity` defers
+  one tick (`setImmediate`, avoiding SIGTRAP) and calls `loadURL(url, { userAgent })`. That covers
+  direct non-redirecting sign-in URLs (like `/v3/signin/identifier` or `/gsi/select`) and
+  `window.open('')` followed by assigning `location`, while preserving `window.opener`. Both hooks
+  are wired **after** tab and popup URL guards.
 
 eBay domains still receive Chromium's `sec-ch-ua*` client hints via `clientHintsFor` because Electron
 45 omits them on main-frame HTTPS navigations; eBay no longer needs a separate User-Agent rule.

@@ -108,6 +108,27 @@ test('a website opening Google sign-in without window features keeps the opener 
   expect(await child.evaluate(() => navigator.userAgent)).toBe(normal.replace(/(Chrome\/\S+)/, '$1 YARC'))
 })
 
+test('a website opening Google sign-in directly (no redirect) in an adopted tab or sized popup keeps the opener and gets YARC', async () => {
+  await openTab('/sign-in-direct-opener')
+  const page = await pageWithUrl('/sign-in-direct-opener')
+  const normal = await page.evaluate(() => navigator.userAgent)
+  const expected = normal.replace(/(Chrome\/\S+)/, '$1 YARC')
+  await mockGoogle()
+
+  expect(await page.evaluate((url) => !!window.open(url), accounts + '/v3/signin/identifier')).toBe(true)
+  const adopted = await pageWithUrl(accounts + '/v3/signin/identifier')
+  await expect.poll(() => adopted.evaluate(() => navigator.userAgent)).toBe(expected)
+  expect(await adopted.evaluate(() => !!window.opener)).toBe(true)
+
+  await openTab('/sign-in-popup-opener')
+  const popupOpener = await pageWithUrl('/sign-in-popup-opener')
+  const popupPromise = app.waitForEvent('window', (win) => win.url().startsWith(accounts))
+  expect(await popupOpener.evaluate((url) => !!window.open(url, '_blank', 'width=500,height=600'), accounts + '/gsi/select')).toBe(true)
+  const popup = await popupPromise
+  await expect.poll(() => popup.evaluate(() => navigator.userAgent)).toBe(expected)
+  expect(await popup.evaluate(() => !!window.opener)).toBe(true)
+})
+
 test('a redirect into Google sign-in gives it YARC, and a redirect back to AI Studio restores reduced Chrome', async () => {
   await openTab('/before-ai-studio')
   const normal = await (await pageWithUrl('/before-ai-studio')).evaluate(() => navigator.userAgent)

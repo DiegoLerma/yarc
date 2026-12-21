@@ -447,8 +447,9 @@ export class LiveTab {
         createWindow: (options) => this.host.adoptOpenedPage(this, options, disposition as OpenDisposition, targetUrl)
       }
     })
-    wc.on('did-create-window', (win) =>
+    wc.on('did-create-window', (win, details) =>
       wirePopup(win, this.session, {
+        rendererOpened: !details.postBody,
         shortcuts: () => this.host.shortcuts?.(),
         siteDecisions: () => this.host.siteDecisions?.(this.profileId),
         onSitePermissionsChanged: () => this.host.onSitePermissionsChanged?.(),

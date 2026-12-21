@@ -1,9 +1,6 @@
 import type { WebContents } from 'electron'
 
-/**
- * Reduced Chrome UA without the app name or Electron: sites and bot checks reject "Electron/" (and Google AI Studio
- * rejects unrecognized extra tokens like "YARC" too). Only Google Accounts needs our own token (below).
- */
+/** Reduced Chrome UA: sites and bot checks reject "Electron/", and AI Studio rejects unrecognized tokens like "YARC" too. */
 export function browserUserAgent(fallback: string): string {
   return fallback
     .replace(/\(KHTML, like Gecko\) .*?Chrome\/(\d+)\.\S+/, '(KHTML, like Gecko) Chrome/$1.0.0.0')
@@ -43,21 +40,40 @@ export function requestAgentFor(url: string, ua: string, requestAgent: string | 
   return requestAgent
 }
 
-/**
- * The UA can't change during a redirect (Chromium crashes), so a redirect crossing between Chrome and YARC starts a new load.
- * For window.open popups (`forceInitialOverride`), Chromium ignores setUserAgent on the initial navigation entry until loadURL marks it.
- */
+/** Chromium crashes if the UA changes during a redirect, and ignores setUserAgent on renderer-opened windows until loadURL marks them. */
 export function reloadRedirectsAcrossIdentity(wc: WebContents, forceInitialOverride = false): void {
   let appliedOverride = !forceInitialOverride
+  let pendingInitial: NodeJS.Immediate | undefined
+  const loadWithIdentity = (url: string, ua: string) => {
+    if (pendingInitial) clearImmediate(pendingInitial)
+    pendingInitial = undefined
+    appliedOverride = true
+    void wc.loadURL(url, { userAgent: ua }).catch(() => {})
+  }
   wc.on('will-redirect', (redirect) => {
     if (!redirect.isMainFrame || redirect.defaultPrevented) return
     const fallback = wc.session.getUserAgent()
     const ua = userAgentFor(redirect.url, fallback)
     const needsInitial = !appliedOverride && ua !== fallback
     if (wc.getUserAgent() === ua && !needsInitial) return
-    appliedOverride = true
     redirect.preventDefault()
-    void wc.loadURL(redirect.url, { userAgent: ua }).catch(() => {})
+    loadWithIdentity(redirect.url, ua)
+  })
+  if (!forceInitialOverride) return
+  wc.on('did-start-navigation', (navigation) => {
+    if (appliedOverride || !navigation.isMainFrame || navigation.isSameDocument) return
+    if (pendingInitial) {
+      clearImmediate(pendingInitial)
+      pendingInitial = undefined
+    }
+    const fallback = wc.session.getUserAgent()
+    const ua = userAgentFor(navigation.url, fallback)
+    if (ua === fallback) return
+    // Calling loadURL synchronously inside did-start-navigation aborts Chromium (SIGTRAP); defer one tick.
+    pendingInitial = setImmediate(() => {
+      pendingInitial = undefined
+      if (!appliedOverride && !wc.isDestroyed()) loadWithIdentity(navigation.url, ua)
+    })
   })
 }
 
