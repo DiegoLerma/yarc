@@ -80,8 +80,18 @@
 }
 
 .sea-moon {
-  background: var(--gold);
+  --moon-dark-side: radial-gradient(40.7% 40.7% at 74.6% 32.8%, transparent 98%, var(--gold));
+
   box-shadow: var(--sea-moon-halo) color-mix(in srgb, var(--sea-moon-glow) calc(var(--star-opacity) * 100%), transparent);
+}
+
+.sea-moon::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--gold);
+  mask: var(--moon-dark-side);
 }
 
 .sea-wave {
