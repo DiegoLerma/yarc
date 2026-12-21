@@ -280,6 +280,49 @@ test('a header rule preserves the identity of a new Google sign-in tab and its c
   expect(main['User-Agent']).toBe(agent)
 })
 
+test('AI Studio and its calls to Google APIs keep reduced Chrome while a header rule runs', async () => {
+  await openTab('/before-ai-studio')
+  const rule = {
+    id: 1,
+    action: { type: 'modifyHeaders', requestHeaders: [{ header: 'X-Dnr-Test', operation: 'set', value: 'active' }] },
+    condition: { urlFilter: '||clients6.google.com^', resourceTypes: ['xmlhttprequest'] }
+  }
+  await installAndHear(
+    {
+      'manifest.json': {
+        manifest_version: 3,
+        name: 'ai studio headers',
+        version: '1.0',
+        permissions: ['declarativeNetRequest'],
+        host_permissions: ['<all_urls>'],
+        background: { service_worker: 'bg.js' }
+      },
+      'bg.js': `chrome.declarativeNetRequest.updateDynamicRules({ addRules: [${JSON.stringify(rule)}] }).then(() => console.log('ai rule ready'))`
+    },
+    'ai rule ready'
+  )
+  await app.evaluate(() => {
+    const { session } = (globalThis as any).arcBrowser.activeTab().wc as Electron.WebContents
+    session.protocol.handle('https', () => new Response('API keys'))
+  })
+  await openTab('https://aistudio.google.com/api-keys')
+  const agent = await inActiveTab<string>('navigator.userAgent')
+  expect(agent).toMatch(/Chrome\/\d+\.0\.0\.0 Safari\/537\.36$/)
+  expect(agent).not.toContain('Electron/')
+  expect(agent).not.toContain(' YARC ')
+  const createKey = await app.evaluate(async () => {
+    const wc: Electron.WebContents = (globalThis as any).arcBrowser.activeTab().wc
+    wc.session.protocol.unhandle('https')
+    const sent = new Promise<Record<string, string>>((resolve) => {
+      wc.session.webRequest.onSendHeaders({ urls: ['https://alkalimakersuite-pa.clients6.google.com/*'] }, (details) => resolve(details.requestHeaders))
+    })
+    await wc.executeJavaScript("fetch('https://alkalimakersuite-pa.clients6.google.com/CreateApiKey', { method: 'POST' }).catch(() => undefined)")
+    return sent
+  })
+  expect(createKey['X-Dnr-Test']).toBe('active')
+  expect(createKey['User-Agent']).toBe(agent)
+})
+
 test('ad-block CSP and an extension’s response header rule work together, and each stops when turned off or removed', async () => {
   await expect.poll(adblockReady).toBe(true)
   const tabId = await openTab('/adblock-csp')

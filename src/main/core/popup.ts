@@ -3,6 +3,7 @@ import { commandForInput, type Shortcuts } from '../../shared/keymap'
 import { hostOf, originOf } from '../../shared/url'
 import { isMainFrameExternalNav, openExternalLink, trackExternalGestures } from './external-links'
 import type { SiteDecisions } from './site-permissions'
+import { reloadRedirectsAcrossIdentity } from './useragent'
 
 export const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
 /** Sites mark drag regions for their own desktop apps (Linear covers its whole page); Electron would apply them to our window, swallowing clicks. */
@@ -176,6 +177,9 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
       openExternal(details.url, isMainFrameExternalNav(wc, details))
     })
   }
+
+  // Wired after allowUrl/onCandidateUrl guards so blocked redirects stay prevented.
+  reloadRedirectsAcrossIdentity(wc, true)
 
   wc.setWindowOpenHandler(({ url }) => {
     if (options?.onCandidateUrl?.(url, true)) return { action: 'deny' }

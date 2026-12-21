@@ -89,8 +89,9 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
     if (req.url === '/redirect-elsewhere') return redirectElsewhere()
     if (req.url === '/slow-redirect-elsewhere') return void setTimeout(redirectElsewhere, SLOW_REDIRECT_MS)
     if (req.url?.startsWith('/oauth-redirect?')) {
-      const target = new URL(req.url, base).searchParams.get('to') ?? ''
-      return void res.writeHead(302, { Location: target }).end()
+      const params = new URL(req.url, base).searchParams
+      const cookie = params.has('cookie') ? { 'set-cookie': 'redirected=yes' } : {}
+      return void res.writeHead(302, { Location: params.get('to') ?? '', ...cookie }).end()
     }
     if (req.url === '/feed.xml') {
       res.setHeader('content-type', 'application/rss+xml')

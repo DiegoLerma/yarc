@@ -15,7 +15,7 @@ import { installAppMenu, installDockMenu } from './features/menus'
 import { profileDir } from './core/profile-dir'
 import { Profiles } from './core/profiles'
 import { registerUiScheme, serveUi } from './core/ui-origin'
-import { browserUserAgent, googleSignInAgent, userAgentFor } from './core/useragent'
+import { browserUserAgent, userAgentFor } from './core/useragent'
 
 // Another program could start YARC with a DevTools port and read every page and cookie.
 if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe'].some((s) => app.commandLine.hasSwitch(s))) {
@@ -59,11 +59,8 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('will-attach-webview', (e) => e.preventDefault())
   wc.on('did-start-navigation', (e) => {
     if (!e.isMainFrame || e.isSameDocument) return
-    const current = wc.getUserAgent()
-    const fallback = wc.session.getUserAgent()
-    if (current === googleSignInAgent(e.url, fallback)) return
-    const ua = userAgentFor(e.url, fallback)
-    if (current !== ua) wc.setUserAgent(ua)
+    const ua = userAgentFor(e.url, wc.session.getUserAgent())
+    if (wc.getUserAgent() !== ua) wc.setUserAgent(ua)
   })
 })
 // Matches electron-builder's appId.

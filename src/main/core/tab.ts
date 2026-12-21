@@ -23,7 +23,7 @@ import { consumeExternalDebuggerInputEvent } from './page-devtools'
 import { perf } from './perf'
 import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
 import type { SiteDecisions } from './site-permissions'
-import { googleSignInAgent, userAgentFor, yarcAgent } from './useragent'
+import { reloadRedirectsAcrossIdentity, userAgentFor } from './useragent'
 import { DARK_WINDOW_BG } from './window'
 
 export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window' | 'other'
@@ -128,7 +128,7 @@ export class LiveTab {
     this.view = adopt ?? createTabView(session)
     this.wc = this.view.webContents
     this.view.setBorderRadius(8)
-    this.wire()
+    this.wire(Boolean(adopt))
     if (restore) void this.restore(restore)
     else if (url) void this.load(url)
   }
@@ -157,12 +157,12 @@ export class LiveTab {
     this.wantedUrl = targetUrl
     try {
       const ua = this.session.getUserAgent()
-      const signInAgent = googleSignInAgent(targetUrl, ua)
-      // loadURL's userAgent changes the old page even if it vetoes the navigation. On exit change only the request.
-      const leaving = !signInAgent && this.wc.getUserAgent() === yarcAgent(ua)
+      const targetUa = userAgentFor(targetUrl, ua)
+      // loadURL's userAgent changes the old page even if it vetoes the navigation. On a live tab change only the request.
+      const switching = !this.neverLoaded && this.wc.getUserAgent() !== targetUa
       await this.wc.loadURL(targetUrl, {
-        userAgent: this.neverLoaded ? signInAgent : undefined,
-        extraHeaders: leaving ? `User-Agent: ${userAgentFor(targetUrl, ua)}` : undefined
+        userAgent: this.neverLoaded && targetUa !== ua ? targetUa : undefined,
+        extraHeaders: switching ? `User-Agent: ${targetUa}` : undefined
       })
       this.loadAttempts = 0
       if (this.restoredUrl === targetUrl) this.restoredUrl = undefined
@@ -320,10 +320,11 @@ export class LiveTab {
     return true
   }
 
-  private wire(): void {
+  private wire(adopted = false): void {
     const wc = this.wc
     wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
     wireChromeWebStoreTab(wc, this.session, (url) => void this.load(url))
+    reloadRedirectsAcrossIdentity(wc, adopted)
     wc.on('page-title-updated', (_e, title) => this.host.onTabChanged(this, { title }))
     wc.on('page-favicon-updated', (_e, icons) => {
       const asked = ++this.latestFaviconRequest
@@ -437,9 +438,7 @@ export class LiveTab {
       if (disposition === 'new-window' && features && !directStoreUrl) {
         return { action: 'allow', overrideBrowserWindowOptions: popupOptions(this.session) }
       }
-      // A window.open page keeps the session's UA in navigator.userAgent whatever setUserAgent says, so Teams opens with loadURL.
-      const ua = this.session.getUserAgent()
-      if (directStoreUrl || userAgentFor(targetUrl, ua) !== ua) {
+      if (directStoreUrl) {
         this.host.adoptOpenedPage(this, undefined, disposition as OpenDisposition, targetUrl)
         return { action: 'deny' }
       }
