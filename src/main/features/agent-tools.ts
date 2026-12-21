@@ -81,6 +81,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 ]
 
 const ACTS = ['open_tab', 'navigate', 'click', 'drag', 'type', 'press_key', 'scroll']
+const BUSY_TAB = 'Another AI session is using this tab until that session ends.'
 
 const text = (value: string): AgentContent[] => [{ type: 'text', text: value }]
 const fromPages = (value: string): AgentContent[] => text(untrusted(value, randomUUID()))
@@ -217,10 +218,10 @@ export class AgentTools {
     const id = String(args.tab_id ?? '')
     const page = await this.page(id, true, LOAD_WAIT_MS, caller.spaceId)
     this.still(id, true, page, live, caller.spaceId)
-    if (caller.approvals.isBusyElsewhere(page)) throw new Error('Another AI session is using this tab until that session ends.')
+    if (caller.approvals.isBusyElsewhere(page)) throw new Error(BUSY_TAB)
     this.show(id)
     if (!(await caller.approvals.guard(page, caller.client))) {
-      if (caller.approvals.isBusyElsewhere(page)) throw new Error('Another AI session is using this tab until that session ends.')
+      if (caller.approvals.isBusyElsewhere(page)) throw new Error(BUSY_TAB)
       throw new Error('YARC can’t watch this tab’s requests (its DevTools may be open), so it won’t act in it.')
     }
     this.still(id, true, page, live, caller.spaceId)
@@ -306,7 +307,6 @@ export class AgentTools {
 
   /** A tab or window the app's input opens comes here instead, held from its first request like open_tab's. */
   openedByApp(openerId: ID, url: string, owner: AgentCaller, postBody?: PostBody): boolean {
-    if (!actableItem(this.browser.state, openerId, owner.spaceId)) return false
     void this.openHeld(openerId, url, owner, postBody).catch((err) => console.warn('[agent] could not open the tab a page asked for:', (err as Error).message))
     return true
   }

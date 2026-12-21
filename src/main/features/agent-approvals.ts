@@ -127,6 +127,7 @@ export class AgentApprovals {
   }
 
   async allow(request: Omit<GuardedRequest, 'canCarryData'> & { secretField?: boolean }, client: string): Promise<boolean> {
+    if (this.disposed) return false
     const site = siteOf(request.url)
     const action = approvalNeeded(request, { grants: this.grants, visited: this.visited, hasRead: this.hasRead, now: Date.now() })
     const allowed = !action || (await this.ask({ id: randomUUID(), client, action, site }))

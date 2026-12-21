@@ -131,9 +131,12 @@ test('a space session refuses the saved external token while external AI apps ar
     const second = agent.ensurePanelAccess(id)
     agent.stop()
     const results = await Promise.allSettled([first, second])
-    return { statuses: results.map((entry) => entry.status), activeSessions: agent.panelSessions.size }
+    return {
+      reasons: results.map((entry) => (entry.status === 'rejected' ? String(entry.reason) : 'resolved')),
+      activeSessions: agent.panelSessions.size
+    }
   }, home.id)
-  expect(raced.statuses).toEqual(['rejected', 'rejected'])
+  expect(raced.reasons).toEqual([expect.stringMatching(/no longer shared/i), expect.stringMatching(/no longer shared/i)])
   expect(raced.activeSessions).toBe(0)
 })
 

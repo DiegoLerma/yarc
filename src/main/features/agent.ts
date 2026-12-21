@@ -22,7 +22,7 @@ interface PanelSession {
   token: string
   server: AgentServer
   approvals: AgentApprovals
-  serving: number
+  stopServing: () => void
   ready: Promise<PanelSessionAccess>
 }
 
@@ -137,16 +137,15 @@ export class Agent {
     if (existing) return existing.ready
     const token = randomBytes(32).toString('base64url')
     const approvals = new AgentApprovals(() => this.approvalsChanged(), this.pageOwners)
-    const session: PanelSession = { spaceId, token, server: undefined!, approvals, serving: 0, ready: undefined! }
+    let serving = 0
     const host: AgentToolHost = {
       tools: () => this.tools(),
       call: (name, args, client, clientWaiting) =>
-        this.runCall(name, args, { client, approvals: session.approvals, spaceId }, () => session.serving, clientWaiting),
+        this.runCall(name, args, { client, approvals, spaceId }, () => serving, clientWaiting),
       sessionsChanged: () => this.sessionsChanged()
     }
     const server = new AgentServer(host, 0, token, AGENT_INSTRUCTIONS, PANEL_CLIENT)
-    session.server = server
-    session.ready = server.listen().then(
+    const ready = server.listen().then(
       () => {
         if (this.disposed || this.panelSessions.get(spaceId) !== session) {
           server.close()
@@ -157,21 +156,32 @@ export class Agent {
         return { address: `http://127.0.0.1:${server.boundPort}/mcp`, token }
       },
       (err) => {
-        if (this.panelSessions.get(spaceId) === session) this.panelSessions.delete(spaceId)
+        if (this.panelSessions.get(spaceId) !== session) throw new Error('This space is no longer shared with AI.')
+        this.panelSessions.delete(spaceId)
         server.close()
         approvals.dispose()
         throw err
       }
     )
+    const session: PanelSession = {
+      spaceId,
+      token,
+      server,
+      approvals,
+      stopServing: () => {
+        serving++
+      },
+      ready
+    }
     this.panelSessions.set(spaceId, session)
-    return session.ready
+    return ready
   }
 
   revokePanelSpace(spaceId: ID): void {
     const session = this.panelSessions.get(spaceId)
     if (!session) return
     this.panelSessions.delete(spaceId)
-    session.serving++
+    session.stopServing()
     session.server.close()
     session.approvals.dispose()
     this.wakeWaiting(spaceId)
@@ -313,8 +323,7 @@ export class Agent {
     const clients = [...new Set([...(externalOn ? this.clients() : []), ...this.panelClients()])]
     const notes = externalOn ? this.notes.length : 0
     const approval = this.currentApproval()
-    const paused = this.paused && (externalOn || panelActive)
-    return clients.length || paused || notes || approval ? { clients, paused, notes, approval } : undefined
+    return clients.length || this.paused || notes || approval ? { clients, paused: this.paused, notes, approval } : undefined
   }
 
   barOp(op: AgentBarOp, from: Browser): void {
