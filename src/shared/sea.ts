@@ -72,7 +72,7 @@ export function stillSea(time: StillTime): SeaView {
   return { from: time, to: time, blend: 0, ...LOOKS[time], ...(time === 'night' ? { moon: disc } : { sun: disc }), constellations: false }
 }
 
-const HORIZON = 59
+export const HORIZON = 59
 const MOON_SIZE = 62
 const SUN_SIZE = 130
 

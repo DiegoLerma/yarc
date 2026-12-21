@@ -99,7 +99,10 @@ function SeaDisc({ name, disc, hidden }: { name: string; disc: Disc; hidden: boo
 
 const FOUR_POINTS = 'M12 0C12.6 8 16 11.4 24 12C16 12.6 12.6 16 12 24C11.4 16 8 12.6 0 12C8 11.4 11.4 8 12 0Z'
 
-const fromNorthStar = ([x, y]: [number, number]) => ({ left: `calc(${NORTH_STAR[0]}% + ${x}px)`, top: `calc(${NORTH_STAR[1]}% + ${y}px)` })
+const fromNorthStar = ([x, y]: [number, number]) => ({
+  left: `calc(${NORTH_STAR[0]}% + ${x} * var(--dipper-unit))`,
+  top: `calc(${NORTH_STAR[1]}% + ${y} * var(--dipper-unit))`
+})
 
 function Constellations() {
   return (

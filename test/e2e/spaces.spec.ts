@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { HORIZON } from '../../src/shared/sea'
 import { answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlay, pageWithUrl, restart, scratchFolder, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
@@ -432,18 +433,38 @@ test('Sea keeps the reflection under the sun with the sidebar on either side and
   await expect(sea.locator('.sea-wave').first()).toHaveCSS('animation-play-state', 'paused')
 })
 
+test('both Dippers fit in a narrow night sky with the sidebar on either side', async () => {
+  await restart({ YARC_SEA_HOUR: '23' })
+  const ui = await sidebar()
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'sea' })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(520, 360))
+  const sky = ui.locator('.sea-sky')
+  for (const sidebarRight of [false, true]) {
+    await dispatch({ type: 'settings', patch: { sidebarRight, sidebarWidth: 260 } })
+    await expect(ui.locator('.sidebar-right')).toHaveCount(sidebarRight ? 1 : 0)
+    await expect.poll(() => sky.evaluate((box) => box.clientWidth)).toBeLessThanOrEqual(260)
+    const starsInView = await sky.evaluate((box) => {
+      const bounds = box.getBoundingClientRect()
+      return Array.from(box.querySelectorAll('.big-dipper, .little-dipper, .sea-north-star')).filter((point) => {
+        const star = point.getBoundingClientRect()
+        return star.left >= bounds.left && star.right <= bounds.right && star.top >= bounds.top && star.bottom <= bounds.bottom
+      }).length
+    })
+    expect(starsInView).toBe(14)
+  }
+})
+
 test('late at night a Sea space is dark, with the moon and the North Star up and the sun under the waves; Edit Space switches the sun to the real times', async () => {
   await restart({ YARC_SEA_HOUR: '23' })
   const ui = await sidebar()
   const percentFromTop = (disc: string) => ui.locator(disc).evaluate((element) => parseFloat((element as HTMLElement).style.top))
-  const horizon = 56.5
 
   await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
   await expect(ui.locator('.sea-north-star')).toBeVisible()
   await expect(ui.locator('.sea[data-light="moon"] .sea-glow img')).toBeVisible()
   await expect(ui.locator('.sea-sun')).toBeHidden()
-  expect(await percentFromTop('.sea-moon')).toBeLessThan(horizon)
-  expect(await percentFromTop('.sea-sun')).toBeGreaterThan(horizon)
+  expect(await percentFromTop('.sea-moon')).toBeLessThan(HORIZON)
+  expect(await percentFromTop('.sea-sun')).toBeGreaterThan(HORIZON)
 
   const editor = await openSpaceEditor()
   await expect(editor.locator('.sun-row')).toContainText('07:00')
