@@ -14,7 +14,7 @@ import { perf, savePerfReport } from './core/perf'
 import { installAppMenu, installDockMenu } from './features/menus'
 import { profileDir } from './core/profile-dir'
 import { Profiles } from './core/profiles'
-import { registerUiScheme, serveUi } from './core/ui-origin'
+import { registerSchemes, serveUi } from './core/ui-origin'
 import { browserUserAgent, googleSignInAgent, userAgentFor } from './core/useragent'
 
 // Another program could start YARC with a DevTools port and read every page and cookie.
@@ -45,7 +45,7 @@ if (process.env.YARC_CRASH_DUMPS) {
 }
 
 app.userAgentFallback = browserUserAgent(app.userAgentFallback)
-registerUiScheme()
+registerSchemes()
 askForClientCertificates()
 refuseCertificateErrors()
 app.setAboutPanelOptions({
