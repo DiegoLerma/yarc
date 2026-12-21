@@ -57,6 +57,8 @@ app.setAboutPanelOptions({
 app.on('web-contents-created', (_e, wc) => {
   // A <webview> could carry its own preload and preferences.
   wc.on('will-attach-webview', (e) => e.preventDefault())
+  // Chrome hides local addresses behind mDNS names; Electron's default gives any page every network interface's IP.
+  wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
   wc.on('did-start-navigation', (e) => {
     if (!e.isMainFrame || e.isSameDocument) return
     const current = wc.getUserAgent()

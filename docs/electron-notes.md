@@ -1091,6 +1091,19 @@ plus an extension's deepest file must stay under it (a test profile in a deep te
 
 ---
 
+## 12. WebRTC hides this computer's addresses **[tested 2026-12-21, Linux, Electron 45.8.2]**
+
+With Electron's default policy, any page that opens an `RTCPeerConnection` (no permission, no ICE
+server) gets a host candidate for every network interface: on the test machine 31 private IPv4
+addresses (Wi-Fi, Docker and VPN bridges) and the public IPv6 address. Chrome and Brave give the same
+page one random `<uuid>.local` name instead: they hide local addresses behind mDNS, which lives in
+Chrome's own layer, so `--enable-features=WebRtcHideLocalIpsWithMdns` changes nothing in Electron.
+
+So every webContents gets `setWebRTCIPHandlingPolicy('default_public_interface_only')`
+(`src/main/index.ts`): the page sees no local address, and a call still connects through the default
+route's public address from STUN, as in Chrome. Two computers on one network without a STUN or TURN
+server may no longer find each other directly.
+
 ## Summary of choices
 
 | Topic | Choice |
