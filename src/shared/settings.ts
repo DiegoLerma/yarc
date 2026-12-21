@@ -1,3 +1,4 @@
+import { AI_CHAT_WIDTH } from './ai-chat-layout.ts'
 import { APP_ICON_MODES } from './day-cycle.ts'
 import { validShortcuts } from './keymap.ts'
 import { validRoutes } from './link-routes.ts'
@@ -30,6 +31,10 @@ export function validSettingsPatch(current: Settings, patch: unknown, mac: boole
     if (key === 'linkRoutes') {
       const routes = validRoutes(value)
       if (routes) clean[key] = routes
+      continue
+    }
+    if (key === 'aiChatWidth') {
+      if (typeof value === 'number' && Number.isFinite(value)) clean[key] = Math.round(Math.max(AI_CHAT_WIDTH.min, Math.min(AI_CHAT_WIDTH.max, value)))
       continue
     }
     if (Array.isArray(now)) {

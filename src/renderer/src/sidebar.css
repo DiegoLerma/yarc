@@ -299,6 +299,22 @@
   color: var(--accent);
 }
 
+.urlbar .ai-chat-button {
+  color: var(--text-3);
+}
+
+.ai-chat-button.on {
+  color: var(--accent);
+  background: var(--active);
+}
+
+/* At the narrowest window widths the docked AI panel cannot open; keep the address field from overflowing. */
+@media (max-width: 600px) {
+  .toolbar .urlbar .ai-chat-button {
+    display: none;
+  }
+}
+
 .urlbar .bend-dot {
   position: absolute;
   top: 3px;

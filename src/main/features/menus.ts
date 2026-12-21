@@ -118,7 +118,13 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
       { role: 'copy' },
       { label: `Search ${SEARCH_ENGINES[engine].name} for “${short}”`, enabled: canOpenInTab, click: () => openInTab(searchUrl(text, engine), 'tab') }
     )
-    if (!browser.incognito && !browser.cur.blank) items.push(addToCanvasItem(browser, 'Add Selection to Canvas', (canvasId) => void browser.canvases.addSelection(tab, text, canvasId)))
+    if (!browser.incognito) {
+      items.push(
+        { label: `Ask AI about “${short}”`, click: () => browser.askAiSelection(text, p.pageURL, wc.getTitle(), false) },
+        { label: 'Summarize Selection with AI', click: () => browser.askAiSelection(text, p.pageURL, wc.getTitle(), true) }
+      )
+      if (!browser.cur.blank) items.push(addToCanvasItem(browser, 'Add Selection to Canvas', (canvasId) => void browser.canvases.addSelection(tab, text, canvasId)))
+    }
     sep()
   }
   if (!p.linkURL && !p.isEditable && !p.selectionText.trim() && p.mediaType === 'none') {

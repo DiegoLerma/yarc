@@ -45,6 +45,8 @@ const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
   trafficControl: { type: 'overlay', mode: { kind: 'settings', section: 'traffic' } },
   historySync: { type: 'overlay', mode: { kind: 'settings', section: 'sync' } },
   agentSettings: { type: 'overlay', mode: { kind: 'settings', section: 'agents' } },
+  toggleAiChat: { type: 'toggleAiChat' },
+  summarizePage: { type: 'summarizePage' },
   newSpace: { type: 'overlay', mode: { kind: 'space-editor' } },
   tour: { type: 'startTour' },
   toggleSidebar: { type: 'toggleSidebar' },
@@ -732,6 +734,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return afterYes(browser, action.ask ? removingExtension(browser, action.profileId, action.id) : undefined, () => browser.extensions.remove(action.profileId, action.id))
     case 'bend':
       return browser.bends.run(browser, action)
+    case 'toggleAiChat':
+      return browser.toggleAiChat()
+    case 'summarizePage':
+      return browser.summarizePage()
   }
 }
 
@@ -810,7 +816,7 @@ function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settin
   if (patch.agentControl !== undefined || patch.agentPort !== undefined) void browser.agent?.sync()
   if (patch.syncSpaces !== undefined) browser.historySync?.spacesSwitched()
   if (patch.titleBarLocked && browser.window.overlayMode.kind === 'title-bar') browser.setOverlay({ kind: 'none' }, false)
-  if (patch.sidebarRight !== undefined || patch.sidebarWidth !== undefined || patch.titleBarLocked !== undefined || patch.sidePanelWidth !== undefined) {
+  if (patch.sidebarRight !== undefined || patch.sidebarWidth !== undefined || patch.titleBarLocked !== undefined || patch.sidePanelWidth !== undefined || patch.aiChatWidth !== undefined) {
     for (const other of browser.wins) if (other !== browser.cur) browser.inWin(other, () => browser.layout())
   }
   browser.relayout()

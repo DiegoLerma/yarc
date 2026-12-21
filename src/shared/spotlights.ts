@@ -35,6 +35,17 @@ export const SPOTLIGHTS: Spotlight[] = [
     actions: [{ label: 'Extensions', command: 'extensions' }]
   },
   {
+    id: 'ai-chat',
+    title: 'Chat with AI beside your page',
+    text:
+      'Press ⌘⇧A (Alt+A on Windows and Linux) to chat beside any tab, or ⌘⇧S (Alt+S) to summarize a page. ' +
+      'Type @ for other tabs and / for recipes. It runs your local Claude Code or Codex, starts in Read mode per space, and asks in the panel before acting.',
+    actions: [
+      { label: 'Open AI Chat', command: 'toggleAiChat' },
+      { label: 'Summarize Page', command: 'summarizePage' }
+    ]
+  },
+  {
     id: 'ai-hints',
     title: 'Know when a site is written by AI',
     text:

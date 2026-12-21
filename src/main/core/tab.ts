@@ -19,6 +19,7 @@ import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateO
 import { wireChromeWebStoreTab } from './chrome-web-store'
 import { createExternalGestureTracker, isMainFrameExternalNav, openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
+import { isAgentTyping } from './page-control'
 import { consumeExternalDebuggerInputEvent } from './page-devtools'
 import { perf } from './perf'
 import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
@@ -395,6 +396,7 @@ export class LiveTab {
     const externalGestureId = externalGestures.current
     wc.on('input-event', (_e, input) => {
       if (consumeExternalDebuggerInputEvent(wc, input)) return
+      if (isAgentTyping(wc)) return
       externalGestures.record(input)
       if (input.type === 'mouseUp') this.lastClick = Date.now()
       if (isActivationInput(input)) this.lastActivation = Date.now()

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { appearanceOf, hasLandscape } from '../../shared/sea'
 import { createRoot } from 'react-dom/client'
+import { aiChatWidthWithin } from '../../shared/ai-chat-layout'
 import { devtoolsHeightWithin, devtoolsWidthWithin } from '../../shared/devtools-layout'
 import { sidePanelWidthWithin } from '../../shared/side-panel-layout'
 import { titleBarStart } from '../../shared/sidebar-geometry'
@@ -80,6 +81,7 @@ function App() {
       <DebuggerBars state={state} />
       <DevtoolsBars state={state} />
       <SidePanelChrome state={state} />
+      <AiChatResize state={state} />
       <AgentEdges state={state} />
       <SwipeArrow />
     </div>
@@ -406,6 +408,35 @@ function SidePanelBar({ panel, areaSpan }: { panel: SidePanelLayout; areaSpan: n
         </button>
       </div>
     </>
+  )
+}
+
+function AiChatResize({ state }: { state: AppState }) {
+  const drag = useRef<{ start: number; width: number } | undefined>(undefined)
+  const panel = state.layout.aiChat
+  if (!panel) return null
+  const onLeft = state.settings.sidebarRight
+  const edgeX = onLeft ? panel.x + panel.width : panel.x - SPLIT_GAP
+  const available = window.innerWidth - (state.settings.sidebarVisible ? state.settings.sidebarWidth : 8) - 8
+  return (
+    <div
+      className="devtools-resize"
+      style={{ left: edgeX, top: panel.y, width: SPLIT_GAP, height: panel.height }}
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId)
+        drag.current = { start: event.clientX, width: panel.width }
+      }}
+      onPointerMove={(event) => {
+        const from = drag.current
+        if (!from) return
+        const delta = onLeft ? event.clientX - from.start : from.start - event.clientX
+        const resized = aiChatWidthWithin(available, from.width + delta)
+        if (resized && resized !== panel.width) dispatch({ type: 'settings', patch: { aiChatWidth: resized } })
+      }}
+      onPointerUp={() => (drag.current = undefined)}
+      onPointerCancel={() => (drag.current = undefined)}
+      onLostPointerCapture={() => (drag.current = undefined)}
+    />
   )
 }
 

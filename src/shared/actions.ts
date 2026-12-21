@@ -174,6 +174,8 @@ export type Action =
   | { type: 'agentCopyCommand'; format?: AgentConnectFormat }
   | { type: 'agentCopyUrl' }
   | { type: 'agentNote'; itemId: ID; text: string; pick?: AgentNote['pick'] }
+  | { type: 'toggleAiChat' }
+  | { type: 'summarizePage' }
   /** The canvas made for a big feature (docs/whats-new-canvas.md). */
   | { type: 'openBoard'; spotlight: string }
   /** `rect` is in overlay page coordinates. */
