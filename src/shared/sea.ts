@@ -1,11 +1,13 @@
+import { galleryIsDark } from './gallery.ts'
 import { dayOf, type SunDay } from './sun.ts'
 import type { Space } from './types'
 
 export type SeaTime = 'night' | 'dawn' | 'sunrise' | 'day' | 'sunset' | 'dusk'
 
-export const hasLandscape = (background: Space['background']) => background === 'sea' || background === 'harbour'
+export const hasLandscape = (background: Space['background']) => background === 'sea' || background === 'harbour' || background === 'gallery'
 
-export function appearanceOf(space: Pick<Space, 'appearance' | 'background'>, seaIsDark: boolean): Space['appearance'] {
+export function appearanceOf(space: Pick<Space, 'appearance' | 'background' | 'gallery'>, seaIsDark: boolean, galleryDay?: number): Space['appearance'] {
+  if (space.background === 'gallery') return galleryIsDark(space.gallery, galleryDay) ? 'dark' : 'light'
   if (!hasLandscape(space.background)) return space.appearance
   return seaIsDark ? 'dark' : 'light'
 }

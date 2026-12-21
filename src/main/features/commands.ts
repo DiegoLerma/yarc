@@ -132,8 +132,10 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
   }
   if (browser.recordingShortcut) return
   if (input.type === 'keyDown' && input.key === 'Escape' && browser.panelInFront()) {
-    event.preventDefault()
     const mode = browser.window.overlayMode
+    // Let the space editor dismiss its native icon picker before closing the sheet.
+    if (mode.kind === 'space-editor' && browser.window.overlay?.webContents.isFocused()) return
+    event.preventDefault()
     if (mode.kind === 'bend-editor' && mode.picking) return browser.setOverlay({ ...mode, picking: false, repick: undefined })
     if (mode.kind === 'onboarding') {
       const skippedTheImport = mode.screen !== 'aboard' && !browser.lastImport
@@ -464,7 +466,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'overlay':
       return action.mode.kind === 'none' ? closePanel(browser) : browser.setOverlay(action.mode)
     case 'previewSpaceColors':
-      browser.colorPreview = { window: browser.cur, spaceId: action.spaceId, color: action.color, color2: action.color2 || undefined }
+      browser.colorPreview = { window: browser.cur, spaceId: action.spaceId, background: action.background, gallery: action.gallery, color: action.color, color2: action.color2 || undefined }
       return browser.emitSoon()
     case 'finishOnboarding':
       return finishOnboarding(browser, action.tour)

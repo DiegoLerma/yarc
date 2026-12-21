@@ -10,12 +10,30 @@
   gap: var(--spacing-xl);
 }
 
+.sheet.space-editor .body {
+  gap: var(--spacing-lg);
+  padding-bottom: var(--spacing-lg);
+}
+
+.sheet.space-editor .actions {
+  padding: var(--spacing-md) var(--spacing-3xl) var(--spacing-xl);
+  border-top: 1px solid var(--line);
+}
+
+@media (height <= 760px) {
+  .sheet.space-editor .body {
+    gap: var(--spacing-sm);
+  }
+}
+
 .space-editor .field,
 .live-folder-editor .field {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-xs);
 }
+
+.space-editor .field { gap: var(--spacing-2xs); }
 
 .space-editor .field > span,
 .live-folder-editor .field > span {
@@ -29,66 +47,129 @@
   padding: var(--spacing-sm) var(--spacing-lg);
 }
 
-.preview-chip {
-  width: 30px;
-  height: 30px;
+.space-identity {
+  display: flex;
+  gap: var(--spacing-lg);
+}
+
+.space-identity label.field {
+  flex: 1;
+  min-width: 0;
+}
+
+.emoji-toggle {
+  anchor-name: --space-emoji;
+  flex: 1;
+  min-width: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-sm);
   border-radius: var(--radius-md);
-  display: grid;
-  place-items: center;
-  background: color-mix(in oklab, var(--space) 30%, var(--field));
-  font-size: var(--type-2xl);
-  flex: none;
-}
-
-.preview-chip .dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--space);
-}
-
-.emoji-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(32px, 1fr));
-  gap: var(--spacing-3xs);
-}
-
-.emoji-grid button {
-  height: 32px;
-  border-radius: var(--radius-md);
-  font-size: var(--type-2xl);
-  display: grid;
-  place-items: center;
-}
-
-.emoji-grid button:hover {
+  border: 1px solid var(--line);
   background: var(--field);
+  font-size: var(--type-title);
 }
 
-.emoji-grid button.on {
-  background: color-mix(in oklab, var(--space) 26%, var(--field));
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+.emoji-toggle:hover,
+.emoji-toggle:has(+ :popover-open) {
+  border-color: var(--glass-link);
 }
 
-.emoji-grid button.none {
-  font-size: var(--type-xs);
-  color: var(--text-3);
+.space-emoji-picker {
+  position-anchor: --space-emoji;
+  inset: auto;
+  top: anchor(bottom);
+  left: anchor(left);
+  margin: var(--spacing-sm) 0;
+  width: min(368px, calc(100vw - 64px));
+  max-height: calc(100vh - anchor(bottom) - var(--spacing-3xl));
+  padding: var(--spacing-xl) var(--spacing-2xl);
+  border: 1px solid var(--on-dark-line);
+  border-radius: var(--radius-3xl);
+  box-shadow: var(--shadow-md);
+  color: var(--glass-ink);
+  background: var(--glass-frost), var(--sea-deep);
 }
 
+.emoji-heading,
 .emoji-custom {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
-  margin-top: var(--spacing-xs);
-  color: var(--text-3);
-  font-size: var(--type-sm);
 }
 
-.emoji-custom .text-input {
-  width: 64px;
-  text-align: center;
-  font-size: var(--type-xl);
-  padding: var(--spacing-2xs) var(--spacing-xs);
+.emoji-heading {
+  justify-content: space-between;
+  margin-bottom: var(--spacing-sm);
+  padding-left: var(--spacing-xs);
+}
+
+.emoji-heading button,
+.emoji-custom button {
+  height: 30px;
+  font-weight: 590;
+  color: var(--glass-link);
+  border-radius: var(--radius-md);
+  padding: 0 var(--spacing-sm);
+}
+
+.emoji-heading button,
+.emoji-custom button:disabled {
+  color: var(--sea-light-text-2);
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: var(--spacing-2xs);
+}
+
+.emoji-grid button {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  line-height: 1;
+  font-size: var(--type-title);
+  border-radius: var(--radius-lg);
+}
+
+.space-emoji-picker button:hover:enabled {
+  background: var(--on-dark-hover);
+}
+
+.emoji-grid button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--glass-link);
+  background: var(--sea-moon-glow);
+}
+
+.emoji-custom {
+  border-top: 1px solid var(--on-dark-line);
+  margin-top: var(--spacing-lg);
+  padding-top: var(--spacing-lg);
+}
+
+.emoji-custom input {
+  min-width: 0;
+  flex: 1;
+  background: var(--on-dark-fill);
+  border: 1px solid var(--on-dark-line);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-xs) var(--spacing-sm);
+}
+
+.emoji-custom input::placeholder {
+  color: var(--sea-light-text-2);
+}
+
+.space-emoji-picker :is(button, input):focus-visible {
+  outline: 2px solid var(--glass-link);
+  outline-offset: 2px;
+}
+
+@media (width < 380px) {
+  .emoji-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 
 .color-row {
@@ -209,4 +290,166 @@
   font-size: var(--type-sm);
   line-height: 1.55;
   color: var(--text-2);
+}
+
+.background-picks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--spacing-md);
+  padding: var(--spacing-3xs) 0;
+}
+
+.background-picks button {
+  color: var(--text);
+  border-radius: var(--radius-lg);
+}
+
+.landscape-pick {
+  position: relative;
+  width: 100%;
+  height: clamp(50px, 8.5vh, 78px);
+  display: block;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.landscape-pick .colour-sample {
+  background: linear-gradient(130deg, var(--bg), var(--bg-2));
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.landscape-pick-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-2xs);
+  margin-top: var(--spacing-md);
+  font-size: var(--type-md);
+  font-weight: 500;
+}
+
+.landscape-pick .sea-north-star { --star-size: 7px; }
+.landscape-pick .sea-star { --star-size: 1px; }
+.landscape-pick .harbour::after { display: none; }
+.landscape-pick .harbour-pier { --pier-width: min(29cqw, 49cqh); }
+.background-picks button.on .landscape-pick { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--glass-link); }
+.background-picks button:not(.on):hover .landscape-pick { box-shadow: 0 0 0 1px var(--text-2); }
+.background-picks button.on .landscape-pick-title { font-weight: 600; }
+.landscape-pick .sea { zoom: .18; }
+
+.space-editor .btn.danger { color: color-mix(in srgb, var(--danger) 78%, var(--text)); }
+.space-editor .btn.danger:disabled {
+  color: var(--text-3);
+  opacity: 1;
+  background: transparent;
+  border: 1px dashed var(--panel-line);
+}
+
+.panel.space-editor {
+  --text: var(--glass-ink);
+  --text-2: var(--glass-soft);
+  --text-3: var(--glass-soft);
+  --line: color-mix(in srgb, var(--text) 15%, transparent);
+  --panel-line: var(--line);
+  --field: var(--glass-field);
+  --panel: var(--glass-solid);
+  color: var(--text);
+  background: var(--glass-frost);
+  border-color: var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .panel.space-editor {
+    background: var(--glass-solid);
+  }
+}
+
+.gallery-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-lg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--field);
+}
+
+.gallery-coasts {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--spacing-md);
+}
+
+.gallery-coasts .landscape-pick {
+  height: auto;
+  aspect-ratio: 1.5;
+}
+
+.gallery-coasts img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.gallery-coasts .landscape-pick-title {
+  font-size: var(--type-sm);
+  margin-top: var(--spacing-xs);
+}
+
+.gallery-coasts [aria-pressed='true'] .landscape-pick {
+  outline: 2px solid var(--glass-link);
+  outline-offset: 2px;
+}
+
+.gallery-coasts [aria-pressed='true'] .landscape-pick-title {
+  font-weight: 650;
+}
+
+.gallery-coasts [aria-current] .landscape-pick {
+  outline: 2px dashed var(--glass-link);
+  outline-offset: 2px;
+}
+
+.gallery-personal {
+  margin-left: auto;
+  color: var(--glass-link);
+  font-size: var(--type-sm);
+}
+
+.gallery-options,
+.gallery-personal,
+.gallery-options label,
+.gallery-options button {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.gallery-options {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.gallery-picker small {
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+.gallery-picker [role='alert'] {
+  font-weight: 600;
+}
+
+@media (width < 460px) {
+  .gallery-coasts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .background-picks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

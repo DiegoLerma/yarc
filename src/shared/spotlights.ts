@@ -19,6 +19,14 @@ export interface Spotlight {
 /** Newest first. */
 export const SPOTLIGHTS: Spotlight[] = [
   {
+    id: 'gallery',
+    title: 'A coast for each space',
+    text:
+      'Choose Gallery in Edit Space to keep a favourite coast or wake up to a different one each morning. ' +
+      'You can also choose a photo of your own. It stays on this computer.',
+    actions: [{ label: 'Edit Space', command: 'editSpace' }]
+  },
+  {
     id: 'sea-clock',
     title: 'The Sea keeps the time',
     text:

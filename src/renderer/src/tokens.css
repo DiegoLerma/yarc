@@ -216,3 +216,25 @@
   --vibrant-1: color-mix(in srgb, color-mix(in oklab, var(--space) 32%, #17161b) 84%, transparent);
   --vibrant-2: color-mix(in srgb, color-mix(in oklab, var(--space-2) 24%, #131217) 88%, transparent);
 }
+
+:root {
+  --glass-solid: #b7d5f3;
+  --glass-frost: linear-gradient(146deg,#bddbf5f7,#d2dbefee 61%,#ffe1c6fa);
+  --glass-link: #362564;
+  --glass-ink: #11142e;
+  --glass-soft: #222442;
+  --glass-field: #e1edff47;
+  --glass-edge: #edfbffab;
+  --glass-shadow:  0 14px 29px -10px #10275347, 0 3px 6px #1627571c, 0 0 0 .75px #284d812b, inset 1px 1px 1px #f6fcffb0, inset 0 -4px 10px -6px #e5efffab;
+}
+
+:root[data-appearance='dark'], .space-emoji-picker, .onboarding-card, .start-guide, .sea-pic-explore, .page-practice, .tour-float {
+  --glass-solid: #192d50;
+  --glass-frost: linear-gradient(151deg,#314e71f2,#142747fa 66%,#19192df5);
+  --glass-link: #ffe2a7;
+  --glass-ink: #fffaf3;
+  --glass-soft: #f1efff;
+  --glass-field: #d3e1ff1c;
+  --glass-edge: #bde5ff6b;
+  --glass-shadow:  0 14px 29px -10px #10153375, 0 3px 6px #19234026, 0 0 0 .75px #10234045, inset 1px 1px 1px #dff8ff5e, inset 0 -4px 10px -6px #c8e3ff33;
+}

@@ -3,6 +3,7 @@ import { isBoardBackground, isBoardItem, type CanvasScene } from '../../shared/c
 import aiApps from './boards/ai-apps.json'
 import bends from './boards/bends.json'
 import canvasNotes from './boards/canvas-notes.json'
+import gallery from './boards/gallery.json'
 import historySync from './boards/history-sync.json'
 import liveFolders from './boards/live-folders.json'
 import sea from './boards/sea.json'
@@ -21,6 +22,7 @@ export const BOARDS: Record<string, CanvasScene> = {
   'ai-apps': board(aiApps),
   'bends': board(bends),
   'canvas-notes': board(canvasNotes),
+  'gallery': board(gallery),
   'history-sync': board(historySync),
   'live-folders': board(liveFolders),
   'sea': board(sea)

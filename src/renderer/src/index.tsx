@@ -11,6 +11,7 @@ import type { AppState, Rect, SidePanelLayout } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsToolbar, useAppState, useSpaceTheme } from './api'
 import { DebuggerBars, partitionOf } from './ExtensionBar'
 import { Icon } from './icons'
+import { GalleryImage, prunePhotos } from './sea/Gallery'
 import { SpaceLandscape } from './sea/Sea'
 import { useSeaNow } from './sea/useSeaNow'
 import { Sidebar } from './Sidebar'
@@ -42,7 +43,10 @@ function App() {
   useUndoKey()
   const space = state ? activeSpace(state) : undefined
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
-  useSpaceTheme(space, space && appearanceOf(space, sea.dark))
+  useEffect(() => {
+    if (state && !state.incognito) void prunePhotos(state.spaces).catch(() => {})
+  }, [!!state])
+  useSpaceTheme(space, space && appearanceOf(space, sea.dark, sea.galleryDay))
   if (!state || !space) return null
   const s = state.settings
   const hidden = !s.sidebarVisible
@@ -54,7 +58,11 @@ function App() {
 
   return (
     <div className={cx(isMac ? 'mac' : 'win', toolbar && 'with-toolbar', hidden && 'sidebar-hidden', s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%' }}>
-      <SpaceLandscape space={space} sea={sea} moving={state.seaMoving} home={state.layout.views.length === 0 ? state.layout.content : undefined} sidebar={hidden ? 0 : s.sidebarWidth} />
+      {space.background === 'gallery' ? (
+        <GalleryImage choice={space.gallery} day={sea.galleryDay} />
+      ) : (
+        <SpaceLandscape space={space} sea={sea} moving={state.seaMoving} home={state.layout.views.length === 0 ? state.layout.content : undefined} sidebar={hidden ? 0 : s.sidebarWidth} />
+      )}
       {!hidden && !fullscreenPage ? <Sidebar state={state} /> : null}
       {toolbar && !fullscreenPage ? <Toolbar state={state} /> : null}
       {hidden ? (

@@ -1,3 +1,4 @@
+import { sharedChoice } from '../../shared/gallery.ts'
 import { validBend, type Bend } from '../../shared/bends.ts'
 import { validSettingsPatch } from '../../shared/settings.ts'
 import { walkPinned } from '../../shared/tree.ts'
@@ -121,7 +122,8 @@ export function sidebarValues(state: PersistedState, mac: boolean, bends: readon
   values.set('spaces', spaces.map((space) => space.id))
   for (const space of spaces) {
     const { name, emoji, color, color2, appearance, background } = space
-    values.set(`space/${space.id}`, { name, emoji: emoji ?? null, color, color2: color2 ?? null, appearance: appearance ?? null, background: background ?? null, profile: keyOf.get(space.profileId) })
+    const gallery = background === 'gallery' ? sharedChoice(space.gallery) ?? null : undefined
+    values.set(`space/${space.id}`, { name, emoji: emoji ?? null, color, color2: color2 ?? null, appearance: appearance ?? null, background: background ?? null, ...(gallery !== undefined && { gallery }), profile: keyOf.get(space.profileId) })
     addChildren(values, space.id, space.pinned)
   }
   for (const name of SYNCED_SETTINGS) values.set(settingKey(name, mac), state.settings[name])
@@ -195,6 +197,7 @@ interface SpaceValue {
   appearance: 'light' | 'dark' | null
   /** Missing from records an older YARC wrote. */
   background?: Space['background'] | null
+  gallery?: string | null
   profile: string
 }
 
@@ -289,7 +292,15 @@ export function applySidebar(state: PersistedState, map: SidebarMap, mac: boolea
     space.color2 = spaceValue.color2 ?? undefined
     space.appearance = spaceValue.appearance ?? undefined
     // An older YARC writes the space without it; that keeps this computer's.
-    if ('background' in spaceValue) space.background = spaceValue.background ?? undefined
+    if ('background' in spaceValue) {
+      space.background = spaceValue.background ?? undefined
+      // Older clients omit gallery. A null choice explicitly asks each device to use its own photo.
+      if (space.background !== 'gallery') space.gallery = undefined
+      else if ('gallery' in spaceValue) {
+        const local = typeof space.gallery === 'object' ? space.gallery : undefined
+        space.gallery = sharedChoice(spaceValue.gallery) ?? local
+      }
+    }
     space.profileId = profileFor(spaceValue.profile).id
     space.pinned = build(id, space.pinned)
     return [space]

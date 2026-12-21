@@ -2895,3 +2895,29 @@
     font-size: 15px;
   }
 }
+
+.gallery-strip {
+  display: flex;
+  width: 92%;
+  gap: 1.5%;
+}
+
+.gallery-strip figure {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+  text-align: center;
+  font-weight: 600;
+  font-size: clamp(10px, 2.5cqw, 16px);
+  color: var(--text);
+}
+
+.gallery-strip img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  margin-bottom: 10px;
+  border-radius: 1.8cqw;
+  box-shadow: 0 8px 16px rgb(20 10 40 / 0.16);
+}

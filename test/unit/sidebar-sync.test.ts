@@ -384,3 +384,46 @@ test('Reduce motion syncs from another computer and ignores non-boolean values',
   applySidebar(clean, invalid, true, newId)
   assert.equal(clean.settings.reduceMotion, false)
 })
+
+test('Gallery syncs the chosen coast and daily shuffle but keeps a personal picture on its computer', () => {
+  const one = computer([space('work', 'Work')])
+  const two = structuredClone(one)
+  const synced = pass(one, {}, [], 'one', 1)
+  one.spaces[0].background = 'gallery'
+  one.spaces[0].gallery = 'amalfi'
+  const fixed = pass(one, synced, [], 'one', 2)
+  const received = pass(two, synced, [fixed], 'two', 3)
+  assert.equal(two.spaces[0].gallery, 'amalfi')
+  one.spaces[0].gallery = 'daily'
+  const daily = pass(one, fixed, [], 'one', 4)
+  const shuffled = pass(two, received, [daily], 'two', 5)
+  assert.equal(two.spaces[0].gallery, 'daily')
+
+  const photo = { local: 'private-photo', dark: true }
+  one.spaces[0].gallery = photo
+  const local = pass(one, daily, [], 'one', 6)
+  assert.ok(!JSON.stringify(local).includes(photo.local))
+  assert.deepEqual(one.spaces[0].gallery, photo)
+  const fallback = pass(two, shuffled, [local], 'two', 7)
+  assert.equal(two.spaces[0].gallery, undefined)
+  two.spaces[0].name = 'Renamed'
+  const renamed = pass(two, fallback, [], 'two', 8)
+  pass(one, local, [renamed], 'one', 9)
+  assert.equal(one.spaces[0].name, 'Renamed')
+  assert.deepEqual(one.spaces[0].gallery, photo)
+})
+
+test('renaming a space on a client without Gallery keeps the chosen coast or shuffle here', () => {
+  const entry = (value: unknown) => ({ time: 5, device: 'older', value })
+  const map: SidebarMap = {
+    'profile/aaaaaaaaaaaaaaaa1111': entry({ name: 'Default' }),
+    spaces: entry(['work']),
+    'space/work': entry({ name: 'Renamed', color: '#123456', background: 'gallery', profile: 'aaaaaaaaaaaaaaaa1111' })
+  }
+  for (const gallery of ['daily', 'vik'] as const) {
+    const here = computer([{ ...space('work', 'Work'), background: 'gallery', gallery }])
+    applySidebar(here, map, true, newId)
+    assert.equal(here.spaces[0].name, 'Renamed')
+    assert.equal(here.spaces[0].gallery, gallery)
+  }
+})
