@@ -326,8 +326,13 @@ export class AgentTools {
     if (!opener) return
     const item = this.browser.tabs.newTab('about:blank', { spaceId: opener.space.id, activate: false })
     const page = await this.page(item.id, true, LOAD_WAIT_MS, owner.spaceId).catch(() => undefined)
-    if (page && stillAllowed()) this.show(item.id)
-    if (!page || !stillAllowed() || !(await owner.approvals.guard(page, owner.client)) || !stillAllowed()) return this.browser.tabs.close(item.id)
+    const childAllowed = (target: WebContents) =>
+      !!stillAllowed() && !!actableItem(this.browser.state, item.id, owner.spaceId) && this.browser.live.get(item.id)?.wc === target && !target.isDestroyed()
+    if (page && childAllowed(page)) this.show(item.id)
+    if (!page || !childAllowed(page) || !(await owner.approvals.guard(page, owner.client)) || !childAllowed(page)) {
+      if (opener.space.today.some((tab) => tab.id === item.id)) this.browser.tabs.close(item.id)
+      return
+    }
     owner.approvals.inputSent(page)
     const contentType = postBody && `Content-Type: ${postBody.contentType}${postBody.boundary ? `; boundary=${postBody.boundary}` : ''}`
     await load(page, url, postBody && { postData: postBody.data, extraHeaders: contentType })

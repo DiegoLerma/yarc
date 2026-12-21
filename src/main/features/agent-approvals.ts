@@ -99,7 +99,7 @@ export class AgentApprovals {
     this.typed = new WeakSet()
     this.appLoading = new WeakSet()
     for (const page of this.guarded) {
-      if (this.pageOwners.get(page) === this) {
+      if (this.pageOwners.get(page) === this && !this.installingCount.has(page)) {
         unguard(page)
         this.pageOwners.delete(page)
       }
