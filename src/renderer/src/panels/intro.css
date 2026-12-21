@@ -246,16 +246,25 @@
   width: var(--spacing-xs);
   height: var(--spacing-xs);
   border-radius: var(--radius-pill);
-  background: var(--on-dark-press);
+  background: var(--line);
 }
 
 .tour-dots i.done {
-  background: var(--glass-ink);
+  background: color-mix(in oklab, var(--accent) 45%, transparent);
 }
 
 .tour-dots i.on {
   width: var(--spacing-2xl);
-  background: var(--glass-link);
+  background: var(--accent);
+}
+
+.tour-float .tour-dots {
+  --line: var(--on-dark-press);
+  --accent: var(--glass-link);
+}
+
+.tour-float .tour-dots i.done {
+  background: var(--glass-ink);
 }
 
 .tour-float p {
@@ -323,7 +332,7 @@
 }
 
 @media (max-width: 290px) {
-  .tour-dots {
+  .tour-float .tour-dots {
     display: none;
   }
 }
