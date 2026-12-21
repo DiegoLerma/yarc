@@ -76,11 +76,8 @@ async function connectClient(port: number, token: string, clientName = 'Test Cli
   }
 }
 
-const panelAccess = (spaceId: string, label?: string): Promise<{ address: string; token: string }> =>
-  app.evaluate(
-    (_electron, params) => (globalThis as any).arcBrowser.agent.ensurePanelAccess(params.spaceId, params.label),
-    { spaceId, label }
-  )
+const panelAccess = (spaceId: string): Promise<{ address: string; token: string }> =>
+  app.evaluate((_electron, id) => (globalThis as any).arcBrowser.agent.ensurePanelAccess(id), spaceId)
 
 const portOf = (address: string): number => Number(new URL(address).port)
 const agentBar = () => pageWithUrl('agent-bar.html')
@@ -104,11 +101,11 @@ test('a space session refuses the saved external token while external AI apps ar
   await expect.poll(async () => sendMcp(externalPort, diskToken, {}).then((reply) => reply.status, () => 0)).toBe(0)
 
   const home = await space()
-  await expect(panelAccess(home.id, 'Built-in Assistant')).rejects.toThrow(/not shared/i)
-  await expect(panelAccess('missing-space-id', 'Built-in Assistant')).rejects.toThrow(/not shared/i)
+  await expect(panelAccess(home.id)).rejects.toThrow(/not shared/i)
+  await expect(panelAccess('missing-space-id')).rejects.toThrow(/not shared/i)
 
   await dispatch({ type: 'updateSpace', id: home.id, agentAccess: 'read' })
-  const access = await panelAccess(home.id, 'Built-in Assistant')
+  const access = await panelAccess(home.id)
   const panelPort = portOf(access.address)
   expect(panelPort).not.toBe(externalPort)
 
@@ -122,10 +119,22 @@ test('a space session refuses the saved external token while external AI apps ar
   expect(spaces[0].id).toBe(home.id)
 
   const shownClients = await app.evaluate(() => (globalThis as any).arcBrowser.agent.barState()?.clients ?? [])
-  expect(shownClients).toEqual(['Built-in Assistant'])
+  expect(shownClients).toEqual(['YARC Assistant'])
 
   await dispatch({ type: 'updateSpace', id: home.id, agentAccess: '' })
   await expect.poll(async () => panel.status({ jsonrpc: '2.0', id: 9, method: 'ping' })).toBe(0)
+
+  await dispatch({ type: 'updateSpace', id: home.id, agentAccess: 'read' })
+  const raced = await app.evaluate(async (_electron, id) => {
+    const agent = (globalThis as any).arcBrowser.agent
+    const first = agent.ensurePanelAccess(id)
+    const second = agent.ensurePanelAccess(id)
+    agent.stop()
+    const results = await Promise.allSettled([first, second])
+    return { statuses: results.map((entry) => entry.status), activeSessions: agent.panelSessions.size }
+  }, home.id)
+  expect(raced.statuses).toEqual(['rejected', 'rejected'])
+  expect(raced.activeSessions).toBe(0)
 })
 
 test('a space session sees only its own space, blocks shared-profile history and global Bends, and cannot cross spaces', async () => {
@@ -154,7 +163,7 @@ test('a space session sees only its own space, blocks shared-profile history and
     { a: spaceA.id, b: spaceB.id }
   )
 
-  const access = await panelAccess(spaceA.id, 'Space A Assistant')
+  const access = await panelAccess(spaceA.id)
   const panel = await connectClient(portOf(access.address), access.token)
 
   expect(JSON.parse(await panel.text('list_spaces')).map((entry: { id: string }) => entry.id)).toEqual([spaceA.id])
@@ -210,7 +219,7 @@ test('external and space sessions stay isolated across tabs, notes, approvals, t
   const externalToken = readFileSync(join(userData, 'agent-token'), 'utf8').trim()
   const external = await connectClient(externalPort, externalToken, 'External App')
 
-  const accessA = await panelAccess(spaceA.id, 'Panel A')
+  const accessA = await panelAccess(spaceA.id)
   const panelA = await connectClient(portOf(accessA.address), accessA.token)
 
   const tabA = await openTab('/panel-shared-tab')
@@ -236,6 +245,13 @@ test('external and space sessions stay isolated across tabs, notes, approvals, t
   expect(blocked.isError).toBe(true)
   expect(blocked.content[0].text).toMatch(/another ai session/i)
 
+  // Detaching the tab's debugger (as DevTools does) releases the external bucket's guard; once the space session takes over, resetting external must not lift the space session's guard.
+  await app.evaluate((_electron, itemId) => {
+    const wc = (globalThis as any).arcBrowser.live.get(itemId).wc
+    if (wc.debugger.isAttached()) wc.debugger.detach()
+  }, tabA)
+  expect((await panelA.call('click', { tab_id: tabA, ref: touchRef })).isError).not.toBe(true)
+
   await app.evaluate(() => (globalThis as any).arcBrowser.agent.newToken())
   await expect.poll(async () => external.status({ jsonrpc: '2.0', id: 77, method: 'ping' })).toBe(401)
   expect((await panelA.call('list_spaces')).isError).not.toBe(true)
@@ -243,13 +259,33 @@ test('external and space sessions stay isolated across tabs, notes, approvals, t
   await dispatch({ type: 'settings', patch: { agentControl: false } })
   await expect.poll(async () => sendMcp(externalPort, externalToken, {}).then((reply) => reply.status, () => 0)).toBe(0)
 
+  const panelStillGuarded = await app.evaluate(
+    (_electron, params) => {
+      const browser = (globalThis as any).arcBrowser
+      const wc = browser.live.get(params.tabId).wc
+      return browser.agent.panelSessions.get(params.spaceId).approvals.owns(wc)
+    },
+    { tabId: tabA, spaceId: spaceA.id }
+  )
+  expect(panelStillGuarded).toBe(true)
+
   const popRef = refOf(await panelA.text('read_page', { tab_id: tabA }), 'link', 'Pop')
   const popupClick = panelA.call('click', { tab_id: tabA, ref: popRef })
   await answerBar('Allow Once')
   expect((await popupClick).isError).not.toBe(true)
   await expect.poll(async () => (await state()).spaces.find((candidate) => candidate.id === spaceA.id)?.today.some((tab) => tab.url.endsWith('/panel-popup'))).toBe(true)
 
-  const accessB = await panelAccess(spaceB.id, 'Panel B')
+  // Downgrading Act → Read lifts guards but keeps hasRead on the live session, so re-enabling Act still asks before opening a new site even without another read.
+  await dispatch({ type: 'updateSpace', id: spaceA.id, agentAccess: 'read' })
+  expect((await panelA.call('click', { tab_id: tabA, ref: touchRef })).isError).toBe(true)
+  await dispatch({ type: 'updateSpace', id: spaceA.id, agentAccess: 'act' })
+  const afterDowngrade = panelA.call('open_tab', { url: `${otherSite()}/after-downgrade` })
+  await answerBar('Allow Once')
+  expect((await afterDowngrade).isError).not.toBe(true)
+  await dispatch({ type: 'updateSpace', id: spaceA.id, agentAccess: 'read' })
+  expect((await panelA.call('read_page', { tab_id: tabA })).isError).not.toBe(true)
+
+  const accessB = await panelAccess(spaceB.id)
   const panelB = await connectClient(portOf(accessB.address), accessB.token)
   await dispatch({ type: 'deleteSpace', id: spaceB.id })
   await expect.poll(async () => panelB.status({ jsonrpc: '2.0', id: 88, method: 'ping' })).toBe(0)

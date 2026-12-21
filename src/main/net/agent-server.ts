@@ -139,9 +139,19 @@ export class AgentServer {
     })
     this.server = server
     return new Promise((resolve, reject) => {
-      server.once('error', reject)
+      const onError = (err: Error) => {
+        server.off('close', onClose)
+        reject(err)
+      }
+      const onClose = () => {
+        server.off('error', onError)
+        reject(new Error('Server closed before listening.'))
+      }
+      server.once('error', onError)
+      server.once('close', onClose)
       server.listen(this.port, '127.0.0.1', () => {
-        server.off('error', reject)
+        server.off('error', onError)
+        server.off('close', onClose)
         const address = server.address() as AddressInfo | null
         if (address && typeof address === 'object') this.port = address.port
         resolve()

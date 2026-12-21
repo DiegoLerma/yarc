@@ -25,6 +25,7 @@ export class AgentApprovals {
   private lastInput = new WeakMap<WebContents, number>()
   private readonly guarded = new Set<WebContents>()
   private readonly installingCount = new Map<WebContents, number>()
+  private readonly cleanups = new Map<WebContents, Set<() => void>>()
   private typed = new WeakSet<WebContents>()
   private appLoading = new WeakSet<WebContents>()
   private readonly loadsTracked = new WeakSet<WebContents>()
@@ -36,7 +37,7 @@ export class AgentApprovals {
   private readonly changed: () => void
   private readonly pageOwners: WeakMap<WebContents, AgentApprovals>
 
-  constructor(changed: () => void, pageOwners: WeakMap<WebContents, AgentApprovals> = new WeakMap()) {
+  constructor(changed: () => void, pageOwners: WeakMap<WebContents, AgentApprovals>) {
     this.changed = changed
     this.pageOwners = pageOwners
   }
@@ -60,12 +61,7 @@ export class AgentApprovals {
 
   isBusyElsewhere(page: WebContents): boolean {
     const owner = this.pageOwners.get(page)
-    if (!owner || owner === this) return false
-    if (!owner.holds(page)) {
-      this.pageOwners.delete(page)
-      return false
-    }
-    return true
+    return !!owner && owner !== this && owner.holds(page)
   }
 
   owns(page: WebContents): boolean {
@@ -84,14 +80,13 @@ export class AgentApprovals {
   typedInto(page: WebContents): void {
     if (this.typed.has(page)) return
     this.typed.add(page)
-    const forget = (_event: unknown, _url: string, _code: number, _status: string) => {
+    const remove = this.listen(page, 'did-navigate', () => {
       this.typed.delete(page)
-      page.removeListener('did-navigate', forget)
-    }
-    page.on('did-navigate', forget)
+      remove()
+    })
   }
 
-  reset(): void {
+  reset(keepRead = false): void {
     this.session++
     for (const pending of this.asking.splice(0)) {
       clearTimeout(pending.timer)
@@ -99,13 +94,15 @@ export class AgentApprovals {
     }
     this.grants = { sites: new Set(), everythingUntil: 0 }
     this.visited.clear()
-    this.hasRead = false
+    if (!keepRead) this.hasRead = false
     this.lastInput = new WeakMap()
     this.typed = new WeakSet()
     this.appLoading = new WeakSet()
     for (const page of this.guarded) {
-      unguard(page)
-      if (this.pageOwners.get(page) === this) this.pageOwners.delete(page)
+      if (this.pageOwners.get(page) === this) {
+        unguard(page)
+        this.pageOwners.delete(page)
+      }
     }
     this.guarded.clear()
     this.changed()
@@ -114,6 +111,7 @@ export class AgentApprovals {
   dispose(): void {
     this.disposed = true
     this.reset()
+    for (const page of [...this.cleanups.keys()]) this.dropListeners(page)
   }
 
   answer(id: string, answer: AgentAnswer): boolean {
@@ -169,19 +167,15 @@ export class AgentApprovals {
       else this.installingCount.set(page, remaining)
     }
     if (this.disposed) {
-      if (watching) unguard(page)
-      if (this.pageOwners.get(page) === this && !this.installingCount.has(page) && !this.guarded.has(page)) {
-        this.pageOwners.delete(page)
+      if (watching && this.pageOwners.get(page) === this) {
+        unguard(page)
+        if (!this.installingCount.has(page) && !this.guarded.has(page)) this.pageOwners.delete(page)
       }
       return false
     }
     // A guard set up across a reset stays (the next reset lifts it) rather than being lifted under a call that already relies on it; the reset forgot what the app did, so it holds nothing until the app acts again.
-    if (watching && !this.guarded.has(page)) {
+    if (watching && !page.isDestroyed() && !this.guarded.has(page)) {
       this.guarded.add(page)
-      page.once('destroyed', () => {
-        this.guarded.delete(page)
-        if (this.pageOwners.get(page) === this) this.pageOwners.delete(page)
-      })
     }
     if (!watching && this.pageOwners.get(page) === this && !this.installingCount.has(page) && !this.guarded.has(page)) {
       this.pageOwners.delete(page)
@@ -192,10 +186,40 @@ export class AgentApprovals {
   private trackLoads(page: WebContents, sinceInput: () => number): void {
     if (this.loadsTracked.has(page)) return
     this.loadsTracked.add(page)
-    page.on('did-start-loading', () => {
+    this.listen(page, 'did-start-loading', () => {
       if (sinceInput() < NAVIGATION_ECHO_MS) this.appLoading.add(page)
     })
-    page.on('did-stop-loading', () => this.appLoading.delete(page))
+    this.listen(page, 'did-stop-loading', () => this.appLoading.delete(page))
+  }
+
+  private listen(page: WebContents, event: string, listener: (...args: unknown[]) => void): () => void {
+    if (page.isDestroyed()) return () => {}
+    page.on(event as never, listener as never)
+    let list = this.cleanups.get(page)
+    if (!list) {
+      list = new Set()
+      this.cleanups.set(page, list)
+      const onDestroy = () => {
+        this.guarded.delete(page)
+        if (this.pageOwners.get(page) === this) this.pageOwners.delete(page)
+        this.dropListeners(page)
+      }
+      page.once('destroyed', onDestroy)
+      list.add(() => page.removeListener('destroyed', onDestroy))
+    }
+    const remove = () => {
+      page.removeListener(event as never, listener as never)
+      list.delete(remove)
+    }
+    list.add(remove)
+    return remove
+  }
+
+  private dropListeners(page: WebContents): void {
+    const list = this.cleanups.get(page)
+    if (!list) return
+    this.cleanups.delete(page)
+    for (const remove of list) remove()
   }
 
   private ask(approval: AgentApproval): Promise<boolean> {

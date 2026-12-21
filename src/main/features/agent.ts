@@ -10,6 +10,8 @@ import type { Browser } from '../browser'
 import { AgentApprovals } from './agent-approvals'
 import { AGENT_TOOLS, AgentTools, type AgentCaller } from './agent-tools'
 
+const PANEL_CLIENT = 'YARC Assistant'
+
 export interface PanelSessionAccess {
   address: string
   token: string
@@ -17,11 +19,11 @@ export interface PanelSessionAccess {
 
 interface PanelSession {
   spaceId: ID
-  client: string
   token: string
   server: AgentServer
   approvals: AgentApprovals
   serving: number
+  ready: Promise<PanelSessionAccess>
 }
 
 interface WaitingCall {
@@ -39,9 +41,6 @@ export class Agent {
   private readonly pageOwners = new WeakMap<WebContents, AgentApprovals>()
   private readonly approvals = new AgentApprovals(() => this.approvalsChanged(), this.pageOwners)
   private readonly panelSessions = new Map<ID, PanelSession>()
-  private readonly panelStarting = new Map<ID, Promise<PanelSessionAccess>>()
-  private readonly panelGen = new Map<ID, number>()
-  private stopEpoch = 0
   private disposed = false
   private alerted: { approvalId: string; bounce?: number } | undefined
   private readonly toolbox: AgentTools
@@ -129,58 +128,46 @@ export class Agent {
   }
 
   /** Starts or reuses a dedicated localhost MCP server for one shared space, never above that space's own access level. */
-  async ensurePanelAccess(spaceId: ID, clientLabel = 'YARC Assistant'): Promise<PanelSessionAccess> {
-    if (this.disposed) throw new Error('YARC is shutting down.')
-    if (this.browser.incognito) throw new Error('Incognito windows cannot be shared with AI.')
-    const label = clientLabel.trim().slice(0, 60) || 'YARC Assistant'
-    for (;;) {
-      const pending = this.panelStarting.get(spaceId)
-      if (!pending) break
-      await pending.catch(() => {})
-    }
+  ensurePanelAccess(spaceId: ID): Promise<PanelSessionAccess> {
+    if (this.disposed) return Promise.reject(new Error('YARC is shutting down.'))
+    if (this.browser.incognito) return Promise.reject(new Error('Incognito windows cannot be shared with AI.'))
     const space = this.browser.state.spaces.find((candidate) => candidate.id === spaceId)
-    if (!space?.agentAccess) throw new Error('This space is not shared with AI yet. Allow Read or Act for this space first.')
+    if (!space?.agentAccess) return Promise.reject(new Error('This space is not shared with AI yet. Allow Read or Act for this space first.'))
     const existing = this.panelSessions.get(spaceId)
-    if (existing) {
-      if (existing.client === label) return { address: `http://127.0.0.1:${existing.server.boundPort}/mcp`, token: existing.token }
-      this.revokePanelSpace(spaceId)
+    if (existing) return existing.ready
+    const token = randomBytes(32).toString('base64url')
+    const approvals = new AgentApprovals(() => this.approvalsChanged(), this.pageOwners)
+    const session: PanelSession = { spaceId, token, server: undefined!, approvals, serving: 0, ready: undefined! }
+    const host: AgentToolHost = {
+      tools: () => this.tools(),
+      call: (name, args, client, clientWaiting) =>
+        this.runCall(name, args, { client, approvals: session.approvals, spaceId }, () => session.serving, clientWaiting),
+      sessionsChanged: () => this.sessionsChanged()
     }
-    const startStopEpoch = this.stopEpoch
-    const gen = this.panelGen.get(spaceId) ?? 0
-    const profileId = space.profileId
-    const start = (async (): Promise<PanelSessionAccess> => {
-      const token = randomBytes(32).toString('base64url')
-      const approvals = new AgentApprovals(() => this.approvalsChanged(), this.pageOwners)
-      const session: PanelSession = { spaceId, client: label, token, server: undefined!, approvals, serving: 0 }
-      const host: AgentToolHost = {
-        tools: () => this.tools(),
-        call: (name, args, client, clientWaiting) =>
-          this.runCall(name, args, { client, approvals: session.approvals, spaceId }, () => session.serving, clientWaiting),
-        sessionsChanged: () => this.sessionsChanged()
-      }
-      const server = new AgentServer(host, 0, token, AGENT_INSTRUCTIONS, label)
-      session.server = server
-      await server.listen()
-      const current = this.browser.state.spaces.find((candidate) => candidate.id === spaceId)
-      if (this.disposed || this.stopEpoch !== startStopEpoch || (this.panelGen.get(spaceId) ?? 0) !== gen || !current?.agentAccess || current.profileId !== profileId) {
+    const server = new AgentServer(host, 0, token, AGENT_INSTRUCTIONS, PANEL_CLIENT)
+    session.server = server
+    session.ready = server.listen().then(
+      () => {
+        if (this.disposed || this.panelSessions.get(spaceId) !== session) {
+          server.close()
+          approvals.dispose()
+          throw new Error('This space is no longer shared with AI.')
+        }
+        this.browser.emitAll()
+        return { address: `http://127.0.0.1:${server.boundPort}/mcp`, token }
+      },
+      (err) => {
+        if (this.panelSessions.get(spaceId) === session) this.panelSessions.delete(spaceId)
         server.close()
         approvals.dispose()
-        throw new Error('This space is no longer shared with AI.')
+        throw err
       }
-      this.panelSessions.set(spaceId, session)
-      this.browser.emitAll()
-      return { address: `http://127.0.0.1:${server.boundPort}/mcp`, token }
-    })()
-    this.panelStarting.set(spaceId, start)
-    try {
-      return await start
-    } finally {
-      if (this.panelStarting.get(spaceId) === start) this.panelStarting.delete(spaceId)
-    }
+    )
+    this.panelSessions.set(spaceId, session)
+    return session.ready
   }
 
   revokePanelSpace(spaceId: ID): void {
-    this.panelGen.set(spaceId, (this.panelGen.get(spaceId) ?? 0) + 1)
     const session = this.panelSessions.get(spaceId)
     if (!session) return
     this.panelSessions.delete(spaceId)
@@ -194,11 +181,10 @@ export class Agent {
   }
 
   resetPanelApprovals(spaceId: ID): void {
-    this.panelSessions.get(spaceId)?.approvals.reset()
+    this.panelSessions.get(spaceId)?.approvals.reset(true)
   }
 
   stop(): void {
-    this.stopEpoch++
     const hadExternal = !!this.browser.state.settings.agentControl
     this.notes.length = 0
     this.browser.state.settings.agentControl = false
@@ -213,7 +199,6 @@ export class Agent {
 
   shutdown(): void {
     this.disposed = true
-    this.stopEpoch++
     this.serving++
     this.server?.close()
     this.server = undefined
