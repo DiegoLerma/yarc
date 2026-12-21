@@ -3,9 +3,10 @@ import type { Space } from './types'
 
 export type SeaTime = 'night' | 'dawn' | 'sunrise' | 'day' | 'sunset' | 'dusk'
 
-/** The Sea is light by day and dark by night, so a space on it is too. */
+export const hasLandscape = (background: Space['background']) => background === 'sea' || background === 'harbour'
+
 export function appearanceOf(space: Pick<Space, 'appearance' | 'background'>, seaIsDark: boolean): Space['appearance'] {
-  if (space.background !== 'sea') return space.appearance
+  if (!hasLandscape(space.background)) return space.appearance
   return seaIsDark ? 'dark' : 'light'
 }
 
@@ -74,8 +75,20 @@ const HORIZON = 56.5
 const SUN_SIZE = 200
 const MOON_SIZE = 64
 
+export interface SunClock {
+  hours: number
+  day: SunDay
+}
+
+export function skyPosition(hours: number, { sunrise, sunset }: SunDay) {
+  const sunIsUp = hours >= sunrise && hours < sunset
+  const crossed = sunIsUp ? (hours - sunrise) / (sunset - sunrise) : ((hours - sunset + 24) % 24) / (24 - (sunset - sunrise))
+  return { sunIsUp, crossed }
+}
+
 /** The sun crosses the sky from left to right while it is up; the moon does while the sun is under. */
-export function seaAt(hours: number, { sunrise, sunset }: SunDay): SeaView {
+export function seaAt(hours: number, day: SunDay): SeaView {
+  const { sunrise, sunset } = day
   const turns: [hour: number, time: SeaTime][] = [
     [0, 'night'],
     [sunrise - 1.5, 'night'],
@@ -94,8 +107,7 @@ export function seaAt(hours: number, { sunrise, sunset }: SunDay): SeaView {
   const linear = (hours - fromHour) / (toHour - fromHour)
   const blend = linear * linear * (3 - 2 * linear)
   const mixed = (key: keyof (typeof LOOKS)[SeaTime]) => LOOKS[from][key] + (LOOKS[to][key] - LOOKS[from][key]) * blend
-  const sunIsUp = hours >= sunrise && hours < sunset
-  const crossed = sunIsUp ? (hours - sunrise) / (sunset - sunrise) : ((hours - sunset + 24) % 24) / (24 - (sunset - sunrise))
+  const { sunIsUp, crossed } = skyPosition(hours, day)
   const lift = Math.sin(Math.PI * crossed)
   const inTheSky = { centerX: 15 + 70 * crossed }
   const underTheSea = { centerX: 85 - 70 * crossed, centerY: HORIZON + lift * 30 }
@@ -115,10 +127,10 @@ export function seaAt(hours: number, { sunrise, sunset }: SunDay): SeaView {
 const hoursOnTheClock = (date: Date) => date.getHours() + date.getMinutes() / 60
 
 /** `fixedHour` stands in for the clock, for a sea that looks the same on every run. */
-export function seaNow(followsSun: boolean, fixedHour?: number, now = new Date()): { view: SeaView; dark: boolean } {
+export function seaNow(followsSun: boolean, fixedHour?: number, now = new Date()) {
   const day = dayOf(now, followsSun)
   const hours = fixedHour ?? hoursOnTheClock(now)
-  return { view: seaAt(hours, day), dark: hours < day.sunrise || hours >= day.sunset }
+  return { view: seaAt(hours, day), dark: hours < day.sunrise || hours >= day.sunset, clock: { hours, day } }
 }
 
 /** Tests, previews and recordings draw the sea just after a fixed day's sunrise. */

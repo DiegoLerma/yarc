@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   nativeTheme,
+  powerMonitor,
   screen,
   type BaseWindow,
   type BrowserWindowConstructorOptions,
@@ -706,8 +707,18 @@ export class Browser implements TabHost {
     return appearanceOf(this.space, this.seaIsDark())
   }
 
-  /** The window's own buttons are drawn for an appearance. */
+  private onBattery = powerMonitor.isOnBatteryPower()
+
   private followTheSea(): void {
+    const powerChanged = (onBattery: boolean) => {
+      if (this.onBattery === onBattery) return
+      this.onBattery = onBattery
+      this.emitAll()
+    }
+    powerMonitor.on('on-battery', () => powerChanged(true))
+    powerMonitor.on('on-ac', () => powerChanged(false))
+    powerMonitor.on('resume', () => powerChanged(powerMonitor.isOnBatteryPower()))
+
     let wasDark = this.seaIsDark()
     setInterval(() => {
       if (this.seaIsDark() === wasDark) return
@@ -747,6 +758,8 @@ export class Browser implements TabHost {
     const win = window.main.win
     const open = !win.isDestroyed()
     const windowState = this.withColorPreview(window, window === this.cur ? this.state : stateForView(this.state, window.view))
+    const space = windowState.spaces.find(candidate => candidate.id === windowState.activeSpaceId)
+    const pauseHarbour = space?.background === 'harbour' && ((this.main ?? this).onBattery || mode.kind !== 'none')
     return {
       ...windowState,
       live,
@@ -762,7 +775,7 @@ export class Browser implements TabHost {
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
       clearTodayArmed: this.tabs.isClearArmed(windowState, window) || undefined,
-      seaMoving: !this.state.settings.reduceMotion && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
+      seaMoving: !this.state.settings.reduceMotion && !pauseHarbour && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
       seaHour: this.seaHour,
       sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,

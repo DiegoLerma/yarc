@@ -1,0 +1,152 @@
+.harbour,
+.harbour-layer,
+.harbour-details,
+.harbour::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.harbour {
+  display: flex;
+  background: var(--sea-day-sky-1);
+}
+
+.sidebar-right .harbour {
+  flex-direction: row-reverse;
+}
+
+.harbour-scene,
+.harbour-sidebar {
+  position: relative;
+  overflow: hidden;
+}
+
+.harbour-scene {
+  flex: 1;
+}
+
+.harbour-sidebar img {
+  object-fit: cover;
+}
+
+.harbour-details {
+  container-type: size;
+}
+
+.harbour[data-night] {
+  background: var(--sea-night-sky-1);
+}
+
+.harbour img,
+.harbour-boat,
+.harbour-pier {
+  position: absolute;
+  display: block;
+}
+
+.harbour-polaris {
+  position: absolute;
+  fill: var(--sea-star);
+}
+
+.harbour-sun,
+.harbour-moon,
+.harbour-polaris,
+.harbour-boat {
+  translate: -50% -50%;
+}
+
+.harbour-ripples {
+  bottom: 0;
+  width: 100%;
+  height: 35.081%;
+}
+
+.harbour-path {
+  translate: -50%;
+}
+
+.harbour-pier {
+  bottom: 0;
+  left: 0;
+  width: min(25.221cqw, 40.323cqh);
+  aspect-ratio: 400 / 322;
+}
+
+.harbour-captain {
+  left: 53.434%;
+  top: 17.4%;
+  width: 45.5%;
+}
+
+.harbour-boat {
+  aspect-ratio: 256 / 88;
+}
+
+.harbour-hull {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.harbour-wake {
+  width: 212.5%;
+  top: -50%;
+  left: -56.25%;
+  transform-origin: 36.765% 50%;
+}
+
+.harbour-details[data-moving] .harbour-hull {
+  animation: harbour-swell var(--duration-twinkle) steps(24) infinite alternate;
+}
+
+.harbour-details[data-moving] .harbour-path {
+  animation: harbour-glint var(--duration-harbour-glint) steps(18) infinite alternate;
+}
+
+.harbour-details[data-moving] .harbour-gulls {
+  animation: harbour-flight var(--duration-harbour-flight) steps(216) infinite;
+}
+
+@keyframes harbour-swell {
+  from { transform: translateY(-1.5%) rotate(-0.6deg); }
+  to { transform: translateY(1.5%) rotate(0.6deg); }
+}
+
+@keyframes harbour-glint {
+  from { transform: scaleX(0.98); }
+  to { transform: scaleX(1.025); }
+}
+
+@keyframes harbour-flight {
+  0% { translate: 60% 10%; opacity: 0; }
+  15%, 85% { opacity: 0.85; }
+  100% { translate: -60% -12%; opacity: 0; }
+}
+
+.harbour::after {
+  content: '';
+  background: linear-gradient(color-mix(in srgb, var(--sea-frost) 56%, transparent), transparent 10%);
+}
+
+.harbour ~ .toolbar {
+  --text-2: var(--text);
+}
+
+.harbour ~ .start-surface :is(.start-good-parts h2, .start-links) {
+  color: var(--sea-ink-strong);
+  text-shadow: 0 0 6px var(--white);
+}
+
+.harbour:not([data-night]) ~ .start-surface {
+  --sea-ink-strong: var(--sea-deep);
+}
+
+.harbour[data-night] ~ .start-surface :is(.start-good-parts h2, .start-links) {
+  color: var(--sea-light-text);
+  text-shadow: 0 1px 4px var(--sea-deep);
+}

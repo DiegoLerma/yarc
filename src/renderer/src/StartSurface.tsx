@@ -1,6 +1,7 @@
 import type { Action } from '../../shared/actions'
 import type { CommandId } from '../../shared/keymap'
 import { commandBarPlace } from '../../shared/command-bar-place'
+import { hasLandscape } from '../../shared/sea'
 import type { AppState, Rect } from '../../shared/types'
 import { activeSpace, cx, dispatch, shortcutLabel } from './api'
 import { Icon } from './icons'
@@ -20,12 +21,12 @@ const GOOD_PARTS: { name: string; line: string; shortcut: CommandId; seeIt: Acti
 ]
 
 export function StartSurface({ state, rect }: { state: AppState; rect: Rect }) {
-  const spaceDrawsTheSea = activeSpace(state).background === 'sea'
+  const spaceDrawsLandscape = hasLandscape(activeSpace(state).background)
   const sea = useSeaNow(state.settings.seaFollowsSun, state.seaHour)
   const bar = commandBarPlace({ size: { width: window.innerWidth, height: window.innerHeight }, content: rect })
   return (
     <div className="start-surface" data-sea-dark={sea.dark || undefined} style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
-      {spaceDrawsTheSea ? null : <Sea view={sea.view} moving={state.seaMoving} />}
+      {spaceDrawsLandscape ? null : <Sea view={sea.view} moving={state.seaMoving} />}
       <div className="start-column" style={{ paddingTop: bar.y, paddingLeft: bar.x, paddingRight: rect.width - bar.x - bar.width }}>
         <button
           type="button"

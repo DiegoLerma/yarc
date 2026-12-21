@@ -26,7 +26,8 @@ type Background = NonNullable<Space['background']> | ''
 
 const BACKGROUNDS: { value: Background; label: string }[] = [
   { value: '', label: 'Colour' },
-  { value: 'sea', label: 'Sea' }
+  { value: 'sea', label: 'Sea' },
+  { value: 'harbour', label: 'Harbour' }
 ]
 
 const APPEARANCES: { value: Appearance; label: string }[] = [
@@ -185,18 +186,12 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
                   </button>
                 )}
               </div>
-              <div className="field">
-                <span>Sunrise and sunset</span>
-                <label className="sun-row">
-                  <span className="sun-text">
-                    <strong>Follow the sun where I am</strong>
-                    <small>{sunLine(followsSun)}</small>
-                    <small>Applies to the sea in every space.</small>
-                  </span>
-                  <input type="checkbox" role="switch" className="bend-switch" aria-label="Follow the sun where I am" checked={followsSun} onChange={(event) => setFollowsSun(event.target.checked)} />
-                </label>
-              </div>
             </>
+          ) : background === 'harbour' ? (
+            <div className="field">
+              <span>Accent colour</span>
+              <ColorRow label="Accent colour" value={color} onChange={setColor} />
+            </div>
           ) : (
             <div className="field">
               <span>Color</span>
@@ -219,7 +214,19 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
             </div>
           )}
 
-          {background !== 'sea' && (
+          {background ? (
+            <div className="field">
+              <span>Sunrise and sunset</span>
+              <label className="sun-row">
+                <span className="sun-text">
+                  <strong>Follow the sun where I am</strong>
+                  <small>{sunLine(followsSun)}</small>
+                  <small>Applies to Sea and Harbour in every space.</small>
+                </span>
+                <input type="checkbox" role="switch" className="bend-switch" aria-label="Follow the sun where I am" checked={followsSun} onChange={(event) => setFollowsSun(event.target.checked)} />
+              </label>
+            </div>
+          ) : (
             <div className="field">
               <span>Appearance</span>
               <div className="segmented compact" role="radiogroup" aria-label="Appearance">
