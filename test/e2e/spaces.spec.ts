@@ -405,6 +405,33 @@ test('Harbour stops moving on battery and with Reduce Motion', async () => {
   await expect(captain).toHaveAttribute('src', /watch-breeze\.svg$/)
 })
 
+test('Sea keeps the reflection under the sun with the sidebar on either side and respects the space colours', async () => {
+  const ui = await sidebar()
+  const { id } = await space()
+  await dispatch({ type: 'updateSpace', id, background: 'sea', color: '#336699' })
+  const sea = ui.locator('.sea[data-light="sun"]')
+  await expect(sea.locator('.sea-wave linearGradient')).toHaveCount(4)
+  await expect.poll(() => sea.locator('.sea-glow img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  const centre = (selector: string) => sea.locator(selector).evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    return box.x + box.width / 2
+  })
+  for (const sidebarRight of [false, true]) {
+    await dispatch({ type: 'settings', patch: { sidebarRight } })
+    await expect.poll(() => ui.locator('.sidebar-right').count()).toBe(sidebarRight ? 1 : 0)
+    await expect.poll(async () => Math.abs(await centre('.sea-glow') - await centre('.sea-sun'))).toBeLessThan(1)
+  }
+
+  const wave = sea.locator('.sea-wave stop').first()
+  const water = await wave.evaluate((stop) => getComputedStyle(stop).stopColor)
+  const sky = await sea.evaluate((box) => getComputedStyle(box).backgroundImage)
+  await dispatch({ type: 'updateSpace', id, color: '#337755', color2: '#ffbb88' })
+  await expect(wave).not.toHaveCSS('stop-color', water)
+  await expect(sea).not.toHaveCSS('background-image', sky)
+  await dispatch({ type: 'settings', patch: { reduceMotion: true } })
+  await expect(sea.locator('.sea-wave').first()).toHaveCSS('animation-play-state', 'paused')
+})
+
 test('late at night a Sea space is dark, with the moon and the North Star up and the sun under the waves; Edit Space switches the sun to the real times', async () => {
   await restart({ YARC_SEA_HOUR: '23' })
   const ui = await sidebar()
@@ -413,6 +440,8 @@ test('late at night a Sea space is dark, with the moon and the North Star up and
 
   await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
   await expect(ui.locator('.sea-north-star')).toBeVisible()
+  await expect(ui.locator('.sea[data-light="moon"] .sea-glow img')).toBeVisible()
+  await expect(ui.locator('.sea-sun')).toBeHidden()
   expect(await percentFromTop('.sea-moon')).toBeLessThan(horizon)
   expect(await percentFromTop('.sea-sun')).toBeGreaterThan(horizon)
 

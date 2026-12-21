@@ -53,9 +53,7 @@ const LOOKS: Record<SeaTime, { skyMid: number; stars: number; dark: number }> = 
 }
 
 /** One moment of the sea: its colours are `from`'s mixed toward `to`'s by `blend`, 0 to 1. */
-export interface SeaView {
-  from: SeaTime
-  to: SeaTime
+export type SeaView = {
   blend: number
   skyMid: number
   stars: number
@@ -63,7 +61,10 @@ export interface SeaView {
   sun?: Disc
   moon?: Disc
   constellations: boolean
-}
+} & (
+  | { from: StillTime; to: StillTime; light?: undefined }
+  | { from: SeaTime; to: SeaTime; light: { source: 'sun' | 'moon'; intensity: number } }
+)
 
 /** The welcome's three fixed seas. */
 export function stillSea(time: StillTime): SeaView {
@@ -71,9 +72,9 @@ export function stillSea(time: StillTime): SeaView {
   return { from: time, to: time, blend: 0, ...LOOKS[time], ...(time === 'night' ? { moon: disc } : { sun: disc }), constellations: false }
 }
 
-const HORIZON = 56.5
-const SUN_SIZE = 200
-const MOON_SIZE = 64
+const HORIZON = 59
+const MOON_SIZE = 62
+const SUN_SIZE = 130
 
 export interface SunClock {
   hours: number
@@ -109,8 +110,12 @@ export function seaAt(hours: number, day: SunDay): SeaView {
   const mixed = (key: keyof (typeof LOOKS)[SeaTime]) => LOOKS[from][key] + (LOOKS[to][key] - LOOKS[from][key]) * blend
   const { sunIsUp, crossed } = skyPosition(hours, day)
   const lift = Math.sin(Math.PI * crossed)
-  const inTheSky = { centerX: 15 + 70 * crossed }
-  const underTheSea = { centerX: 85 - 70 * crossed, centerY: HORIZON + lift * 30 }
+  // Keep the middle of the sky clear for search. Dim the reflection as its source changes sides.
+  const distance = Math.min(crossed, 1 - crossed)
+  const rise = Math.min(1, distance * 6)
+  const clearOfSearch = rise * rise * (3 - 2 * rise)
+  const inTheSky = { centerX: 13 + 74 * crossed, centerY: HORIZON - (sunIsUp ? 28.5 : 26.5) * clearOfSearch - 13 * lift }
+  const underTheSea = { centerX: 100 - inTheSky.centerX, centerY: HORIZON + lift * 30 }
   return {
     from,
     to,
@@ -118,9 +123,10 @@ export function seaAt(hours: number, day: SunDay): SeaView {
     skyMid: mixed('skyMid'),
     stars: mixed('stars'),
     dark: mixed('dark'),
-    sun: sunIsUp ? { ...inTheSky, centerY: HORIZON - lift * 41, size: SUN_SIZE - 80 * lift } : { ...underTheSea, size: SUN_SIZE },
-    moon: sunIsUp ? { ...underTheSea, size: MOON_SIZE } : { ...inTheSky, centerY: HORIZON - lift * 40.5, size: MOON_SIZE },
-    constellations: true
+    sun: { ...(sunIsUp ? inTheSky : underTheSea), size: SUN_SIZE - 46 * lift },
+    moon: { ...(sunIsUp ? underTheSea : inTheSky), size: MOON_SIZE },
+    constellations: true,
+    light: { source: sunIsUp ? 'sun' : 'moon', intensity: Math.min(1, distance * 48) }
   }
 }
 
@@ -141,7 +147,7 @@ export const STARS: [left: number, top: number][] = [
   [89.8, 5], [94.8, 20], [10.9, 27.5], [75.5, 34], [85.2, 32.5], [29.7, 31.3], [54.7, 37.5]
 ]
 
-export const NORTH_STAR: [left: number, top: number] = [78, 13]
+export const NORTH_STAR: [left: number, top: number] = [84, 13]
 
 /** Pixels from the North Star, as the real sky has them: the Big Dipper's first two stars point at it, the Little Dipper's handle ends in it. */
 export const BIG_DIPPER: [x: number, y: number][] = [[-108, 95], [-128, 116], [-165, 95], [-163, 71], [-185, 55], [-204, 41], [-239, 47]]

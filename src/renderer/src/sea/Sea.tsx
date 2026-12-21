@@ -1,13 +1,14 @@
-import { lazy, Suspense, useMemo, type CSSProperties } from 'react'
+import { lazy, Suspense, useId, useMemo, type CSSProperties } from 'react'
 import type { Rect, Space } from '../../../shared/types'
 import type { useSeaNow } from './useSeaNow'
-import { BIG_DIPPER, LITTLE_DIPPER, NORTH_STAR, SEA_DRAWN_HEIGHT, STAR_STAGGER_SECONDS, STARS, WAVES, wavePath, wavePhase, type Disc, type SeaTime, type SeaView } from '../../../shared/sea'
+import { BIG_DIPPER, LITTLE_DIPPER, NORTH_STAR, SEA_DRAWN_HEIGHT, STAR_STAGGER_SECONDS, STARS, WAVES, wavePath, wavePhase, type Disc, type SeaView } from '../../../shared/sea'
+import { seaPalette } from './sea-palette'
 import './sea.css'
 
 const Harbour = lazy(() => import('./Harbour'))
 
 export function SpaceLandscape({ space, sea, moving, home, sidebar }: { space: Space; sea: ReturnType<typeof useSeaNow>; moving: boolean; home?: Rect; sidebar: number }) {
-  if (space.background === 'sea') return <Sea view={sea.view} moving={moving} water={space.color} sky={space.color2} />
+  if (space.background === 'sea') return <Sea view={sea.view} moving={moving} water={space.color} sky={space.color2} sidebar={sidebar} />
   if (space.background !== 'harbour') return null
   return (
     <Suspense fallback={null}>
@@ -17,51 +18,83 @@ export function SpaceLandscape({ space, sea, moving, home, sidebar }: { space: S
 }
 
 const percent = (value: number) => `${value}%`
+// How far down each wave the next one starts, as a fraction of its own height.
+const fadeDepth = [0.24, 0.41, 0.57, 1]
 
-const COLOURS = ['sky-1', 'sky-2', 'sky-3', 'sky-4', 'disc', 'glow', 'wave-1', 'wave-2', 'wave-3', 'wave-4']
+interface SeaProps {
+  view: SeaView
+  moving: boolean
+  water?: string
+  sky?: string
+  sidebar?: number
+}
 
-const coloursOf = (from: SeaTime, to: SeaTime) =>
-  Object.fromEntries(COLOURS.flatMap((colour) => [[`--from-${colour}`, `var(--sea-${from}-${colour})`], [`--to-${colour}`, `var(--sea-${to}-${colour})`]]))
-
-/** `water` and `sky` tint a space's own sea, which still darkens with the hour; without them it keeps the time of day's colours. */
-export function Sea({ view, moving, water, sky }: { view: SeaView; moving: boolean; water?: string; sky?: string }) {
+export function Sea({ view, moving, water, sky, sidebar = 0 }: SeaProps) {
+  const id = useId()
   const phases = useMemo(() => WAVES.map((wave) => wavePhase(wave.periodSeconds)), [])
-  const colours = useMemo(() => coloursOf(view.from, view.to), [view.from, view.to])
+  const palette = useMemo(() => seaPalette(view, water, sky), [view, water, sky])
+  const { light } = view
+  const source = light && view[light.source]
+  const { sky: colours, waves, strength } = palette
   const style = {
-    ...colours,
-    '--sea-blend': percent(view.blend * 100),
-    '--sea-sky-mid': percent(view.skyMid),
-    '--sea-dark': percent(view.dark * 100),
-    '--sea-sky-dark': percent(Math.min(1, view.dark * 1.25) * 100),
+    background: `linear-gradient(${colours[0]}, ${colours[1]} ${percent(view.skyMid)}, ${colours[2]} 50%, ${colours[3]} ${light ? 60 : 58}%)`,
     '--star-opacity': view.stars,
-    '--water-tint': water,
-    '--sky-tint': sky
+    '--sun-fill': palette.disc,
+    '--light': palette.light,
+    '--power': strength,
+    '--intensity': light?.intensity,
+    '--sidebar': sidebar + 'px'
   } as CSSProperties
   return (
-    <div className="sea" data-moving={moving || undefined} data-water={water ? '' : undefined} data-sky={sky ? '' : undefined} style={style} aria-hidden="true">
-      {STARS.map(([left, top], index) => (
-        <span key={index} className="sea-star" style={{ left: percent(left), top: percent(top), animationDelay: `${(index % 5) * STAR_STAGGER_SECONDS}s` }} />
-      ))}
-      {view.constellations ? <Constellations /> : null}
-      {view.moon ? <SeaDisc name="sea-moon" disc={view.moon} /> : null}
-      {view.sun ? <SeaDisc name="sea-sun" disc={view.sun} /> : null}
-      {WAVES.map((wave, index) => (
-        <svg
-          key={index}
-          className="sea-wave"
-          style={{ fill: `var(--sea-wave-${index + 1})`, top: percent(wave.top), height: percent((wave.depth / SEA_DRAWN_HEIGHT) * 100), animationDuration: `${wave.periodSeconds}s`, animationDelay: phases[index] }}
-          viewBox={`0 0 2560 ${wave.depth}`}
-          preserveAspectRatio="none"
-        >
-          <path d={wavePath(wave)} />
-        </svg>
-      ))}
+    <div className="sea" data-moving={moving || undefined} data-light={light?.source} style={style} aria-hidden="true">
+      <div className="sea-sky">
+        {STARS.map(([left, top], index) => (
+          <span key={index} className="sea-star" style={{ left: percent(left), top: percent(top), animationDelay: `${(index % 5) * STAR_STAGGER_SECONDS}s` }} />
+        ))}
+        {view.constellations ? <Constellations /> : null}
+        {view.moon ? <SeaDisc name="sea-moon" disc={view.moon} hidden={light?.source === 'sun'} /> : null}
+        {view.sun ? <SeaDisc name="sea-sun" disc={view.sun} hidden={light?.source === 'moon'} /> : null}
+      </div>
+      {WAVES.map((wave, index) => {
+        const gradient = `${id}-wave-${index}`
+        return (
+          <svg
+            key={index}
+            className="sea-wave"
+            style={{ top: percent(wave.top), height: percent((wave.depth / SEA_DRAWN_HEIGHT) * 100), animationDuration: `${wave.periodSeconds}s`, animationDelay: phases[index] }}
+            viewBox={`0 0 2560 ${wave.depth}`}
+            preserveAspectRatio="none"
+          >
+            {light && (
+              <defs>
+                <linearGradient id={gradient} x2="0" y2="1">
+                  <stop stopColor={waves[index]} />
+                  <stop offset={fadeDepth[index]} stopColor={waves[index + 1]} />
+                </linearGradient>
+              </defs>
+            )}
+            <path
+              d={wavePath(wave)}
+              fill={light ? `url(#${gradient})` : waves[index]}
+              stroke={light && palette.light}
+              strokeOpacity={index === 0 ? 0.46 : 0.17}
+            />
+          </svg>
+        )
+      })}
+      {source && (
+        <div className="sea-reflection">
+          <div className="sea-glow" style={{ left: percent(source.centerX) }}>
+            <img src="./assets/sea/glints.svg" alt="" />
+          </div>
+        </div>
+      )}
     </div>
   )
 }
 
-function SeaDisc({ name, disc }: { name: string; disc: Disc }) {
-  return <span className={`sea-disc ${name}`} style={{ left: percent(disc.centerX), top: percent(disc.centerY), width: disc.size, height: disc.size }} />
+function SeaDisc({ name, disc, hidden }: { name: string; disc: Disc; hidden: boolean }) {
+  return <span className={`sea-disc ${name}`} hidden={hidden} style={{ left: percent(disc.centerX), top: percent(disc.centerY), width: disc.size, height: disc.size }} />
 }
 
 const FOUR_POINTS = 'M12 0C12.6 8 16 11.4 24 12C16 12.6 12.6 16 12 24C11.4 16 8 12.6 0 12C8 11.4 11.4 8 12 0Z'

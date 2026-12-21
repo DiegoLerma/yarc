@@ -56,7 +56,25 @@ test('every minute of the day has a sea between two looks', () => {
     for (let minute = 0; minute < 24 * 60; minute++) {
       const view = seaAt(minute / 60, day)
       assert.ok(view.blend >= 0 && view.blend <= 1 && view.stars >= 0 && view.stars <= 1, `${clockText(minute / 60)}: ${JSON.stringify(view)}`)
+      const daylight = minute >= day.sunrise * 60 && minute < day.sunset * 60
+      assert.ok(view.light && view.light.intensity >= 0 && view.light.intensity <= 1)
+      assert.equal(view.light.source, daylight ? 'sun' : 'moon')
+      const disc = view[view.light.source]
+      assert.ok(disc && disc.centerX >= 13 && disc.centerX <= 87)
     }
+})
+
+test('the reflection fades at both horizons and stays bright across midnight', () => {
+  const intensity = (hour: number) => seaAt(hour, FIXED_DAY).light!.intensity
+  for (const crossing of [FIXED_DAY.sunrise, FIXED_DAY.sunset]) {
+    assert.equal(intensity(crossing), 0)
+    for (const side of [-1, 1]) {
+      const near = intensity(crossing + side / 60)
+      assert.ok(near > 0 && near < intensity(crossing + side / 6))
+    }
+  }
+  assert.equal(intensity(0), 1)
+  assert.equal(intensity(23 + 59 / 60), 1)
 })
 
 test('a space on the sea is dark from sunset to sunrise, whatever its own appearance; another space keeps its own', () => {
@@ -72,4 +90,5 @@ test("the welcome's seas stay as they were: one moon at night, one sun at dawn a
   assert.equal(stillSea('night').sun, undefined)
   assert.deepEqual(stillSea('sunrise').sun, { centerX: 50, centerY: 55, size: 200 })
   assert.equal(stillSea('dawn').constellations, false)
+  for (const time of ['night', 'dawn', 'sunrise'] as const) assert.equal(stillSea(time).light, undefined)
 })
