@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlay, pageWithUrl, scratchFolder, sidebar, space, state, toasts, useApp } from './app'
+import { answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlay, pageWithUrl, restart, scratchFolder, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -347,4 +347,79 @@ test("a space's Sea background is drawn behind the sidebar until it's turned off
 
   await app.evaluate(() => (globalThis as any).arcBrowser.window.win.hide())
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(0)
+})
+
+test('Harbour stays selected after a restart and Captain is still there at night and after closing a page', async () => {
+  const editor = await openSpaceEditor()
+  await editor.getByRole('radio', { name: 'Harbour' }).click()
+  await expect(editor.getByRole('switch', { name: 'Follow the sun where I am' })).toBeVisible()
+  await saveSpaceEditor(editor)
+  const first = await sidebar()
+  await expect(first.locator('.harbour-captain[data-pose=watch]')).toBeVisible()
+  await expect(first.locator('.harbour-boat[data-underway=true]').first()).toBeVisible()
+  await expect(first.locator('.sea')).toHaveCount(0)
+  await restart({ YARC_SEA_HOUR: '1' })
+  const ui = await sidebar()
+  const captain = ui.locator('.harbour-captain[data-pose=rest]')
+  await expect(captain).toBeVisible()
+  await expect(ui.locator('.harbour-lantern')).toHaveCount(0)
+  await expect(ui.locator('.harbour-scene img[src$="/home.svg"]')).toBeVisible()
+  await expect(ui.locator('.harbour-scene img[src$="/neighbours.svg"]')).toHaveCount(0)
+  await expect.poll(() => captain.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await expect(ui.locator('.harbour-moon')).toBeVisible()
+  await expect(ui.locator('.harbour-polaris')).toBeVisible()
+  await expect(ui.locator('.harbour-boat[data-underway=false]')).toHaveCount(3)
+  await expect.poll(() => ui.locator('.harbour-scene img').first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  const tab = await openTab('/reading')
+  await expect(ui.locator('.harbour-captain, .harbour-boat, .harbour-details')).toHaveCount(0)
+  await dispatch({ type: 'close', id: tab })
+  await expect(ui.locator('.harbour-moon')).toBeVisible()
+  await expect(ui.locator('.harbour-boat')).toHaveCount(3)
+})
+
+test('Harbour stops moving on battery and with Reduce Motion', async () => {
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'harbour' })
+  const ui = await sidebar()
+  const moving = ui.locator('.harbour-details[data-moving]')
+  const captain = ui.locator('.harbour-captain')
+  await ui.emulateMedia({ reducedMotion: 'no-preference' })
+  await app.evaluate(({ powerMonitor }) => {
+    ;(globalThis as any).arcBrowser.window.win.focus()
+    powerMonitor.emit('on-ac')
+  })
+  await expect(moving).toHaveCount(1)
+  await app.evaluate(({ powerMonitor }) => { powerMonitor.emit('on-battery') })
+  await expect(moving).toHaveCount(0)
+  await expect(captain).toHaveAttribute('src', /watch\.svg$/)
+  await expect(ui.locator('.harbour-sun')).toBeVisible()
+  await app.evaluate(({ powerMonitor }) => { powerMonitor.emit('on-ac') })
+  await expect(moving).toHaveCount(1)
+  await ui.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(moving).toHaveCount(0)
+  await ui.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect(moving).toHaveCount(1)
+  await dispatch({ type: 'settings', patch: { reduceMotion: true } })
+  await expect(moving).toHaveCount(0)
+  await dispatch({ type: 'settings', patch: { reduceMotion: false } })
+  await expect(moving).toHaveCount(1)
+  await expect(captain).toHaveAttribute('src', /watch-breeze\.svg$/)
+})
+
+test('late at night a Sea space is dark, with the moon and the North Star up and the sun under the waves; Edit Space switches the sun to the real times', async () => {
+  await restart({ YARC_SEA_HOUR: '23' })
+  const ui = await sidebar()
+  const percentFromTop = (disc: string) => ui.locator(disc).evaluate((element) => parseFloat((element as HTMLElement).style.top))
+  const horizon = 56.5
+
+  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await expect(ui.locator('.sea-north-star')).toBeVisible()
+  expect(await percentFromTop('.sea-moon')).toBeLessThan(horizon)
+  expect(await percentFromTop('.sea-sun')).toBeGreaterThan(horizon)
+
+  const editor = await openSpaceEditor()
+  await expect(editor.locator('.sun-row')).toContainText('07:00')
+  await editor.getByRole('switch', { name: 'Follow the sun where I am' }).check()
+  await saveSpaceEditor(editor)
+
+  await expect.poll(async () => (await state()).settings.seaFollowsSun).toBe(true)
 })

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { appearanceOf } from '../../shared/sea'
+import { useSeaNow } from './sea/useSeaNow'
 import { createRoot } from 'react-dom/client'
 import { MAX_PANES, paneIds, placePane, previewRect, sideAt, type Side } from '../../shared/split'
 import { showsPeekingSidebar, TOP_BAR_HEIGHT } from '../../shared/sidebar-geometry'
@@ -43,7 +44,8 @@ function App() {
   const state = useAppState()
   const { mode, opened } = useOverlayMode()
   const space = state ? activeSpace(state) : undefined
-  const appearanceOfRevealedSidebarOnly = showsPeekingSidebar(mode) && space ? appearanceOf(space) : undefined
+  const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
+  const appearanceOfRevealedSidebarOnly = showsPeekingSidebar(mode) && space ? appearanceOf(space, sea.dark) : undefined
   useSpaceTheme(space, appearanceOfRevealedSidebarOnly)
 
   if (!state || mode.kind === 'none') return null

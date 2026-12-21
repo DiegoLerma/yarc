@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { PRACTICE_EVENT, PRACTICE_VIEW, type PracticeView } from '../../shared/practice'
 import { TOUR_CHECKLIST, TOUR_STEPS } from '../../shared/tour'
 import { Sea } from './sea/Sea'
+import { useSeaNow } from './sea/useSeaNow'
 import './base.css'
 import './practice.css'
 
@@ -23,13 +24,14 @@ function usePracticeView(): PracticeView | undefined {
 
 function Practice() {
   const view = usePracticeView()
+  const sea = useSeaNow(view?.seaFollowsSun ?? false, view?.seaHour)
   const lineUp = view?.window.width ? { left: -view.offset.x, top: -view.offset.y, width: view.window.width, height: view.window.height } : undefined
   return (
     <>
       <div className="practice-sea" style={lineUp}>
-        <Sea time="sunrise" moving={view?.moving ?? false} />
+        <Sea view={sea.view} moving={view?.moving ?? false} />
       </div>
-      <main className="practice">
+      <main className="practice" data-sea-dark={sea.dark || undefined}>
         <span className="practice-eyebrow">Practice tab</span>
         {second ? <SecondTab /> : <Checklist view={view} />}
       </main>

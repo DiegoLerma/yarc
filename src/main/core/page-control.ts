@@ -1,7 +1,7 @@
 // How an AI app acts on a page (features/agent.ts): input and a guard on the page's requests, all through the DevTools protocol, so it works on a tab no window shows.
 import type { WebContents } from 'electron'
 import { AGENT_KEYS } from '../../shared/agent'
-import { attributeOf, centerOf, holdDebugger, withDebugger } from './page-devtools'
+import { centerOf, describeNodeIsSecret, holdDebugger, liveNodeIsSecret, withDebugger } from './page-devtools'
 
 const send = (wc: WebContents, method: string, params?: object) => wc.debugger.sendCommand(method, params)
 
@@ -74,12 +74,9 @@ export function scrollBy(wc: WebContents, deltaY: number): Promise<void> {
 
 export function isSecretField(wc: WebContents, ref: number): Promise<boolean> {
   return withDebugger(wc, async () => {
-    await send(wc, 'DOM.getDocument', { depth: 0 })
-    const { node } = (await send(wc, 'DOM.describeNode', { backendNodeId: ref })) as { node: { attributes?: string[] } }
-    const value = (name: string) => attributeOf(node.attributes, name).toLowerCase()
-    // A field token can follow a section, shipping or billing token: "billing cc-number".
-    const tokens = value('autocomplete').split(/\s+/)
-    return value('type') === 'password' || tokens.some((token) => /^cc-|^(current|new)-password$|^one-time-code$/.test(token))
+    const command = (method: string, params?: object) => send(wc, method, params)
+    if (await describeNodeIsSecret(command, { backendNodeId: ref })) return true
+    return liveNodeIsSecret(command, ref)
   })
 }
 

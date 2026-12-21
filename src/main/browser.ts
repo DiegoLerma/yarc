@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   nativeTheme,
+  powerMonitor,
   screen,
   type BaseWindow,
   type BrowserWindowConstructorOptions,
@@ -39,11 +40,11 @@ import type {
   WindowView
 } from '../shared/types'
 import { sameRect } from '../shared/state-sync'
-import { layoutPanes, PANE_BAR, paneIds, splitOf, todayInsertIndex } from '../shared/split'
+import { layoutPanes, PANE_BAR, paneIds, splitOf, SPLIT_GAP, todayInsertIndex } from '../shared/split'
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
 import { addressAfterNavigation, hostOf, originOf } from '../shared/url'
-import { appearanceOf } from '../shared/sea'
+import { appearanceOf, seaNow, STILL_HOUR } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
 import { AiHints } from './features/ai-hints'
@@ -95,8 +96,9 @@ import { MainWindow, PAD, type ViewSlot } from './core/window'
 import { setAppIcon } from './core/app-icon'
 import { setUiReduceMotion } from './core/ui-view'
 import { StateTarget } from './features/state-sender'
-import { applyView, captureView, cascade, newView, stateForView, viewFromState } from './features/window-state'
+import { applyView, captureView, cascade, newView, selectedIn, spaceOf, splitsIn, stateForView, viewFromState } from './features/window-state'
 
+const SEA_CHECK_EVERY = 60_000
 const HOUSEKEEPING_EVERY = 5 * 60_000
 const FAVICON_PRUNE_DELAY = 60_000
 const FAVICON_PRUNE_EVERY = 24 * 3600_000
@@ -149,6 +151,8 @@ export class Browser implements TabHost {
   private reportedLost: WindowSession | undefined
   readonly live = new Map<ID, LiveTab>()
   private readonly sleeping = new Map<ID, SleepingSnapshot>()
+  private onBattery = false
+  readonly seaHour = process.env.YARC_TEST ? Number(process.env.YARC_SEA_HOUR ?? STILL_HOUR) : undefined
   readonly canvases = new Canvases(this)
   readonly devtools = new DockedDevtools(
     (tab) => this.inWin(this.winOf(tab), () => this.relayout()),
@@ -180,6 +184,8 @@ export class Browser implements TabHost {
   extensionList: Record<ID, ExtensionInfo[]> = {}
   private emitTimer: NodeJS.Timeout | undefined
   private slowEmitTimer: NodeJS.Timeout | undefined
+  private debuggerRelayoutTimer: NodeJS.Immediate | undefined
+  private lastDebuggerVisibility: string | undefined
   private lastFaviconPrune = 0
   readonly littles = new Set<LittleWindow>()
 
@@ -310,6 +316,7 @@ export class Browser implements TabHost {
     const saved = this.state.windows
     if (!saved.length) saved.push({ ...viewFromState(this.state, newId()), ...this.legacyBounds() })
     const lastFocused = saved[saved.length - 1]
+    if (!this.incognito) this.followTheSea()
     saved.forEach((view) => this.openWindow(view, view !== lastFocused))
     if (this.incognito) return
     setInterval(() => {
@@ -494,10 +501,13 @@ export class Browser implements TabHost {
       if (!this.quitting && !window.replaced) this.state.windows = this.state.windows.filter((view) => view !== window.view)
       if (this.cur === window) this.use(this.wins[this.wins.length - 1])
       for (const other of this.wins) if (this.waitsForPage(other)) this.inWin(other, () => this.layout())
+      if (this.extensions.activeDebuggers().length > 0) this.scheduleDebuggerRelayout()
       this.syncMirrors()
       this.store.save()
       return this.emitSoon()
     }
+    clearImmediate(this.debuggerRelayoutTimer)
+    this.debuggerRelayoutTimer = undefined
     this.media.reset()
     for (const tab of this.live.values()) tab.destroy()
     this.live.clear()
@@ -695,6 +705,35 @@ export class Browser implements TabHost {
     return Date.now() < this.sidebarArrivesUntil ? 'arriving' : undefined
   }
 
+  private seaIsDark(): boolean {
+    return seaNow(this.state.settings.seaFollowsSun, this.seaHour).dark
+  }
+
+  private appearance(): Space['appearance'] {
+    return appearanceOf(this.space, this.seaIsDark())
+  }
+
+  private followTheSea(): void {
+    const updatePower = (onBattery: boolean) => {
+      if (this.onBattery === onBattery) return
+      this.onBattery = onBattery
+      this.emitAll()
+    }
+    powerMonitor.on('on-battery', () => updatePower(true))
+    powerMonitor.on('on-ac', () => updatePower(false))
+    powerMonitor.on('resume', () => updatePower(powerMonitor.isOnBatteryPower()))
+    this.onBattery = powerMonitor.isOnBatteryPower()
+
+    let wasDark = this.seaIsDark()
+    setInterval(() => {
+      // Electron does not report both power events on every platform.
+      updatePower(powerMonitor.isOnBatteryPower())
+      if (this.seaIsDark() === wasDark) return
+      wasDark = !wasDark
+      for (const window of this.wins) this.inWin(window, () => window.main.setAppearance(this.appearance()))
+    }, SEA_CHECK_EVERY).unref()
+  }
+
   private seaShows(window: WindowSession, mode = window.main.overlayMode): boolean {
     const startSurface = window.layout.views.length === 0
     return startSurface || mode.kind === 'onboarding'
@@ -726,6 +765,9 @@ export class Browser implements TabHost {
     const win = window.main.win
     const open = !win.isDestroyed()
     const windowState = this.withColorPreview(window, window === this.cur ? this.state : stateForView(this.state, window.view))
+    const space = windowState.spaces.find(candidate => candidate.id === windowState.activeSpaceId)
+    const covered = mode.kind !== 'none' && mode.kind !== 'sidebar' && mode.kind !== 'title-bar'
+    const pauseHarbour = space?.background === 'harbour' && ((this.main ?? this).onBattery || covered)
     return {
       ...windowState,
       live,
@@ -741,7 +783,8 @@ export class Browser implements TabHost {
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
       clearTodayArmed: this.tabs.isClearArmed(windowState, window) || undefined,
-      seaMoving: !this.state.settings.reduceMotion && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
+      seaMoving: !this.state.settings.reduceMotion && !pauseHarbour && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
+      seaHour: this.seaHour,
       sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,
       peek: window.peek && !window.peek.tab.destroyed ? window.peek.tab.info() : undefined,
@@ -853,7 +896,7 @@ export class Browser implements TabHost {
       failed: () => this.resumeIn(window, () => this.toast('YARC couldn’t ask its question, so nothing was changed. Try again.'))
     })
     const { color, color2 } = this.space
-    return window.main.questions.ask({ ...question, theme: { color, color2, appearance: appearanceOf(this.space) } })
+    return window.main.questions.ask({ ...question, theme: { color, color2, appearance: this.appearance() } })
   }
 
   private toastedDownloads = new Map<ID, WindowSession>()
@@ -1092,40 +1135,92 @@ export class Browser implements TabHost {
     }
   }
 
-  layout(): void {
+  layout(keepElsewhere = false): void {
     const mainWindow = this.window
     if (!mainWindow || mainWindow.win.isDestroyed()) return
     const settings = this.state.settings
     const fullscreen = this.cur.fullscreenTab
     const laidOut = stopwatch('layout')
-    const content = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen, settings.titleBarLocked)
+    let content = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen, settings.titleBarLocked)
     this.syncTrafficLights()
-    mainWindow.setAppearance(appearanceOf(this.space))
+    mainWindow.setAppearance(this.appearance())
     const views: AppState['layout']['views'] = []
     let splitId: ID | undefined
     const devtools: NonNullable<AppState['layout']['devtools']> = []
+    const debuggers: NonNullable<AppState['layout']['debuggers']> = []
     let pageArea: Rectangle | undefined
+    const belowBar = (area: Rectangle, height = PANE_BAR): Rectangle => ({
+      x: area.x,
+      y: area.y + height,
+      width: area.width,
+      height: Math.max(0, area.height - height)
+    })
+    const space = this.space
+    const active = space.activeItemId && findItem(this.state, space.activeItemId) ? space.activeItemId : undefined
+    const isFullscreen = Boolean(fullscreen && !fullscreen.destroyed)
+    const visibleWcIds = this.visibleDebuggerWcIds()
+    const activeDebuggers = this.extensions.activeDebuggers()
+    const backgroundDebuggers = new Map<string, { profileId: ID; extensionId: string; extensionName: string }>()
+    for (const session of activeDebuggers) {
+      const key = `${session.profileId}:${session.extensionId}`
+      if (!visibleWcIds.has(session.tabId) && !backgroundDebuggers.has(key)) {
+        backgroundDebuggers.set(key, {
+          profileId: session.profileId,
+          extensionId: session.extensionId,
+          extensionName: session.extensionName
+        })
+      }
+    }
+    for (const [key, { profileId, extensionId, extensionName }] of backgroundDebuggers) {
+      debuggers.push({
+        id: `bg:${key}`,
+        profileId,
+        extensionId,
+        extensionName,
+        rect: { x: content.x, y: content.y, width: content.width, height: PANE_BAR },
+        fullscreen: isFullscreen || undefined,
+        background: true
+      })
+      content = belowBar(content, isFullscreen ? PANE_BAR : PANE_BAR + SPLIT_GAP)
+    }
     let layoutArea: Rectangle = content
     let sidePanel: AppState['layout']['sidePanel']
     if (fullscreen && !fullscreen.destroyed) {
-      fullscreen.view.setBorderRadius(0)
-      this.show([{ view: fullscreen.view, rect: content }])
-      views.push({ id: fullscreen.itemId, rect: content })
+      const elsewhere = keepElsewhere && this.ownedElsewhere(fullscreen.view)
+      if (!elsewhere) fullscreen.view.setBorderRadius(0)
+      const debuggerInfo = this.extensions.debuggerOf(fullscreen)
+      const fullRect = debuggerInfo ? belowBar(content) : content
+      if (debuggerInfo) {
+        debuggers.push({
+          id: fullscreen.itemId,
+          extensionId: debuggerInfo.extensionId,
+          extensionName: debuggerInfo.extensionName,
+          rect: { x: content.x, y: content.y, width: content.width, height: PANE_BAR },
+          fullscreen: true
+        })
+      }
+      this.show(elsewhere ? [] : [{ view: fullscreen.view, rect: fullRect }])
+      views.push({ id: fullscreen.itemId, rect: fullRect, ...(elsewhere ? { elsewhere: true } : {}) })
     } else {
-      const space = this.space
-      const active = space.activeItemId && findItem(this.state, space.activeItemId) ? space.activeItemId : undefined
       const activeTab = active ? this.live.get(active) : undefined
       const visiblePanel = this.incognito
         ? undefined
-        : this.extensions.visibleSidePanel(mainWindow.win.id, space.profileId, activeTab && !activeTab.destroyed ? activeTab.wc.id : undefined)
+        : this.extensions.visibleSidePanel(
+            mainWindow.win.id,
+            space.profileId,
+            activeTab && !activeTab.destroyed ? activeTab.wc.id : undefined,
+            keepElsewhere ? (view) => this.ownedElsewhere(view) : undefined
+          )
       const panelDocked = visiblePanel ? dockedSidePanelLayout(content, settings.sidePanelWidth) : undefined
       const workArea = panelDocked?.main ?? content
       layoutArea = workArea
       const slots: ViewSlot[] = []
       const canvas = !active && space.activeItemId ? findCanvas(this.state, space.activeItemId) : undefined
       if (canvas) {
-        slots.push({ view: this.canvases.page(canvas.canvas.id).stage, rect: workArea })
-        views.push({ id: canvas.canvas.id, rect: workArea })
+        const stage = this.canvases.page(canvas.canvas.id).stage
+        const elsewhere = keepElsewhere && this.ownedElsewhere(stage)
+        if (!elsewhere) slots.push({ view: stage, rect: workArea })
+        views.push({ id: canvas.canvas.id, rect: workArea, ...(elsewhere ? { elsewhere: true } : {}) })
       } else if (active) {
         const split = splitOf(space.splits, active)
         splitId = split?.id
@@ -1134,25 +1229,33 @@ export class Browser implements TabHost {
           const item = findItem(this.state, pane.id)?.item
           if (!item) continue
           const tab = this.liveFor(item)
-          tab.view.setBorderRadius(8)
+          const elsewhere = keepElsewhere && this.ownedElsewhere(tab.view)
+          if (!elsewhere) tab.view.setBorderRadius(8)
           const devtoolsView = this.devtools.viewOf(tab)
-          const docked = devtoolsView && dockedDevtoolsLayout(pane.rect, {
-            bottom: settings.devtoolsBottom,
-            width: settings.devtoolsWidth,
-            height: settings.devtoolsHeight,
-            splitPaneBar: split ? PANE_BAR : 0
-          })
+          const devtoolsElsewhere = Boolean(devtoolsView && (elsewhere || (keepElsewhere && this.ownedElsewhere(devtoolsView))))
+          const docked = devtoolsView && !devtoolsElsewhere
+            ? dockedDevtoolsLayout(pane.rect, {
+                bottom: settings.devtoolsBottom,
+                width: settings.devtoolsWidth,
+                height: settings.devtoolsHeight,
+                splitPaneBar: split ? PANE_BAR : 0
+              })
+            : undefined
           const area = docked?.page ?? pane.rect
+          const debuggerInfo = this.extensions.debuggerOf(tab)
           if (split) {
-            const { x, y, width, height } = area
+            const { x, y, width } = area
             const bar = { x, y, width, height: PANE_BAR }
-            const rect = { x, y: y + PANE_BAR, width, height: Math.max(0, height - PANE_BAR) }
-            if (!tab.problem) slots.push({ view: tab.view, rect })
-            views.push({ id: pane.id, rect, bar })
+            const rect = belowBar(area, debuggerInfo ? PANE_BAR * 2 : PANE_BAR)
+            if (debuggerInfo) debuggers.push({ id: pane.id, extensionId: debuggerInfo.extensionId, extensionName: debuggerInfo.extensionName, rect: { x, y: y + PANE_BAR, width, height: PANE_BAR } })
+            if (!tab.problem && !elsewhere) slots.push({ view: tab.view, rect })
+            views.push({ id: pane.id, rect, bar, ...(elsewhere ? { elsewhere: true } : {}) })
             tab.sampleBarColor()
           } else {
-            if (!tab.problem) slots.push({ view: tab.view, rect: area })
-            views.push({ id: pane.id, rect: area })
+            const rect = debuggerInfo ? belowBar(area) : area
+            if (debuggerInfo) debuggers.push({ id: pane.id, extensionId: debuggerInfo.extensionId, extensionName: debuggerInfo.extensionName, rect: { x: area.x, y: area.y, width: area.width, height: PANE_BAR } })
+            if (!tab.problem && !elsewhere) slots.push({ view: tab.view, rect })
+            views.push({ id: pane.id, rect, ...(elsewhere ? { elsewhere: true } : {}) })
             pageArea = area
           }
           if (devtoolsView && docked) {
@@ -1173,7 +1276,7 @@ export class Browser implements TabHost {
       }
       this.show(slots)
     }
-    this.cur.layout = { content: pageArea ?? layoutArea, views, splitId, devtools, sidePanel }
+    this.cur.layout = { content: pageArea ?? layoutArea, views, splitId, devtools, sidePanel, debuggers }
     this.tabs.hidden.shown(views.map((view) => view.id))
     mainWindow.toasts?.place(pageArea ?? layoutArea)
     if (this.cur.peek) mainWindow.setTop(this.cur.peek.tab.view, peekRects(content).card)
@@ -1186,6 +1289,19 @@ export class Browser implements TabHost {
     this.emitSoon()
     laidOut()
     for (const other of this.wins) if (other !== this.cur && this.waitsForPage(other)) this.inWin(other, () => this.layout())
+    if (activeDebuggers.length === 0) {
+      this.lastDebuggerVisibility = undefined
+    } else {
+      const debuggedIds = new Set(activeDebuggers.map((session) => session.tabId))
+      const visibilityKey = [...visibleWcIds]
+        .filter((id) => debuggedIds.has(id))
+        .sort((a, b) => a - b)
+        .join(',')
+      if (visibilityKey !== this.lastDebuggerVisibility) {
+        this.lastDebuggerVisibility = visibilityKey
+        if (!keepElsewhere) this.scheduleDebuggerRelayout()
+      }
+    }
   }
 
   private waitsForPage(window: WindowSession): boolean {
@@ -1231,6 +1347,59 @@ export class Browser implements TabHost {
     if (this.incognito || !this.cur?.open) return
     const activeTab = this.space.activeItemId ? this.live.get(this.space.activeItemId) : undefined
     this.extensions.closeSidePanel(this.cur.main.win.id, this.space.profileId, activeTab && !activeTab.destroyed ? activeTab.wc.id : undefined)
+  }
+
+  private ownedElsewhere(view: View): boolean {
+    return this.wins.some((other) => other !== this.cur && other.open && other.main.isShown(view))
+  }
+
+  private visibleDebuggerWcIds(): Set<number> {
+    const ids = new Set<number>()
+    for (const window of this.wins) {
+      if (!window.open) continue
+      const fullscreen = window.fullscreenTab
+      if (fullscreen && !fullscreen.destroyed) {
+        ids.add(fullscreen.wc.id)
+        continue
+      }
+      const space =
+        window === this.cur
+          ? this.space
+          : this.state.spaces.find((entry) => entry.id === spaceOf(this.state, window.view))
+      if (!space) continue
+      const active = window === this.cur ? space.activeItemId : selectedIn(this.state, space, window.view)
+      if (!active) continue
+      const splits = window === this.cur ? space.splits : splitsIn(this.state, space, window.view)
+      const activeSplit = splitOf(splits, active)
+      for (const paneId of activeSplit ? paneIds(activeSplit.root) : [active]) {
+        const live = this.live.get(paneId)
+        if (live && !live.destroyed) ids.add(live.wc.id)
+      }
+    }
+    return ids
+  }
+
+  scheduleDebuggerRelayout(): void {
+    if (this.debuggerRelayoutTimer || this.quitting) return
+    this.debuggerRelayoutTimer = setImmediate(() => {
+      this.debuggerRelayoutTimer = undefined
+      if (!this.quitting && this.wins.length > 0) this.relayoutAll()
+    })
+  }
+
+  relayoutAll(): void {
+    for (const window of this.wins) {
+      if (window.open) this.inWin(window, () => this.layout(true))
+    }
+  }
+
+  detachDebugger(itemId?: ID, profileId?: ID, extensionId?: string): void {
+    if (itemId) {
+      const tab = this.live.get(itemId)
+      if (tab) this.extensions.detachDebuggerByUser(tab)
+    } else if (extensionId) {
+      this.extensions.detachExtensionDebuggerByUser(profileId ?? this.space.profileId, extensionId, this.visibleDebuggerWcIds())
+    }
   }
 
   runCommand(cmd: CommandId | string): void {

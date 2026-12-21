@@ -5,6 +5,8 @@ export interface PracticeView {
   done: TourStep[]
   /** Its window is in front and the page shows, so the waves move. */
   moving: boolean
+  seaFollowsSun: boolean
+  seaHour?: number
   /** Where the page sits in its window, so its sea lines up with the window's. */
   offset: { x: number; y: number }
   window: { width: number; height: number }

@@ -25,6 +25,10 @@ pnpm dev             # start with hot reload
 | `pnpm dist:mac` | macOS DMGs in `release/` (run on a Mac) |
 | `pnpm dist:dir` | Unpacked app for quick local testing |
 
+**Day cycle icons.** Edit [the shared drawing](../scripts/day-cycle/artwork.mts) and run `node scripts/day-cycle/export.mjs ../my-cycle` with a fresh directory.
+You can edit a single SVG there and save it in `scripts/day-cycle/` (for example, `1415.svg`) to keep that edit across exports.
+Run `pnpm exec electron scripts/render-icons.mjs --day-cycle ../my-cycle`. Review the PNGs and copy the changed ones to `src/renderer/public/day-cycle/`. For the macOS Dock, copy the matching PNGs from `../my-cycle/mac/` to `build/mac/day-cycle/`.
+
 ## Releasing
 
 Releases are automatic, once a day: at 04:17 UTC, `main` is released if anything merged since the last release changes the app, so users get at most one update a day. Label a PR `release:now` to release it as soon as it merges (an urgent fix); Electron bumps are released at once too (below).

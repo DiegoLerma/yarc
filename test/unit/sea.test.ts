@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { appearanceOf, seaAt, seaNow, stillSea } from '../../src/shared/sea.ts'
+import { clockText, dayOf, FIXED_DAY, sunDay } from '../../src/shared/sun.ts'
+import { placeOfZone } from '../../src/shared/zone-places.ts'
+
+const AMSTERDAM = placeOfZone('Europe/Amsterdam')!
+const near = (hours: number, clock: string, minutes = 10) => assert.ok(Math.abs(hours * 60 - (Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3)))) <= minutes, `${clockText(hours)} is not near ${clock}`)
+
+test("Amsterdam's sun rises late and sets early in December, and the other way round in June", () => {
+  const winter = sunDay(new Date(2026, 11, 20), AMSTERDAM, 60)
+  near(winter.sunrise, '08:46')
+  near(winter.sunset, '16:29')
+  assert.equal(winter.held, undefined)
+  const summer = sunDay(new Date(2026, 5, 21), AMSTERDAM, 120)
+  near(summer.sunrise, '05:18')
+  near(summer.sunset, '22:00')
+})
+
+test('Tonga, a day ahead of the islands beside it, gets its own sunrise and sunset', () => {
+  const summer = sunDay(new Date(2026, 11, 20), placeOfZone('Pacific/Tongatapu')!, 13 * 60)
+  near(summer.sunrise, '05:57')
+  near(summer.sunset, '19:16')
+})
+
+test('where the sun stays away or stays up, the day still has a dawn, a day and a dusk', () => {
+  const farNorth: [number, number] = [78.2, placeOfZone('Europe/Oslo')![1]]
+  assert.deepEqual(sunDay(new Date(2026, 11, 20), farNorth, 60), { sunrise: 9.5, sunset: 14.5, held: true })
+  assert.deepEqual(sunDay(new Date(2026, 5, 21), farNorth, 120), { sunrise: 2, sunset: 22, held: true })
+})
+
+test('the day is the fixed one until the sun is followed, and for a time zone without a place', () => {
+  const today = new Date(2026, 11, 20)
+  assert.equal(dayOf(today, false, 'Europe/Amsterdam'), FIXED_DAY)
+  assert.equal(dayOf(today, true, 'Etc/UTC'), FIXED_DAY)
+  assert.notEqual(dayOf(today, true, 'Europe/Amsterdam'), FIXED_DAY)
+  assert.ok(placeOfZone('Asia/Calcutta'), 'an older name Chromium still reports')
+})
+
+test('the sun is up between sunrise and sunset and under the waves at night, when the moon is up instead', () => {
+  const horizon = 56.5
+  const noon = seaAt(13, FIXED_DAY)
+  assert.deepEqual([noon.from, noon.to], ['day', 'day'])
+  assert.equal(noon.sun!.centerX, 50)
+  assert.ok(noon.sun!.centerY < 20 && noon.moon!.centerY > horizon)
+  const midnight = seaAt(1, FIXED_DAY)
+  assert.equal(midnight.from, 'night')
+  assert.equal(midnight.stars, 1)
+  assert.ok(midnight.moon!.centerY < 20 && midnight.sun!.centerY > horizon)
+  assert.ok(seaAt(7.5, FIXED_DAY).sun!.centerX < 25, 'it rises on the left')
+  assert.ok(seaAt(18.5, FIXED_DAY).sun!.centerX > 75, 'and sets on the right')
+})
+
+test('every minute of the day has a sea between two looks', () => {
+  for (const day of [FIXED_DAY, { sunrise: 2, sunset: 22 }, { sunrise: 9.5, sunset: 14.5 }])
+    for (let minute = 0; minute < 24 * 60; minute++) {
+      const view = seaAt(minute / 60, day)
+      assert.ok(view.blend >= 0 && view.blend <= 1 && view.stars >= 0 && view.stars <= 1, `${clockText(minute / 60)}: ${JSON.stringify(view)}`)
+    }
+})
+
+test('a space on the sea is dark from sunset to sunrise, whatever its own appearance; another space keeps its own', () => {
+  const at = (hour: number) => seaNow(false, hour).dark
+  assert.deepEqual([at(6.9), at(7), at(18.9), at(19)], [true, false, false, true])
+  assert.equal(appearanceOf({ background: 'sea', appearance: 'light' }, true), 'dark')
+  assert.equal(appearanceOf({ background: 'sea', appearance: 'dark' }, false), 'light')
+  assert.equal(appearanceOf({ appearance: 'dark' }, false), 'dark')
+})
+
+test("the welcome's seas stay as they were: one moon at night, one sun at dawn and sunrise, no constellations", () => {
+  assert.deepEqual(stillSea('night').moon, { centerX: 81.4, centerY: 16, size: 64 })
+  assert.equal(stillSea('night').sun, undefined)
+  assert.deepEqual(stillSea('sunrise').sun, { centerX: 50, centerY: 55, size: 200 })
+  assert.equal(stillSea('dawn').constellations, false)
+})

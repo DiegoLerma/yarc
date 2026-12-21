@@ -97,8 +97,8 @@ export interface Space {
   color2?: string
   /** Sidebar text appearance over the theme color; unset follows the system. */
   appearance?: 'light' | 'dark'
-  /** Unset is the colour; the Sea draws its own light look. */
-  background?: 'sea'
+  /** Unset is the space's colour. Both landscapes follow the same clock. */
+  background?: 'sea' | 'harbour'
   profileId: ID
   pinned: PinnedNode[]
   /** Newest first. */
@@ -174,6 +174,8 @@ export interface Settings {
   agentPort: number
   /** A window without a tab shows only the search field, not the good parts and links. */
   startSurfaceHidden: boolean
+  /** The sea's sun rises and sets when it really does in this computer's time zone, instead of at 07:00 and 19:00. */
+  seaFollowsSun: boolean
 }
 
 export interface PersistedState {
@@ -304,6 +306,16 @@ export interface SidePanelLayout {
   rect: Rect
 }
 
+export interface DebuggerBarLayout {
+  id: ID
+  profileId?: ID
+  extensionId: string
+  extensionName: string
+  rect: Rect
+  fullscreen?: boolean
+  background?: boolean
+}
+
 export interface AppState extends PersistedState {
   live: Record<ID, LiveInfo>
   downloads: DownloadItemInfo[]
@@ -322,11 +334,13 @@ export interface AppState extends PersistedState {
   clearTodayArmed?: boolean
   /** The window is in front and its start surface shows, so the sea's waves move. */
   seaMoving: boolean
+  /** The hour the sea is drawn at instead of the clock's, so a test or a recording always shows the same sea. */
+  seaHour?: number
   peek?: LiveInfo
   /** The running YARC's version, for About; empty in a development build. */
   appVersion: string
   /** `elsewhere`: live in another window, shown here as a still. `bar`: a split pane's bar above the page. */
-  layout: { content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[]; sidePanel?: SidePanelLayout }
+  layout: { content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[]; sidePanel?: SidePanelLayout; debuggers?: DebuggerBarLayout[] }
   update: UpdateStatus
   /** While changes wait that the user hasn't looked at: the sidebar's What's New pill. Nothing opens by itself. */
   whatsNew?: { boards: FeatureBoard[] }
