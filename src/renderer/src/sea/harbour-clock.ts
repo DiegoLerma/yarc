@@ -75,6 +75,7 @@ export function harbourAt(clock: SunClock, localDay: number) {
   const lantern = minute < 720 ? neighbours : fade(minute, dusk - 20, dusk + 5)
   return {
     plates, captain, sunIsUp, evening, horizon, lift, tide, birds, departed, localDay,
+    nightArt: plates.findLast(plate => plate.opacity >= 0.5)?.name === 'night',
     neighbours, home, lantern,
     ...sky
   }

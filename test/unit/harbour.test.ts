@@ -62,6 +62,13 @@ test('the crescent lights the water all night, then fades before the sun appears
   assert.equal(at(7).solar, 1)
 })
 
+test('the moored boats and text switch colours as dawn and dusk take over', () => {
+  assert.equal(at(6).nightArt, true)
+  assert.equal(at(6.5).nightArt, false)
+  assert.equal(at(18.5).nightArt, false)
+  assert.equal(at(19).nightArt, true)
+})
+
 test('the disc clears the search field with the sidebar on either side or hidden', () => {
   for (const width of [890, 930, 1380, 1586, 1920, 2400]) {
     const size = { width, height: 1240 }

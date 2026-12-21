@@ -100,14 +100,13 @@ export default function Harbour({ clock, localDay, moving, home, sidebar }: Prop
   const view = useMemo(() => harbourAt(clock, localDay), [clock, localDay])
   const ships = useMemo(() => fleet(view), [view])
   const next = useMemo(() => fleet(harbourAt({ ...clock, hours: (clock.hours + 1 / 60) % 24 }, localDay)), [clock, localDay])
-  const night = view.plates.some(plate => plate.name === 'night' && plate.opacity >= 0.5)
   const seated = view.sunIsUp ? 'rest-day' : view.lantern >= 0.5 ? 'rest-lit' : 'rest'
   const captain = view.captain === 'watch' ? 'watch' : seated
   const pathStyle: CSSProperties = {
     top: vertical(view.horizon), width: horizontal(832), height: vertical(HEIGHT - view.horizon)
   }
   return (
-    <div className="harbour" aria-hidden="true" data-night={night || undefined}>
+    <div className="harbour" aria-hidden="true" data-night={view.nightArt || undefined}>
       {sidebar > 0 && <div className="harbour-sidebar" style={{ width: sidebar }}>
         <Plate view={view} layer="sky" />
         <Plate view={view} layer="bay" />
@@ -125,7 +124,7 @@ export default function Harbour({ clock, localDay, moving, home, sidebar }: Prop
           <Plate view={view} layer="shore" />
           {view.neighbours > 0 && <img className="harbour-layer" alt="" src={art('neighbours')} style={{ opacity: view.neighbours }} />}
           {view.home > 0 && <img className="harbour-layer" alt="" src={art('home')} style={{ opacity: view.home }} />}
-          {ships.map(boat => <BoatSprite key={boat.index} boat={boat} night={night} play={play}
+          {ships.map(boat => <BoatSprite key={boat.index} boat={boat} night={view.nightArt} play={play}
             next={next.find(other => other.index === boat.index)} />)}
           <div className="harbour-pier">
             <Plate view={view} layer="pier" />
