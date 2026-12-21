@@ -261,3 +261,23 @@ test('editing the query resets arrow selection even when returning to the same t
   await expect.poll(async () => (await space()).today.length).toBe(3)
   expect(await activeTabId()).not.toBe(one)
 })
+
+test('short command prefixes yield to visited sites and web search while strong command queries still win Enter', async () => {
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.profiles.get(browser.space.profileId).history.visit('https://exa.example/', 'Exa')
+  })
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+
+  await input.pressSequentially('ex')
+  await expect(bar.locator('.result.sel .t')).toHaveText('Exa')
+  await expect(input).toHaveValue('exa.example')
+
+  await input.fill('cl')
+  await expect(bar.locator('.result.sel .t')).toHaveText('cl')
+  await expect(bar.locator('.result').nth(1).locator('.t')).toHaveText('Close Tab')
+
+  await input.fill('setti')
+  await expect(bar.locator('.result.sel .t')).toHaveText('Settings')
+})
