@@ -2,7 +2,7 @@ import { skyPosition, type SunClock } from '../../../shared/sea.ts'
 
 export const WIDTH = 1586
 export const HEIGHT = 992
-export const POLARIS = { x: WIDTH * 0.835, y: HEIGHT * 0.17 }
+export const POLARIS = { x: WIDTH * 0.824, y: HEIGHT * 0.163 }
 const clamp = (value: number) => Math.min(1, Math.max(0, value))
 const mix = (from: number, to: number, amount: number) => from + (to - from) * amount
 

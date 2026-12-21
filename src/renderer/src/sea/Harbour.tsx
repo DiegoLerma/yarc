@@ -45,19 +45,11 @@ function NorthernSky({ light }: { light: number }) {
   return (
     <svg className="harbour-polaris" viewBox="-252 -152 504 304"
       style={{ left: horizontal(POLARIS.x), top: vertical(POLARIS.y), width: size(504), opacity: light }}>
-      <defs>
-        <radialGradient id="polar-glow">
-          <stop stopColor="var(--sea-star)" stopOpacity=".48" />
-          <stop offset=".36" stopColor="var(--sea-star)" stopOpacity=".1" />
-          <stop offset="1" stopColor="var(--sea-star)" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <g transform="rotate(-135)">
-        {BIG_DIPPER.map(([left, top]) => <circle key={left} cx={left} cy={top} r="2.25" opacity=".86" />)}
-        {LITTLE_DIPPER.map(([left, top]) => <circle key={left} cx={left} cy={top} r="1.85" opacity=".8" />)}
+      <g opacity=".68" transform="rotate(-164)">
+        {BIG_DIPPER.map(([left, top]) => <circle key={left} cx={left} cy={top} r="1.5" />)}
+        {LITTLE_DIPPER.map(([left, top]) => <circle key={left} cx={left} cy={top} r="1.25" />)}
       </g>
-      <circle r="50" fill="url(#polar-glow)" />
-      <path d="M0-26C1-5 2-2 15 0C2 1.5 1.5 3 0 13C-1.5 3-2 1.5-15 0C-2-2-1-5 0-26Z" />
+      <path d="M0-9C.6-2 1-1 5.5 0C1 .7 .7 1.5 0 6C-.7 1.5-1 .7-5.5 0C-1-1-.6-2 0-9Z" />
     </svg>
   )
 }
