@@ -965,7 +965,7 @@ export class Browser implements TabHost {
       sidebarReveal: window.sidebarReveal,
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
-      clearTodayArmed: this.tabs.isClearArmed(windowState, window) || undefined,
+      clearTodayArmed: this.tabs.isClearArmed(baseState, window) || undefined,
       seaMoving: !this.state.settings.reduceMotion && !pauseHarbour && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
       seaHour: this.seaHour,
       sidebarEntrance: this.sidebarEntrance(window, mode),

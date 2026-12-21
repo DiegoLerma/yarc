@@ -1,6 +1,6 @@
 import type { Action } from '../../shared/actions.ts'
 import type { CommandId } from '../../shared/keymap.ts'
-import { appearanceOf } from '../../shared/sea.ts'
+import { appearanceOf, seaNow } from '../../shared/sea.ts'
 import { paneIds, removeFromSplits, removePane, splitOf } from '../../shared/split.ts'
 import { findItem, profileOfItem } from '../../shared/tree.ts'
 import type { AppState, ID, PersistedState, Rect, Space, Split, TabItem } from '../../shared/types.ts'
@@ -177,7 +177,7 @@ export function blankSpaceOf(state: PersistedState, blank: BlankWorkspace): Spac
     name: 'Blank Window',
     color: home?.color ?? '#2b2838',
     color2: home?.color2,
-    appearance: home ? appearanceOf(home) : undefined,
+    appearance: home ? appearanceOf(home, seaNow(state.settings.seaFollowsSun).dark) : undefined,
     profileId: blank.profileId,
     pinned: [],
     today,

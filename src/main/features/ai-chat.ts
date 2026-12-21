@@ -11,7 +11,7 @@ import {
   type AiChatProviderInfo,
   type AiChatViewState
 } from '../../shared/ai-chat'
-import { appearanceOf } from '../../shared/sea'
+import { appearanceOf, seaNow } from '../../shared/sea'
 import type { AgentAccess, ID, Space } from '../../shared/types'
 import type { Browser } from '../browser'
 import { AiChatRunner } from '../core/ai-chat-runner'
@@ -243,7 +243,7 @@ export class AiChat {
   }
 
   private appearanceFor(space: Space): 'light' | 'dark' {
-    const explicit = appearanceOf(space)
+    const explicit = appearanceOf(space, seaNow(this.browser.state.settings.seaFollowsSun).dark)
     if (explicit) return explicit
     const theme = this.browser.state.settings.theme
     if (theme === 'light' || theme === 'dark') return theme
