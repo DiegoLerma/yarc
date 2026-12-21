@@ -20,6 +20,8 @@ export async function savePhoto(photo: Blob): Promise<string> {
 // Another window may be between finishing the file and saving the Space.
 export async function prunePhotos(spaces: Space[]) {
   const keep = new Set(spaces.flatMap(({ gallery }) => gallery && typeof gallery === 'object' ? [gallery.local] : []))
+  // An empty set can mean the profile opened in recovery. Its backup may still refer to those files.
+  if (keep.size === 0) return
   const directory = await photoDirectory()
   for await (const [key, handle] of directory) {
     if (handle.kind !== 'file' || !PHOTO_KEY.test(key) || keep.has(key)) continue

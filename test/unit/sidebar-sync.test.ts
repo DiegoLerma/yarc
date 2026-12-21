@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { applySidebar, mergeMaps, settleSavedUrls, sidebarValues, stampChanges, type SidebarMap } from '../../src/main/sync/sidebar-map.ts'
-import { foldLinkedSpaces, hasOwnSidebar, linkProfiles, spaceLinking } from '../../src/main/sync/space-link.ts'
+import { foldLinkedSpaces, freshInstallLinks, hasOwnSidebar, linkProfiles, spaceLinking } from '../../src/main/sync/space-link.ts'
 import { FIRST_SPACE } from '../../src/shared/colors.ts'
 import type { PersistedState, PinnedFolder, PinnedNode, PinnedTab, Settings, Space } from '../../src/shared/types.ts'
 
@@ -426,4 +426,44 @@ test('renaming a space on a client without Gallery keeps the chosen coast or shu
     assert.equal(here.spaces[0].name, 'Renamed')
     assert.equal(here.spaces[0].gallery, gallery)
   }
+})
+
+test('an older client rewriting space records cannot reset the coast for a third computer', () => {
+  const one = computer([{ ...space('work', 'Work'), background: 'gallery', gallery: 'amalfi' }])
+  const shared = pass(one, {}, [], 'one', 1)
+  // Older versions only know the background. They preserve settings they do not recognise.
+  const old = { ...shared, 'space/work': { time: 2, device: 'old', value: {
+    name: 'Renamed', emoji: null, color: '#123456', color2: null, appearance: null,
+    background: 'gallery', profile: 'aaaaaaaaaaaaaaaa1111'
+  } } }
+  const stable = pass(one, shared, [old], 'one', 3)
+  assert.deepEqual(stable, old)
+  const third = computer([space('work', 'Work')])
+  assert.deepEqual(join(third, stable, 'third', 4), stable)
+  assert.equal(third.spaces[0].gallery, 'amalfi')
+  assert.deepEqual(pass(third, stable, [], 'third', 5), stable)
+  third.spaces[0].background = 'sea'
+  const changed = pass(third, stable, [], 'third', 6)
+  assert.equal(changed['setting/gallery/work'].value, null)
+  pass(one, stable, [changed], 'one', 7)
+  assert.equal(one.spaces[0].gallery, undefined)
+})
+
+test('linking Personal spaces with different IDs keeps each computer’s own picture', () => {
+  const personal = (id: string) => computer([{
+    ...space(id, FIRST_SPACE.name), ...FIRST_SPACE, background: 'gallery', gallery: { local: 'photo-' + id, dark: false }
+  }])
+  const laptop = personal('laptop')
+  const desktop = personal('desktop')
+  const synced = pass(laptop, {}, [], 'laptop', 1)
+  const links = freshInstallLinks(desktop, synced)
+  linkProfiles(desktop, synced, links)
+  applySidebar(desktop, synced, true, newId)
+  foldLinkedSpaces(desktop, links)
+  assert.equal(desktop.spaces.length, 1)
+  assert.equal(desktop.spaces[0].id, 'laptop')
+  assert.deepEqual(desktop.spaces[0].gallery, { local: 'photo-desktop', dark: false })
+  const merged = pass(desktop, synced, [], 'desktop', 2)
+  assert.ok(!JSON.stringify(merged).includes('photo-'))
+  assert.deepEqual(merged, synced)
 })

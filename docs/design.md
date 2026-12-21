@@ -135,7 +135,7 @@ An animated sea behind the welcome, the start page and any space whose backgroun
 ## Gallery backgrounds
 
 - **Gallery.** The five coasts and their thumbnails ship in `src/renderer/public/gallery/`. Pick one to keep it or turn on Shuffle daily. Each round visits every coast once, changing at 06:00 local time with the existing minute clock. The controls follow the light in the picture. Picking a coast stops the shuffle. Cancel restores the previous background.
-- **Personal pictures.** Outside incognito, choose a JPEG, PNG or WebP up to 25 MB. Save writes a WebP copy (at most 3840 pixels along the longer edge) to the UI origin’s private storage. Moving the original is fine. Space sync carries the built-in coast or shuffle choice. A personal picture and its local key stay on this device. A second computer without a local picture shows Japan. At startup YARC removes unused copies older than a day.
+- **Personal pictures.** Outside incognito, choose a JPEG, PNG or WebP up to 25 MB. Save writes a WebP copy (at most 3840 pixels along the longer edge) to the UI origin’s private storage. Moving the original is fine. Space sync carries the built-in coast or shuffle choice. A personal picture and its local key stay on this device. A second computer without a local picture shows Japan. When a space still has a local photo, startup removes unused copies older than a day. An empty profile may be recovering from a damaged state file, so it leaves photos alone.
 - **Space editor.** Landscape previews show the actual artwork. The solid outline marks a fixed coast and the dashed one marks today's coast. The editor and the start page tips use the `--glass-*` colours and switch to `--glass-solid` with Reduce Transparency.
 
 ## The welcome
