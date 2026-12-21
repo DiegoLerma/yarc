@@ -97,8 +97,8 @@ export interface Space {
   color2?: string
   /** Sidebar text appearance over the theme color; unset follows the system. */
   appearance?: 'light' | 'dark'
-  /** Unset is the colour; the Sea draws its own light look. */
-  background?: 'sea'
+  /** Unset is the space's colour. Both landscapes follow the same clock. */
+  background?: 'sea' | 'harbour'
   profileId: ID
   pinned: PinnedNode[]
   /** Newest first. */
