@@ -23,7 +23,7 @@ import { consumeExternalDebuggerInputEvent } from './page-devtools'
 import { perf } from './perf'
 import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
 import type { SiteDecisions } from './site-permissions'
-import { reloadRedirectsAcrossIdentity, userAgentFor } from './useragent'
+import { markIdentityOverridden, reloadRedirectsAcrossIdentity, userAgentFor } from './useragent'
 import { DARK_WINDOW_BG } from './window'
 
 export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window' | 'other'
@@ -160,6 +160,7 @@ export class LiveTab {
       const targetUa = userAgentFor(targetUrl, ua)
       // loadURL's userAgent changes the old page even if it vetoes the navigation. On a live tab change only the request.
       const switching = !this.neverLoaded && this.wc.getUserAgent() !== targetUa
+      markIdentityOverridden(this.wc)
       await this.wc.loadURL(targetUrl, {
         userAgent: this.neverLoaded && targetUa !== ua ? targetUa : undefined,
         extraHeaders: switching ? `User-Agent: ${targetUa}` : undefined
@@ -447,9 +448,9 @@ export class LiveTab {
         createWindow: (options) => this.host.adoptOpenedPage(this, options, disposition as OpenDisposition, targetUrl)
       }
     })
-    wc.on('did-create-window', (win, details) =>
+    wc.on('did-create-window', (win) =>
       wirePopup(win, this.session, {
-        rendererOpened: !details.postBody,
+        rendererOpened: true,
         shortcuts: () => this.host.shortcuts?.(),
         siteDecisions: () => this.host.siteDecisions?.(this.profileId),
         onSitePermissionsChanged: () => this.host.onSitePermissionsChanged?.(),

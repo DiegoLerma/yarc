@@ -1,5 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
+import { connect, type AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { app, base, dispatch, openTab, pageWithUrl, useApp } from './app'
+import { app, base, dispatch, openTab, pageWithUrl, restart, useApp } from './app'
 
 useApp()
 
@@ -108,25 +113,113 @@ test('a website opening Google sign-in without window features keeps the opener 
   expect(await child.evaluate(() => navigator.userAgent)).toBe(normal.replace(/(Chrome\/\S+)/, '$1 YARC'))
 })
 
-test('a website opening Google sign-in directly (no redirect) in an adopted tab or sized popup keeps the opener and gets YARC', async () => {
-  await openTab('/sign-in-direct-opener')
-  const page = await pageWithUrl('/sign-in-direct-opener')
-  const normal = await page.evaluate(() => navigator.userAgent)
-  const expected = normal.replace(/(Chrome\/\S+)/, '$1 YARC')
-  await mockGoogle()
+async function startHttpsProxy(): Promise<{ proxyUrl: string; close: () => void }> {
+  const key = readFileSync(join('test', 'e2e', 'self-signed-site.key.pem'))
+  const cert = readFileSync(join('test', 'e2e', 'self-signed-site.cert.pem'))
+  const tlsServer = createSecureServer({ key, cert }, (request, response) => {
+    const chunks: Buffer[] = []
+    request.on('data', (chunk: Buffer) => chunks.push(chunk))
+    request.on('end', () => {
+      const body = Buffer.concat(chunks).toString()
+      if (request.url === '/post-307') {
+        response.writeHead(307, { Location: `${accounts}/acs-307` })
+        return response.end()
+      }
+      if (request.url === '/ordinary') {
+        response.writeHead(200, { 'content-type': 'text/html' })
+        return response.end(`<form id="saml" method="POST" action="${accounts}/acs"><input name="assertion" value="later-post"></form>`)
+      }
+      if (request.url === '/opener') {
+        response.writeHead(200, { 'content-type': 'text/html' })
+        return response.end(`<form id="post307" method="POST" action="/post-307"><input name="token" value="keep-307"></form>`)
+      }
+      response.writeHead(200, { 'content-type': 'text/html' })
+      response.end(JSON.stringify({ method: request.method, url: request.url, body, ua: request.headers['user-agent'] }))
+    })
+  })
+  await new Promise<void>((resolve) => tlsServer.listen(0, '127.0.0.1', resolve))
+  const tlsPort = (tlsServer.address() as AddressInfo).port
+  const proxy = createServer()
+  proxy.on('connect', (_request, socket, head) => {
+    const upstream = connect(tlsPort, '127.0.0.1', () => {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+      if (head.length) upstream.write(head)
+      upstream.pipe(socket)
+      socket.pipe(upstream)
+    })
+    upstream.on('error', () => socket.destroy())
+    socket.on('error', () => upstream.destroy())
+  })
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+  const proxyPort = (proxy.address() as AddressInfo).port
+  return {
+    proxyUrl: `https=http://127.0.0.1:${proxyPort}`,
+    close: () => {
+      proxy.close()
+      tlsServer.close()
+    }
+  }
+}
 
-  expect(await page.evaluate((url) => !!window.open(url), accounts + '/v3/signin/identifier')).toBe(true)
-  const adopted = await pageWithUrl(accounts + '/v3/signin/identifier')
-  await expect.poll(() => adopted.evaluate(() => navigator.userAgent)).toBe(expected)
-  expect(await adopted.evaluate(() => !!window.opener)).toBe(true)
+test('direct window.open GETs get YARC with opener intact while 307 redirects and later form POSTs preserve their body', async () => {
+  const { proxyUrl, close } = await startHttpsProxy()
+  try {
+    await restart({}, ['--ignore-certificate-errors'])
+    await openTab('/before-proxy')
+    const normal = await (await pageWithUrl('/before-proxy')).evaluate(() => navigator.userAgent)
+    const expected = normal.replace(/(Chrome\/\S+)/, '$1 YARC')
+    await app.evaluate(async (_electron, rules) => {
+      const { session } = (globalThis as any).arcBrowser.activeTab().wc as Electron.WebContents
+      await session.setProxy({ proxyRules: rules })
+    }, proxyUrl)
 
-  await openTab('/sign-in-popup-opener')
-  const popupOpener = await pageWithUrl('/sign-in-popup-opener')
-  const popupPromise = app.waitForEvent('window', (win) => win.url().startsWith(accounts))
-  expect(await popupOpener.evaluate((url) => !!window.open(url, '_blank', 'width=500,height=600'), accounts + '/gsi/select')).toBe(true)
-  const popup = await popupPromise
-  await expect.poll(() => popup.evaluate(() => navigator.userAgent)).toBe(expected)
-  expect(await popup.evaluate(() => !!window.opener)).toBe(true)
+    // 1. Direct non-redirecting adopted tab gets YARC and keeps window.opener.
+    await openTab('https://site.example/opener')
+    const adoptedOpener = await pageWithUrl('https://site.example/opener')
+    expect(await adoptedOpener.evaluate((url) => !!window.open(url), accounts + '/v3/signin/identifier')).toBe(true)
+    const adopted = await pageWithUrl(accounts + '/v3/signin/identifier')
+    await expect.poll(() => adopted.evaluate(() => navigator.userAgent)).toBe(expected)
+    expect(await adopted.evaluate(() => !!window.opener)).toBe(true)
+
+    // 2. Direct non-redirecting sized popup gets YARC and keeps window.opener.
+    await openTab('https://site.example/opener-popup')
+    const popupOpener = await pageWithUrl('https://site.example/opener-popup')
+    const popupPromise = app.waitForEvent('window', (win) => win.url().startsWith(accounts))
+    expect(await popupOpener.evaluate((url) => !!window.open(url, '_blank', 'width=500,height=600'), accounts + '/gsi/select')).toBe(true)
+    const popup = await popupPromise
+    await expect.poll(() => popup.evaluate(() => navigator.userAgent)).toBe(expected)
+    expect(await popup.evaluate(() => !!window.opener)).toBe(true)
+
+    // 3. window.open('') followed by assigning location gets YARC and keeps window.opener.
+    await openTab('https://site.example/opener-blank')
+    const blankOpener = await pageWithUrl('https://site.example/opener-blank')
+    const blankPopupPromise = app.waitForEvent('window')
+    expect(await blankOpener.evaluate((url) => { const win = window.open('', '_blank', 'width=500,height=600'); if (win) win.location.href = url; return !!win }, accounts + '/v3/signin/challenge')).toBe(true)
+    const blankPopup = await blankPopupPromise
+    await expect(blankPopup).toHaveURL(accounts + '/v3/signin/challenge')
+    await expect.poll(() => blankPopup.evaluate(() => navigator.userAgent)).toBe(expected)
+    expect(await blankPopup.evaluate(() => !!window.opener)).toBe(true)
+
+    // 4. Adopted tab loading an ordinary page, then submitting a same-window form POST to Google keeps POST and body.
+    await openTab('https://site.example/opener-ordinary')
+    const ordinaryOpener = await pageWithUrl('https://site.example/opener-ordinary')
+    expect(await ordinaryOpener.evaluate(() => !!window.open('https://site.example/ordinary'))).toBe(true)
+    const ordinary = await pageWithUrl('https://site.example/ordinary')
+    await ordinary.evaluate(() => (document.getElementById('saml') as HTMLFormElement).submit())
+    const acs = await pageWithUrl(accounts + '/acs')
+    const laterPost = JSON.parse(await acs.evaluate(() => document.body.innerText))
+    expect(laterPost).toEqual({ method: 'POST', url: '/acs', body: 'assertion=later-post', ua: expected })
+
+    // 5. A 307 redirect of a POST into Google sign-in keeps POST and body instead of reloading as GET.
+    await openTab('https://site.example/opener')
+    const postPage = await pageWithUrl('https://site.example/opener')
+    await postPage.evaluate(() => (document.getElementById('post307') as HTMLFormElement).submit())
+    const acs307 = await pageWithUrl(accounts + '/acs-307')
+    const redirectPost = JSON.parse(await acs307.evaluate(() => document.body.innerText))
+    expect(redirectPost).toEqual({ method: 'POST', url: '/acs-307', body: 'token=keep-307', ua: expected })
+  } finally {
+    close()
+  }
 })
 
 test('a redirect into Google sign-in gives it YARC, and a redirect back to AI Studio restores reduced Chrome', async () => {

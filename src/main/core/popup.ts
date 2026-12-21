@@ -193,9 +193,9 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
     }
     return { action: 'allow', overrideBrowserWindowOptions: popupOptions(session, options?.childOptions) }
   })
-  wc.on('did-create-window', (child, details) => {
+  wc.on('did-create-window', (child) => {
     options?.onChildCreated?.(child)
-    if (!child.isDestroyed()) wirePopup(child, session, { ...options, rendererOpened: !details.postBody })
+    if (!child.isDestroyed()) wirePopup(child, session, { ...options, rendererOpened: true })
   })
   show()
 }

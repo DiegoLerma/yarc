@@ -40,40 +40,59 @@ export function requestAgentFor(url: string, ua: string, requestAgent: string | 
   return requestAgent
 }
 
+const rendererOpenedWindows = new WeakSet<WebContents>()
+const pendingInitialLoads = new WeakMap<WebContents, NodeJS.Immediate>()
+const postRedirects = new WeakMap<WebContents, string>()
+
+function loadWithIdentity(wc: WebContents, url: string, ua: string): void {
+  markIdentityOverridden(wc)
+  void wc.loadURL(url, { userAgent: ua }).catch(() => {})
+}
+
+/** Once loadURL has run on a webContents, Chromium honours setUserAgent on later navigations without a reload. */
+export function markIdentityOverridden(wc: WebContents): void {
+  const pending = pendingInitialLoads.get(wc)
+  if (pending) {
+    clearImmediate(pending)
+    pendingInitialLoads.delete(wc)
+  }
+  rendererOpenedWindows.delete(wc)
+}
+
+/** Remember a 307/308 non-GET redirect so will-redirect leaves its POST body intact instead of reloading as GET. */
+export function preservePostRedirect(wc: WebContents, url: string): void {
+  postRedirects.set(wc, url)
+}
+
+/** Chromium ignores setUserAgent on renderer-opened windows until loadURL marks them; reload only GET navigations so form POSTs keep their body. */
+export function overrideRendererOpenedGet(wc: WebContents, url: string, fallback: string, method: string): void {
+  if (method !== 'GET' || !rendererOpenedWindows.has(wc) || pendingInitialLoads.has(wc)) return
+  const ua = userAgentFor(url, fallback)
+  if (ua === fallback) return
+  pendingInitialLoads.set(
+    wc,
+    setImmediate(() => {
+      pendingInitialLoads.delete(wc)
+      if (rendererOpenedWindows.has(wc) && !wc.isDestroyed()) loadWithIdentity(wc, url, ua)
+    })
+  )
+}
+
 /** Chromium crashes if the UA changes during a redirect, and ignores setUserAgent on renderer-opened windows until loadURL marks them. */
 export function reloadRedirectsAcrossIdentity(wc: WebContents, forceInitialOverride = false): void {
-  let appliedOverride = !forceInitialOverride
-  let pendingInitial: NodeJS.Immediate | undefined
-  const loadWithIdentity = (url: string, ua: string) => {
-    if (pendingInitial) clearImmediate(pendingInitial)
-    pendingInitial = undefined
-    appliedOverride = true
-    void wc.loadURL(url, { userAgent: ua }).catch(() => {})
-  }
+  if (forceInitialOverride) rendererOpenedWindows.add(wc)
   wc.on('will-redirect', (redirect) => {
     if (!redirect.isMainFrame || redirect.defaultPrevented) return
-    const fallback = wc.session.getUserAgent()
-    const ua = userAgentFor(redirect.url, fallback)
-    const needsInitial = !appliedOverride && ua !== fallback
-    if (wc.getUserAgent() === ua && !needsInitial) return
-    redirect.preventDefault()
-    loadWithIdentity(redirect.url, ua)
-  })
-  if (!forceInitialOverride) return
-  wc.on('did-start-navigation', (navigation) => {
-    if (appliedOverride || !navigation.isMainFrame || navigation.isSameDocument) return
-    if (pendingInitial) {
-      clearImmediate(pendingInitial)
-      pendingInitial = undefined
+    if (postRedirects.get(wc) === redirect.url) {
+      postRedirects.delete(wc)
+      return
     }
     const fallback = wc.session.getUserAgent()
-    const ua = userAgentFor(navigation.url, fallback)
-    if (ua === fallback) return
-    // Calling loadURL synchronously inside did-start-navigation aborts Chromium (SIGTRAP); defer one tick.
-    pendingInitial = setImmediate(() => {
-      pendingInitial = undefined
-      if (!appliedOverride && !wc.isDestroyed()) loadWithIdentity(navigation.url, ua)
-    })
+    const ua = userAgentFor(redirect.url, fallback)
+    const needsInitial = rendererOpenedWindows.has(wc) && ua !== fallback
+    if (wc.getUserAgent() === ua && !needsInitial) return
+    redirect.preventDefault()
+    loadWithIdentity(wc, redirect.url, ua)
   })
 }
 

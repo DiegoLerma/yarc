@@ -10,7 +10,7 @@ import { SessionCookies, type Cipher } from './session-cookies'
 import { SiteDecisions } from './site-permissions'
 import { swipeToNavigate } from './swipe-nav'
 import { servePractice } from './ui-origin'
-import { clientHintsFor, IDENTITY_URLS, requestAgentFor } from './useragent'
+import { clientHintsFor, IDENTITY_URLS, overrideRendererOpenedGet, preservePostRedirect, requestAgentFor } from './useragent'
 import { externalSchemeOf, PERMISSION_KEYS, permissionOrigin } from '../../shared/permissions'
 import type { ID } from '../../shared/types'
 import { originOf } from '../../shared/url'
@@ -144,6 +144,11 @@ export class Profiles {
     const ses = this.sessionOf(id)
     if (!this.incognito) this.keepSessionCookies(id)
     ses.setUserAgent(app.userAgentFallback)
+    ses.webRequest.onBeforeRedirect({ urls: ['<all_urls>'], types: ['mainFrame'] }, (details) => {
+      if ((details.statusCode === 307 || details.statusCode === 308) && details.method !== 'GET' && details.method !== 'HEAD' && details.webContents) {
+        preservePostRedirect(details.webContents, details.redirectURL)
+      }
+    })
     listenBeforeSendHeaders(ses)
     swipeToNavigate(ses)
     bendPages(ses)
@@ -294,8 +299,10 @@ export function listenBeforeSendHeaders(ses: Session, extensions?: HeaderRewrite
     // Chrome sends its client hints before its other headers.
     const hints = clientHintsFor(details.url, process.versions.chrome, process.platform)
     const mainFrame = details.resourceType === 'mainFrame'
+    const fallback = ses.getUserAgent()
+    if (mainFrame && details.webContents) overrideRendererOpenedGet(details.webContents, details.url, fallback, details.method)
     const agent = mainFrame ? details.webContents?.getUserAgent() : details.requestHeaders['User-Agent']
-    const headers = { ...hints, ...details.requestHeaders, 'User-Agent': requestAgentFor(details.url, ses.getUserAgent(), agent, mainFrame) }
+    const headers = { ...hints, ...details.requestHeaders, 'User-Agent': requestAgentFor(details.url, fallback, agent, mainFrame) }
     callback({ requestHeaders: extensions?.(details, headers) ?? headers })
   })
 }
