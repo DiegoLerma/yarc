@@ -41,7 +41,8 @@ const SETTINGS = {
   syncReminderHidden: false,
   agentControl: false,
   agentPort: 47821,
-  startSurfaceHidden: false
+  startSurfaceHidden: false,
+  seaFollowsSun: false
 } satisfies Settings
 
 function tab(id: string, url: string): PinnedTab {

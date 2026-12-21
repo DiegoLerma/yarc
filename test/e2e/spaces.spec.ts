@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlay, pageWithUrl, scratchFolder, sidebar, space, state, toasts, useApp } from './app'
+import { answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlay, pageWithUrl, restart, scratchFolder, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -347,4 +347,23 @@ test("a space's Sea background is drawn behind the sidebar until it's turned off
 
   await app.evaluate(() => (globalThis as any).arcBrowser.window.win.hide())
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(0)
+})
+
+test('late at night a Sea space is dark, with the moon and the North Star up and the sun under the waves; Edit Space switches the sun to the real times', async () => {
+  await restart({ YARC_SEA_HOUR: '23' })
+  const ui = await sidebar()
+  const percentFromTop = (disc: string) => ui.locator(disc).evaluate((element) => parseFloat((element as HTMLElement).style.top))
+  const horizon = 56.5
+
+  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await expect(ui.locator('.sea-north-star')).toBeVisible()
+  expect(await percentFromTop('.sea-moon')).toBeLessThan(horizon)
+  expect(await percentFromTop('.sea-sun')).toBeGreaterThan(horizon)
+
+  const editor = await openSpaceEditor()
+  await expect(editor.locator('.sun-row')).toContainText('07:00')
+  await editor.getByRole('switch', { name: 'Follow the sun where I am' }).check()
+  await saveSpaceEditor(editor)
+
+  await expect.poll(async () => (await state()).settings.seaFollowsSun).toBe(true)
 })

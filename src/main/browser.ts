@@ -43,7 +43,7 @@ import { layoutPanes, PANE_BAR, paneIds, splitOf, todayInsertIndex } from '../sh
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
 import { addressAfterNavigation, hostOf, originOf } from '../shared/url'
-import { appearanceOf } from '../shared/sea'
+import { appearanceOf, seaNow, STILL_HOUR } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
 import { AiHints } from './features/ai-hints'
@@ -97,6 +97,7 @@ import { setUiReduceMotion } from './core/ui-view'
 import { StateTarget } from './features/state-sender'
 import { applyView, captureView, cascade, newView, stateForView, viewFromState } from './features/window-state'
 
+const SEA_CHECK_EVERY = 60_000
 const HOUSEKEEPING_EVERY = 5 * 60_000
 const FAVICON_PRUNE_DELAY = 60_000
 const FAVICON_PRUNE_EVERY = 24 * 3600_000
@@ -149,6 +150,7 @@ export class Browser implements TabHost {
   private reportedLost: WindowSession | undefined
   readonly live = new Map<ID, LiveTab>()
   private readonly sleeping = new Map<ID, SleepingSnapshot>()
+  readonly seaHour = process.env.YARC_TEST ? Number(process.env.YARC_SEA_HOUR ?? STILL_HOUR) : undefined
   readonly canvases = new Canvases(this)
   readonly devtools = new DockedDevtools(
     (tab) => this.inWin(this.winOf(tab), () => this.relayout()),
@@ -312,6 +314,7 @@ export class Browser implements TabHost {
     const lastFocused = saved[saved.length - 1]
     saved.forEach((view) => this.openWindow(view, view !== lastFocused))
     if (this.incognito) return
+    this.followTheSea()
     setInterval(() => {
       this.tabs.autoArchive()
       this.tabs.unloadHiddenTabs()
@@ -695,6 +698,24 @@ export class Browser implements TabHost {
     return Date.now() < this.sidebarArrivesUntil ? 'arriving' : undefined
   }
 
+  private seaIsDark(): boolean {
+    return seaNow(this.state.settings.seaFollowsSun, this.seaHour).dark
+  }
+
+  private appearance(): Space['appearance'] {
+    return appearanceOf(this.space, this.seaIsDark())
+  }
+
+  /** The window's own buttons are drawn for an appearance. */
+  private followTheSea(): void {
+    let wasDark = this.seaIsDark()
+    setInterval(() => {
+      if (this.seaIsDark() === wasDark) return
+      wasDark = !wasDark
+      for (const window of this.wins) this.inWin(window, () => window.main.setAppearance(this.appearance()))
+    }, SEA_CHECK_EVERY).unref()
+  }
+
   private seaShows(window: WindowSession, mode = window.main.overlayMode): boolean {
     const startSurface = window.layout.views.length === 0
     return startSurface || mode.kind === 'onboarding'
@@ -742,6 +763,7 @@ export class Browser implements TabHost {
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
       clearTodayArmed: this.tabs.isClearArmed(windowState, window) || undefined,
       seaMoving: !this.state.settings.reduceMotion && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
+      seaHour: this.seaHour,
       sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,
       peek: window.peek && !window.peek.tab.destroyed ? window.peek.tab.info() : undefined,
@@ -853,7 +875,7 @@ export class Browser implements TabHost {
       failed: () => this.resumeIn(window, () => this.toast('YARC couldn’t ask its question, so nothing was changed. Try again.'))
     })
     const { color, color2 } = this.space
-    return window.main.questions.ask({ ...question, theme: { color, color2, appearance: appearanceOf(this.space) } })
+    return window.main.questions.ask({ ...question, theme: { color, color2, appearance: this.appearance() } })
   }
 
   private toastedDownloads = new Map<ID, WindowSession>()
@@ -1100,7 +1122,7 @@ export class Browser implements TabHost {
     const laidOut = stopwatch('layout')
     const content = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen, settings.titleBarLocked)
     this.syncTrafficLights()
-    mainWindow.setAppearance(appearanceOf(this.space))
+    mainWindow.setAppearance(this.appearance())
     const views: AppState['layout']['views'] = []
     let splitId: ID | undefined
     const devtools: NonNullable<AppState['layout']['devtools']> = []

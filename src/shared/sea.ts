@@ -1,10 +1,12 @@
+import { dayOf, type SunDay } from './sun.ts'
 import type { Space } from './types'
 
-export type SeaTime = 'night' | 'dawn' | 'sunrise'
+export type SeaTime = 'night' | 'dawn' | 'sunrise' | 'day' | 'sunset' | 'dusk'
 
-/** The Sea is drawn light, so a space on it is too. */
-export function appearanceOf(space: Pick<Space, 'appearance' | 'background'>): Space['appearance'] {
-  return space.background === 'sea' ? 'light' : space.appearance
+/** The Sea is light by day and dark by night, so a space on it is too. */
+export function appearanceOf(space: Pick<Space, 'appearance' | 'background'>, seaIsDark: boolean): Space['appearance'] {
+  if (space.background !== 'sea') return space.appearance
+  return seaIsDark ? 'dark' : 'light'
 }
 
 /** Positions are percentages of the sea's box, so it fills any window. */
@@ -31,16 +33,107 @@ export interface Disc {
   size: number
 }
 
-export const DISCS: Record<SeaTime, Disc> = {
+export type StillTime = 'night' | 'dawn' | 'sunrise'
+
+const STILL_DISCS: Record<StillTime, Disc> = {
   night: { centerX: 81.4, centerY: 16, size: 64 },
   dawn: { centerX: 50, centerY: 61, size: 140 },
   sunrise: { centerX: 50, centerY: 55, size: 200 }
 }
 
+/** `skyMid`: where the sky's second colour sits, in percent. `dark`: how far a space's own colours sink into the night. */
+const LOOKS: Record<SeaTime, { skyMid: number; stars: number; dark: number }> = {
+  night: { skyMid: 40, stars: 1, dark: 0.72 },
+  dawn: { skyMid: 32, stars: 0.35, dark: 0.5 },
+  sunrise: { skyMid: 38, stars: 0, dark: 0 },
+  day: { skyMid: 38, stars: 0, dark: 0 },
+  sunset: { skyMid: 34, stars: 0, dark: 0.25 },
+  dusk: { skyMid: 32, stars: 0.35, dark: 0.5 }
+}
+
+/** One moment of the sea: its colours are `from`'s mixed toward `to`'s by `blend`, 0 to 1. */
+export interface SeaView {
+  from: SeaTime
+  to: SeaTime
+  blend: number
+  skyMid: number
+  stars: number
+  dark: number
+  sun?: Disc
+  moon?: Disc
+  constellations: boolean
+}
+
+/** The welcome's three fixed seas. */
+export function stillSea(time: StillTime): SeaView {
+  const disc = STILL_DISCS[time]
+  return { from: time, to: time, blend: 0, ...LOOKS[time], ...(time === 'night' ? { moon: disc } : { sun: disc }), constellations: false }
+}
+
+const HORIZON = 56.5
+const SUN_SIZE = 200
+const MOON_SIZE = 64
+
+/** The sun crosses the sky from left to right while it is up; the moon does while the sun is under. */
+export function seaAt(hours: number, { sunrise, sunset }: SunDay): SeaView {
+  const turns: [hour: number, time: SeaTime][] = [
+    [0, 'night'],
+    [sunrise - 1.5, 'night'],
+    [sunrise - 0.6, 'dawn'],
+    [sunrise + 0.6, 'sunrise'],
+    [sunrise + 2.5, 'day'],
+    [sunset - 2.5, 'day'],
+    [sunset - 0.4, 'sunset'],
+    [sunset + 0.7, 'dusk'],
+    [sunset + 1.6, 'night'],
+    [24, 'night']
+  ]
+  const next = turns.findIndex(([hour]) => hour > hours)
+  const [fromHour, from] = turns[next - 1]
+  const [toHour, to] = turns[next]
+  const linear = (hours - fromHour) / (toHour - fromHour)
+  const blend = linear * linear * (3 - 2 * linear)
+  const mixed = (key: keyof (typeof LOOKS)[SeaTime]) => LOOKS[from][key] + (LOOKS[to][key] - LOOKS[from][key]) * blend
+  const sunIsUp = hours >= sunrise && hours < sunset
+  const crossed = sunIsUp ? (hours - sunrise) / (sunset - sunrise) : ((hours - sunset + 24) % 24) / (24 - (sunset - sunrise))
+  const lift = Math.sin(Math.PI * crossed)
+  const inTheSky = { centerX: 15 + 70 * crossed }
+  const underTheSea = { centerX: 85 - 70 * crossed, centerY: HORIZON + lift * 30 }
+  return {
+    from,
+    to,
+    blend,
+    skyMid: mixed('skyMid'),
+    stars: mixed('stars'),
+    dark: mixed('dark'),
+    sun: sunIsUp ? { ...inTheSky, centerY: HORIZON - lift * 41, size: SUN_SIZE - 80 * lift } : { ...underTheSea, size: SUN_SIZE },
+    moon: sunIsUp ? { ...underTheSea, size: MOON_SIZE } : { ...inTheSky, centerY: HORIZON - lift * 40.5, size: MOON_SIZE },
+    constellations: true
+  }
+}
+
+const hoursOnTheClock = (date: Date) => date.getHours() + date.getMinutes() / 60
+
+/** `fixedHour` stands in for the clock, for a sea that looks the same on every run. */
+export function seaNow(followsSun: boolean, fixedHour?: number, now = new Date()): { view: SeaView; dark: boolean } {
+  const day = dayOf(now, followsSun)
+  const hours = fixedHour ?? hoursOnTheClock(now)
+  return { view: seaAt(hours, day), dark: hours < day.sunrise || hours >= day.sunset }
+}
+
+/** Tests, previews and recordings draw the sea just after a fixed day's sunrise. */
+export const STILL_HOUR = 7.6
+
 export const STARS: [left: number, top: number][] = [
-  [6.6, 7.5], [16.6, 16.5], [25.8, 5.5], [36.6, 12.3], [47, 3.8], [57.3, 18.8], [67.2, 8.8],
-  [89.8, 5], [94.8, 20], [10.9, 27.5], [71.9, 28.8], [85.2, 32.5], [29.7, 31.3], [54.7, 37.5]
+  [6.6, 7.5], [16.6, 16.5], [25.8, 5.5], [36.6, 12.3], [47, 3.8], [57.3, 18.8], [62.5, 5.5],
+  [89.8, 5], [94.8, 20], [10.9, 27.5], [75.5, 34], [85.2, 32.5], [29.7, 31.3], [54.7, 37.5]
 ]
+
+export const NORTH_STAR: [left: number, top: number] = [78, 13]
+
+/** Pixels from the North Star, as the real sky has them: the Big Dipper's first two stars point at it, the Little Dipper's handle ends in it. */
+export const BIG_DIPPER: [x: number, y: number][] = [[-108, 95], [-128, 116], [-165, 95], [-163, 71], [-185, 55], [-204, 41], [-239, 47]]
+export const LITTLE_DIPPER: [x: number, y: number][] = [[-10, -15], [-30, -29], [-57, -32], [-81, -23], [-89, -38], [-61, -46]]
 
 export const STAR_STAGGER_SECONDS = 0.7
 

@@ -1,76 +1,87 @@
 .sea {
+  --time-sky-1: color-mix(in oklab, var(--from-sky-1), var(--to-sky-1) var(--sea-blend));
+  --time-sky-2: color-mix(in oklab, var(--from-sky-2), var(--to-sky-2) var(--sea-blend));
+  --sea-sky-1: var(--time-sky-1);
+  --sea-sky-2: var(--time-sky-2);
+  --sea-sky-3: color-mix(in oklab, var(--from-sky-3), var(--to-sky-3) var(--sea-blend));
+  --sea-sky-4: color-mix(in oklab, var(--from-sky-4), var(--to-sky-4) var(--sea-blend));
+  --sea-disc: color-mix(in oklab, var(--from-disc), var(--to-disc) var(--sea-blend));
+  --sea-glow: color-mix(in oklab, var(--from-glow), var(--to-glow) var(--sea-blend));
+  --sea-wave-1: color-mix(in oklab, var(--from-wave-1), var(--to-wave-1) var(--sea-blend));
+  --sea-wave-2: color-mix(in oklab, var(--from-wave-2), var(--to-wave-2) var(--sea-blend));
+  --sea-wave-3: color-mix(in oklab, var(--from-wave-3), var(--to-wave-3) var(--sea-blend));
+  --sea-wave-4: color-mix(in oklab, var(--from-wave-4), var(--to-wave-4) var(--sea-blend));
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  background: var(--sea-sky);
-}
-
-.sea[data-time='night'] {
-  --sea-sky: var(--sea-night-sky);
-  --sea-disc: var(--sea-night-disc);
-  --sea-glow: var(--sea-night-glow);
-  --sea-wave-1: var(--sea-night-wave-1);
-  --sea-wave-2: var(--sea-night-wave-2);
-  --sea-wave-3: var(--sea-night-wave-3);
-  --sea-wave-4: var(--sea-night-wave-4);
-  --star-opacity: 1;
-}
-
-.sea[data-time='dawn'] {
-  --sea-sky: var(--sea-dawn-sky);
-  --sea-disc: var(--sea-dawn-disc);
-  --sea-glow: var(--sea-dawn-glow);
-  --sea-wave-1: var(--sea-dawn-wave-1);
-  --sea-wave-2: var(--sea-dawn-wave-2);
-  --sea-wave-3: var(--sea-dawn-wave-3);
-  --sea-wave-4: var(--sea-dawn-wave-4);
-  --star-opacity: 0.35;
-}
-
-.sea[data-time='sunrise'] {
-  --sea-sky: var(--sea-sunrise-sky);
-  --sea-disc: var(--sea-sunrise-disc);
-  --sea-glow: var(--sea-sunrise-glow);
-  --sea-wave-1: var(--sea-sunrise-wave-1);
-  --sea-wave-2: var(--sea-sunrise-wave-2);
-  --sea-wave-3: var(--sea-sunrise-wave-3);
-  --sea-wave-4: var(--sea-sunrise-wave-4);
-  --star-opacity: 0;
+  background: linear-gradient(180deg, var(--sea-sky-1) 0%, var(--sea-sky-2) var(--sea-sky-mid), var(--sea-sky-3) 50%, var(--sea-sky-4) 58%);
 }
 
 .sea[data-water] {
-  --sea-wave-1: color-mix(in oklab, var(--water-tint) 70%, var(--white));
-  --sea-wave-2: var(--water-tint);
-  --sea-wave-3: color-mix(in oklab, var(--water-tint) 75%, var(--black));
-  --sea-wave-4: color-mix(in oklab, var(--water-tint) 50%, var(--black));
+  --sea-wave-1: color-mix(in oklab, color-mix(in oklab, var(--water-tint) 70%, var(--white)), var(--sea-deep) var(--sea-dark));
+  --sea-wave-2: color-mix(in oklab, var(--water-tint), var(--sea-deep) var(--sea-dark));
+  --sea-wave-3: color-mix(in oklab, color-mix(in oklab, var(--water-tint) 75%, var(--black)), var(--sea-deep) var(--sea-dark));
+  --sea-wave-4: color-mix(in oklab, color-mix(in oklab, var(--water-tint) 50%, var(--black)), var(--sea-deep) var(--sea-dark));
 }
 
 .sea[data-sky] {
-  --sea-sky: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--sky-tint) 40%, var(--white)) 0%,
-    color-mix(in oklab, var(--sky-tint) 18%, var(--white)) 38%,
-    var(--sea-horizon) 58%
-  );
+  --sea-sky-1: color-mix(in oklab, color-mix(in oklab, var(--sky-tint) 40%, var(--white)), var(--time-sky-1) var(--sea-sky-dark));
+  --sea-sky-2: color-mix(in oklab, color-mix(in oklab, var(--sky-tint) 18%, var(--white)), var(--time-sky-2) var(--sea-sky-dark));
+}
+
+[data-sea-dark] {
+  --sea-ink: var(--sea-light-text-2);
+  --sea-ink-strong: var(--sea-light-text);
 }
 
 .sea-star {
+  --star-size: 2px;
+
   position: absolute;
-  width: 2px;
-  height: 2px;
+  width: var(--star-size);
+  height: var(--star-size);
   border-radius: var(--radius-pill);
   background: var(--sea-star);
   opacity: var(--star-opacity);
   animation: sea-twinkle var(--duration-twinkle) ease-in-out infinite;
 }
 
+.sea-star.big-dipper {
+  --star-size: 4px;
+}
+
+.sea-star.little-dipper {
+  --star-size: 3px;
+}
+
+.sea-north-star {
+  --star-size: 24px;
+
+  position: absolute;
+  width: var(--star-size);
+  height: var(--star-size);
+  display: grid;
+  translate: -50% -50%;
+  fill: var(--sea-star);
+  filter: var(--sea-north-star-glow);
+  opacity: min(1, calc(var(--star-opacity) * 1.8));
+}
+
 .sea-disc {
   position: absolute;
   translate: -50% -50%;
   border-radius: var(--radius-pill);
+}
+
+.sea-sun {
   background: var(--sea-disc);
-  box-shadow: var(--sea-glow);
+  box-shadow: var(--sea-sun-halo) var(--sea-glow);
+}
+
+.sea-moon {
+  background: var(--gold);
+  box-shadow: var(--sea-moon-halo) color-mix(in srgb, var(--sea-moon-glow) calc(var(--star-opacity) * 100%), transparent);
 }
 
 .sea-wave {
@@ -80,11 +91,6 @@
   animation: sea-drift linear infinite;
   will-change: transform;
 }
-
-.sea-wave:nth-of-type(1) { fill: var(--sea-wave-1); }
-.sea-wave:nth-of-type(2) { fill: var(--sea-wave-2); }
-.sea-wave:nth-of-type(3) { fill: var(--sea-wave-3); }
-.sea-wave:nth-of-type(4) { fill: var(--sea-wave-4); }
 
 .sea:not([data-moving]) :is(.sea-wave, .sea-star) {
   animation-play-state: paused;

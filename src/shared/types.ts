@@ -174,6 +174,8 @@ export interface Settings {
   agentPort: number
   /** A window without a tab shows only the search field, not the good parts and links. */
   startSurfaceHidden: boolean
+  /** The sea's sun rises and sets when it really does in this computer's time zone, instead of at 07:00 and 19:00. */
+  seaFollowsSun: boolean
 }
 
 export interface PersistedState {
@@ -322,6 +324,8 @@ export interface AppState extends PersistedState {
   clearTodayArmed?: boolean
   /** The window is in front and its start surface shows, so the sea's waves move. */
   seaMoving: boolean
+  /** The hour the sea is drawn at instead of the clock's, so a test or a recording always shows the same sea. */
+  seaHour?: number
   peek?: LiveInfo
   /** The running YARC's version, for About; empty in a development build. */
   appVersion: string

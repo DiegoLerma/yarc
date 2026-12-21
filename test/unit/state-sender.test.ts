@@ -79,7 +79,8 @@ function sampleState(): AppState {
       syncReminderHidden: false,
       agentControl: false,
       agentPort: 0,
-      startSurfaceHidden: false
+      startSurfaceHidden: false,
+      seaFollowsSun: false
     },
     archive: [{ id: 'arch-1', url: 'https://old.test/', title: 'Old', spaceId: 'space-1', archivedAt: 10 }],
     littleArc: { profileByHost: {} },
