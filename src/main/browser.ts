@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   nativeTheme,
+  powerMonitor,
   screen,
   type BaseWindow,
   type BrowserWindowConstructorOptions,
@@ -150,6 +151,7 @@ export class Browser implements TabHost {
   private reportedLost: WindowSession | undefined
   readonly live = new Map<ID, LiveTab>()
   private readonly sleeping = new Map<ID, SleepingSnapshot>()
+  private onBattery = false
   readonly seaHour = process.env.YARC_TEST ? Number(process.env.YARC_SEA_HOUR ?? STILL_HOUR) : undefined
   readonly canvases = new Canvases(this)
   readonly devtools = new DockedDevtools(
@@ -314,9 +316,9 @@ export class Browser implements TabHost {
     const saved = this.state.windows
     if (!saved.length) saved.push({ ...viewFromState(this.state, newId()), ...this.legacyBounds() })
     const lastFocused = saved[saved.length - 1]
+    if (!this.incognito) this.followTheSea()
     saved.forEach((view) => this.openWindow(view, view !== lastFocused))
     if (this.incognito) return
-    this.followTheSea()
     setInterval(() => {
       this.tabs.autoArchive()
       this.tabs.unloadHiddenTabs()
@@ -711,10 +713,21 @@ export class Browser implements TabHost {
     return appearanceOf(this.space, this.seaIsDark())
   }
 
-  /** The window's own buttons are drawn for an appearance. */
   private followTheSea(): void {
+    const updatePower = (onBattery: boolean) => {
+      if (this.onBattery === onBattery) return
+      this.onBattery = onBattery
+      this.emitAll()
+    }
+    powerMonitor.on('on-battery', () => updatePower(true))
+    powerMonitor.on('on-ac', () => updatePower(false))
+    powerMonitor.on('resume', () => updatePower(powerMonitor.isOnBatteryPower()))
+    this.onBattery = powerMonitor.isOnBatteryPower()
+
     let wasDark = this.seaIsDark()
     setInterval(() => {
+      // Electron does not report both power events on every platform.
+      updatePower(powerMonitor.isOnBatteryPower())
       if (this.seaIsDark() === wasDark) return
       wasDark = !wasDark
       for (const window of this.wins) this.inWin(window, () => window.main.setAppearance(this.appearance()))
@@ -752,6 +765,9 @@ export class Browser implements TabHost {
     const win = window.main.win
     const open = !win.isDestroyed()
     const windowState = this.withColorPreview(window, window === this.cur ? this.state : stateForView(this.state, window.view))
+    const space = windowState.spaces.find(candidate => candidate.id === windowState.activeSpaceId)
+    const covered = mode.kind !== 'none' && mode.kind !== 'sidebar' && mode.kind !== 'title-bar'
+    const pauseHarbour = space?.background === 'harbour' && ((this.main ?? this).onBattery || covered)
     return {
       ...windowState,
       live,
@@ -767,7 +783,7 @@ export class Browser implements TabHost {
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
       clearTodayArmed: this.tabs.isClearArmed(windowState, window) || undefined,
-      seaMoving: !this.state.settings.reduceMotion && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
+      seaMoving: !this.state.settings.reduceMotion && !pauseHarbour && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
       seaHour: this.seaHour,
       sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,

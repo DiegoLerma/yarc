@@ -1,6 +1,20 @@
-import { useMemo, type CSSProperties } from 'react'
+import { lazy, Suspense, useMemo, type CSSProperties } from 'react'
+import type { Rect, Space } from '../../../shared/types'
+import type { useSeaNow } from './useSeaNow'
 import { BIG_DIPPER, LITTLE_DIPPER, NORTH_STAR, SEA_DRAWN_HEIGHT, STAR_STAGGER_SECONDS, STARS, WAVES, wavePath, wavePhase, type Disc, type SeaTime, type SeaView } from '../../../shared/sea'
 import './sea.css'
+
+const Harbour = lazy(() => import('./Harbour'))
+
+export function SpaceLandscape({ space, sea, moving, home, sidebar }: { space: Space; sea: ReturnType<typeof useSeaNow>; moving: boolean; home?: Rect; sidebar: number }) {
+  if (space.background === 'sea') return <Sea view={sea.view} moving={moving} water={space.color} sky={space.color2} />
+  if (space.background !== 'harbour') return null
+  return (
+    <Suspense fallback={null}>
+      <Harbour clock={sea.clock} localDay={sea.localDay} moving={moving} home={home} sidebar={sidebar} />
+    </Suspense>
+  )
+}
 
 const percent = (value: number) => `${value}%`
 

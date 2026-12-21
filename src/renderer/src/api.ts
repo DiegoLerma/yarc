@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Action } from '../../shared/actions'
 import type { ArcApi } from '../../shared/ipc'
 import { SIDEBAR_CSS_LENGTHS } from '../../shared/sidebar-geometry'
+import { hasLandscape } from '../../shared/sea'
 import { bindingLabel, type CommandId, type Shortcuts } from '../../shared/keymap'
 import { reconcileState, type IncomingAppState } from '../../shared/state-sync'
 import type { AppState, OverlayMode, Space } from '../../shared/types'
@@ -86,7 +87,7 @@ export function useSpaceTheme(space: Pick<Space, 'color' | 'color2' | 'backgroun
     document.documentElement.style.setProperty('--space-2', space.color2 ?? space.color)
   }, [space?.color, space?.color2])
   useEffect(() => {
-    document.body.classList.toggle('sea-space', space?.background === 'sea')
+    document.body.classList.toggle('sea-space', hasLandscape(space?.background))
   }, [space?.background])
   useEffect(() => {
     spaceAppearance = appearance
