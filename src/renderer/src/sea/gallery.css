@@ -35,7 +35,7 @@ body.sea-space .gallery-image ~ .toolbar {
   text-shadow: none;
 }
 
-.gallery-image ~ .start-surface :is(.start-card p, .kbd) {
+.gallery-image ~ .start-surface .start-card :is(p, .kbd) {
   color: var(--glass-soft);
 }
 

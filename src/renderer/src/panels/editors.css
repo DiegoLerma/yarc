@@ -114,7 +114,7 @@
   padding: 0 var(--spacing-sm);
 }
 
-.emoji-heading button,
+.emoji-heading button:disabled,
 .emoji-custom button:disabled {
   color: var(--sea-light-text-2);
 }

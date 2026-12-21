@@ -597,7 +597,7 @@ const PICTURES: Record<string, () => ReactNode> = {
   'floating-player': FloatingPlayer
 }
 
-const WITH_A_BUTTON = ['sea-turn-it-on', 'history-sync-turn-it-on', 'bends-make-one', 'ai-apps-connect']
+const WITH_A_BUTTON = ['gallery-setup', 'sea-turn-it-on', 'history-sync-turn-it-on', 'bends-make-one', 'ai-apps-connect']
 
 export function SpotlightPicture({ id }: { id: string }) {
   const draw = PICTURES[id]
