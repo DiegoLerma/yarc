@@ -1,14 +1,33 @@
 import { app, clipboard, Notification, type PostBody, type WebContents } from 'electron'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
-import { AGENT_ACTIVE_MS, AGENT_INSTRUCTIONS, agentConnectFormat, agentConnectSnippet, noteBlocks, readableItem, type AgentBarOp, type AgentBarState, type AgentConnectFormat, type AgentNote, type AgentPick } from '../../shared/agent'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { AGENT_ACTIVE_MS, AGENT_INSTRUCTIONS, agentConnectFormat, agentConnectSnippet, noteBlocks, readableItem, type AgentApproval, type AgentBarOp, type AgentBarState, type AgentConnectFormat, type AgentNote, type AgentPick } from '../../shared/agent'
 import { findItem } from '../../shared/tree'
 import type { AgentConnect, ID } from '../../shared/types'
 import { elementAt } from '../core/page-devtools'
-import { AgentServer, readOrCreateToken, type AgentContent, type AgentTool } from '../net/agent-server'
+import { AgentServer, readOrCreateToken, type AgentContent, type AgentTool, type AgentToolHost } from '../net/agent-server'
 import type { Browser } from '../browser'
 import { AgentApprovals } from './agent-approvals'
-import { AGENT_TOOLS, AgentTools } from './agent-tools'
+import { AGENT_TOOLS, AgentTools, type AgentCaller } from './agent-tools'
+
+export interface PanelSessionAccess {
+  address: string
+  token: string
+}
+
+interface PanelSession {
+  spaceId: ID
+  client: string
+  token: string
+  server: AgentServer
+  approvals: AgentApprovals
+  serving: number
+}
+
+interface WaitingCall {
+  resolve: () => void
+  spaceId?: ID
+}
 
 export class Agent {
   private server: AgentServer | undefined
@@ -17,15 +36,18 @@ export class Agent {
   /** Says something went wrong without the server having stopped (a token that couldn't be renewed). */
   private warning: string | undefined
   private token: string | undefined
-  private readonly approvals = new AgentApprovals(() => {
-    this.browser.emitAll()
-    this.callIfAway()
-  })
+  private readonly pageOwners = new WeakMap<WebContents, AgentApprovals>()
+  private readonly approvals = new AgentApprovals(() => this.approvalsChanged(), this.pageOwners)
+  private readonly panelSessions = new Map<ID, PanelSession>()
+  private readonly panelStarting = new Map<ID, Promise<PanelSessionAccess>>()
+  private readonly panelGen = new Map<ID, number>()
+  private stopEpoch = 0
+  private disposed = false
   private alerted: { approvalId: string; bounce?: number } | undefined
   private readonly toolbox: AgentTools
   paused = false
-  private readonly waiting: (() => void)[] = []
-  /** Goes up whenever the server stops, so a call held from before can't start once the user resumes. */
+  private readonly waiting: WaitingCall[] = []
+  /** Goes up whenever the external server stops, so a call held from before can't start once the user resumes. */
   private serving = 0
   private readonly notes: AgentNote[] = []
   private readonly browser: Browser
@@ -33,7 +55,7 @@ export class Agent {
   /** Never on at launch: the user turns AI apps on for each run of YARC, so a forgotten switch doesn't leave the door open. */
   constructor(browser: Browser) {
     this.browser = browser
-    this.toolbox = new AgentTools(browser, this.approvals)
+    this.toolbox = new AgentTools(browser)
     browser.state.settings.agentControl = false
   }
 
@@ -41,12 +63,27 @@ export class Agent {
     return join(app.getPath('userData'), 'agent-token')
   }
 
+  private approvalsChanged(): void {
+    if (this.disposed) return
+    this.browser.emitAll()
+    this.callIfAway()
+  }
+
+  private wakeWaiting(spaceId?: ID): void {
+    for (let index = this.waiting.length - 1; index >= 0; index--) {
+      if (this.waiting[index].spaceId !== spaceId) continue
+      const [entry] = this.waiting.splice(index, 1)
+      entry.resolve()
+    }
+  }
+
   private closeServer(): void {
     if (!this.server) return
     this.serving++
     this.server.close()
     this.server = undefined
-    this.setPaused(false)
+    this.wakeWaiting(undefined)
+    if (!this.panelSessions.size) this.setPaused(false)
   }
 
   async sync(): Promise<void> {
@@ -69,6 +106,7 @@ export class Agent {
     this.serverPort = agentPort
     try {
       await server.listen()
+      if (this.server !== server) server.close()
     } catch (err) {
       if (this.server === server) {
         this.server = undefined
@@ -90,22 +128,138 @@ export class Agent {
     void this.sync()
   }
 
+  /** Starts or reuses a dedicated localhost MCP server for one shared space, never above that space's own access level. */
+  async ensurePanelAccess(spaceId: ID, clientLabel = 'YARC Assistant'): Promise<PanelSessionAccess> {
+    if (this.disposed) throw new Error('YARC is shutting down.')
+    if (this.browser.incognito) throw new Error('Incognito windows cannot be shared with AI.')
+    const label = clientLabel.trim().slice(0, 60) || 'YARC Assistant'
+    for (;;) {
+      const pending = this.panelStarting.get(spaceId)
+      if (!pending) break
+      await pending.catch(() => {})
+    }
+    const space = this.browser.state.spaces.find((candidate) => candidate.id === spaceId)
+    if (!space?.agentAccess) throw new Error('This space is not shared with AI yet. Allow Read or Act for this space first.')
+    const existing = this.panelSessions.get(spaceId)
+    if (existing) {
+      if (existing.client === label) return { address: `http://127.0.0.1:${existing.server.boundPort}/mcp`, token: existing.token }
+      this.revokePanelSpace(spaceId)
+    }
+    const startStopEpoch = this.stopEpoch
+    const gen = this.panelGen.get(spaceId) ?? 0
+    const profileId = space.profileId
+    const start = (async (): Promise<PanelSessionAccess> => {
+      const token = randomBytes(32).toString('base64url')
+      const approvals = new AgentApprovals(() => this.approvalsChanged(), this.pageOwners)
+      const session: PanelSession = { spaceId, client: label, token, server: undefined!, approvals, serving: 0 }
+      const host: AgentToolHost = {
+        tools: () => this.tools(),
+        call: (name, args, client, clientWaiting) =>
+          this.runCall(name, args, { client, approvals: session.approvals, spaceId }, () => session.serving, clientWaiting),
+        sessionsChanged: () => this.sessionsChanged()
+      }
+      const server = new AgentServer(host, 0, token, AGENT_INSTRUCTIONS, label)
+      session.server = server
+      await server.listen()
+      const current = this.browser.state.spaces.find((candidate) => candidate.id === spaceId)
+      if (this.disposed || this.stopEpoch !== startStopEpoch || (this.panelGen.get(spaceId) ?? 0) !== gen || !current?.agentAccess || current.profileId !== profileId) {
+        server.close()
+        approvals.dispose()
+        throw new Error('This space is no longer shared with AI.')
+      }
+      this.panelSessions.set(spaceId, session)
+      this.browser.emitAll()
+      return { address: `http://127.0.0.1:${server.boundPort}/mcp`, token }
+    })()
+    this.panelStarting.set(spaceId, start)
+    try {
+      return await start
+    } finally {
+      if (this.panelStarting.get(spaceId) === start) this.panelStarting.delete(spaceId)
+    }
+  }
+
+  revokePanelSpace(spaceId: ID): void {
+    this.panelGen.set(spaceId, (this.panelGen.get(spaceId) ?? 0) + 1)
+    const session = this.panelSessions.get(spaceId)
+    if (!session) return
+    this.panelSessions.delete(spaceId)
+    session.serving++
+    session.server.close()
+    session.approvals.dispose()
+    this.wakeWaiting(spaceId)
+    if (this.disposed) return
+    if (!this.browser.state.settings.agentControl && !this.panelSessions.size) this.setPaused(false)
+    else this.browser.emitAll()
+  }
+
+  resetPanelApprovals(spaceId: ID): void {
+    this.panelSessions.get(spaceId)?.approvals.reset()
+  }
+
   stop(): void {
+    this.stopEpoch++
+    const hadExternal = !!this.browser.state.settings.agentControl
     this.notes.length = 0
-    this.setPaused(false)
     this.browser.state.settings.agentControl = false
+    this.closeServer()
+    this.approvals.reset()
+    for (const spaceId of [...this.panelSessions.keys()]) this.revokePanelSpace(spaceId)
+    this.setPaused(false)
     void this.sync()
     this.browser.changed()
-    this.browser.toast('AI apps are off. Turn them back on in Settings → AI Apps.')
+    this.browser.toast(hadExternal ? 'AI apps are off. Turn them back on in Settings → AI Apps.' : 'AI sessions stopped.')
   }
 
   shutdown(): void {
+    this.disposed = true
+    this.stopEpoch++
+    this.serving++
     this.server?.close()
+    this.server = undefined
+    this.wakeWaiting(undefined)
+    this.approvals.dispose()
+    for (const spaceId of [...this.panelSessions.keys()]) this.revokePanelSpace(spaceId)
+  }
+
+  private activeClientsOf(server: AgentServer | undefined): string[] {
+    const now = Date.now()
+    return [...new Set([...(server?.sessions.values() ?? [])].filter((session) => now - session.lastCall < AGENT_ACTIVE_MS).map((session) => session.client))]
   }
 
   clients(): string[] {
-    const now = Date.now()
-    return [...new Set([...(this.server?.sessions.values() ?? [])].filter((session) => now - session.lastCall < AGENT_ACTIVE_MS).map((session) => session.client))]
+    return this.activeClientsOf(this.server)
+  }
+
+  private panelClients(): string[] {
+    const names: string[] = []
+    for (const session of this.panelSessions.values()) names.push(...this.activeClientsOf(session.server))
+    return [...new Set(names)]
+  }
+
+  private allApprovals(): AgentApprovals[] {
+    return [this.approvals, ...[...this.panelSessions.values()].map((session) => session.approvals)]
+  }
+
+  private currentApproval(): AgentApproval | undefined {
+    let earliest: { approval: AgentApproval; askedAt: number } | undefined
+    for (const bucket of this.allApprovals()) {
+      const approval = bucket.current
+      const askedAt = bucket.currentAskedAt
+      if (!approval || askedAt === undefined) continue
+      if (!earliest || askedAt < earliest.askedAt) earliest = { approval, askedAt }
+    }
+    return earliest?.approval
+  }
+
+  private ownerFor(page: WebContents): AgentCaller | undefined {
+    const externalClient = this.approvals.actingIn(page)
+    if (externalClient) return { client: externalClient, approvals: this.approvals }
+    for (const session of this.panelSessions.values()) {
+      const panelClient = session.approvals.actingIn(page)
+      if (panelClient) return { client: panelClient, approvals: session.approvals, spaceId: session.spaceId }
+    }
+    return undefined
   }
 
   connect(): AgentConnect {
@@ -132,16 +286,17 @@ export class Agent {
   }
 
   openedByApp(openerId: ID, opener: WebContents, url: string, postBody?: PostBody): boolean {
-    return this.toolbox.openedByApp(openerId, opener, url, postBody)
+    const owner = this.ownerFor(opener)
+    return owner ? this.toolbox.openedByApp(openerId, url, owner, postBody) : false
   }
 
   actingIn(page: WebContents): boolean {
-    return !!this.approvals.actingIn(page)
+    return !!this.ownerFor(page)
   }
 
   sessionsChanged(): void {
     this.browser.emitAll()
-    setTimeout(() => this.browser.emitAll(), AGENT_ACTIVE_MS + 100)
+    setTimeout(() => this.browser.emitAll(), AGENT_ACTIVE_MS + 100).unref()
   }
 
   tools(): AgentTool[] {
@@ -150,7 +305,7 @@ export class Agent {
 
   /** A question the user isn't looking at stalls the app and the user both: the Dock bounces, the taskbar flashes, a notification names it. */
   private callIfAway(): void {
-    const approval = this.approvals.current
+    const approval = this.currentApproval()
     const windows = this.browser.wins.filter((window) => window.open && !window.main.win.isDestroyed()).map((window) => window.main.win)
     if (this.alerted && this.alerted.approvalId !== approval?.id) {
       if (this.alerted.bounce !== undefined) app.dock?.cancelBounce(this.alerted.bounce)
@@ -167,25 +322,49 @@ export class Agent {
   }
 
   barState(): AgentBarState | undefined {
-    if (!this.browser.state.settings.agentControl) return undefined
-    const state = { clients: this.clients(), paused: this.paused, notes: this.notes.length, approval: this.approvals.current }
-    return state.clients.length || state.paused || state.notes || state.approval ? state : undefined
+    const externalOn = !!this.browser.state.settings.agentControl
+    const panelActive = this.panelSessions.size > 0
+    if (!externalOn && !panelActive) return undefined
+    const clients = [...new Set([...(externalOn ? this.clients() : []), ...this.panelClients()])]
+    const notes = externalOn ? this.notes.length : 0
+    const approval = this.currentApproval()
+    const paused = this.paused && (externalOn || panelActive)
+    return clients.length || paused || notes || approval ? { clients, paused, notes, approval } : undefined
   }
 
   barOp(op: AgentBarOp, from: Browser): void {
     if (op.kind === 'pause') return this.setPaused(op.paused)
     if (op.kind === 'stop') return this.stop()
-    if (op.kind === 'answer') return this.approvals.answer(op.id, op.answer)
-    if (op.kind === 'tell') return from === this.browser ? this.openNote() : from.toast('AI apps can’t see incognito windows')
+    if (op.kind === 'answer') {
+      for (const bucket of this.allApprovals()) if (bucket.answer(op.id, op.answer)) return
+      return
+    }
+    if (op.kind === 'tell') {
+      if (from !== this.browser) return from.toast('AI apps can’t see incognito windows')
+      if (!this.browser.state.settings.agentControl) return from.toast('Tell is only available for external AI apps')
+      return this.openNote()
+    }
   }
 
-  async call(name: string, args: Record<string, unknown>, client: string, clientWaiting: () => boolean): Promise<AgentContent[]> {
+  call(name: string, args: Record<string, unknown>, client: string, clientWaiting: () => boolean): Promise<AgentContent[]> {
+    return this.runCall(name, args, { client, approvals: this.approvals }, () => this.serving, clientWaiting)
+  }
+
+  private async runCall(
+    name: string,
+    args: Record<string, unknown>,
+    caller: AgentCaller,
+    currentServing: () => number,
+    clientWaiting: () => boolean
+  ): Promise<AgentContent[]> {
     const waited = this.paused
-    const servedBy = this.serving
-    while (this.paused) await new Promise<void>((resolve) => this.waiting.push(resolve))
-    if (servedBy !== this.serving || !clientWaiting()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
-    const content = await this.toolbox.run(name, args, client, () => servedBy === this.serving && clientWaiting())
-    if (!this.notes.length || !clientWaiting()) return content
+    const servedBy = currentServing()
+    while (this.paused && servedBy === currentServing()) {
+      await new Promise<void>((resolve) => this.waiting.push({ resolve, spaceId: caller.spaceId }))
+    }
+    if (servedBy !== currentServing() || !clientWaiting()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
+    const content = await this.toolbox.run(name, args, caller, () => servedBy === currentServing() && clientWaiting())
+    if (caller.spaceId || !this.notes.length || !clientWaiting()) return content
     // A space may have stopped being shared since the note was written: its page details stay behind.
     const notes = this.notes.splice(0).map((note) => (note.itemId && !readableItem(this.browser.state, note.itemId) ? { text: note.text, itemId: '', url: '' } : note))
     this.browser.emitSoon()
@@ -194,7 +373,7 @@ export class Agent {
 
   setPaused(paused: boolean): void {
     this.paused = paused
-    if (!paused) this.waiting.splice(0).forEach((resume) => resume())
+    if (!paused) this.waiting.splice(0).forEach((entry) => entry.resolve())
     this.browser.emitAll()
   }
 

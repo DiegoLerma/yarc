@@ -59,6 +59,7 @@ export class Spaces {
     const state = browser.state
     browser.captureCurrent()
     const spacesBefore = [...state.spaces]
+    const spaceProfileBefore = new Map(spacesBefore.map((space) => [space.id, space.profileId]))
     const itemsBefore = this.itemIds()
     const profileBefore = new Map([...itemsBefore].map((id) => [id, profileOfItem(state, id)]))
     const canvasProfileBefore = new Map(state.spaces.flatMap((space) => spaceCanvases(space).map((canvas) => [canvas.id, space.profileId] as const)))
@@ -72,7 +73,12 @@ export class Spaces {
     }
     this.moveLinkedCanvasFiles(links)
     foldLinkedSpaces(state, links)
-    this.keepWhatOnlyThisComputerHas(spacesBefore.filter((space) => !state.spaces.includes(space)))
+    const removedSpaces = spacesBefore.filter((space) => !state.spaces.includes(space))
+    for (const space of removedSpaces) browser.agent?.revokePanelSpace(space.id)
+    for (const space of state.spaces) {
+      if (spaceProfileBefore.get(space.id) && spaceProfileBefore.get(space.id) !== space.profileId) browser.agent?.revokePanelSpace(space.id)
+    }
+    this.keepWhatOnlyThisComputerHas(removedSpaces)
     const used = new Set(state.spaces.map((space) => space.profileId))
     const deleted = deletedProfileKeys(map)
     const gone = state.profiles.filter((profile) => !used.has(profile.id) && deleted.has(profile.syncKey!))
@@ -120,6 +126,7 @@ export class Spaces {
     if (this.browser.state.spaces.length <= 1) return this.browser.toast('You need at least one space')
     const space = this.browser.store.space(id)
     if (!space) return
+    this.browser.agent?.revokePanelSpace(id)
     for (const canvas of spaceCanvases(space)) this.browser.canvases.delete(canvas.id)
     for (const item of spaceItems(this.browser.state, space)) if (!this.browser.state.profiles.some((profile) => profile.favorites.includes(item))) this.browser.dropLive(item.id)
     this.browser.state.spaces = this.browser.state.spaces.filter((other) => other.id !== id)
@@ -173,13 +180,19 @@ export class Spaces {
     if (action.color) space.color = action.color
     if (action.color2 !== undefined) space.color2 = action.color2 || undefined
     if (action.appearance !== undefined) space.appearance = action.appearance || undefined
+    const prevAccess = space.agentAccess
     if (action.agentAccess !== undefined) space.agentAccess = action.agentAccess === 'read' || action.agentAccess === 'act' ? action.agentAccess : undefined
     if (action.background !== undefined) space.background = action.background || undefined
     if (action.profileId && action.profileId !== space.profileId && this.browser.store.profile(action.profileId)) {
       for (const item of spaceItems(this.browser.state, space)) this.browser.dropLive(item.id)
       space.profileId = action.profileId
       space.splits = []
+      this.browser.agent?.revokePanelSpace(space.id)
       if (space.id === this.browser.space.id && space.activeItemId) return this.browser.activate(space.activeItemId)
+    } else if (!space.agentAccess && prevAccess) {
+      this.browser.agent?.revokePanelSpace(space.id)
+    } else if (prevAccess === 'act' && space.agentAccess === 'read') {
+      this.browser.agent?.resetPanelApprovals(space.id)
     }
     this.browser.relayout()
   }

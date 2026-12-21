@@ -2,7 +2,7 @@ import type { LoadURLOptions, PostBody, WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { actableItem, AGENT_KEYS, type AxNode, AGENT_TOUCH_MS, agentSpaces, agentTabs, axLines, axNoticeSecretCandidates, axSecretCandidates, axWaitSecretCandidates, findInPage, historyReadable, isWebUrl, matchesRoleAndText, rowLimit, pageNotices, pageText, pageTree, readableItem, untrusted } from '../../shared/agent'
 import type { ID } from '../../shared/types'
-import { clickAt, dragBetween, isGuarded, isSecretField, pressKey, scrollBy, typeInto } from '../core/page-control'
+import { clickAt, dragBetween, isSecretField, pressKey, scrollBy, typeInto } from '../core/page-control'
 import { accessibilityTree, elementChain, elementState, secretFieldRefs, selectorsFor, viewportShot, type ElementState, type InspectedNode } from '../core/page-devtools'
 import { objectSchema, type AgentContent, type AgentTool } from '../net/agent-server'
 import type { Browser } from '../browser'
@@ -128,16 +128,20 @@ function loaded(page: WebContents, waitMs = LOAD_WAIT_MS): Promise<void> {
   })
 }
 
+export interface AgentCaller {
+  client: string
+  approvals: AgentApprovals
+  spaceId?: ID
+}
+
 export class AgentTools {
   private readonly browser: Browser
-  private readonly approvals: AgentApprovals
   private readonly touched = new Map<ID, number>()
   private readonly bends: AgentBends
   private readonly organise: AgentOrganise
 
-  constructor(browser: Browser, approvals: AgentApprovals) {
+  constructor(browser: Browser) {
     this.browser = browser
-    this.approvals = approvals
     this.bends = new AgentBends(browser)
     this.organise = new AgentOrganise(browser)
   }
@@ -146,40 +150,49 @@ export class AgentTools {
     return Date.now() - (this.touched.get(id) ?? 0) < AGENT_TOUCH_MS
   }
 
-  /** `live`: the call's app still waits and AI apps are still on; checked again after every wait, before anything happens in a page. */
-  async run(name: string, args: Record<string, unknown>, client: string, live: () => boolean = () => true): Promise<AgentContent[]> {
+  /** `live`: the call's app still waits and its session is still active; checked again after every wait, before anything happens in a page. */
+  async run(name: string, args: Record<string, unknown>, caller: AgentCaller, live: () => boolean = () => true): Promise<AgentContent[]> {
     const has = (tools: AgentTool[]) => tools.some((tool) => tool.name === name)
-    const result = has(BEND_TOOLS) ? this.bends.run(name, args) : has(ORGANISE_TOOLS) ? this.organise.run(name, args) : ACTS.includes(name) ? await this.act(name, args, client, live) : await this.read(name, args, live)
-    if (name !== 'list_spaces') this.approvals.read()
+    const result = has(BEND_TOOLS)
+      ? this.bends.run(name, args, caller.spaceId)
+      : has(ORGANISE_TOOLS)
+        ? this.organise.run(name, args, caller.spaceId)
+        : ACTS.includes(name)
+          ? await this.act(name, args, caller, live)
+          : await this.read(name, args, caller, live)
+    if (name !== 'list_spaces') caller.approvals.read()
     return result
   }
 
-  private async read(name: string, args: Record<string, unknown>, live: () => boolean): Promise<AgentContent[]> {
+  private async read(name: string, args: Record<string, unknown>, caller: AgentCaller, live: () => boolean): Promise<AgentContent[]> {
     const state = this.browser.state
     if (name === 'list_spaces') {
-      const spaces = agentSpaces(state).map((space) => ({ id: space.id, name: space.name, profile: state.profiles.find((profile) => profile.id === space.profileId)?.name, access: space.agentAccess, active: space.id === state.activeSpaceId }))
-      return text(spaces.length ? JSON.stringify(spaces, null, 1) : 'The user hasn’t let you into any space. They can allow it per space in YARC’s Settings → AI Apps.')
+      const spaces = agentSpaces(state, caller.spaceId).map((space) => ({ id: space.id, name: space.name, profile: state.profiles.find((profile) => profile.id === space.profileId)?.name, access: space.agentAccess, active: space.id === state.activeSpaceId }))
+      const noneMessage = caller.spaceId
+        ? 'This space is not shared with AI yet. Allow Read or Act for this space in YARC.'
+        : 'The user hasn’t let you into any space. They can allow it per space in YARC’s Settings → AI Apps.'
+      return text(spaces.length ? JSON.stringify(spaces, null, 1) : noneMessage)
     }
     if (name === 'list_tabs') {
-      const spaces = agentSpaces(state).filter((space) => !args.space_id || space.id === args.space_id)
+      const spaces = agentSpaces(state, caller.spaceId).filter((space) => !args.space_id || space.id === args.space_id)
       const isLive = (id: ID) => this.browser.live.get(id)?.destroyed === false
       const rows = spaces.map((space) => ({ space: { id: space.id, name: space.name, access: space.agentAccess }, tabs: agentTabs(state, space).map((tab) => ({ ...tab, loaded: isLive(tab.id), selected: space.activeItemId === tab.id })) }))
       return fromPages(JSON.stringify(rows, null, 1))
     }
     if (name === 'search_history') {
       const limit = rowLimit(args.limit)
-      const profiles = state.profiles.filter((profile) => historyReadable(state, profile.id))
+      const profiles = state.profiles.filter((profile) => historyReadable(state, profile.id, caller.spaceId))
       if (!profiles.length) return text('History is only offered for a profile whose every space you may read, and there is none.')
       const rows = profiles.flatMap((profile) => this.browser.profiles.history(profile.id).search(String(args.query ?? ''), limit).map((entry) => ({ url: entry.url, title: entry.title, visits: entry.visitCount, last: new Date(entry.lastVisit).toISOString() })))
       return fromPages(JSON.stringify(rows.slice(0, limit), null, 1))
     }
     const id = String(args.tab_id ?? '')
     const until = Date.now() + Math.min(Number(args.timeout_ms) || 10_000, WAIT_FOR_MAX_MS)
-    const page = await this.page(id, false, name === 'wait_for' ? until - Date.now() : LOAD_WAIT_MS)
-    this.still(id, false, page, live)
+    const page = await this.page(id, false, name === 'wait_for' ? until - Date.now() : LOAD_WAIT_MS, caller.spaceId)
+    this.still(id, false, page, live, caller.spaceId)
     // Each read is checked again once it's done: sharing may have stopped while the page was being read.
     const checked = <T>(result: T): T => {
-      this.still(id, false, page, live)
+      this.still(id, false, page, live, caller.spaceId)
       return result
     }
     if (name === 'screenshot') {
@@ -187,7 +200,7 @@ export class AgentTools {
         throw new Error('A screenshot needs the tab on screen in a YARC window (this one is in the background). Use read_page (includes field values and states) or select_tab first.')
       return checked([{ type: 'image', data: (await viewportShot(page)).toString('base64'), mimeType: 'image/png' }])
     }
-    if (name === 'wait_for') return this.waitFor(id, page, String(args.text ?? ''), String(args.role ?? ''), until, live)
+    if (name === 'wait_for') return this.waitFor(id, page, String(args.text ?? ''), String(args.role ?? ''), until, live, caller.spaceId)
     if (name === 'inspect') return checked(await this.inspect(page, Number(args.ref), Math.min(Math.max(Number(args.levels) || 6, 1), 20)))
     const nodes = checked(await accessibilityTree(page))
     const secrets = checked(await secretFieldRefs(page, nodes))
@@ -199,25 +212,29 @@ export class AgentTools {
     return fromPages(`${page.getURL()}\n${page.getTitle()}\n\n${body}`)
   }
 
-  private async act(name: string, args: Record<string, unknown>, client: string, live: () => boolean): Promise<AgentContent[]> {
-    if (name === 'open_tab') return this.openTab(String(args.url ?? ''), args.space_id ? String(args.space_id) : undefined, client, live)
+  private async act(name: string, args: Record<string, unknown>, caller: AgentCaller, live: () => boolean): Promise<AgentContent[]> {
+    if (name === 'open_tab') return this.openTab(String(args.url ?? ''), args.space_id ? String(args.space_id) : undefined, caller, live)
     const id = String(args.tab_id ?? '')
-    const page = await this.page(id, true)
-    this.still(id, true, page, live)
+    const page = await this.page(id, true, LOAD_WAIT_MS, caller.spaceId)
+    this.still(id, true, page, live, caller.spaceId)
     this.show(id)
-    if (!(await this.approvals.guard(page, client))) throw new Error('YARC can’t watch this tab’s requests (its DevTools may be open), so it won’t act in it.')
-    this.still(id, true, page, live)
+    if (caller.approvals.isBusyElsewhere(page)) throw new Error('Another AI session is using this tab right now.')
+    if (!(await caller.approvals.guard(page, caller.client))) {
+      if (caller.approvals.isBusyElsewhere(page)) throw new Error('Another AI session is using this tab right now.')
+      throw new Error('YARC can’t watch this tab’s requests (its DevTools may be open), so it won’t act in it.')
+    }
+    this.still(id, true, page, live, caller.spaceId)
     if (name === 'navigate') {
       const url = String(args.url ?? '')
       if (url) {
         if (!isWebUrl(url)) throw new Error('Only http and https URLs.')
-        if (!(await this.approvals.allow({ url, method: 'GET', navigation: true }, client))) throw new Error('The user didn’t allow that.')
-        this.stillGuarded(id, page, live)
-        this.approvals.inputSent(page)
+        if (!(await caller.approvals.allow({ url, method: 'GET', navigation: true }, caller.client))) throw new Error('The user didn’t allow that.')
+        this.stillGuarded(id, page, live, caller)
+        caller.approvals.inputSent(page)
         const failed = await load(page, url)
         if (failed) throw new Error(`${url} didn’t load: ${failed}`)
       } else {
-        this.approvals.inputSent(page)
+        caller.approvals.inputSent(page)
         if (args.go === 'back') page.navigationHistory.goBack()
         else if (args.go === 'forward') page.navigationHistory.goForward()
         else page.reload()
@@ -225,85 +242,92 @@ export class AgentTools {
     } else if (name === 'scroll') await scrollBy(page, args.direction === 'up' ? -600 : 600)
     else if (name === 'drag') {
       const end = (side: 'from' | 'to') => (args[`${side}_ref`] !== undefined ? Number(args[`${side}_ref`]) : { x: Number(args[`${side}_x`]), y: Number(args[`${side}_y`]) })
-      this.stillGuarded(id, page, live)
-      this.approvals.inputSent(page)
+      this.stillGuarded(id, page, live, caller)
+      caller.approvals.inputSent(page)
       await dragBetween(page, end('from'), end('to'))
     } else {
       const target = args.ref !== undefined ? Number(args.ref) : { x: Number(args.x), y: Number(args.y) }
       if (name === 'type' && (await isSecretField(page, Number(args.ref)))) {
-        if (!(await this.approvals.allow({ url: page.getURL(), method: 'GET', navigation: false, secretField: true }, client)))
+        if (!(await caller.approvals.allow({ url: page.getURL(), method: 'GET', navigation: false, secretField: true }, caller.client)))
           throw new Error('The user didn’t allow typing there.')
       }
-      this.stillGuarded(id, page, live)
-      this.approvals.inputSent(page)
-      if (name === 'type') this.approvals.typedInto(page)
+      this.stillGuarded(id, page, live, caller)
+      caller.approvals.inputSent(page)
+      if (name === 'type') caller.approvals.typedInto(page)
       if (name === 'click') await clickAt(page, target)
       if (name === 'type') await typeInto(page, Number(args.ref), String(args.text ?? ''))
       if (name === 'press_key') await pressKey(page, String(args.key ?? ''))
     }
     await sleep(SETTLE_MS)
     await loaded(page)
-    this.still(id, false, page, live)
+    this.still(id, false, page, live, caller.spaceId)
     let noticeBlock = ''
     if (name === 'click' || name === 'type' || name === 'press_key') {
       const nodes = await accessibilityTree(page).catch((): AxNode[] => [])
       const allCandidates = axSecretCandidates(nodes)
       const noticeCandidates = axNoticeSecretCandidates(nodes, allCandidates)
       const secrets = await verifyCandidates(page, nodes, allCandidates, noticeCandidates)
-      this.still(id, false, page, live)
+      this.still(id, false, page, live, caller.spaceId)
       const notices = pageNotices(nodes, secrets)
       if (notices.length) noticeBlock = `\nNotices on page:\n${notices.map((entry) => `- ${entry}`).join('\n')}`
     }
     return fromPages(`Done. The tab is at ${page.getURL()}, “${page.getTitle()}”. Read it again to see what changed.${noticeBlock}`)
   }
 
-  private async openTab(url: string, spaceId: string | undefined, client: string, live: () => boolean): Promise<AgentContent[]> {
+  private async openTab(url: string, spaceId: string | undefined, caller: AgentCaller, live: () => boolean): Promise<AgentContent[]> {
     if (!isWebUrl(url)) throw new Error('Only http and https URLs.')
-    const space = agentSpaces(this.browser.state).find((candidate) => candidate.agentAccess === 'act' && (!spaceId || candidate.id === spaceId))
-    if (!space) throw new Error('No space you may act in. The user can allow it per space in YARC’s Settings → AI Apps.')
-    if (!(await this.approvals.allow({ url, method: 'GET', navigation: true }, client))) throw new Error('The user didn’t allow that.')
-    if (!live() || !agentSpaces(this.browser.state).some((candidate) => candidate.id === space.id && candidate.agentAccess === 'act')) throw new Error('That space no longer allows acting.')
+    if (caller.spaceId && spaceId && spaceId !== caller.spaceId) throw new Error('This session can only open tabs in its own space.')
+    const wantedSpaceId = caller.spaceId ?? spaceId
+    const space = agentSpaces(this.browser.state, caller.spaceId).find((candidate) => candidate.agentAccess === 'act' && (!wantedSpaceId || candidate.id === wantedSpaceId))
+    if (!space) {
+      throw new Error(
+        caller.spaceId
+          ? 'This space does not allow acting. Allow Act for this space in YARC.'
+          : 'No space you may act in. The user can allow it per space in YARC’s Settings → AI Apps.'
+      )
+    }
+    if (!(await caller.approvals.allow({ url, method: 'GET', navigation: true }, caller.client))) throw new Error('The user didn’t allow that.')
+    if (!live() || !agentSpaces(this.browser.state, caller.spaceId).some((candidate) => candidate.id === space.id && candidate.agentAccess === 'act'))
+      throw new Error('That space no longer allows acting.')
     const item = this.browser.tabs.newTab('about:blank', { spaceId: space.id, activate: false })
-    const page = await this.page(item.id, true)
-    this.still(item.id, true, page, live)
+    const page = await this.page(item.id, true, LOAD_WAIT_MS, caller.spaceId)
+    this.still(item.id, true, page, live, caller.spaceId)
     this.show(item.id)
-    if (!(await this.approvals.guard(page, client))) throw new Error(`YARC can’t watch the requests of tab ${item.id} it opened, so it won’t load ${url} in it.`)
-    this.still(item.id, true, page, live)
-    this.approvals.inputSent(page)
+    if (!(await caller.approvals.guard(page, caller.client))) throw new Error(`YARC can’t watch the requests of tab ${item.id} it opened, so it won’t load ${url} in it.`)
+    this.still(item.id, true, page, live, caller.spaceId)
+    caller.approvals.inputSent(page)
     const failed = await load(page, url)
     if (failed) throw new Error(`Opened tab ${item.id}, but ${url} didn’t load: ${failed}`)
     await sleep(SETTLE_MS)
     await loaded(page)
-    this.still(item.id, false, page, live)
+    this.still(item.id, false, page, live, caller.spaceId)
     return fromPages(`Opened tab ${item.id} in ${space.name}: ${page.getURL()}, “${page.getTitle()}”.`)
   }
 
   /** A tab or window the app's input opens comes here instead, held from its first request like open_tab's. */
-  openedByApp(openerId: ID, opener: WebContents, url: string, postBody?: PostBody): boolean {
-    const client = this.approvals.actingIn(opener)
-    if (!client) return false
-    void this.openHeld(openerId, url, client, postBody).catch((err) => console.warn('[agent] could not open the tab a page asked for:', (err as Error).message))
+  openedByApp(openerId: ID, url: string, owner: AgentCaller, postBody?: PostBody): boolean {
+    void this.openHeld(openerId, url, owner, postBody).catch((err) => console.warn('[agent] could not open the tab a page asked for:', (err as Error).message))
     return true
   }
 
-  private async openHeld(openerId: ID, url: string, client: string, postBody?: PostBody): Promise<void> {
-    const epoch = this.approvals.epoch
-    const profileId = actableItem(this.browser.state, openerId)?.space.profileId
+  private async openHeld(openerId: ID, url: string, owner: AgentCaller, postBody?: PostBody): Promise<void> {
+    const epoch = owner.approvals.epoch
+    const profileId = actableItem(this.browser.state, openerId, owner.spaceId)?.space.profileId
     if (!isWebUrl(url) || !profileId) return
     // The page opens with the opener's own profile: a tab moved to another profile's space meanwhile would lend it other accounts.
     const stillAllowed = () => {
-      const opener = epoch === this.approvals.epoch ? actableItem(this.browser.state, openerId) : undefined
+      const opener = epoch === owner.approvals.epoch ? actableItem(this.browser.state, openerId, owner.spaceId) : undefined
       return opener?.space.profileId === profileId ? opener : undefined
     }
     // A form's POST is asked about by the guard, once, as sending data.
-    if (!postBody && !(await this.approvals.allow({ url, method: 'GET', navigation: true }, client))) return
+    if (!postBody && !(await owner.approvals.allow({ url, method: 'GET', navigation: true }, owner.client))) return
     const opener = stillAllowed()
     if (!opener) return
     const item = this.browser.tabs.newTab('about:blank', { spaceId: opener.space.id, activate: false })
-    const page = await this.page(item.id, true).catch(() => undefined)
+    const page = await this.page(item.id, true, LOAD_WAIT_MS, owner.spaceId).catch(() => undefined)
     if (page && stillAllowed()) this.show(item.id)
-    if (!page || !stillAllowed() || !(await this.approvals.guard(page, client)) || !stillAllowed()) return this.browser.tabs.close(item.id)
-    this.approvals.inputSent(page)
+    if (!page || !stillAllowed() || !(await owner.approvals.guard(page, owner.client)) || !stillAllowed()) return this.browser.tabs.close(item.id)
+    owner.approvals.inputSent(page)
     const contentType = postBody && `Content-Type: ${postBody.contentType}${postBody.boundary ? `; boundary=${postBody.boundary}` : ''}`
     await load(page, url, postBody && { postData: postBody.data, extraHeaders: contentType })
   }
@@ -338,12 +362,12 @@ export class AgentTools {
     if (tab && !this.browser.wins.some((window) => window.open && window.main.isShown(tab.view))) this.browser.activate(id, false)
   }
 
-  private async waitFor(id: ID, page: WebContents, wanted: string, role: string, until: number, live: () => boolean): Promise<AgentContent[]> {
+  private async waitFor(id: ID, page: WebContents, wanted: string, role: string, until: number, live: () => boolean, spaceId?: ID): Promise<AgentContent[]> {
     await loaded(page, Math.max(0, until - Date.now()))
     const wantedText = wanted.trim().toLowerCase()
     const wantedRole = role.trim().toLowerCase()
     while ((wantedText || wantedRole) && Date.now() < until) {
-      this.still(id, false, page, live)
+      this.still(id, false, page, live, spaceId)
       const remaining = Math.max(0, until - Date.now())
       const seen = await Promise.race([
         accessibilityTree(page).then(async (nodes): Promise<boolean> => {
@@ -358,7 +382,7 @@ export class AgentTools {
         sleep(remaining).then(() => false)
       ])
       if (seen && Date.now() <= until) {
-        this.still(id, false, page, live)
+        this.still(id, false, page, live, spaceId)
         if (wantedRole && wantedText) return text(`Found ${role} matching “${wanted}”.`)
         if (wantedRole) return text(`Found ${role}.`)
         return text(`Found “${wanted}”.`)
@@ -371,33 +395,33 @@ export class AgentTools {
   }
 
   /** Access is checked again after each wait: the user may have changed the space, stopped AI apps, or the tab may have closed. */
-  private still(id: ID, acting: boolean, page: WebContents, live: () => boolean): void {
+  private still(id: ID, acting: boolean, page: WebContents, live: () => boolean, spaceId?: ID): void {
     if (!live()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
-    if (!this.allowed(id, acting) || this.browser.live.get(id)?.wc !== page || page.isDestroyed()) throw gone(id, acting)
+    if (!this.allowed(id, acting, spaceId) || this.browser.live.get(id)?.wc !== page || page.isDestroyed()) throw gone(id, acting)
   }
 
   /** DevTools opened while the user was being asked takes the debugger, and with it the guard on the page's requests. */
-  private stillGuarded(id: ID, page: WebContents, live: () => boolean): void {
-    this.still(id, true, page, live)
-    if (!isGuarded(page)) throw new Error('YARC can’t watch this tab’s requests any more (its DevTools may be open), so it won’t act in it.')
+  private stillGuarded(id: ID, page: WebContents, live: () => boolean, caller: AgentCaller): void {
+    this.still(id, true, page, live, caller.spaceId)
+    if (!caller.approvals.owns(page)) throw new Error('YARC can’t watch this tab’s requests any more (its DevTools may be open), so it won’t act in it.')
   }
 
   /** Loads a sleeping tab; a page no window shows gets the window's size, so it lays out and takes clicks. */
-  private async page(id: ID, acting: boolean, waitMs = LOAD_WAIT_MS): Promise<WebContents> {
-    const allowed = this.allowed(id, acting)
+  private async page(id: ID, acting: boolean, waitMs = LOAD_WAIT_MS, spaceId?: ID): Promise<WebContents> {
+    const allowed = this.allowed(id, acting, spaceId)
     const refusal = `No tab ${id} in a space you may ${acting ? 'act' : 'read'} in. Use list_tabs.`
     if (!allowed) throw new Error(refusal)
     const tab = this.browser.liveFor(allowed.item)
     if (!tab.view.getBounds().width) tab.view.setBounds(this.browser.cur.layout.content)
     this.touched.set(id, Date.now())
     this.browser.emitSoon()
-    setTimeout(() => this.browser.emitSoon(), AGENT_TOUCH_MS + 100)
+    setTimeout(() => this.browser.emitSoon(), AGENT_TOUCH_MS + 100).unref()
     await loaded(tab.wc, Math.max(0, waitMs))
-    if (!this.allowed(id, acting) || tab.wc.isDestroyed()) throw gone(id, acting)
+    if (!this.allowed(id, acting, spaceId) || tab.wc.isDestroyed()) throw gone(id, acting)
     return tab.wc
   }
 
-  private allowed(id: ID, acting: boolean) {
-    return (acting ? actableItem : readableItem)(this.browser.state, id)
+  private allowed(id: ID, acting: boolean, spaceId?: ID) {
+    return (acting ? actableItem : readableItem)(this.browser.state, id, spaceId)
   }
 }

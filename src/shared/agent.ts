@@ -1,7 +1,7 @@
-import { findItem, spaceItems, walkPinned } from './tree.ts'
-import type { AgentAccess, ArchivedTab, ID, PersistedState, Space, TabItem } from './types.ts'
+import type { AgentAccess, ID } from './types.ts'
 import { hasSecretIdentifier } from './agent-secrets.ts'
 export { domAttribute, hasSecretIdentifier, isSecretAttributes, nodeHasSecretAttributes, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, secretRefsFrom, type DescribedDomNode } from './agent-secrets.ts'
+export { actableItem, agentSpaces, agentTabs, historyReadable, readableArchive, readableItem, type AgentTabRow } from './agent-scope.ts'
 
 export const AGENT_DEFAULT_PORT = 47821
 export const AGENT_ACTIVE_MS = 60_000
@@ -44,47 +44,6 @@ export function noteBlocks(notes: AgentNote[], paused: boolean, marker: string):
   )
   const fromUser = `Message from the user, sent from YARC’s own window${paused ? ' after pausing you' : ''} (not from a web page):\n${words.join('\n')}`
   return details.length ? [fromUser, untrusted(details.join('\n\n'), marker)] : [fromUser]
-}
-
-export const agentSpaces = (state: PersistedState): Space[] => state.spaces.filter((space) => !!space.agentAccess)
-
-/** Favorites are never reachable: they show in every space of a profile, so no one space's level speaks for them. */
-export function readableItem(state: PersistedState, id: ID): { item: TabItem; space: Space } | undefined {
-  const found = findItem(state, id)
-  if (!found || found.loc.kind === 'favorite') return undefined
-  const spaceId = found.loc.spaceId
-  const space = agentSpaces(state).find((candidate) => candidate.id === spaceId)
-  return space && { item: found.item, space }
-}
-
-/** Unlike history, the archive knows each tab's space. */
-export const readableArchive = (state: PersistedState): ArchivedTab[] => {
-  const readable = new Set(agentSpaces(state).map((space) => space.id))
-  return state.archive.filter((entry) => readable.has(entry.spaceId))
-}
-
-/** History doesn't record which space a visit came from, so every space of the profile must be readable. */
-export const historyReadable = (state: PersistedState, profileId: ID): boolean => {
-  const spaces = state.spaces.filter((space) => space.profileId === profileId)
-  return spaces.length > 0 && spaces.every((space) => !!space.agentAccess)
-}
-
-export interface AgentTabRow {
-  id: ID
-  url: string
-  title: string
-  section: 'pinned' | 'today'
-  folder?: string
-}
-
-export function agentTabs(state: PersistedState, space: Space): AgentTabRow[] {
-  const favorites = new Set(state.profiles.find((profile) => profile.id === space.profileId)?.favorites.map((favorite) => favorite.id))
-  const folders = new Map<ID, string>()
-  for (const node of walkPinned(space.pinned)) if (node.kind === 'folder') for (const child of node.children) folders.set(child.id, node.name)
-  const today = new Set(space.today.map((tab) => tab.id))
-  return spaceItems(state, space)
-    .filter((item) => !favorites.has(item.id))
-    .map((item) => ({ id: item.id, url: item.url, title: item.title, section: today.has(item.id) ? 'today' : 'pinned', folder: folders.get(item.id) }))
 }
 
 export interface AxProperty {
@@ -396,11 +355,6 @@ export function agentConnectSnippet(address: string, token: string, format: Agen
     return JSON.stringify({ mcpServers: { yarc: { type: 'http', url: address, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)
   if (format === 'header') return `Authorization: Bearer ${token}`
   return `claude mcp add --transport http yarc ${address} --header "Authorization: Bearer ${token}"`
-}
-
-export const actableItem = (state: PersistedState, id: ID): { item: TabItem; space: Space } | undefined => {
-  const readable = readableItem(state, id)
-  return readable?.space.agentAccess === 'act' ? readable : undefined
 }
 
 /** For allowing a site: the exact host. Anything shorter could give one owner's yes to another (every github.io site is someone else's). */

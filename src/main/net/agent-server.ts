@@ -2,6 +2,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 
 export interface AgentTool {
   name: string
@@ -65,15 +66,21 @@ export class AgentServer {
   readonly sessions = new Map<string, AgentSession>()
   private server: Server | undefined
   private readonly host: AgentToolHost
-  private readonly port: number
+  private port: number
   private readonly token: string
   private readonly instructions: string
+  private readonly fixedClient: string | undefined
 
-  constructor(host: AgentToolHost, port: number, token: string, instructions: string) {
+  constructor(host: AgentToolHost, port: number, token: string, instructions: string, fixedClient?: string) {
     this.instructions = instructions
     this.host = host
     this.port = port
     this.token = token
+    this.fixedClient = fixedClient
+  }
+
+  get boundPort(): number {
+    return this.port
   }
 
   listen(): Promise<void> {
@@ -104,7 +111,8 @@ export class AgentServer {
             return res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify(rpcError(null, -32600, 'Invalid Request')))
           const id = randomBytes(16).toString('hex')
           const clientInfo = message.params?.clientInfo as { name?: unknown } | undefined
-          this.sessions.set(id, { client: typeof clientInfo?.name === 'string' ? clientInfo.name.slice(0, 60) : 'An AI app', lastCall: 0 })
+          const client = this.fixedClient ?? (typeof clientInfo?.name === 'string' ? clientInfo.name.slice(0, 60) : 'An AI app')
+          this.sessions.set(id, { client, lastCall: 0 })
           this.host.sessionsChanged()
           const result = {
             protocolVersion: negotiatedProtocolVersion(message.params?.protocolVersion),
@@ -134,6 +142,8 @@ export class AgentServer {
       server.once('error', reject)
       server.listen(this.port, '127.0.0.1', () => {
         server.off('error', reject)
+        const address = server.address() as AddressInfo | null
+        if (address && typeof address === 'object') this.port = address.port
         resolve()
       })
     })

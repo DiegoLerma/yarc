@@ -10,13 +10,21 @@ const NAVIGATION_ECHO_MS = 10_000
 const ANSWER_WAIT_MS = 120_000
 const EVERYTHING_FOR_MS = 30 * 60_000
 
+interface PendingApproval {
+  approval: AgentApproval
+  askedAt: number
+  timer: ReturnType<typeof setTimeout>
+  resolve: (allowed: boolean) => void
+}
+
 export class AgentApprovals {
   private grants: AgentGrants = { sites: new Set(), everythingUntil: 0 }
   private readonly visited = new Set<string>()
   private hasRead = false
-  private readonly asking: { approval: AgentApproval; resolve: (allowed: boolean) => void }[] = []
+  private readonly asking: PendingApproval[] = []
   private lastInput = new WeakMap<WebContents, number>()
   private readonly guarded = new Set<WebContents>()
+  private readonly installingCount = new Map<WebContents, number>()
   private typed = new WeakSet<WebContents>()
   private appLoading = new WeakSet<WebContents>()
   private readonly loadsTracked = new WeakSet<WebContents>()
@@ -24,10 +32,13 @@ export class AgentApprovals {
   private readonly lastApp = new WeakMap<WebContents, string>()
   /** A guard that finishes setting up after the session ended is lifted again. */
   private session = 0
+  private disposed = false
   private readonly changed: () => void
+  private readonly pageOwners: WeakMap<WebContents, AgentApprovals>
 
-  constructor(changed: () => void) {
+  constructor(changed: () => void, pageOwners: WeakMap<WebContents, AgentApprovals> = new WeakMap()) {
     this.changed = changed
+    this.pageOwners = pageOwners
   }
 
   /** Changes when the session ends: work started before it must not go on. */
@@ -37,6 +48,28 @@ export class AgentApprovals {
 
   get current(): AgentApproval | undefined {
     return this.asking[0]?.approval
+  }
+
+  get currentAskedAt(): number | undefined {
+    return this.asking[0]?.askedAt
+  }
+
+  private holds(page: WebContents): boolean {
+    return (this.installingCount.get(page) ?? 0) > 0 || (this.guarded.has(page) && isGuarded(page))
+  }
+
+  isBusyElsewhere(page: WebContents): boolean {
+    const owner = this.pageOwners.get(page)
+    if (!owner || owner === this) return false
+    if (!owner.holds(page)) {
+      this.pageOwners.delete(page)
+      return false
+    }
+    return true
+  }
+
+  owns(page: WebContents): boolean {
+    return this.pageOwners.get(page) === this && this.guarded.has(page) && isGuarded(page)
   }
 
   read(): void {
@@ -60,26 +93,39 @@ export class AgentApprovals {
 
   reset(): void {
     this.session++
-    this.asking.splice(0).forEach(({ resolve }) => resolve(false))
+    for (const pending of this.asking.splice(0)) {
+      clearTimeout(pending.timer)
+      pending.resolve(false)
+    }
     this.grants = { sites: new Set(), everythingUntil: 0 }
     this.visited.clear()
     this.hasRead = false
     this.lastInput = new WeakMap()
     this.typed = new WeakSet()
     this.appLoading = new WeakSet()
-    for (const page of this.guarded) unguard(page)
+    for (const page of this.guarded) {
+      unguard(page)
+      if (this.pageOwners.get(page) === this) this.pageOwners.delete(page)
+    }
     this.guarded.clear()
     this.changed()
   }
 
-  answer(id: string, answer: AgentAnswer): void {
+  dispose(): void {
+    this.disposed = true
+    this.reset()
+  }
+
+  answer(id: string, answer: AgentAnswer): boolean {
     const index = this.asking.findIndex((entry) => entry.approval.id === id)
-    if (index < 0) return
-    const [{ approval, resolve }] = this.asking.splice(index, 1)
+    if (index < 0) return false
+    const [{ approval, timer, resolve }] = this.asking.splice(index, 1)
+    clearTimeout(timer)
     if (answer === 'site' && approval.site) this.grants.sites.add(approval.site)
     if (answer === 'everything') this.grants.everythingUntil = Date.now() + EVERYTHING_FOR_MS
     resolve(answer !== 'deny')
     this.changed()
+    return true
   }
 
   async allow(request: Omit<GuardedRequest, 'canCarryData'> & { secretField?: boolean }, client: string): Promise<boolean> {
@@ -96,26 +142,51 @@ export class AgentApprovals {
 
   /** The app whose input is behind what the page does now, if any: a tab it opens is the app's too. */
   actingIn(page: WebContents): string | undefined {
-    if (!isGuarded(page) || !(this.typed.has(page) || this.sinceInput(page) < INPUT_ECHO_MS)) return undefined
+    if (!this.owns(page) || !(this.typed.has(page) || this.sinceInput(page) < INPUT_ECHO_MS)) return undefined
     return this.lastApp.get(page)
   }
 
   /** Holds the page's requests; those right after the app's input are checked like its own. */
   async guard(page: WebContents, client: string): Promise<boolean> {
+    if (this.disposed || this.isBusyElsewhere(page)) return false
     this.lastApp.set(page, client)
-    if (isGuarded(page)) return true
+    if (this.owns(page)) return true
+    this.pageOwners.set(page, this)
+    this.installingCount.set(page, (this.installingCount.get(page) ?? 0) + 1)
     const session = this.session
     const since = () => this.sinceInput(page)
     this.trackLoads(page, since)
     const theApps = (request: GuardedRequest) =>
       this.typed.has(page) || since() < INPUT_ECHO_MS || (request.navigation && (since() < NAVIGATION_ECHO_MS || this.appLoading.has(page)))
-    const watching = await guardRequests(page, (request) => (request.canCarryData && theApps(request) ? this.allow(request, this.lastApp.get(page) ?? client) : Promise.resolve(true)))
+    let watching = false
+    try {
+      watching = await guardRequests(page, (request) =>
+        request.canCarryData && theApps(request) ? this.allow(request, this.lastApp.get(page) ?? client) : Promise.resolve(true)
+      )
+    } finally {
+      const remaining = (this.installingCount.get(page) ?? 1) - 1
+      if (remaining <= 0) this.installingCount.delete(page)
+      else this.installingCount.set(page, remaining)
+    }
+    if (this.disposed) {
+      if (watching) unguard(page)
+      if (this.pageOwners.get(page) === this && !this.installingCount.has(page) && !this.guarded.has(page)) {
+        this.pageOwners.delete(page)
+      }
+      return false
+    }
     // A guard set up across a reset stays (the next reset lifts it) rather than being lifted under a call that already relies on it; the reset forgot what the app did, so it holds nothing until the app acts again.
     if (watching && !this.guarded.has(page)) {
       this.guarded.add(page)
-      page.once('destroyed', () => this.guarded.delete(page))
+      page.once('destroyed', () => {
+        this.guarded.delete(page)
+        if (this.pageOwners.get(page) === this) this.pageOwners.delete(page)
+      })
     }
-    return watching && session === this.session && isGuarded(page)
+    if (!watching && this.pageOwners.get(page) === this && !this.installingCount.has(page) && !this.guarded.has(page)) {
+      this.pageOwners.delete(page)
+    }
+    return watching && session === this.session && this.owns(page)
   }
 
   private trackLoads(page: WebContents, sinceInput: () => number): void {
@@ -129,8 +200,9 @@ export class AgentApprovals {
 
   private ask(approval: AgentApproval): Promise<boolean> {
     return new Promise((resolve) => {
-      this.asking.push({ approval, resolve })
-      setTimeout(() => this.answer(approval.id, 'deny'), ANSWER_WAIT_MS)
+      const timer = setTimeout(() => this.answer(approval.id, 'deny'), ANSWER_WAIT_MS)
+      timer.unref()
+      this.asking.push({ approval, askedAt: Date.now(), timer, resolve })
       this.changed()
     })
   }

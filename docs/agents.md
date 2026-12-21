@@ -101,13 +101,23 @@ MCP lets only the app start a call, so YARC can't speak first: a note rides back
 - An app that may act in a space can use every site that space's profile is signed in to. A separate profile for AI work keeps it away from the rest.
 - A process running as you can read the token, as it can read the rest of YARC's folder; the token is there against web pages and other users of the computer.
 
+## Space-scoped sessions (built-in assistant)
+
+YARC can also open a localhost MCP session scoped to one space (`Agent.ensurePanelAccess`), for the built-in assistant:
+
+- **Access rule:** a space-scoped session never exceeds the space's own `Space.agentAccess` level (`Nothing`, `Read`, or `Act`). Every space starts at **Nothing**, and requesting a session for a space at Nothing (or an incognito or missing space) fails closed with no token minted and no port opened.
+- **Dedicated ephemeral server:** each active space-scoped session gets its own `AgentServer` listening on `127.0.0.1` on an OS-chosen ephemeral port, with a 32-byte random in-memory token (never written to disk) and a fixed client name. When **Settings → AI Apps** is off, the configured external port (`47821`) stays closed, and any request carrying the saved `agent-token` from disk against a space-scoped server receives `401`.
+- **Single-space boundary:** `list_spaces`, `list_tabs`, `search_archive`, `read_page`, `find`, `inspect`, `wait_for`, `screenshot`, `open_tab`, `move_tab`, `list_bends`, `read_bend`, and `write_bend` only see and act inside that space. `read_bend` omits other spaces' ids, `write_bend` refuses Bends whose `when.spaces` is empty (all spaces) or spans other spaces, and `search_history` only answers when that space is the sole space in its profile. User *Tell* notes are delivered only to external AI apps.
+- **Buckets, epochs, and lifting the guard:** external AI apps share one approval bucket (`AgentApprovals` instance); each active space-scoped session gets its own bucket with independent site grants, visited sites, `hasRead`, and monotonic `epoch`. One bucket owns a tab's request guard at a time: another bucket trying to act on an already guarded tab is refused until the first bucket's guard lifts. A bucket's guard is lifted (and its pending questions denied) when its session ends or resets — turning off AI Apps or rotating the external token for the external bucket; revoking the space, setting its access to Nothing, downgrading `Act → Read`, deleting the space, or changing its profile for a space-scoped bucket; pressing global *Stop* for all buckets; or opening DevTools on that tab.
+
 ## Known limits
 
 Found in review and left as they are for now:
 
-- **Allowances are shared by every app**, and an app's name is what it says it is. All apps hold the same token, from the same user. A question about a page's request names the app that first acted in that tab.
-- **Reading a Bend shows all of it**: its code, sites and the ids of the spaces it applies in, even ones not shared, once one of its spaces is shared.
-- **A question asked before a space stopped being shared can still be allowed**: the request is released without checking the space again. The user answering sees what it is.
+- **Allowances are shared by every external app**, and an external app's name is what it says it is. All external apps hold the same token, from the same user. Space-scoped sessions have separate buckets and fixed client names.
+- **One AI bucket per tab at a time**, and **request guards hold the tab's DevTools debugger**: while one bucket holds a tab's guard, another AI bucket or an extension using `chrome.debugger` cannot attach to that tab until the guard lifts.
+- **Reading a Bend shows all of it** to external apps: its code, sites and the ids of the spaces it applies in, even ones not shared, once one of its spaces is shared. Space-scoped sessions only see their own space id in `when.spaces`.
+- **A question asked before a space stopped being shared can still be allowed** for external apps: the request is released without checking the space again. The user answering sees what it is. (Space-scoped sessions revoke and deny pending questions immediately when the space's access drops.)
 - **A redirect asked about near the end of a 15-second load**: the app is told the load timed out, and if the user then allows it, the tab still goes there.
 - **`inspect` scrolls the tab** to bring the element into view, since its selectors come from the element at that point; they can belong to an element covering the one asked about.
 - **Two `type` calls at once in one tab** can each move the focus, so text can land in the other field. Apps call tools one after another.
@@ -115,4 +125,4 @@ Found in review and left as they are for now:
 
 ## Code
 
-`net/agent-server.ts` (HTTP, token, JSON-RPC: a tools-only server written by hand, no SDK), `features/agent.ts` (sessions, pause, notes, the bar), `features/agent-tools.ts` and `agent-bends.ts` (the tools), `features/agent-approvals.ts` (what was allowed, the questions), `src/shared/agent.ts` and `src/shared/agent-secrets.ts` (who may do what, when to ask, compacting a page, secret-field detection), `core/page-devtools.ts` (reading a page) and `core/page-control.ts` (input and the request guard) through the DevTools protocol, `core/agent-bar-view.ts` (the bar), `features/agent-organise.ts` (tabs: select, close, pin, move, split, the archive). The level is `Space.agentAccess`, not synced: it is each computer's choice.
+`net/agent-server.ts` (HTTP, token, JSON-RPC: a tools-only server written by hand, no SDK), `features/agent.ts` (external and space-scoped sessions, pause, notes, the bar), `features/agent-tools.ts` and `agent-bends.ts` (the tools), `features/agent-approvals.ts` (per-bucket allowances, tab ownership, the questions), `src/shared/agent.ts`, `src/shared/agent-scope.ts`, and `src/shared/agent-secrets.ts` (who may do what, space scoping, when to ask, compacting a page, secret-field detection), `core/page-devtools.ts` (reading a page) and `core/page-control.ts` (input and the request guard) through the DevTools protocol, `core/agent-bar-view.ts` (the bar), `features/agent-organise.ts` (tabs: select, close, pin, move, split, the archive). The level is `Space.agentAccess`, not synced: it is each computer's choice.
