@@ -151,6 +151,7 @@ export class Browser implements TabHost {
   private reportedLost: WindowSession | undefined
   readonly live = new Map<ID, LiveTab>()
   private readonly sleeping = new Map<ID, SleepingSnapshot>()
+  private onBattery = false
   readonly seaHour = process.env.YARC_TEST ? Number(process.env.YARC_SEA_HOUR ?? STILL_HOUR) : undefined
   readonly canvases = new Canvases(this)
   readonly devtools = new DockedDevtools(
@@ -213,6 +214,7 @@ export class Browser implements TabHost {
       this.agent = undefined
       return
     }
+    this.onBattery = powerMonitor.isOnBatteryPower()
     const userData = app.getPath('userData')
     this.favicons = favicons
     const store = new Store(join(userData, 'state.json'), undefined, this.favicons)
@@ -707,20 +709,20 @@ export class Browser implements TabHost {
     return appearanceOf(this.space, this.seaIsDark())
   }
 
-  private onBattery = powerMonitor.isOnBatteryPower()
-
   private followTheSea(): void {
-    const powerChanged = (onBattery: boolean) => {
+    const updatePower = (onBattery: boolean) => {
       if (this.onBattery === onBattery) return
       this.onBattery = onBattery
       this.emitAll()
     }
-    powerMonitor.on('on-battery', () => powerChanged(true))
-    powerMonitor.on('on-ac', () => powerChanged(false))
-    powerMonitor.on('resume', () => powerChanged(powerMonitor.isOnBatteryPower()))
+    powerMonitor.on('on-battery', () => updatePower(true))
+    powerMonitor.on('on-ac', () => updatePower(false))
+    powerMonitor.on('resume', () => updatePower(powerMonitor.isOnBatteryPower()))
 
     let wasDark = this.seaIsDark()
     setInterval(() => {
+      // Electron does not report both power events on every platform.
+      updatePower(powerMonitor.isOnBatteryPower())
       if (this.seaIsDark() === wasDark) return
       wasDark = !wasDark
       for (const window of this.wins) this.inWin(window, () => window.main.setAppearance(this.appearance()))
@@ -759,7 +761,8 @@ export class Browser implements TabHost {
     const open = !win.isDestroyed()
     const windowState = this.withColorPreview(window, window === this.cur ? this.state : stateForView(this.state, window.view))
     const space = windowState.spaces.find(candidate => candidate.id === windowState.activeSpaceId)
-    const pauseHarbour = space?.background === 'harbour' && ((this.main ?? this).onBattery || mode.kind !== 'none')
+    const covered = mode.kind !== 'none' && mode.kind !== 'sidebar' && mode.kind !== 'title-bar'
+    const pauseHarbour = space?.background === 'harbour' && ((this.main ?? this).onBattery || covered)
     return {
       ...windowState,
       live,

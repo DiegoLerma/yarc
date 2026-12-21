@@ -33,7 +33,7 @@ test('returning to the same time yields the same harbour, with small differences
   assert.ok(at(21).lightY > at(1).lightY)
 })
 
-test('the North Star rises before the crescent, stays through the night and fades at dawn', () => {
+test('the North Star appears before the crescent, stays through the night and fades at dawn', () => {
   const dusk = at(19)
   assert.equal(at(18).polaris, 0)
   assert.ok(at(18.1).polaris > 0)
@@ -121,7 +121,7 @@ test('The lantern goes out with the neighbours and the last house goes dark befo
     for (let minute = 0; minute < 1440; minute++) {
       const view = harbourAt({ hours: minute / 60, day }, 1)
       assert.ok(view.captain === 'watch' || view.captain === 'rest')
-      if (view.lantern) assert.ok(view.plates.every(p => p.name === 'sunset' || p.name === 'night'))
+      if (view.lantern) assert.ok(view.plates.every(plate => plate.name === 'sunset' || plate.name === 'night'))
       if (minute >= 150 && minute <= day.sunset * 60 - 20) assert.equal(view.lantern + view.home + view.neighbours, 0)
     }
   }

@@ -10,7 +10,7 @@ export function SpaceLandscape({ space, sea, moving, home, sidebar }: { space: S
   if (space.background === 'sea') return <Sea view={sea.view} moving={moving} water={space.color} sky={space.color2} />
   if (space.background !== 'harbour') return null
   return (
-    <Suspense fallback={<Sea view={sea.view} moving={false} />}>
+    <Suspense fallback={null}>
       <Harbour clock={sea.clock} localDay={sea.localDay} moving={moving} home={home} sidebar={sidebar} />
     </Suspense>
   )

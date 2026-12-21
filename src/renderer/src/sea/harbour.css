@@ -29,10 +29,6 @@
   flex: 1;
 }
 
-.harbour-sidebar img {
-  object-fit: cover;
-}
-
 .harbour-details {
   container-type: size;
 }
@@ -135,6 +131,22 @@
 
 .harbour ~ .toolbar {
   --text-2: var(--text);
+}
+
+.harbour ~ .start-surface {
+  container-type: size;
+}
+
+.harbour ~ .start-surface .start-column {
+  --captain-clearance: min(17cqw, 27vh);
+
+  bottom: var(--captain-clearance);
+  padding-bottom: var(--spacing-md);
+  gap: var(--spacing-2xl);
+}
+
+.harbour ~ .start-surface .start-search {
+  flex-shrink: 0;
 }
 
 .harbour ~ .start-surface :is(.start-good-parts h2, .start-links) {

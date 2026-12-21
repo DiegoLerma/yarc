@@ -189,8 +189,8 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
             </>
           ) : background === 'harbour' ? (
             <div className="field">
-              <span>Accent colour</span>
-              <ColorRow label="Accent colour" value={color} onChange={setColor} />
+              <span>Accent</span>
+              <ColorRow label="Accent" value={color} onChange={setColor} />
             </div>
           ) : (
             <div className="field">
