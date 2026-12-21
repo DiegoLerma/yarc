@@ -1,22 +1,32 @@
 import { GET_STARTED_SECTION, stillToStart } from '../../shared/get-started'
 import { BINDINGS, commandTitle } from '../../shared/keymap'
-import { spaceCanvases, spaceItems, tabTitle } from '../../shared/tree'
+import { findItem, spaceCanvases, spaceItems, tabTitle } from '../../shared/tree'
 import type { SearchResult } from '../../shared/types'
 import { SEARCH_ENGINES, toUrl } from '../../shared/url'
 import type { Browser } from '../browser'
 import { searchSuggestions } from '../net/outbound'
+import { isAllowedBlankCommand } from './blank-state'
 import { arrange, historyCandidates, type Candidate } from './search-rank'
 
 export function search(browser: Browser, raw: string): SearchResult[] {
   const query = raw.trim()
   const state = browser.store.state
-  const active = browser.store.activeSpace
+  const blank = browser.cur?.blank
+  const active = blank ? (browser.store.space(blank.homeSpaceId) ?? browser.store.activeSpace) : browser.store.activeSpace
   const live = browser.live
 
-  // Only the active space: other spaces usually run other profiles, so a result never pulls you into one.
+  // Only the active space (or Blank Window): other spaces usually run other profiles, so a result never pulls you into one.
   const favorites = new Set(state.profiles.flatMap((profile) => profile.favorites))
+  const heldElsewhere = blank ? undefined : browser.heldTabIds()
+  const pickingSplit = !blank && browser.window.overlayMode.kind === 'command' && browser.window.overlayMode.target === 'split'
+  const tabSource = blank
+    ? blank.held.flatMap((id) => {
+        const item = findItem(state, id)?.item
+        return item ? [item] : []
+      })
+    : spaceItems(state, active).filter((item) => !heldElsewhere?.has(item.id) || (!pickingSplit && (favorites.has(item) || !!item.savedUrl)))
   const tabs: Candidate[] = []
-  for (const item of spaceItems(state, active)) {
+  for (const item of tabSource) {
     const title = tabTitle(item, live.get(item.id)?.wc.getTitle())
     const url = item.url
     const isFav = favorites.has(item)
@@ -33,8 +43,8 @@ export function search(browser: Browser, raw: string): SearchResult[] {
     tabs.push({ source: 'tab', result, loaded: live.has(item.id) })
   }
   if (!query) {
-    const weight = (t: Candidate) => (t.source === 'tab' && t.loaded ? 1 : 0)
-    return [...getStarted(browser), ...[...tabs].sort((a, b) => weight(b) - weight(a)).slice(0, 8).map((t) => t.result)]
+    const weight = (candidate: Candidate) => (candidate.source === 'tab' && candidate.loaded ? 1 : 0)
+    return [...(blank ? [] : getStarted(browser)), ...[...tabs].sort((first, second) => weight(second) - weight(first)).slice(0, 8).map((candidate) => candidate.result)]
   }
 
   const url = toUrl(query)
@@ -49,22 +59,38 @@ export function search(browser: Browser, raw: string): SearchResult[] {
       }
 
   const commands: Candidate[] = []
-  for (const b of BINDINGS) {
-    if (!b.palette || (b.id === 'lockTitleBar' && !browser.window.ownButtons)) continue
-    const title = b.id === 'installUpdate' ? browser.updater.actionTitle() : b.id === 'lockTitleBar' && state.settings.titleBarLocked ? 'Unlock Title Bar' : b.title
-    if (title) commands.push({ source: 'command', alias: b.alias, result: { kind: 'command', id: `cmd:${b.id}`, title, target: b.id } })
+  for (const binding of BINDINGS) {
+    if (!binding.palette || (binding.id === 'lockTitleBar' && !browser.window.ownButtons)) continue
+    if (blank && !isAllowedBlankCommand(binding.id)) continue
+    if (!blank && binding.id === 'returnTabToSpace') continue
+    const title =
+      binding.id === 'installUpdate'
+        ? browser.updater.actionTitle()
+        : binding.id === 'lockTitleBar' && state.settings.titleBarLocked
+          ? 'Unlock Title Bar'
+          : binding.id === 'openTabInNewWindow' && browser.incognito
+            ? 'Open Tab in New Window'
+            : binding.id === 'openTabInNewWindow' && blank
+              ? 'Move Tab to New Blank Window'
+              : binding.title
+    if (title) commands.push({ source: 'command', alias: binding.alias, result: { kind: 'command', id: `cmd:${binding.id}`, title, target: binding.id } })
   }
-  for (const space of state.spaces) {
-    const title = `Switch to ${space.emoji ?? ''} ${space.name}`.replace(/\s+/g, ' ')
-    commands.push({ source: 'command', result: { kind: 'command', id: `space:${space.id}`, title, target: `space:${space.id}` } })
+  if (!blank) {
+    for (const space of state.spaces) {
+      const title = `Switch to ${space.emoji ?? ''} ${space.name}`.replace(/\s+/g, ' ')
+      commands.push({ source: 'command', result: { kind: 'command', id: `space:${space.id}`, title, target: `space:${space.id}` } })
+    }
   }
 
-  const canvases: Candidate[] = spaceCanvases(active).map((canvas) => ({
-    source: 'canvas',
-    result: { kind: 'canvas', id: `canvas:${canvas.id}`, title: canvas.name, subtitle: 'Canvas', target: canvas.id, spaceId: active.id }
-  }))
+  const canvases: Candidate[] = blank
+    ? []
+    : spaceCanvases(active).map((canvas) => ({
+        source: 'canvas',
+        result: { kind: 'canvas', id: `canvas:${canvas.id}`, title: canvas.name, subtitle: 'Canvas', target: canvas.id, spaceId: active.id }
+      }))
 
-  const history = historyCandidates(browser.profiles.get(active.profileId).history.search(query), query)
+  const profileId = blank ? blank.profileId : active.profileId
+  const history = historyCandidates(browser.profiles.get(profileId).history.search(query), query)
 
   const openUrls = new Set([typed.url, ...tabs.map((tab) => tab.result.url)])
   const spaceIds = new Set(state.spaces.map((space) => space.id))
@@ -72,12 +98,14 @@ export function search(browser: Browser, raw: string): SearchResult[] {
   for (const entry of history) {
     if (!entry.result.url || !openUrls.has(entry.result.url)) candidates.push(entry)
   }
-  for (const archived of state.archive) {
-    if ((archived.spaceId !== active.id && spaceIds.has(archived.spaceId)) || (archived.url && openUrls.has(archived.url))) continue
-    candidates.push({
-      source: 'archive',
-      result: { kind: 'archive', id: `arch:${archived.id}`, title: archived.title, subtitle: `Archived · ${archived.url}`, url: archived.url, favicon: archived.favicon, target: archived.id }
-    })
+  if (!blank) {
+    for (const archived of state.archive) {
+      if ((archived.spaceId !== active.id && spaceIds.has(archived.spaceId)) || (archived.url && openUrls.has(archived.url))) continue
+      candidates.push({
+        source: 'archive',
+        result: { kind: 'archive', id: `arch:${archived.id}`, title: archived.title, subtitle: `Archived · ${archived.url}`, url: archived.url, favicon: archived.favicon, target: archived.id }
+      })
+    }
   }
   return arrange(query, typed, candidates)
 }

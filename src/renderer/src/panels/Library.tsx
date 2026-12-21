@@ -21,16 +21,20 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 ]
 
 export function Library({ state, close, initialTab }: { state: AppState; close: () => void; initialTab?: Tab }) {
-  const [tab, setTab] = useState<Tab>(initialTab ?? 'archive')
+  const isBlank = !!state.blankWindow
+  const tabs = isBlank ? TABS.filter((entry) => entry.id !== 'spaces') : TABS
+  const defaultTab = (candidate?: Tab): Tab => (candidate && tabs.some((entry) => entry.id === candidate) ? candidate : 'archive')
+  const [tab, setTab] = useState<Tab>(() => defaultTab(initialTab))
   useEffect(() => {
-    if (initialTab) setTab(initialTab)
-  }, [initialTab])
+    if (initialTab) setTab(defaultTab(initialTab))
+  }, [initialTab, isBlank])
   const counts: Partial<Record<Tab, number>> = { archive: state.archive.length, downloads: state.downloads.length, spaces: state.spaces.length, bends: state.bends?.rows?.length }
   const arrowed = useRef(false)
   const onNavKey = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     event.preventDefault()
-    const next = TABS[(TABS.findIndex((entry) => entry.id === tab) + (event.key === 'ArrowDown' ? 1 : TABS.length - 1)) % TABS.length]
+    const currentIndex = Math.max(0, tabs.findIndex((entry) => entry.id === tab))
+    const next = tabs[(currentIndex + (event.key === 'ArrowDown' ? 1 : tabs.length - 1)) % tabs.length]
     arrowed.current = true
     setTab(next.id)
   }
@@ -43,7 +47,7 @@ export function Library({ state, close, initialTab }: { state: AppState; close: 
     <div className="panel sheet settings library">
       <nav className="set-nav" role="tablist" aria-orientation="vertical" aria-label="Library" onKeyDown={onNavKey}>
         <div className="set-nav-title">Library</div>
-        {TABS.map((entry) => (
+        {tabs.map((entry) => (
           <button
             key={entry.id}
             id={`lib-tab-${entry.id}`}
@@ -65,7 +69,7 @@ export function Library({ state, close, initialTab }: { state: AppState; close: 
         {tab === 'archive' && <Archive state={state} close={close} />}
         {tab === 'history' && <History state={state} close={close} />}
         {tab === 'downloads' && <Downloads state={state} close={close} />}
-        {tab === 'spaces' && <Spaces state={state} close={close} />}
+        {tab === 'spaces' && !state.blankWindow && <Spaces state={state} close={close} />}
         {tab === 'bends' && <Bends state={state} close={close} />}
       </section>
     </div>
@@ -74,7 +78,8 @@ export function Library({ state, close, initialTab }: { state: AppState; close: 
 
 function Archive({ state, close }: { state: AppState; close: () => void }) {
   const [query, setQuery] = useState('')
-  const spaces = useMemo(() => new Map(state.spaces.map((space) => [space.id, space])), [state.spaces])
+  const realSpaces = state.blankWindow?.spaces ?? state.spaces
+  const spaces = useMemo(() => new Map(realSpaces.map((space) => [space.id, space])), [realSpaces])
   const days = useMemo(() => {
     const wanted = query.trim().toLowerCase()
     const matching = state.archive
@@ -127,7 +132,7 @@ function Archive({ state, close }: { state: AppState; close: () => void }) {
                   {tab.title || tab.url}
                   <small>{displayHost(tab.url)}</small>
                 </span>
-                {space && state.spaces.length > 1 && (
+                {space && realSpaces.length > 1 && (
                   <span className="lib-chip" title={`Closed in ${space.name}`}>
                     <span className="lib-dot" style={{ background: space.color }} />
                     <span>{space.name}</span>

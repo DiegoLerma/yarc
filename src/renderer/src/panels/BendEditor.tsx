@@ -74,8 +74,10 @@ function useDraft(saved: Bend): { bend: Bend; change: (changes: Partial<Bend>) =
 
 function whereItApplies(bend: Bend, state: AppState): string {
   const spaces = bend.when.spaces
-  const names = spaces.flatMap((id) => state.spaces.find((space) => space.id === id)?.name ?? [])
-  const inSpaces = !spaces.length ? 'All Spaces' : spaces.length === 1 && spaces[0] === state.activeSpaceId ? 'This Space' : names.join(', ') || 'Another Space'
+  const allSpaces = state.blankWindow?.spaces ?? state.spaces
+  const currentSpaceId = state.blankWindow?.activeSpaceId ?? state.activeSpaceId
+  const names = spaces.flatMap((id) => allSpaces.find((space) => space.id === id)?.name ?? [])
+  const inSpaces = !spaces.length ? 'All Spaces' : spaces.length === 1 && spaces[0] === currentSpaceId ? 'This Space' : names.join(', ') || 'Another Space'
   return `${bend.sites.length > 1 ? `${bend.sites.length} sites` : bendSites(bend)} · ${inSpaces}`
 }
 
@@ -102,6 +104,9 @@ function Editor({ state, editing, mode, close }: { state: AppState; editing: Ben
   }
   const edit: BendEdit = { state, bend, editing, change, tell, mode, show }
   const space = activeSpace(state)
+  const allSpaces = state.blankWindow?.spaces ?? state.spaces
+  const currentSpaceId = state.blankWindow?.activeSpaceId ?? space.id
+  const currentSpaceName = state.blankWindow?.activeSpaceName ?? space.name
 
   useEffect(() => {
     const whole = panel.current
@@ -136,14 +141,14 @@ function Editor({ state, editing, mode, close }: { state: AppState; editing: Ben
             <Icon name="more" />
           </button>
         </div>
-        {editing.fresh && state.spaces.length > 1 && (
+        {editing.fresh && allSpaces.length > 1 && (
           <div className="bend-fresh">
             <SpaceChoiceRow
               label="Use it in"
-              spaceName={space.name}
+              spaceName={currentSpaceName}
               first="this"
               choice={bend.when.spaces.length ? 'this' : 'all'}
-              onChange={(choice) => change({ when: { ...bend.when, spaces: choice === 'all' ? [] : [space.id] } })}
+              onChange={(choice) => change({ when: { ...bend.when, spaces: choice === 'all' ? [] : [currentSpaceId] } })}
             />
           </div>
         )}

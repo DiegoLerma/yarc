@@ -1,4 +1,4 @@
-import { nativeTheme, screen, WebContentsView, type BrowserWindow, type BrowserWindowConstructorOptions, type Point, type Rectangle, type View, type WebContents } from 'electron'
+import { app, BaseWindow, nativeTheme, screen, WebContentsView, type BrowserWindow, type BrowserWindowConstructorOptions, type Point, type Rectangle, type View, type WebContents } from 'electron'
 import { release } from 'node:os'
 import { IPC } from '../../shared/ipc'
 import { sameRect } from '../../shared/state-sync'
@@ -33,6 +33,49 @@ function onSomeDisplay(r: Rectangle): boolean {
     const h = Math.min(r.y + (r.height ?? 0), a.y + a.height) - Math.max(r.y, a.y)
     return w >= 100 && h >= 50
   })
+}
+
+/** On Wayland, `screen` knows neither the global cursor nor the window position. */
+export function supportsGlobalPointerBounds(): boolean {
+  if (process.platform !== 'linux') return true
+  return process.env.XDG_SESSION_TYPE !== 'wayland' && !process.env.WAYLAND_DISPLAY
+}
+
+const windowFocusTimes = new WeakMap<BaseWindow, number>()
+let lastWindowFocusStamp = 0
+
+function recordWindowFocus(win: BaseWindow): void {
+  lastWindowFocusStamp = Math.max(Date.now(), lastWindowFocusStamp + 1)
+  windowFocusTimes.set(win, lastWindowFocusStamp)
+}
+
+if (typeof app?.on === 'function') {
+  app.on('browser-window-focus', (_event, win) => recordWindowFocus(win))
+  app.on('browser-window-created', (_event, win) => {
+    win.once('show', () => {
+      if (!win.isDestroyed() && win.isFocused()) recordWindowFocus(win)
+    })
+  })
+}
+
+export interface VisibleWindowEntry {
+  id: number
+  bounds: Rectangle
+  lastFocusedAt: number
+}
+
+export function visibleWindows(): VisibleWindowEntry[] {
+  return BaseWindow.getAllWindows()
+    .filter((win) => !win.isDestroyed() && win.isVisible() && !win.isMinimized())
+    .map((win) => ({
+      id: win.id,
+      bounds: win.getBounds(),
+      lastFocusedAt: win.isAlwaysOnTop() ? Number.MAX_SAFE_INTEGER : (windowFocusTimes.get(win) ?? 0)
+    }))
+}
+
+export function visibleWindowBounds(): Rectangle[] {
+  return visibleWindows().map((entry) => entry.bounds)
 }
 
 export class MainWindow {
@@ -171,7 +214,12 @@ export class MainWindow {
   show(slots: ViewSlot[]): void {
     const next = slots.map((s) => s.view)
     const changed = next.length !== this.shown.length || next.some((view, index) => view !== this.shown[index])
-    for (const v of this.shown) if (!next.includes(v)) this.win.contentView.removeChildView(v)
+    for (const v of this.shown) {
+      if (!next.includes(v)) {
+        this.stopPointerIn(v)
+        this.win.contentView.removeChildView(v)
+      }
+    }
     for (const s of slots) {
       const added = !this.shown.includes(s.view)
       if (added) this.win.contentView.addChildView(s.view)
@@ -238,10 +286,22 @@ export class MainWindow {
     walk(this.win.contentView.children, () => ({ x: 0, y: 0 }))
   }
 
+  private stopPointerIn(view: View): void {
+    if (view instanceof WebContentsView) {
+      const stop = this.pointerStops.get(view.webContents)
+      if (stop) {
+        stop()
+        this.pointerStops.delete(view.webContents)
+      }
+    }
+    for (const child of view.children) this.stopPointerIn(child)
+  }
+
   detach(view: View): void {
+    this.stopPointerIn(view)
     if (this.shown.includes(view)) {
       this.win.contentView.removeChildView(view)
-      this.shown = this.shown.filter((v) => v !== view)
+      this.shown = this.shown.filter((child) => child !== view)
     }
   }
 

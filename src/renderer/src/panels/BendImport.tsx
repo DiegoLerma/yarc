@@ -77,7 +77,7 @@ export function BendImport({ state, close }: { state: AppState; close: () => voi
           <Note title="Fonts are your Mac’s.">On Windows and Linux each one falls back to the nearest font there.</Note>
           <Note title="Missing a Boost?">Arc keeps only a copy on this Mac. Open Arc, visit that site once, then scan again.</Note>
         </div>
-        {bringable.length > 0 && <SpaceChoiceRow label="Use them in" spaceName={activeSpace(state).name} first="all" choice={spaces} onChange={setSpaces} />}
+        {bringable.length > 0 && <SpaceChoiceRow label="Use them in" spaceName={state.blankWindow?.activeSpaceName ?? activeSpace(state).name} first="all" choice={spaces} onChange={setSpaces} />}
         <div className="actions bend-actions">
           {bringable.length > 0 && (
             <label className="spacer bend-keep">
