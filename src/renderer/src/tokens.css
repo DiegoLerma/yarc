@@ -129,6 +129,8 @@
   --sea-moon-halo: 0 0 80px 20px;
   --sea-sun-halo: 0 0 120px 40px;
   --sea-north-star-glow: drop-shadow(0 0 6px rgb(244 243 248 / 0.8));
+  --harbour-text-shadow: 0 0 6px var(--white);
+  --harbour-text-shadow-night: 0 1px 4px var(--sea-deep);
   --sea-night-sky-1: #0d0b21;
   --sea-night-sky-2: #131036;
   --sea-night-sky-3: #19164c;

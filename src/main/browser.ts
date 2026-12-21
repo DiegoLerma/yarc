@@ -214,7 +214,6 @@ export class Browser implements TabHost {
       this.agent = undefined
       return
     }
-    this.onBattery = powerMonitor.isOnBatteryPower()
     const userData = app.getPath('userData')
     this.favicons = favicons
     const store = new Store(join(userData, 'state.json'), undefined, this.favicons)
@@ -315,9 +314,9 @@ export class Browser implements TabHost {
     const saved = this.state.windows
     if (!saved.length) saved.push({ ...viewFromState(this.state, newId()), ...this.legacyBounds() })
     const lastFocused = saved[saved.length - 1]
+    if (!this.incognito) this.followTheSea()
     saved.forEach((view) => this.openWindow(view, view !== lastFocused))
     if (this.incognito) return
-    this.followTheSea()
     setInterval(() => {
       this.tabs.autoArchive()
       this.tabs.unloadHiddenTabs()
@@ -718,6 +717,7 @@ export class Browser implements TabHost {
     powerMonitor.on('on-battery', () => updatePower(true))
     powerMonitor.on('on-ac', () => updatePower(false))
     powerMonitor.on('resume', () => updatePower(powerMonitor.isOnBatteryPower()))
+    this.onBattery = powerMonitor.isOnBatteryPower()
 
     let wasDark = this.seaIsDark()
     setInterval(() => {

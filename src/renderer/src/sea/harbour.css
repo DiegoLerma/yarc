@@ -57,9 +57,11 @@
 }
 
 .harbour-ripples {
+  --water-height: 35.081%;
+
   bottom: 0;
   width: 100%;
-  height: 35.081%;
+  height: var(--water-height);
 }
 
 .harbour-path {
@@ -67,16 +69,22 @@
 }
 
 .harbour-pier {
+  --pier-width: min(25.221cqw, 40.323cqh);
+
   bottom: 0;
   left: 0;
-  width: min(25.221cqw, 40.323cqh);
+  width: var(--pier-width);
   aspect-ratio: 400 / 322;
 }
 
 .harbour-captain {
-  left: 53.434%;
-  top: 17.4%;
-  width: 45.5%;
+  --captain-left: 53.434%;
+  --captain-top: 17.4%;
+  --captain-width: 45.5%;
+
+  left: var(--captain-left);
+  top: var(--captain-top);
+  width: var(--captain-width);
 }
 
 .harbour-boat {
@@ -90,13 +98,21 @@
 }
 
 .harbour-wake {
-  width: 212.5%;
-  top: -50%;
-  left: -56.25%;
-  transform-origin: 36.765% 50%;
+  --wake-width: 212.5%;
+  --wake-top: -50%;
+  --wake-left: -56.25%;
+  --wake-origin: 36.765% 50%;
+
+  width: var(--wake-width);
+  top: var(--wake-top);
+  left: var(--wake-left);
+  transform-origin: var(--wake-origin);
 }
 
 .harbour-details[data-moving] .harbour-hull {
+  --swell-rise: 1.5%;
+  --swell-tilt: 0.6deg;
+
   animation: harbour-swell var(--duration-twinkle) steps(24) infinite alternate;
 }
 
@@ -105,12 +121,15 @@
 }
 
 .harbour-details[data-moving] .harbour-gulls {
+  --flight-start: 60% 10%;
+  --flight-end: -60% -12%;
+
   animation: harbour-flight var(--duration-harbour-flight) steps(216) infinite;
 }
 
 @keyframes harbour-swell {
-  from { transform: translateY(-1.5%) rotate(-0.6deg); }
-  to { transform: translateY(1.5%) rotate(0.6deg); }
+  from { transform: translateY(calc(-1 * var(--swell-rise))) rotate(calc(-1 * var(--swell-tilt))); }
+  to { transform: translateY(var(--swell-rise)) rotate(var(--swell-tilt)); }
 }
 
 @keyframes harbour-glint {
@@ -119,9 +138,9 @@
 }
 
 @keyframes harbour-flight {
-  0% { translate: 60% 10%; opacity: 0; }
+  0% { translate: var(--flight-start); opacity: 0; }
   15%, 85% { opacity: 0.85; }
-  100% { translate: -60% -12%; opacity: 0; }
+  100% { translate: var(--flight-end); opacity: 0; }
 }
 
 .harbour::after {
@@ -151,7 +170,7 @@
 
 .harbour ~ .start-surface :is(.start-good-parts h2, .start-links) {
   color: var(--sea-ink-strong);
-  text-shadow: 0 0 6px var(--white);
+  text-shadow: var(--harbour-text-shadow);
 }
 
 .harbour:not([data-night]) ~ .start-surface {
@@ -160,5 +179,5 @@
 
 .harbour[data-night] ~ .start-surface :is(.start-good-parts h2, .start-links) {
   color: var(--sea-light-text);
-  text-shadow: 0 1px 4px var(--sea-deep);
+  text-shadow: var(--harbour-text-shadow-night);
 }
