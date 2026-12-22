@@ -468,8 +468,10 @@ export class Tabs {
     const from = this.browser.store.space(found.loc.spaceId)!
     if (from.id === target.id) return
     found.loc.list.splice(found.loc.index, 1)
-    from.splits = removeFromSplits(from.splits, id)
-    if (from.splits.length) Object.assign(from, gatherAllSplits(from))
+    if (!(this.browser.cur?.blank && from.id === this.browser.space.id)) {
+      from.splits = removeFromSplits(from.splits, id)
+      if (from.splits.length) Object.assign(from, gatherAllSplits(from))
+    }
     const item = stripKind(found.item)
     if (found.loc.kind === 'pinned') target.pinned.push({ ...item, kind: 'tab' })
     else target.today.unshift(item)

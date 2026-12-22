@@ -72,6 +72,7 @@ export function reconcileLibraryActiveTabs(
     if (!cached) continue
     const win = liveWindow(store.tabToWindow.get(wc))
     if (!win) {
+      cached.windowId = -1
       cached.active = false
       continue
     }

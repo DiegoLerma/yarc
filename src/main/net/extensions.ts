@@ -468,7 +468,7 @@ export class Extensions {
     this.selecting = true
     try {
       ext.selectTab(tab.wc)
-      this.reconcile(tab.profileId)
+      this.reconcileAll()
     } finally {
       this.selecting = false
     }
@@ -519,10 +519,6 @@ export class Extensions {
       })
       this.reconcile(profileId)
     }
-  }
-
-  moveTab(tab: LiveTab, win: BaseWindow): void {
-    this.rehomeTab(tab, win)
   }
 
   contextMenuItems(tab: LiveTab, params: ContextMenuParams): MenuItem[] {

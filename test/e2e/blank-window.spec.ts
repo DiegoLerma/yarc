@@ -559,16 +559,25 @@ test('extensions see moved tabs in their Blank Window and keep active tabs per w
   })
   await expect.poll(async () => (await ask()).lastFocused).toEqual([])
 
-  // Selecting a shared tab in the second main window and focusing the first transfers extension ownership back via lend().
+  // Selecting a shared tab in the second main window and releasing it back (via Start Page -> waitsForPage)
+  // transfers extension ownership and active state back to the first main window cleanly.
   await app.evaluate((_electron, tabB) => {
     const browser = (globalThis as any).arcBrowser
     const newest = browser.mainWindows()[browser.mainWindows().length - 1]
     browser.inWin(newest, () => browser.activate(tabB, false))
   }, mainTabB)
   await expect.poll(async () => (await ask()).all.find((t) => t.url?.includes('/ext-main-b'))?.windowId).toBe(newestWinId)
-  await app.evaluate(() => (globalThis as any).arcBrowser.mainWindows()[0].main.win.focus())
-  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.preferredMainWindow().main.win.id)).toBe(ids.mainWinId)
-  await expect.poll(async () => (await ask()).all.find((t) => t.url?.includes('/ext-main-b'))?.windowId).toBe(ids.mainWinId)
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const newest = browser.mainWindows()[browser.mainWindows().length - 1]
+    browser.inWin(newest, () => browser.tabs.showStart())
+  })
+  await expect
+    .poll(async () => {
+      const tab = (await ask()).all.find((t) => t.url?.includes('/ext-main-b'))
+      return { windowId: tab?.windowId, active: tab?.active }
+    })
+    .toEqual({ windowId: ids.mainWinId, active: true })
 
   // Showing the Start Page in the first main window clears its active tab in extension queries.
   await app.evaluate(() => {

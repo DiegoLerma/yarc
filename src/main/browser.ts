@@ -1320,6 +1320,7 @@ export class Browser implements TabHost {
     hit.space.activeItemId = id
     hit.canvas.lastActive = now
     const page = this.canvases.page(id)
+    this.extensions.reconcileAll()
     this.layout()
     if (focus && this.pageInFront()) page.wc.focus()
     this.changed()
@@ -1641,7 +1642,11 @@ export class Browser implements TabHost {
       if (other === this.cur || !other.open) continue
       for (const { view } of slots) if (other.main.isShown(view)) this.lend(other, view)
     }
+    const arriving = new Set(slots.map((slot) => slot.view).filter((view) => !this.window.isShown(view)))
     this.window.show(slots)
+    if (arriving.size) {
+      for (const tab of this.live.values()) if (arriving.has(tab.view)) this.extensions.rehomeTab(tab, this.window.win)
+    }
     this.canvases.showing((view) => this.wins.some((window) => window.open && window.main.isShown(view)))
   }
 
@@ -1661,7 +1666,6 @@ export class Browser implements TabHost {
     if (!pane) return
     pane.elsewhere = true
     const tab = this.live.get(pane.id)!
-    this.extensions.rehomeTab(tab, this.window.win)
     // The mirror only sends a frame when the page paints again; a still page needs one now.
     void tab.wc
       .capturePage()
@@ -1888,8 +1892,8 @@ export class Browser implements TabHost {
       (openerItem && openerItem.loc.kind !== 'favorite' ? this.store.space(openerItem.loc.spaceId) : undefined) ??
       (this.space.profileId === opener.profileId ? this.space : this.state.spaces.find((candidate) => candidate.profileId === opener.profileId))
     if (!space) return
-    const open = () => this.tabs.newTab(blocked.url, { spaceId: space.id })
     const openerWindow = this.winOf(opener)
+    const open = () => this.tabs.newTab(blocked.url, { spaceId: space.id, inBlank: openerWindow?.blank?.profileId === space.profileId })
     if (openerWindow) this.resumeIn(openerWindow, open)
     else open()
   }
@@ -2176,7 +2180,7 @@ export class Browser implements TabHost {
   }
 
   adoptTab(tab: LiveTab, space: Space): void {
-    this.extensions.moveTab(tab, this.window.win)
+    this.extensions.rehomeTab(tab, this.window.win)
     tab.host = this
     this.activate(this.tabs.takeInAsTodayTab(tab, space))
     this.focusWindow()
