@@ -67,7 +67,7 @@ export class Tabs {
     const blank = this.browser.cur?.blank
     const openerFound = !opts.spaceId && opts.openerId ? findItem(this.browser.state, opts.openerId) : undefined
     const openerSpaceId = openerFound && openerFound.loc.kind !== 'favorite' ? openerFound.loc.spaceId : undefined
-    const space = (opts.spaceId && this.browser.store.space(opts.spaceId)) || (openerSpaceId && this.browser.store.space(openerSpaceId)) || this.browser.space
+    const space = (opts.spaceId && this.browser.store.space(opts.spaceId)) || (openerSpaceId && this.browser.store.space(openerSpaceId)) || this.browser.spaceOfActiveTab()
     const item: TabItem = { id: newId(), url, title: url, lastActive: Date.now() }
     space.today.splice(todayInsertIndex(space, opts.openerId), 0, item)
     const holdInBlank = !!blank && opts.inBlank !== false && (opts.inBlank === true || !opts.spaceId) && space.profileId === blank.profileId
@@ -86,7 +86,7 @@ export class Tabs {
       where = 'tab'
     }
     if (where === 'split') {
-      const item = this.newTab(url, { activate: false })
+      const item = this.newTab(url, { activate: false, openerId: opts.openerId })
       return this.browser.splits.splitWith(item.id, opts.splitAt)
     }
     this.newTab(url, { activate: where === 'tab', openerId: opts.openerId })

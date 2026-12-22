@@ -21,35 +21,37 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 ]
 
 export function Library({ state, close, initialTab }: { state: AppState; close: () => void; initialTab?: Tab }) {
+  const tabs = state.blankWindow ? TABS.filter((entry) => entry.id !== 'spaces') : TABS
   const [tab, setTab] = useState<Tab>(initialTab ?? 'archive')
   useEffect(() => {
     if (initialTab) setTab(initialTab)
   }, [initialTab])
+  const activeTab = tabs.some((entry) => entry.id === tab) ? tab : 'archive'
   const counts: Partial<Record<Tab, number>> = { archive: state.archive.length, downloads: state.downloads.length, spaces: state.spaces.length, bends: state.bends?.rows?.length }
   const arrowed = useRef(false)
   const onNavKey = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     event.preventDefault()
-    const next = TABS[(TABS.findIndex((entry) => entry.id === tab) + (event.key === 'ArrowDown' ? 1 : TABS.length - 1)) % TABS.length]
+    const next = tabs[(tabs.findIndex((entry) => entry.id === activeTab) + (event.key === 'ArrowDown' ? 1 : tabs.length - 1)) % tabs.length]
     arrowed.current = true
     setTab(next.id)
   }
   // After the list's search field took the keyboard as it mounted, so the next arrow key still moves between lists.
   useEffect(() => {
-    if (arrowed.current) document.getElementById(`lib-tab-${tab}`)?.focus()
+    if (arrowed.current) document.getElementById(`lib-tab-${activeTab}`)?.focus()
     arrowed.current = false
-  }, [tab])
+  }, [activeTab])
   return (
     <div className="panel sheet settings library">
       <nav className="set-nav" role="tablist" aria-orientation="vertical" aria-label="Library" onKeyDown={onNavKey}>
         <div className="set-nav-title">Library</div>
-        {TABS.map((entry) => (
+        {tabs.map((entry) => (
           <button
             key={entry.id}
             id={`lib-tab-${entry.id}`}
             role="tab"
-            aria-selected={tab === entry.id}
-            tabIndex={tab === entry.id ? 0 : -1}
+            aria-selected={activeTab === entry.id}
+            tabIndex={activeTab === entry.id ? 0 : -1}
             className="set-nav-item"
             onClick={() => setTab(entry.id)}
           >
@@ -61,12 +63,12 @@ export function Library({ state, close, initialTab }: { state: AppState; close: 
           </button>
         ))}
       </nav>
-      <section className="set-main" role="tabpanel" aria-labelledby={`lib-tab-${tab}`} key={tab}>
-        {tab === 'archive' && <Archive state={state} close={close} />}
-        {tab === 'history' && <History state={state} close={close} />}
-        {tab === 'downloads' && <Downloads state={state} close={close} />}
-        {tab === 'spaces' && <Spaces state={state} close={close} />}
-        {tab === 'bends' && <Bends state={state} close={close} />}
+      <section className="set-main" role="tabpanel" aria-labelledby={`lib-tab-${activeTab}`} key={activeTab}>
+        {activeTab === 'archive' && <Archive state={state} close={close} />}
+        {activeTab === 'history' && <History state={state} close={close} />}
+        {activeTab === 'downloads' && <Downloads state={state} close={close} />}
+        {activeTab === 'spaces' && <Spaces state={state} close={close} />}
+        {activeTab === 'bends' && <Bends state={state} close={close} />}
       </section>
     </div>
   )
@@ -74,7 +76,8 @@ export function Library({ state, close, initialTab }: { state: AppState; close: 
 
 function Archive({ state, close }: { state: AppState; close: () => void }) {
   const [query, setQuery] = useState('')
-  const spaces = useMemo(() => new Map(state.spaces.map((space) => [space.id, space])), [state.spaces])
+  const spaceList = state.blankWindow?.spaces ?? state.spaces
+  const spaces = useMemo(() => new Map(spaceList.map((space) => [space.id, space])), [spaceList])
   const days = useMemo(() => {
     const wanted = query.trim().toLowerCase()
     const matching = state.archive
@@ -127,7 +130,7 @@ function Archive({ state, close }: { state: AppState; close: () => void }) {
                   {tab.title || tab.url}
                   <small>{displayHost(tab.url)}</small>
                 </span>
-                {space && state.spaces.length > 1 && (
+                {space && spaceList.length > 1 && (
                   <span className="lib-chip" title={`Closed in ${space.name}`}>
                     <span className="lib-dot" style={{ background: space.color }} />
                     <span>{space.name}</span>

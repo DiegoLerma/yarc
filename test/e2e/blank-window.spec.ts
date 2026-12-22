@@ -131,10 +131,21 @@ test('moving a tab to a Blank Window keeps it live, hides it from the main sideb
 
 test('pinned tabs and favorites stay marked in the main window and return with the shortcut or Return All', async () => {
   const stayId = await openTab('/keep-main')
+  const secondMainId = await openTab('/keep-main-2')
   const pinId = await openTab('/pin-blank')
   const favId = await openTab('/fav-blank')
   await dispatch({ type: 'togglePin', id: pinId })
   await dispatch({ type: 'addFavorite', id: favId })
+
+  // Mod+O still reaches normal web pages in a main window instead of being swallowed by Return Tab to Space.
+  await dispatch({ type: 'activate', id: stayId })
+  const stayPage = await pageWithUrl('/keep-main')
+  await stayPage.evaluate(() => {
+    ;(window as any).__keys = []
+    window.addEventListener('keydown', (event) => (window as any).__keys.push(event.key.toLowerCase()))
+  })
+  await pressInActiveTab('o', [mod])
+  await expect.poll(() => stayPage.evaluate(() => (window as any).__keys as string[])).toContain('o')
 
   await dispatch({ type: 'moveToBlankWindow', id: pinId })
   await expect.poll(openBlankCount).toBe(1)
@@ -142,9 +153,24 @@ test('pinned tabs and favorites stay marked in the main window and return with t
   const mainUi = await mainSidebar()
   await expect(mainUi.locator('.row.detached')).toHaveCount(1)
 
+  // Cycling tabs in the main window from the favorite skips the detached pinned tab right after it instead of jumping to the Blank Window.
+  await app.evaluate((_electron, fav) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.mainWindows()[0], () => {
+      browser.activate(fav, false)
+      browser.runCommand('nextTab')
+    })
+  }, favId)
+  const mainActiveAfterNext = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    return browser.mainWindows()[0].view.selected[browser.state.spaces[0].id]
+  })
+  expect(mainActiveAfterNext).toBe(secondMainId)
+
   // Pressing the return shortcut inside the Blank Window returns the pinned tab and closes the empty Blank Window.
   const blankWin = await blankSidebar()
   await expect(blankWin.locator('.blank-return-main')).toHaveAttribute('title', process.platform === 'darwin' ? /⌘O/ : /Ctrl\+O/)
+  await app.evaluate(() => (globalThis as any).arcBrowser.use((globalThis as any).arcBrowser.blankWindows()[0]))
   await pageWithUrl('/pin-blank')
   await pressInActiveTab('o', [mod])
   await expect.poll(openBlankCount).toBe(0)
@@ -180,6 +206,9 @@ test('pinned tabs and favorites stay marked in the main window and return with t
 })
 
 test('closing tabs in a Blank Window archives Today tabs, resets pinned URLs, and Clear in the main window leaves Blank Window tabs alone', async () => {
+  const homeSpaceId = (await state()).spaces[0].id
+  await dispatch({ type: 'createSpace', name: 'Side', color: '#2f6f5e', profileId: (await state()).spaces[0].profileId })
+  await dispatch({ type: 'switchSpace', id: homeSpaceId })
   await openTab('/main-clearable')
   const heldTodayId = await openTab('/held-today')
   const heldPinId = await openTab('/held-pin')
@@ -193,18 +222,52 @@ test('closing tabs in a Blank Window archives Today tabs, resets pinned URLs, an
     browser.inWin(bw, () => browser.dispatch({ type: 'move', id, to: { section: 'today', index: 0 } }))
   }, heldPinId)
 
-  // Clear in the main window (even armed Clear All) never removes the Today tab held in the Blank Window.
+  // Clear in the main window (including armed Clear All) never removes the Today tab held in the Blank Window,
+  // and reports "Today cleared" instead of claiming the hidden Blank Window tab is still in use.
   const mainUi = await mainSidebar()
-  await app.evaluate(() => {
+  await app.evaluate(async () => {
     const browser = (globalThis as any).arcBrowser
-    browser.inWin(browser.mainWindows()[0], () => {
-      browser.tabs.clearToday()
-      browser.tabs.clearToday()
-    })
+    browser.use(browser.mainWindows()[0])
+    await browser.dispatch({ type: 'clearToday' })
+    await browser.dispatch({ type: 'clearToday' })
   })
   await expect(mainUi.locator('.scroll > div:last-child .row')).toHaveCount(0)
   await expect.poll(openBlankCount).toBe(1)
-  expect((await state()).spaces[0].today.some((tab) => tab.id === heldTodayId)).toBe(true)
+  expect(
+    await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.store.state.spaces[0].today.some((tab: { id: string }) => tab.id === id), heldTodayId)
+  ).toBe(true)
+  await expect
+    .poll(async () => {
+      for (const page of app.windows()) {
+        if (!page.isClosed() && page.url().includes('toast.html') && (await page.locator('.toast', { hasText: 'Today cleared' }).count()) > 0) return true
+      }
+      return false
+    })
+    .toBe(true)
+
+  // Opening Library inside the Blank Window hides the Spaces tab and keeps real Space labels on archived tabs.
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.blankWindows()[0], () => browser.runCommand('library'))
+  })
+  let libraryPage: Page | undefined
+  await expect
+    .poll(async () => {
+      for (const page of app.windows()) {
+        if (!page.isClosed() && page.url().includes('overlay.html') && (await page.locator('.library').count()) > 0) {
+          libraryPage = page
+          return true
+        }
+      }
+      return false
+    })
+    .toBe(true)
+  await expect(libraryPage!.getByRole('tab', { name: 'Spaces' })).toHaveCount(0)
+  await expect(libraryPage!.locator('.lib-row').first()).toContainText('Personal')
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.blankWindows()[0], () => browser.setOverlay({ kind: 'none' }, false))
+  })
 
   // Navigating the pinned tab away and closing it inside the Blank Window resets its saved URL without archiving it.
   const pinPage = await pageWithUrl('/held-pin')
@@ -325,6 +388,10 @@ test('blocked Space shortcuts show a notice in a Blank Window while page capture
   await expect(capturePage!.getByRole('button', { name: 'Copy' })).toBeVisible()
   await expect(capturePage!.getByRole('button', { name: 'New Canvas' })).toHaveCount(0)
   await expect(capturePage!.locator('.capture-target input')).toHaveCount(0)
+  // Pressing Enter on a focused button activates that button (Retake), not Copy.
+  await capturePage!.getByRole('button', { name: 'Retake' }).focus()
+  await capturePage!.keyboard.press('Enter')
+  await expect(capturePage!.locator('.capture-whole')).toBeVisible()
 })
 
 test('extensions see moved tabs in their Blank Window and keep active tabs per window, including after opening a new empty window', async () => {
@@ -342,6 +409,7 @@ test('extensions see moved tabs in their Blank Window and keep active tabs per w
         name: 'Blank Window Tab Probe',
         version: '1.0',
         permissions: ['tabs'],
+        action: { default_popup: 'popup.html' },
         background: { service_worker: 'bg.js' }
       },
       'bg.js': `const activated = []
@@ -363,6 +431,17 @@ test('extensions see moved tabs in their Blank Window and keep active tabs per w
         }
       })
       console.log('PROBE_READY')`,
+      'popup.html': '<!doctype html><body style="width:120px;height:60px"><script src="popup.js"></script></body>',
+      'popup.js': `window.__popupAsk = async () => {
+        const [cur, last] = await Promise.all([
+          chrome.tabs.query({ active: true, currentWindow: true }),
+          chrome.tabs.query({ active: true, lastFocusedWindow: true })
+        ])
+        return {
+          current: cur.map((t) => ({ windowId: t.windowId, url: t.url })),
+          lastFocused: last.map((t) => ({ windowId: t.windowId, url: t.url }))
+        }
+      }`,
       'probe.html': '<!doctype html><title>Probe</title><script src="probe.js"></script>',
       'probe.js': `window.__ask = () => chrome.runtime.sendMessage({ op: 'snapshot' })`
     },
@@ -436,11 +515,37 @@ test('extensions see moved tabs in their Blank Window and keep active tabs per w
     })
     .toEqual({ movedActive: true, mainBActive: true, sawMainBActivation: true })
 
-  // Focusing the Blank Window makes lastFocusedWindow queries return only the Blank Window's tab.
+  // Focusing the Blank Window makes lastFocusedWindow queries return only the Blank Window's tab,
+  // and opening + focusing the extension's popup still sees /ext-move for both currentWindow and lastFocusedWindow.
   await app.evaluate(() => (globalThis as any).arcBrowser.blankWindows()[0].main.win.focus())
   await expect
     .poll(async () => (await ask()).lastFocused.map((t) => ({ windowId: t.windowId, isMoved: t.url?.includes('/ext-move') })))
     .toEqual([{ windowId: ids.blankWinId, isMoved: true }])
+
+  const { profileId } = await space()
+  await dispatch({ type: 'extensionPin', profileId, extensionId: extId, pinned: true })
+  const blankUi = await blankSidebar()
+  const actionBtn = blankUi.locator(`button[is="browser-action"][id="${extId}"]`)
+  await expect(actionBtn).toBeVisible()
+  await actionBtn.click()
+  const popupPage = await pageWithUrl(`chrome-extension://${extId}/popup.html`)
+  await app.evaluate(({ BrowserWindow }) => {
+    const popupWin = BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().includes('/popup.html'))
+    popupWin?.show()
+    popupWin?.focus()
+  })
+  const popupResult = await popupPage.evaluate(() => (window as any).__popupAsk())
+  expect(popupResult.current.map((t: { windowId: number; url: string }) => ({ windowId: t.windowId, isMoved: t.url.includes('/ext-move') }))).toEqual([
+    { windowId: ids.blankWinId, isMoved: true }
+  ])
+  expect(popupResult.lastFocused.map((t: { windowId: number; url: string }) => ({ windowId: t.windowId, isMoved: t.url.includes('/ext-move') }))).toEqual([
+    { windowId: ids.blankWinId, isMoved: true }
+  ])
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()
+      .find((win) => win.webContents.getURL().includes('/popup.html'))
+      ?.destroy()
+  })
 
   // Opening a new empty main window (Ctrl+N) and focusing it makes lastFocusedWindow return [] instead of stale tabs.
   await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())

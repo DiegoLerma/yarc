@@ -70,8 +70,10 @@ export class Media implements FloatingHost {
     if (!findItem(this.browser.state, id)) return
     const holder = this.browser.blankWindowHolding(id)
     if (holder) {
-      this.browser.inWin(holder, () => this.browser.activate(id))
-      holder.main.win.focus()
+      this.browser.inWin(holder, () => {
+        this.browser.activate(id)
+        this.browser.focusWindow()
+      })
       return
     }
     this.browser.ensureWindow()

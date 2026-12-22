@@ -86,6 +86,7 @@ export interface PerWindowSyncHooks {
   isLiveWindowId?: (windowId: number) => boolean
   focusedWindowId?: () => number | undefined
   fallbackFocusedWindowId?: () => number | undefined
+  windowIdForSender?: (sender: WebContents) => number | undefined
 }
 
 /** electron-chrome-extensions 4.10 wipes `tabDetailsCache.active` globally in `onActivated`, fires `onActivated` on background `addTab`, and ignores `currentWindow`/`lastFocusedWindow` in `tabs.query`. */
@@ -119,7 +120,8 @@ export function installPerWindowActiveSync(
         ? storedFocused
         : hooks.fallbackFocusedWindowId?.())
     const senderWin = event?.type === 'frame' && event.sender ? liveWindow(store.tabToWindow?.get(event.sender)) : undefined
-    const currentId = senderWin ? senderWin.id : lastFocusedId
+    const senderFallbackId = !senderWin && event?.type === 'frame' && event.sender ? hooks.windowIdForSender?.(event.sender) : undefined
+    const currentId = senderWin ? senderWin.id : senderFallbackId ?? lastFocusedId
     const filtered = tabs.filter((tab) => {
       if (query.currentWindow !== undefined) {
         if (query.currentWindow ? currentId === undefined || tab.windowId !== currentId : currentId !== undefined && tab.windowId === currentId) return false

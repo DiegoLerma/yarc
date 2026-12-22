@@ -26,7 +26,7 @@ import { FLOATING_DEMO_URL } from './floating-demo'
 import { buildAppMenu, buildCanvasMenu, buildFolderMenu, buildItemMenu, buildSidebarMenu, buildSpaceMenu, buildSplitMenu } from './menus'
 import { runPageAction } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
-import { isAllowedBlankAction, isAllowedBlankCommand, isMainWindowBlankCommand, originSpaceIdForTab } from './blank-state'
+import { isAllowedBlankAction, isAllowedBlankCommand, originSpaceIdForTab } from './blank-state'
 import { handleCrossWindowSidebarDrop, handleCrossWindowSpaceDrop, openTabInBlankWindow, openTabInNewWindow, returnAllFromBlank, returnTabFromBlank } from './window-detach'
 
 const isMac = process.platform === 'darwin'
@@ -147,6 +147,7 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
   }
   const cmd = commandForInput(input, isMac, browser.state.settings.shortcuts)
   if (!cmd) return
+  if (cmd === 'returnTabToSpace' && !browser.cur?.blank) return
   event.preventDefault()
   if (cmd === 'clearToday' && input.isAutoRepeat) return
   runCommand(browser, cmd)
@@ -164,11 +165,6 @@ export function handleDevtoolsInput(browser: Browser, event: Event, input: Input
 export function runCommand(browser: Browser, cmd: CommandId | string): void {
   const blank = browser.cur?.blank
   if (blank && !isAllowedBlankCommand(cmd)) return browser.toast('Not in a Blank Window')
-  if (blank && isMainWindowBlankCommand(cmd)) {
-    browser.ensureWindow()
-    browser.focusWindow()
-    return runCommand(browser, cmd)
-  }
   if (markGetStartedUsed(browser.state, cmd)) browser.changed()
   const tab = browser.activeTab()
   const activeItemId = browser.space.activeItemId
@@ -186,6 +182,8 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       : spaceItems(browser.state, space)
           .filter((item) => !heldElsewhere?.has(item.id) || !!item.savedUrl || browser.state.profiles.some((profile) => profile.favorites.includes(item)))
           .map((item) => item.id)
+  const localIds = (): ID[] =>
+    blank ? [...blank.held] : spaceItems(browser.state, space).filter((item) => !heldElsewhere?.has(item.id)).map((item) => item.id)
   const num = /^(space|tab)(\d)$/.exec(cmd)
   if (num) {
     const index = Number(num[2]) - 1
@@ -207,6 +205,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
     case 'newWindow':
       return browser.openNewWindow()
     case 'openTabInNewWindow':
+      if (browser.incognito) return
       if (browser.cur.peek) return browser.toast('Open Peek as a tab first')
       if (browser.cur.fullscreenTab) return browser.toast('Exit full screen first')
       if (!activeItemId || !findItem(browser.state, activeItemId)) return browser.toast('Open a tab first')
@@ -226,7 +225,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       return
     case 'nextTab':
     case 'prevTab': {
-      const ids = visibleIds()
+      const ids = localIds()
       if (!ids.length) return
       const index = ids.findIndex((id) => id === activeItemId)
       const next = ids[(index + (cmd === 'nextTab' ? 1 : -1) + ids.length) % ids.length]
@@ -234,7 +233,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
     }
     case 'switcherNext':
     case 'switcherPrev': {
-      const ids = new Set(visibleIds())
+      const ids = new Set(localIds())
       if (!browser.cur.switcher) {
         const order = [...browser.tabs.mru.filter((id) => ids.has(id)), ...[...ids].filter((id) => !browser.tabs.mru.includes(id))]
         if (order.length < 2) return
@@ -305,7 +304,8 @@ const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = { deleteF
 const CLEAR_ARMED_TOAST_MS = 4500
 
 function sayClearToday(browser: Browser, step: number | undefined): void {
-  const kept = browser.space.today.length
+  const held = browser.heldTabIds()
+  const kept = browser.space.today.filter((item) => !held.has(item.id)).length
   if (step !== undefined) {
     if (kept === 0) return browser.toast('Today cleared', { key: 'clearToday', press: { kind: 'undo', step } })
     const message = kept === 1 ? 'Kept 1 tab in use · Clear again to close it' : `Kept ${kept} tabs in use · Clear again to close all`

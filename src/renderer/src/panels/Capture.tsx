@@ -125,6 +125,10 @@ function CaptureTarget({ area, whole, pageInOverlay, canvases, blank, onRetake }
   const [query, setQuery] = useState('')
   const [showAll, setShowAll] = useState(false)
   const [at, setAt] = useState(0)
+  const containerRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (blank) containerRef.current?.focus()
+  }, [blank])
   const send = (to: CaptureTo) => dispatch({ type: 'capture', rect: area, to, whole })
   const words = blank ? '' : query.trim().toLowerCase()
   const matching = blank ? [] : canvases.filter((canvas) => canvas.name.toLowerCase().includes(words)).sort((first, second) => second.lastActive - first.lastActive)
@@ -153,29 +157,30 @@ function CaptureTarget({ area, whole, pageInOverlay, canvases, blank, onRetake }
   const left = Math.min(Math.max(8, area.x), Math.max(8, pageInOverlay.width - width - 8))
 
   const row = (choice: SendChoice, index: number) => (
-    <button key={choice.key} className={index === highlighted ? 'active' : ''} onMouseEnter={() => setAt(index)} onClick={choice.run}>
+    <button key={choice.key} className={index === highlighted ? 'active' : ''} onMouseEnter={() => setAt(index)} onFocus={() => setAt(index)} onClick={choice.run}>
       <Icon name={choice.icon} size={14} /> <span className="name">{choice.label}</span>
       {choice.detail ? <span className="detail">{choice.detail}</span> : null}
     </button>
   )
+  const onChoiceKeyDown = (event: React.KeyboardEvent) => {
+    if (!choices.length) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      setAt((highlighted + (event.key === 'ArrowDown' ? 1 : choices.length - 1)) % choices.length)
+    } else if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
+      event.preventDefault()
+      choices[highlighted]?.run()
+    }
+  }
   return (
     <div
       className="capture-target"
       style={{ left, top, width }}
       tabIndex={blank ? -1 : undefined}
-      ref={blank ? (node) => node?.focus() : undefined}
+      ref={containerRef}
       onMouseDown={(event) => event.stopPropagation()}
       onMouseUp={(event) => event.stopPropagation()}
-      onKeyDown={(event) => {
-        if (!choices.length) return
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          event.preventDefault()
-          setAt((highlighted + (event.key === 'ArrowDown' ? 1 : choices.length - 1)) % choices.length)
-        } else if (event.key === 'Enter') {
-          event.preventDefault()
-          choices[highlighted]?.run()
-        }
-      }}
+      onKeyDown={blank ? onChoiceKeyDown : undefined}
     >
       {blank ? null : (
         <input
@@ -186,6 +191,7 @@ function CaptureTarget({ area, whole, pageInOverlay, canvases, blank, onRetake }
             setQuery(event.target.value)
             setAt(0)
           }}
+          onKeyDown={onChoiceKeyDown}
         />
       )}
       {actions.map(row)}

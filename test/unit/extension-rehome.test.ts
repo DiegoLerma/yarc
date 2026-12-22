@@ -259,12 +259,14 @@ test('installPerWindowActiveSync suppresses background activation broadcasts, pr
 
   let windowsOpen = true
   let liveFocusedWindowId: number | undefined = 1
+  const popupSender = fakeWc(200)
   assert.equal(
     installPerWindowActiveSync(tabsApi, store, router, {
       reconcile: () => reconcileLibraryActiveTabs(store, expectedActive, managedWindows),
       shouldSuppressActivation: (tabId) => suppressedId === tabId,
       isLiveWindowId: (id) => windowsOpen && (id === 1 || id === 2),
       focusedWindowId: () => liveFocusedWindowId,
+      windowIdForSender: (sender) => (sender === popupSender ? 2 : undefined),
       fallbackFocusedWindowId: () => (windowsOpen ? 1 : undefined)
     }),
     true
@@ -298,11 +300,22 @@ test('installPerWindowActiveSync suppresses background activation broadcasts, pr
     [2]
   )
   assert.deepEqual(
+    queryHandler({ type: 'frame', sender: popupSender }, { active: true, currentWindow: true }).map((tab) => tab.windowId),
+    [2]
+  )
+  assert.deepEqual(
     queryHandler({ type: 'service-worker' }, { active: true, currentWindow: false }).map((tab) => tab.windowId),
     [2]
   )
 
-  // Focusing a brand-new empty window (e.g. Ctrl+N, windowId 99) before any tab registers overrides stale store.lastFocusedWindowId.
+  // Unmanaged focused windows (e.g. detached DevTools) return undefined from focusedWindowId and fall back to lastFocusedWindowId.
+  liveFocusedWindowId = undefined
+  assert.deepEqual(
+    queryHandler({ type: 'service-worker' }, { active: true, lastFocusedWindow: true }).map((tab) => tab.windowId),
+    [1]
+  )
+
+  // Focusing a brand-new empty managed window (e.g. Ctrl+N, windowId 99) before any tab registers overrides stale store.lastFocusedWindowId.
   liveFocusedWindowId = 99
   assert.deepEqual(queryHandler({ type: 'service-worker' }, { currentWindow: true }), [])
   assert.deepEqual(queryHandler({ type: 'service-worker' }, { lastFocusedWindow: true }), [])

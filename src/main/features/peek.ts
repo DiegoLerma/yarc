@@ -1,6 +1,7 @@
 import type { BrowserWindowConstructorOptions, ContextMenuParams, Event, Input, Result } from 'electron'
 import { getDomain } from 'tldts-experimental'
 import { matches } from '../../shared/keymap'
+import type { ID } from '../../shared/types'
 import type { Browser } from '../browser'
 import { buildContextMenu } from './menus'
 import type { ProfileRuntime } from '../core/profiles'
@@ -8,13 +9,16 @@ import { LiveTab, type OpenDisposition, type TabHost } from '../core/tab'
 
 export class Peek implements TabHost {
   readonly tab: LiveTab
+  readonly originSpaceId: ID
   private done = false
 
   constructor(
     private browser: Browser,
     profile: ProfileRuntime,
-    url: string
+    url: string,
+    originSpaceId: ID
   ) {
+    this.originSpaceId = originSpaceId
     this.tab = new LiveTab(this, 'peek', profile.id, profile.session, url)
     browser.extensions.addTab(this.tab, browser.window.win)
   }

@@ -42,7 +42,7 @@ export class AgentOrganise {
     }
     if (name === 'close_tab') {
       if (findItem(state, id)?.loc.kind !== 'today') throw new Error('Only Today tabs can be closed; pinned tabs are the user’s.')
-      this.browser.tabs.close(id)
+      this.browser.closeTabById(id)
       return done(`Closed tab ${id}; it is in the archive.`)
     }
     if (name === 'pin_tab') {
@@ -61,16 +61,50 @@ export class AgentOrganise {
       return done(`Moved tab ${id} to ${target.name}.`)
     }
     if (!args.with_tab_id) {
-      if (splitOf(allowed.space.splits, id)) this.inSpaceOf(id, () => this.browser.splits.separateFromSplit(id))
+      const holder = this.browser.blankWindowHolding(id)
+      if (holder) {
+        this.browser.inWin(holder, () => {
+          if (splitOf(this.browser.space.splits, id)) this.browser.splits.separateFromSplit(id)
+        })
+      } else {
+        const main = this.browser.preferredMainWindow()
+        if (main) {
+          this.browser.inWin(main, () => {
+            if (splitOf(allowed.space.splits, id)) this.inSpaceOf(id, () => this.browser.splits.separateFromSplit(id))
+          })
+        }
+      }
       return done(`Tab ${id} is on its own.`)
     }
     const partner = String(args.with_tab_id)
     if (partner === id || this.actable(partner).space.id !== allowed.space.id) throw new Error('Split takes two different tabs of one space.')
-    const target = splitOf(allowed.space.splits, partner)
-    const panes = target ? paneIds(target.root) : [partner]
-    if (panes.length >= MAX_PANES && !panes.includes(id)) throw new Error(`Tab ${partner} is in a split of ${MAX_PANES} tabs already.`)
-    this.inSpaceOf(partner, () => this.browser.splits.splitWith(id))
+    const holderId = this.browser.blankWindowHolding(id)
+    const holderPartner = this.browser.blankWindowHolding(partner)
+    if (holderId !== holderPartner) throw new Error('Both tabs must be in the same window to split.')
+    const owner = holderId ?? this.browser.preferredMainWindow()
+    if (!owner) {
+      this.browser.ensureWindow()
+      const created = this.browser.preferredMainWindow()!
+      this.runSplitIn(created, allowed.space.id, partner, id)
+    } else {
+      this.runSplitIn(owner, allowed.space.id, partner, id)
+    }
     return done(`Tabs ${partner} and ${id} are side by side.`)
+  }
+
+  private runSplitIn(window: NonNullable<Browser['cur']>, spaceId: ID, partner: ID, id: ID): void {
+    let overflow = false
+    this.browser.inWin(window, () => {
+      const splits = window.blank ? this.browser.space.splits : (this.browser.store.space(spaceId)?.splits ?? [])
+      const target = splitOf(splits, partner)
+      const panes = target ? paneIds(target.root) : [partner]
+      if (panes.length >= MAX_PANES && !panes.includes(id)) {
+        overflow = true
+        return
+      }
+      this.inSpaceOf(partner, () => this.browser.splits.splitWith(id))
+    })
+    if (overflow) throw new Error(`Tab ${partner} is in a split of ${MAX_PANES} tabs already.`)
   }
 
   private actable(id: ID) {

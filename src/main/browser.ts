@@ -407,10 +407,12 @@ export class Browser implements TabHost {
     else this.tabs.close(id)
   }
 
-  reconcileBlankWindows(): void {
-    this.captureCurrent()
+  reconcileBlankWindows(capture = true): void {
+    const blanks = this.blankWindows()
+    if (!blanks.length) return
+    if (capture && this.cur?.blank) captureView(this.state, this.cur.view)
     const liveIds = this.liveIds()
-    for (const window of this.blankWindows()) {
+    for (const window of blanks) {
       const blank = window.blank!
       const { removedIds, empty, spaceChanged } = reconcileBlank(this.state, blank, window.view, { mru: this.tabs.mru, liveIds })
       if (window === this.cur) applyView(this.state, window.view, new Set(blank.held))
@@ -1230,8 +1232,10 @@ export class Browser implements TabHost {
     if (this.cur.blank) {
       const otherHolder = this.blankWindowHolding(id)
       if (otherHolder && otherHolder !== this.cur) {
-        this.inWin(otherHolder, () => this.activate(id, focus))
-        if (focus) otherHolder.main.win.focus()
+        this.inWin(otherHolder, () => {
+          this.activate(id, focus)
+          if (focus) this.focusWindow()
+        })
         return
       }
       if (!this.cur.blank.held.includes(id)) {
@@ -1260,8 +1264,10 @@ export class Browser implements TabHost {
     }
     const holder = this.blankWindowHolding(id)
     if (holder) {
-      this.inWin(holder, () => this.activate(id, focus))
-      if (focus) holder.main.win.focus()
+      this.inWin(holder, () => {
+        this.activate(id, focus)
+        if (focus) this.focusWindow()
+      })
       return
     }
     const canvas = findCanvas(this.state, id)
@@ -1784,9 +1790,10 @@ export class Browser implements TabHost {
     return { tab, window, relayout: () => this.inWin(window, () => this.layout()) }
   }
 
-  openPeek(profileId: ID, url: string): void {
+  openPeek(profileId: ID, url: string, originSpaceId?: ID): void {
     this.dropPeek()
-    this.cur.peek = new Peek(this, this.profiles.get(profileId), url)
+    const spaceId = originSpaceId ?? this.spaceOfActiveTab().id
+    this.cur.peek = new Peek(this, this.profiles.get(profileId), url, spaceId)
     this.extensions.selectTab(this.cur.peek.tab)
     this.window.setTop(this.cur.peek.tab.view, peekRects(this.peekArea()).card)
     this.setOverlay(this.peekMode())
@@ -1804,7 +1811,8 @@ export class Browser implements TabHost {
     this.cur.peek = undefined
     this.window.setTop(undefined)
     this.setOverlay({ kind: 'none' }, false)
-    const id = this.tabs.takeInAsTodayTab(peek.release(), this.space)
+    const targetSpace = this.spaceForProfile(peek.tab.profileId, peek.originSpaceId) ?? this.spaceOfActiveTab()
+    const id = this.tabs.takeInAsTodayTab(peek.release(), targetSpace)
     if (this.cur.blank) addHeldTab(this.cur.blank, id)
     if (split) this.splits.splitWith(id)
     else this.activate(id)
@@ -1897,13 +1905,16 @@ export class Browser implements TabHost {
     if (!this.state.settings.peekPinnedLinks || !/^https?:/i.test(url) || this.agent?.actingIn(tab.wc)) return false
     const found = findItem(this.state, tab.itemId)
     if (!found || found.loc.kind === 'today' || sameSite(tab.wc.getURL(), url)) return false
-    this.openPeek(tab.profileId, url)
+    const originSpaceId = found.loc.kind === 'pinned' ? found.loc.spaceId : this.spaceOfActiveTab().id
+    this.openPeek(tab.profileId, url, originSpaceId)
     return true
   }
 
   peekLink(tab: LiveTab, url: string): boolean {
     if (!/^https?:/i.test(url) || tab.host !== this) return false
-    this.openPeek(tab.profileId, url)
+    const found = findItem(this.state, tab.itemId)
+    const originSpaceId = found && found.loc.kind !== 'favorite' ? found.loc.spaceId : this.spaceOfActiveTab().id
+    this.openPeek(tab.profileId, url, originSpaceId)
     return true
   }
 
@@ -2105,10 +2116,10 @@ export class Browser implements TabHost {
     const preferredSpaceId = matchingBlank?.blank
       ? heldInBlank
         ? originSpaceIdForTab(this.state, matchingBlank.blank, opener.itemId)
-        : matchingBlank.blank.homeSpaceId
+        : peekWindow?.peek?.originSpaceId ?? matchingBlank.blank.homeSpaceId
       : openerItem && openerItem.loc.kind !== 'favorite'
         ? openerItem.loc.spaceId
-        : undefined
+        : peekWindow?.peek?.originSpaceId
     const space = this.spaceForProfile(opener.profileId, preferredSpaceId)
     if (!space) throw new Error(`No space available for profile ${opener.profileId}`)
     const item: TabItem = { id: newId(), url, title: url, lastActive: Date.now() }

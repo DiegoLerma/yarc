@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import {
   addHeldTab,
   allHeldIds,
-  blankHolding,
   createBlankWorkspace,
   gatherAllBlankSplits,
   gatherBlankSplit,
@@ -105,7 +104,6 @@ test('blank projection shows only held tabs without spaces or favorites, while m
   assert.equal(mainSnap.spaces[0].pinned.length, 1)
   assert.equal(mainSnap.profiles[0].favorites.length, 1)
   assert.deepEqual(mainSnap.detachedTabs?.sort(), ['fav-1', 'pin-1'])
-  assert.equal(blankHolding([blank], 'pin-1'), blank)
 })
 
 test('removing, reordering and reconciling held tabs keep splits, origins, WindowView and profile boundaries clean', () => {

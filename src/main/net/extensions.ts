@@ -184,14 +184,19 @@ export class Extensions {
     })
     this.byProfile.set(rt.id, { library: ext, session: rt.session, folder, grants, rules, sidePanels, apis, debuggers, unpacked })
     const internals = ext as unknown as LibraryInternals
+    const isManagedWindow = (windowId: number) => !!b.windowByElectronId(windowId) || b.openLittles().some((little) => little.win.id === windowId)
+    const managedWindowIdFor = (win: BrowserWindow | null | undefined): number | undefined => {
+      if (!win || win.isDestroyed()) return undefined
+      if (isManagedWindow(win.id)) return win.id
+      const parent = win.getParentWindow()
+      return parent && !parent.isDestroyed() && isManagedWindow(parent.id) ? parent.id : undefined
+    }
     const synced = installPerWindowActiveSync(internals.api?.tabs, internals.ctx?.store, internals.ctx?.router, {
       reconcile: () => this.reconcile(rt.id),
       shouldSuppressActivation: (tabId) => this.suppressedActivationTabId === tabId,
-      isLiveWindowId: (windowId) => !!b.windowByElectronId(windowId) || b.openLittles().some((little) => little.win.id === windowId),
-      focusedWindowId: () => {
-        const focused = BrowserWindow.getFocusedWindow()
-        return focused && !focused.isDestroyed() ? focused.id : undefined
-      },
+      isLiveWindowId: isManagedWindow,
+      focusedWindowId: () => managedWindowIdFor(BrowserWindow.getFocusedWindow()),
+      windowIdForSender: (sender) => (sender.isDestroyed() ? undefined : managedWindowIdFor(BrowserWindow.fromWebContents(sender))),
       fallbackFocusedWindowId: () => {
         const win = (b.focusedWindow() ?? b.cur)?.main.win
         return win && !win.isDestroyed() ? win.id : undefined

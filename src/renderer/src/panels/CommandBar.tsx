@@ -223,7 +223,7 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
           ))}
         </div>
       ) : null}
-      {!query && !site ? <WorthKnowing /> : null}
+      {!query && !site && !state.blankWindow ? <WorthKnowing /> : null}
     </div>
   )
 }

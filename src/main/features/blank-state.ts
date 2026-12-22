@@ -24,10 +24,6 @@ export function allHeldIds(blanks: readonly BlankWorkspace[]): Set<ID> {
   return held
 }
 
-export function blankHolding(blanks: readonly BlankWorkspace[], id: ID): BlankWorkspace | undefined {
-  return blanks.find((blank) => blank.held.includes(id))
-}
-
 export function addHeldTab(
   blank: BlankWorkspace,
   id: ID,
@@ -298,12 +294,6 @@ const ALLOWED_BLANK_COMMANDS = new Set<CommandId>([
 
 export function isAllowedBlankCommand(commandId: string): boolean {
   return ALLOWED_BLANK_COMMANDS.has(commandId as CommandId)
-}
-
-const MAIN_WINDOW_BLANK_COMMANDS = new Set<CommandId>(['settings', 'trafficControl', 'historySync', 'agentSettings'])
-
-export function isMainWindowBlankCommand(commandId: string): boolean {
-  return MAIN_WINDOW_BLANK_COMMANDS.has(commandId as CommandId)
 }
 
 const ALLOWED_BLANK_ACTION_TYPES = new Set<Action['type']>([

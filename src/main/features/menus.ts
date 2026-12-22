@@ -10,7 +10,7 @@ import type { Browser } from '../browser'
 import { chromeInstalled } from '../core/chrome'
 import type { LiveTab } from '../core/tab'
 import type { Settings } from '../../shared/types'
-import { isAllowedBlankCommand, originSpaceIdForTab } from './blank-state'
+import { originSpaceIdForTab } from './blank-state'
 import { canOpenTabInNewWindow, openTabInNewWindow, returnAllFromBlank, returnTabFromBlank } from './window-detach'
 
 const WEB_LINK = /^https?:/i
@@ -165,11 +165,6 @@ async function savePageAs(browser: Browser, wc: WebContents): Promise<void> {
 function commandRunner(browser: Browser): (cmd: CommandId) => () => void {
   return (cmd) => () => {
     browser.useFocused()
-    if (browser.cur?.blank && !isAllowedBlankCommand(cmd)) {
-      browser.ensureWindow()
-      browser.focusWindow()
-      return browser.runCommand(cmd)
-    }
     const win = browser.window?.win
     if (win && !win.isDestroyed()) {
       browser.focusWindow()
@@ -368,12 +363,14 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
   items.push({ type: 'separator' })
   if (space.activeItemId && space.activeItemId !== id) items.push({ label: 'Open in Split View', click: dispatchAction({ type: 'splitWith', id }) })
   if (space.splits.some((split) => paneIds(split.root).includes(id))) items.push({ label: 'Remove from Split View', click: dispatchAction({ type: 'unsplit', id }) })
-  items.push(
-    {
-      label: browser.incognito ? 'Open in New Window' : 'Move to Blank Window',
+  if (!browser.incognito) {
+    items.push({
+      label: 'Move to Blank Window',
       enabled: canOpenTabInNewWindow(origin, id),
       click: () => void openTabInNewWindow(browser, id, { origin })
-    },
+    })
+  }
+  items.push(
     { label: 'Duplicate', click: dispatchAction({ type: 'duplicate', id }) },
     { label: 'Copy URL', click: () => clipboard.writeText(url) },
     { label: 'Rename…', click: () => requestEdit(browser, { kind: 'rename', id }) }
@@ -399,13 +396,15 @@ export function buildSplitMenu(browser: Browser, id: string): Menu | undefined {
   if (!split) return undefined
   const model = splitMenuModel(split.root, id)
   const dispatchAction = (action: Parameters<Browser['dispatch']>[0]) => () => void browser.dispatch(action)
-  const windowItem: MenuItemConstructorOptions = origin.blank
+  const windowItem: MenuItemConstructorOptions | undefined = origin.blank
     ? { label: 'Return Tab to Space', enabled: canOpenTabInNewWindow(origin, id), click: () => void returnTabFromBlank(browser, id) }
-    : {
-        label: browser.incognito ? 'Open Tab in New Window' : 'Move Tab to Blank Window',
-        enabled: canOpenTabInNewWindow(origin, id),
-        click: () => void openTabInNewWindow(browser, id, { origin })
-      }
+    : !browser.incognito
+      ? {
+          label: 'Move Tab to Blank Window',
+          enabled: canOpenTabInNewWindow(origin, id),
+          click: () => void openTabInNewWindow(browser, id, { origin })
+        }
+      : undefined
   return Menu.buildFromTemplate([
     { label: model.moveBack.label, enabled: model.moveBack.enabled, click: dispatchAction({ type: 'moveInSplit', id, delta: -1 }) },
     { label: model.moveForward.label, enabled: model.moveForward.enabled, click: dispatchAction({ type: 'moveInSplit', id, delta: 1 }) },
@@ -414,7 +413,7 @@ export function buildSplitMenu(browser: Browser, id: string): Menu | undefined {
     { label: model.addBefore.label, enabled: model.canAdd, click: dispatchAction({ type: 'addSplit', id, side: model.addBefore.side }) },
     { type: 'separator' },
     { label: 'Separate Tab from Split', click: dispatchAction({ type: 'separateFromSplit', id }) },
-    windowItem,
+    ...(windowItem ? [windowItem] : []),
     { label: model.convert, click: dispatchAction({ type: 'flipSplit', id }) },
     { type: 'separator' },
     { label: 'Share Split View…', enabled: false }
