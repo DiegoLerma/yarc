@@ -1,8 +1,3 @@
-:root {
-  --favorite-tile-height: 48px;
-  --sidebar-row-height: 40px;
-}
-
 .scroll {
   flex: 1;
   overflow-y: auto;
@@ -26,7 +21,7 @@
 }
 
 .favorite {
-  height: var(--favorite-tile-height);
+  height: 48px;
   border-radius: var(--radius-lg);
   background: var(--tile);
   display: grid;
@@ -64,86 +59,75 @@
   display: none;
 }
 
-.favorites-drop-zone,
-.pin-band {
+.upper-drop-band {
+  position: relative;
   flex: none;
 }
 
-.favorites-drop-zone {
-  margin-bottom: calc(-1 * var(--sidebar-gap));
-}
-
-.pin-band {
+.upper-drop-underlay {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-3xs);
+  transition: opacity var(--duration-fade) var(--ease);
 }
 
-.pin-band.empty-pin {
-  gap: 0;
-}
-
-.pin-band.empty-pin .divider {
-  margin-top: calc(var(--spacing-2xs) + 2 * var(--spacing-3xs));
-}
-
-.drop-slot {
-  display: grid;
-  grid-template-rows: 0fr;
+.upper-drop-band.open .upper-drop-underlay {
   opacity: 0;
   pointer-events: none;
-  transition:
-    grid-template-rows var(--duration-slide) var(--ease),
-    opacity var(--duration-fade) var(--ease);
 }
 
-.drop-slot.open {
-  grid-template-rows: 1fr;
+.upper-drop-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--spacing-2xs);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fade) var(--ease);
+}
+
+.upper-drop-band.open .upper-drop-overlay {
   opacity: 1;
   pointer-events: auto;
 }
 
-.drop-slot-inner {
-  overflow: hidden;
+.upper-drop-target {
+  flex: 1;
   min-height: 0;
-}
-
-.drop-slot-box {
-  height: var(--sidebar-row-height);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   border: 1.5px dashed var(--line);
   display: grid;
   place-items: center;
   color: var(--text-2);
   font-size: var(--type-sm);
   font-weight: 500;
-  pointer-events: none;
-  scale: 0.97;
+  white-space: nowrap;
+  padding: 0 var(--spacing-sm);
   transition: var(--duration-fade) var(--ease);
-  transition-property: scale, border-color, background, color;
+  transition-property: border-color, background, color;
 }
 
-.drop-slot.open .drop-slot-box {
-  scale: 1;
+.upper-drop-band:not(.compact) .upper-drop-overlay:not(.both) {
+  padding: var(--spacing-xs) 0;
 }
 
-.drop-slot.active .drop-slot-box {
+.upper-drop-target.compact {
+  border-radius: var(--radius-sm);
+  font-size: var(--type-xs);
+}
+
+.upper-drop-target.active {
+  border-style: solid;
+  border-width: 2px;
   border-color: var(--accent);
-  background: color-mix(in oklab, var(--accent) 14%, transparent);
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
   color: var(--text);
 }
 
-.favorites-drop-slot .drop-slot-box {
-  height: var(--favorite-tile-height);
-  margin: var(--spacing-2xs) 0 calc(var(--spacing-sm) + var(--sidebar-gap));
-}
-
-.pin-drop-slot .drop-slot-box {
-  margin-top: var(--spacing-3xs);
-}
-
 .row {
-  height: var(--sidebar-row-height);
+  height: 40px;
   border-radius: var(--radius-lg);
   display: flex;
   align-items: center;
