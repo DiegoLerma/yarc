@@ -66,8 +66,8 @@ app.on('web-contents-created', (_e, wc) => {
     if (current !== ua) wc.setUserAgent(ua)
   })
 })
-// Matches electron-builder's appId.
-if (process.platform === 'win32') app.setAppUserModelId('org.arcshell.browser')
+// electron-builder's appId. A run from source gets its own: Windows gives the taskbar button to any Start Menu shortcut with the same ID.
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'org.arcshell.browser' : 'org.arcshell.browser.dev')
 
 type LaunchTask = 'newTab' | 'newWindow' | 'littleArc' | 'incognito'
 function taskArg(argv: string[]): LaunchTask | undefined {
