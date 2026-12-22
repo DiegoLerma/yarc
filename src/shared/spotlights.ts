@@ -19,6 +19,14 @@ export interface Spotlight {
 /** Newest first. */
 export const SPOTLIGHTS: Spotlight[] = [
   {
+    id: 'sea-clock',
+    title: 'The Sea keeps the time',
+    text:
+      'The Sea now follows the time of day: its sun rises and sets, and at night the moon and the stars come out, the North Star among them. ' +
+      'A space on the Sea turns dark with it. In Edit Space, turn on Follow the sun where I am for the real sunrise and sunset of your time zone, worked out on this computer.',
+    actions: [{ label: 'Edit Space', command: 'editSpace' }]
+  },
+  {
     id: 'extension-side-panel',
     title: 'Extensions beside the page',
     text:

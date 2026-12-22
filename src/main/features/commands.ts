@@ -228,7 +228,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       browser.window.sendToOverlay(IPC.find, { step: cmd === 'findNext' ? 1 : -1 })
       return
     case 'duplicate':
-      if (tab) browser.tabs.newTab(tab.wc.getURL())
+      if (tab) browser.tabs.newTab(tab.wc.getURL(), { openerId: tab.itemId })
       return
     case 'focusPage':
       return void tab?.wc.focus()
@@ -307,7 +307,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.tabs.close(action.id)
     case 'open':
       browser.setOverlay({ kind: 'none' }, false)
-      return browser.tabs.open(action.url, action.where, action.splitAt)
+      return browser.tabs.open(action.url, action.where, { splitAt: action.splitAt })
     case 'reopenClosed':
       return browser.tabs.reopenClosed()
     case 'showLog':
@@ -322,7 +322,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.tabs.resetToSaved(action.id)
     case 'duplicate': {
       const item = findItem(browser.state, action.id)?.item
-      if (item) browser.tabs.newTab(browser.live.get(action.id)?.wc.getURL() || item.url)
+      if (item) browser.tabs.newTab(browser.live.get(action.id)?.wc.getURL() || item.url, { openerId: action.id })
       return
     }
     case 'rename': {
@@ -369,6 +369,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return tab && browser.devtools.popOut(tab)
     case 'closeSidePanel':
       return browser.closeSidePanel()
+    case 'detachDebugger':
+      return browser.detachDebugger(action.id, action.profileId, action.extensionId)
     case 'newFolder':
       space.pinned.unshift({ kind: 'folder', id: newId(), name: action.name || 'New Folder', open: true, children: [] })
       return browser.changed()
@@ -641,7 +643,11 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       if (mode.kind !== 'capture' || !page || browser.incognito) return
       return browser.canvases.capture(page, action.rect, action.to, action.whole)
     }
+    case 'clickSpaceIcon':
     case 'spaceMenu':
+      if (action.type === 'clickSpaceIcon' && action.id !== browser.state.activeSpaceId) {
+        return browser.spaces.switchSpace(action.id)
+      }
       return buildSpaceMenu(browser, action.id)?.popup({ window: browser.window.win })
     case 'sidebarMenu':
       return buildSidebarMenu(browser).popup({ window: browser.window.win })
@@ -739,7 +745,7 @@ function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settin
   if (patch.aiHints !== undefined) browser.dropAiNoticesSwitchedOff()
   if (patch.theme) nativeTheme.themeSource = patch.theme
   if (patch.autoUpdate !== undefined) browser.updater.sync()
-  if (clean.reduceMotion !== undefined) browser.syncReduceMotion(clean.reduceMotion)
+  if (clean.reduceMotion !== undefined || clean.appIcon !== undefined) browser.syncAppearance(clean)
   if (patch.agentControl !== undefined || patch.agentPort !== undefined) void browser.agent?.sync()
   if (patch.syncSpaces !== undefined) browser.historySync?.spacesSwitched()
   if (patch.titleBarLocked && browser.window.overlayMode.kind === 'title-bar') browser.setOverlay({ kind: 'none' }, false)

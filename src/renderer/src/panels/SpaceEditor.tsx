@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { AGENT_LEVELS } from '../../../shared/agent'
+import { clockText, dayOf, FIXED_DAY, zoneOfThisComputer } from '../../../shared/sun'
+import { placeOfZone } from '../../../shared/zone-places'
 import type { AgentAccess, AppState, Space } from '../../../shared/types'
 import { cx, dispatch, isMac } from '../api'
 import { Icon } from '../icons'
@@ -7,6 +9,7 @@ import { CustomColor } from './ColorPicker'
 import { firstGrapheme, SPACE_COLORS } from './util'
 import './panels.css'
 import './editors.css'
+import './bends.css'
 
 const EMOJI = [
   '🏠', '💼', '🎨', '🎮', '🎵', '📚', '🧪', '💻', '🛠️', '🚀',
@@ -23,7 +26,8 @@ type Background = NonNullable<Space['background']> | ''
 
 const BACKGROUNDS: { value: Background; label: string }[] = [
   { value: '', label: 'Colour' },
-  { value: 'sea', label: 'Sea' }
+  { value: 'sea', label: 'Sea' },
+  { value: 'harbour', label: 'Harbour' }
 ]
 
 const APPEARANCES: { value: Appearance; label: string }[] = [
@@ -44,6 +48,8 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
   const [color2, setColor2] = useState(space?.color2 ?? '')
   const [appearance, setAppearance] = useState<Appearance>(space?.appearance ?? '')
   const [background, setBackground] = useState<Background>(space?.background ?? '')
+  const [followedSunAtOpen] = useState(state.settings.seaFollowsSun)
+  const [followsSun, setFollowsSun] = useState(followedSunAtOpen)
   const [profileId, setProfileId] = useState<string>(space?.profileId ?? 'new')
   const [profileName, setProfileName] = useState('')
   const [agentAccess, setAgentAccess] = useState<AgentAccess | '' | undefined>()
@@ -69,6 +75,7 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
     const n = name.trim() || space?.name || fallbackName
     const c = HEX.test(color) ? color : (space?.color ?? SPACE_COLORS[0])
     const c2 = HEX.test(color2) ? color2 : ''
+    if (followsSun !== followedSunAtOpen) dispatch({ type: 'settings', patch: { seaFollowsSun: followsSun } })
     if (space) {
       dispatch({ type: 'updateSpace', id: space.id, name: n, emoji, color: c, color2: c2, appearance, background, profileId: profileChanged ? profileId : undefined, agentAccess })
     } else {
@@ -170,7 +177,7 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
                   <>
                     <ColorRow label="Sky" value={color2} onChange={setColor2} />
                     <button type="button" className="btn small add-color" onClick={() => setColor2('')}>
-                      Sunrise sky
+                      Sky of the hour
                     </button>
                   </>
                 ) : (
@@ -180,6 +187,11 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
                 )}
               </div>
             </>
+          ) : background === 'harbour' ? (
+            <div className="field">
+              <span>Accent</span>
+              <ColorRow label="Accent" value={color} onChange={setColor} />
+            </div>
           ) : (
             <div className="field">
               <span>Color</span>
@@ -202,7 +214,19 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
             </div>
           )}
 
-          {background !== 'sea' && (
+          {background ? (
+            <div className="field">
+              <span>Sunrise and sunset</span>
+              <label className="sun-row">
+                <span className="sun-text">
+                  <strong>Follow the sun where I am</strong>
+                  <small>{sunLine(followsSun)}</small>
+                  <small>Applies to Sea and Harbour in every space.</small>
+                </span>
+                <input type="checkbox" role="switch" className="bend-switch" aria-label="Follow the sun where I am" checked={followsSun} onChange={(event) => setFollowsSun(event.target.checked)} />
+              </label>
+            </div>
+          ) : (
             <div className="field">
               <span>Appearance</span>
               <div className="segmented compact" role="radiogroup" aria-label="Appearance">
@@ -274,6 +298,18 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
       </form>
     </div>
   )
+}
+
+function sunLine(followsSun: boolean): string {
+  const zone = zoneOfThisComputer()
+  const fixed = `the sun rises at ${clockText(FIXED_DAY.sunrise)} and sets at ${clockText(FIXED_DAY.sunset)} all year`
+  if (!placeOfZone(zone)) return `YARC doesn't know where the time zone ${zone} is, so ${fixed}.`
+  if (!followsSun) return `Off: ${fixed}. Turn on to use the real times for your time zone, ${zone}.`
+  const today = dayOf(new Date(), true, zone)
+  const times = today.held
+    ? `The day where you are is very long or very short now, so the sea keeps a sunrise at ${clockText(today.sunrise)} and a sunset at ${clockText(today.sunset)}`
+    : `Today the sun rises at ${clockText(today.sunrise)} and sets at ${clockText(today.sunset)}`
+  return `${times}. Worked out on this computer from its time zone, ${zone}. Nothing is sent anywhere.`
 }
 
 function ColorRow({ label, value, onChange }: { label: string; value: string; onChange: (hex: string) => void }) {

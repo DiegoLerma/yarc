@@ -2855,3 +2855,43 @@
 .esp-body i:last-child {
   width: 65%;
 }
+
+.sea-clock-scene {
+  --sea-clock-zoom: 0.21;
+
+  display: flex;
+  gap: 14px;
+}
+
+.sea-clock-scene figure {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sea-clock-sea {
+  position: relative;
+  width: 640px;
+  height: 420px;
+  overflow: hidden;
+  border-radius: 48px;
+  box-shadow: 0 20px 60px rgb(20 10 40 / 0.3);
+  zoom: var(--sea-clock-zoom);
+}
+
+@container (min-width: 640px) {
+  .sea-clock-scene {
+    --sea-clock-zoom: 0.36;
+
+    gap: 24px;
+  }
+
+  .sea-clock-scene figure {
+    font-size: 15px;
+  }
+}

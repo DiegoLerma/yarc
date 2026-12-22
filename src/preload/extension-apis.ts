@@ -3,12 +3,15 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { PAGE_IPC } from '../shared/ipc'
 
 type Invoke = (method: string, args: unknown[]) => Promise<{ value?: unknown; error?: string }>
+type Subscribe = (listener: (eventName: string, eventArgs: unknown[]) => void) => void
 
 // Serialized into the extension's main world: cannot reference module-level bindings.
-function install(invoke: Invoke): void {
+function install(invoke: Invoke, subscribe: Subscribe, isPageFrame: boolean): void {
+  type ChromeManifest = { permissions?: unknown; optional_permissions?: unknown }
   type ChromeRuntime = {
     id?: string
     lastError?: { message: string } | undefined
+    getManifest?: () => ChromeManifest
     getContexts?: (filter: unknown, callback?: (contexts: unknown[]) => void) => Promise<unknown[]> | undefined
     ContextType?: Record<string, string>
   }
@@ -16,10 +19,56 @@ function install(invoke: Invoke): void {
     runtime?: ChromeRuntime
     identity?: Record<string, unknown>
     sidePanel?: Record<string, unknown>
+    debugger?: Record<string, unknown>
+    tabs?: Record<string, unknown>
   }
   const chrome = (globalThis as { chrome?: ChromeGlobal }).chrome
   const extensionId = chrome?.runtime?.id
   if (!chrome || !extensionId) return
+  const manifest = typeof chrome.runtime?.getManifest === 'function' ? chrome.runtime.getManifest() : undefined
+  const manifestPerms = [
+    ...(Array.isArray(manifest?.permissions) ? manifest.permissions : []),
+    ...(Array.isArray(manifest?.optional_permissions) ? manifest.optional_permissions : [])
+  ]
+
+  let pageSubscribed = false
+  const listeners = new Map<string, Set<(...args: unknown[]) => void>>()
+  subscribe((eventName, eventArgs) => {
+    const bucket = listeners.get(eventName)
+    if (!bucket) return
+    const spread = Array.isArray(eventArgs) ? eventArgs : [eventArgs]
+    for (const listener of [...bucket]) {
+      try {
+        listener(...spread)
+      } catch (err) {
+        console.error(err)
+      }
+    }
+  })
+
+  const makeEvent = (eventName: string) => {
+    const bucket = new Set<(...args: unknown[]) => void>()
+    listeners.set(eventName, bucket)
+    return {
+      addListener(listener: (...args: unknown[]) => void) {
+        if (typeof listener !== 'function') return
+        bucket.add(listener)
+        if (isPageFrame && !pageSubscribed) {
+          pageSubscribed = true
+          void invoke('apis.listen', []).catch(() => {})
+        }
+      },
+      removeListener(listener: (...args: unknown[]) => void) {
+        bucket.delete(listener)
+      },
+      hasListener(listener: (...args: unknown[]) => void) {
+        return bucket.has(listener)
+      },
+      hasListeners() {
+        return bucket.size > 0
+      }
+    }
+  }
 
   const runWithLastError = (message: string, callback: () => void): void => {
     // electron-chrome-extensions replaces chrome.runtime after this preload runs, so read it live.
@@ -110,6 +159,39 @@ function install(invoke: Invoke): void {
   }
   Object.defineProperty(chrome, 'sidePanel', { value: sidePanelApi, enumerable: true, configurable: true })
 
+  if (manifestPerms.includes('debugger')) {
+    const debuggerApi = {
+      attach: call('debugger.attach'),
+      detach: call('debugger.detach'),
+      sendCommand: call('debugger.sendCommand'),
+      getTargets: call('debugger.getTargets'),
+      onEvent: makeEvent('debugger.onEvent'),
+      onDetach: makeEvent('debugger.onDetach')
+    }
+    Object.defineProperty(chrome, 'debugger', { value: debuggerApi, enumerable: true, configurable: true })
+  }
+
+  const captureVisibleTab = (...rawArgs: unknown[]) => {
+    const callback = typeof rawArgs.at(-1) === 'function' ? (rawArgs.pop() as (...args: unknown[]) => void) : undefined
+    while (rawArgs.length > 0 && rawArgs.at(-1) === undefined) rawArgs.pop()
+    let windowId: unknown
+    let options: unknown
+    if (rawArgs.length === 1 && rawArgs[0] !== null && typeof rawArgs[0] === 'object') {
+      options = rawArgs[0]
+    } else {
+      windowId = rawArgs[0]
+      options = rawArgs[1]
+    }
+    const forward = callback ? [windowId, options, callback] : [windowId, options]
+    return call('tabs.captureVisibleTab')(...forward)
+  }
+  const tabsBase: Record<string, unknown> = chrome.tabs ?? {}
+  if (!chrome.tabs) Object.defineProperty(chrome, 'tabs', { value: tabsBase, enumerable: true, configurable: true })
+  Object.assign(tabsBase, {
+    MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND: 2,
+    captureVisibleTab
+  })
+
   const baseRuntime = chrome.runtime
   if (!baseRuntime) return
   const nativeGetContexts = typeof baseRuntime.getContexts === 'function' ? baseRuntime.getContexts.bind(baseRuntime) : undefined
@@ -155,5 +237,8 @@ function install(invoke: Invoke): void {
 const isTopLevelExtensionFrame = typeof window !== 'undefined' && location.href.startsWith('chrome-extension://') && window === window.top
 if (process.type === 'service-worker' || isTopLevelExtensionFrame) {
   const invoke: Invoke = (method, args) => ipcRenderer.invoke(PAGE_IPC.extensionApi, method, args)
-  contextBridge.executeInMainWorld({ func: install, args: [invoke] })
+  const subscribe: Subscribe = (listener) => {
+    ipcRenderer.on(PAGE_IPC.extensionEvent, (_event, eventName: string, eventArgs: unknown[]) => listener(eventName, eventArgs))
+  }
+  contextBridge.executeInMainWorld({ func: install, args: [invoke, subscribe, isTopLevelExtensionFrame] })
 }

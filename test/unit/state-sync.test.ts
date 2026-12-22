@@ -75,6 +75,7 @@ function sampleAppState(): AppState {
       littleArcProfileId: '',
       peekPinnedLinks: true,
       theme: 'system',
+      appIcon: 'classic',
       reduceMotion: false,
       adblock: true,
       adblockAllowlist: [],
@@ -89,7 +90,8 @@ function sampleAppState(): AppState {
       syncReminderHidden: false,
       agentControl: false,
       agentPort: 0,
-      startSurfaceHidden: false
+      startSurfaceHidden: false,
+      seaFollowsSun: false
     },
     archive: [{ id: 'arch-1', url: 'https://old.test/', title: 'Old', spaceId: 'space-1', archivedAt: 10 }],
     littleArc: { profileByHost: {} },

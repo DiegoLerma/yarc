@@ -41,13 +41,15 @@ export const DEFAULT_SETTINGS: Settings = {
   floatVideos: true,
   shortcuts: {},
   theme: 'system',
+  appIcon: 'classic',
   reduceMotion: false,
   syncHistory: false,
   syncSpaces: true,
   syncReminderHidden: false,
   agentControl: false,
   agentPort: AGENT_DEFAULT_PORT,
-  startSurfaceHidden: false
+  startSurfaceHidden: false,
+  seaFollowsSun: false
 }
 
 export function defaultState(): PersistedState {

@@ -34,13 +34,15 @@ const SETTINGS = {
   floatVideos: true,
   shortcuts: {},
   theme: 'system',
+  appIcon: 'classic',
   reduceMotion: false,
   syncHistory: false,
   syncSpaces: true,
   syncReminderHidden: false,
   agentControl: false,
   agentPort: 47821,
-  startSurfaceHidden: false
+  startSurfaceHidden: false,
+  seaFollowsSun: false
 } satisfies Settings
 
 function tab(id: string, url: string): PinnedTab {
@@ -171,7 +173,7 @@ test('a space deleted on one computer goes on the other; a new one arrives with 
   assert.equal(two.spaces[1].profileId, school?.id)
 })
 
-test('a space put on the Sea is on the Sea on the other computer too, and back on its colour when that changes', () => {
+test('the space background follows changes from Sea to Harbour and back to a colour on the other computer', () => {
   const one = computer([space('work', 'Work')])
   const synced = pass(one, {}, [], 'one', 1)
   const two = structuredClone(one)
@@ -179,9 +181,13 @@ test('a space put on the Sea is on the Sea on the other computer too, and back o
   const toSea = pass(one, synced, [], 'one', 2)
   const twoAfterSea = pass(two, synced, [toSea], 'two', 3)
   assert.equal(two.spaces[0].background, 'sea')
+  one.spaces[0].background = 'harbour'
+  const toHarbour = pass(one, toSea, [], 'one', 4)
+  const twoAfterHarbour = pass(two, twoAfterSea, [toHarbour], 'two', 5)
+  assert.equal(two.spaces[0].background, 'harbour')
   one.spaces[0].background = undefined
-  const toColour = pass(one, toSea, [], 'one', 4)
-  pass(two, twoAfterSea, [toColour], 'two', 5)
+  const toColour = pass(one, toHarbour, [], 'one', 6)
+  pass(two, twoAfterHarbour, [toColour], 'two', 7)
   assert.equal(two.spaces[0].background, undefined)
 })
 

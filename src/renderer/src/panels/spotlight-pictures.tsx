@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import logo from '../../../../build/icon.svg'
 import { arc } from '../api'
 import { Icon, type IconName } from '../icons'
-import { SeaPicture, SeaStartPage, SeaStill, SeaTurnItOn } from './spotlight-sea'
+import { SeaClockPicture, SeaPicture, SeaStartPage, SeaStill, SeaTurnItOn } from './spotlight-sea'
 import { AiApps, AiAppsConnect, AiAppsInCharge, AiAppsReads } from './spotlight-agent'
 import './spotlights.css'
 
@@ -564,6 +564,7 @@ function ExtensionSidePanel() {
 }
 
 const PICTURES: Record<string, () => ReactNode> = {
+  'sea-clock': SeaClockPicture,
   'extension-side-panel': ExtensionSidePanel,
   'ai-hints': AiHints,
   'address-in-sidebar': AddressInSidebar,

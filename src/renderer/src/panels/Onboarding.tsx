@@ -3,6 +3,7 @@ import { arcLine, bringLabel, importedLine, ONBOARDING_SCREENS, SEA_TIME_OF, typ
 import type { AppState, ImportChoice } from '../../../shared/types'
 import { cx, dispatch, isMac } from '../api'
 import { Icon } from '../icons'
+import { stillSea } from '../../../shared/sea'
 import { Sea } from '../sea/Sea'
 import wordmarkY from './wordmark-y.svg'
 import './onboarding.css'
@@ -31,7 +32,7 @@ export function Onboarding({ state, screen }: { state: AppState; screen: Onboard
       className={cx('onboarding', `onboarding-${screen}`, leaving && 'leaving')}
       onAnimationEnd={(event) => leaving && event.target === event.currentTarget && finish(leaving.tour)}
     >
-      <Sea time={SEA_TIME_OF[screen]} moving={state.seaMoving} />
+      <Sea view={stillSea(SEA_TIME_OF[screen])} moving={state.seaMoving} />
       <div className="onboarding-drag" />
       {screen === 'hello' ? <Hello /> : null}
       {screen === 'import' ? <ChangingShips key={state.importChoices?.map((choice) => choice.id).join(' ') ?? 'looking'} choices={state.importChoices} /> : null}

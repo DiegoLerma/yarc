@@ -2,6 +2,7 @@ import type { IpcMainEvent, IpcMainInvokeEvent, Session, WebContents, WebFrameMa
 import { join } from 'node:path'
 import type { RunAt, ZapAnchors } from '../../shared/bends'
 import { PAGE_IPC } from '../../shared/ipc'
+import { EXTENSION_STORES } from '../../shared/url'
 import { handlePage, onPage } from './page-ipc'
 import { emulateColorScheme } from './page-devtools'
 
@@ -10,7 +11,6 @@ const PRELOAD = join(__dirname, '../preload/bends.js')
 const WORLDS = { first: 3000, count: 1000 }
 const SOURCE = 'yarc-bend:'
 const PROBE_TIMEOUT_MS = 1500
-const EXTENSION_STORES = /(^|\.)chromewebstore\.google\.com$|^chrome\.google\.com$|^microsoftedge\.microsoft\.com$/
 
 export interface BendScriptRun {
   id: string

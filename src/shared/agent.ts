@@ -1,5 +1,7 @@
 import { findItem, spaceItems, walkPinned } from './tree.ts'
 import type { AgentAccess, ArchivedTab, ID, PersistedState, Space, TabItem } from './types.ts'
+import { hasSecretIdentifier } from './agent-secrets.ts'
+export { domAttribute, hasSecretIdentifier, isSecretAttributes, nodeHasSecretAttributes, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, secretRefsFrom, type DescribedDomNode } from './agent-secrets.ts'
 
 export const AGENT_DEFAULT_PORT = 47821
 export const AGENT_ACTIVE_MS = 60_000
@@ -85,11 +87,19 @@ export function agentTabs(state: PersistedState, space: Space): AgentTabRow[] {
     .map((item) => ({ id: item.id, url: item.url, title: item.title, section: today.has(item.id) ? 'today' : 'pinned', folder: folders.get(item.id) }))
 }
 
+export interface AxProperty {
+  name: string
+  value?: { type?: string; value?: unknown; relatedNodes?: { text?: string }[] }
+}
+
 export interface AxNode {
   nodeId: string
   ignored?: boolean
   role?: { value?: unknown }
   name?: { value?: unknown }
+  description?: { value?: unknown }
+  value?: { value?: unknown }
+  properties?: AxProperty[]
   childIds?: string[]
   parentId?: string
   backendDOMNodeId?: number
@@ -99,16 +109,138 @@ const INTERACTIVE = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox
 /** Controls whose visible words are their name: their text children are left out of the tree, so text mode keeps the name. */
 const LABELLED = new Set(['link', 'button', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'treeitem', 'checkbox', 'radio', 'switch'])
 const HOLDS_OPTIONS = new Set(['listbox', 'combobox', 'treeitem'])
-const STRUCTURE = new Set(['heading', 'list', 'listitem', 'table', 'row', 'cell', 'columnheader', 'rowheader', 'img', 'image', 'navigation', 'main', 'form', 'dialog', 'alert', 'banner', 'contentinfo', 'region', 'article'])
+const VALUE_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'listbox'])
+const STRUCTURE = new Set(['heading', 'list', 'listitem', 'table', 'row', 'cell', 'columnheader', 'rowheader', 'img', 'image', 'navigation', 'main', 'form', 'dialog', 'alert', 'alertdialog', 'status', 'banner', 'contentinfo', 'region', 'article'])
+const CONTAINER_ROLES = new Set(['alert', 'alertdialog', 'status', 'dialog'])
 
 export interface AxLine {
   depth: number
   role: string
   name: string
+  value?: string
+  states?: string[]
+  error?: string
+  url?: string
   ref?: number
 }
 
-export function axLines(nodes: AxNode[]): AxLine[] {
+const axProp = (node: AxNode, name: string): unknown => node.properties?.find((entry) => entry.name === name)?.value?.value
+
+export function axErrorText(node: AxNode, name: string): string | undefined {
+  const related = node.properties
+    ?.find((entry) => entry.name === 'errormessage')
+    ?.value?.relatedNodes?.map((entry) => entry.text?.trim())
+    .filter(Boolean)
+    .join(' ')
+  const raw = String(related || node.description?.value || '').replace(/\s+/g, ' ').trim()
+  return raw && raw !== name ? raw.slice(0, 160) : undefined
+}
+
+function axStates(node: AxNode): string[] | undefined {
+  if (!node.properties?.length) return undefined
+  const states: string[] = []
+  const checked = axProp(node, 'checked')
+  if (checked === 'true' || checked === true) states.push('checked')
+  else if (checked === 'mixed') states.push('mixed')
+  else if (checked === 'false' || checked === false) states.push('unchecked')
+  const pressed = axProp(node, 'pressed')
+  if (pressed === 'true' || pressed === true) states.push('pressed')
+  else if (pressed === 'mixed') states.push('mixed')
+  if (axProp(node, 'selected') === true) states.push('selected')
+  if (axProp(node, 'expanded') === true) states.push('expanded')
+  if (axProp(node, 'disabled') === true) states.push('disabled')
+  if (axProp(node, 'readonly') === true) states.push('readonly')
+  if (axProp(node, 'required') === true) states.push('required')
+  const invalid = axProp(node, 'invalid')
+  if (invalid && invalid !== 'false') states.push('invalid')
+  return states.length ? states : undefined
+}
+
+function axIsEditable(node: AxNode): boolean {
+  const editable = axProp(node, 'editable')
+  return typeof editable === 'string' && editable !== '' && editable !== 'false'
+}
+
+function axIsEditableRoot(node: AxNode, byId: Map<string, AxNode>): boolean {
+  if (!axIsEditable(node)) return false
+  const parent = node.parentId ? byId.get(node.parentId) : undefined
+  return !parent || !axIsEditable(parent)
+}
+
+/** Backend DOM node IDs of controls that could expose a secret value or secret options (checked fail-closed via CDP). */
+export function axSecretCandidates(nodes: AxNode[]): number[] {
+  const byId = new Map(nodes.map((node) => [node.nodeId, node]))
+  const ids = new Set<number>()
+  for (const node of nodes) {
+    if (!node.backendDOMNodeId) continue
+    const role = String(node.role?.value ?? '')
+    const hasChildren = (node.childIds?.length ?? 0) > 0
+    const hasValue = node.value?.value !== undefined && node.value?.value !== null && String(node.value.value).trim() !== ''
+    if (INTERACTIVE.has(role)) {
+      const invalid = axProp(node, 'invalid')
+      const hasInvalid = !!invalid && invalid !== 'false'
+      const unnamedWithChildren = !String(node.name?.value ?? '').trim() && hasChildren
+      if (hasValue || hasInvalid || HOLDS_OPTIONS.has(role) || unnamedWithChildren) ids.add(node.backendDOMNodeId)
+    } else if (axIsEditableRoot(node, byId) && (hasChildren || hasValue)) {
+      ids.add(node.backendDOMNodeId)
+    } else if (node.ignored && hasChildren) {
+      const holdsOption = (node.childIds ?? []).some((id) => String(byId.get(id)?.role?.value ?? '') === 'option')
+      if (holdsOption) ids.add(node.backendDOMNodeId)
+    }
+  }
+  return [...ids]
+}
+
+/** Subset of `allCandidates` needed by `pageNotices`: invalid controls and candidates inside alert containers. */
+export function axNoticeSecretCandidates(nodes: AxNode[], allCandidates: number[]): number[] {
+  if (!allCandidates.length) return []
+  const byId = new Map(nodes.map((node) => [node.nodeId, node]))
+  const candidateSet = new Set(allCandidates)
+  const needed = new Set<number>()
+  const insideAlert = (node: AxNode): boolean => {
+    for (let current: AxNode | undefined = node; current; current = current.parentId ? byId.get(current.parentId) : undefined) {
+      const role = String(current.role?.value ?? '')
+      if (role === 'alert' || role === 'alertdialog') return true
+    }
+    return false
+  }
+  for (const node of nodes) {
+    if (!node.backendDOMNodeId || !candidateSet.has(node.backendDOMNodeId)) continue
+    const invalid = axProp(node, 'invalid')
+    if ((invalid && invalid !== 'false') || insideAlert(node)) needed.add(node.backendDOMNodeId)
+  }
+  return [...needed]
+}
+
+/** Subset of `allCandidates` that could affect a `wait_for` match (matching nodes and their candidate ancestors). */
+export function axWaitSecretCandidates(nodes: AxNode[], allCandidates: number[], wantedRole: string, wantedText: string): number[] {
+  if (!allCandidates.length) return []
+  const byId = new Map(nodes.map((node) => [node.nodeId, node]))
+  const candidateSet = new Set(allCandidates)
+  const needed = new Set<number>()
+  const roleNeedle = wantedRole.toLowerCase()
+  const textNeedle = wantedText.toLowerCase()
+  const addAncestors = (node: AxNode): void => {
+    for (let current: AxNode | undefined = node; current; current = current.parentId ? byId.get(current.parentId) : undefined) {
+      if (current.backendDOMNodeId && candidateSet.has(current.backendDOMNodeId)) needed.add(current.backendDOMNodeId)
+    }
+  }
+  for (const node of nodes) {
+    if (textNeedle) {
+      const name = String(node.name?.value ?? '').replace(/\s+/g, ' ').trim()
+      const value = node.value?.value !== undefined && node.value?.value !== null ? String(node.value.value).replace(/\s+/g, ' ').trim() : ''
+      const invalid = axProp(node, 'invalid')
+      const error = invalid && invalid !== 'false' ? axErrorText(node, name) ?? '' : ''
+      if (`${name} ${value} ${error}`.toLowerCase().includes(textNeedle)) addAncestors(node)
+    } else if (roleNeedle) {
+      const nodeRole = node.role?.value === 'StaticText' ? 'text' : String(node.role?.value ?? '')
+      if (nodeRole.toLowerCase() === roleNeedle) addAncestors(node)
+    }
+  }
+  return [...needed]
+}
+
+export function axLines(nodes: AxNode[], secretRefs: ReadonlySet<number>): AxLine[] {
   const byId = new Map(nodes.map((node) => [node.nodeId, node]))
   const childIds = new Set(nodes.flatMap((node) => node.childIds ?? []))
   const lines: AxLine[] = []
@@ -116,9 +248,24 @@ export function axLines(nodes: AxNode[]): AxLine[] {
     const role = String(node.role?.value ?? '')
     const name = String(node.name?.value ?? '').replace(/\s+/g, ' ').trim()
     const interactive = INTERACTIVE.has(role)
-    const kept = !node.ignored && (interactive || (role === 'StaticText' && !!name && !insideNamedControl) || (STRUCTURE.has(role) && (!!name || role.startsWith('list') || role === 'table')))
-    if (kept) lines.push({ depth, role: role === 'StaticText' ? 'text' : role, name, ref: interactive ? node.backendDOMNodeId : undefined })
-    if (role === 'StaticText' || (kept && name && interactive && !HOLDS_OPTIONS.has(role))) return
+    const editableRoot = !interactive && axIsEditableRoot(node, byId)
+    const secretByName = (VALUE_ROLES.has(role) || editableRoot) && hasSecretIdentifier(name)
+    const secret = secretByName || (node.backendDOMNodeId ? secretRefs.has(node.backendDOMNodeId) : interactive || editableRoot)
+    const kept =
+      !node.ignored &&
+      (interactive ||
+        (role === 'StaticText' && !!name && !insideNamedControl) ||
+        (STRUCTURE.has(role) && (!!name || role.startsWith('list') || role === 'table' || CONTAINER_ROLES.has(role))))
+    if (kept) {
+      const rawValue = !secret && interactive && node.value?.value !== undefined && node.value?.value !== null ? String(node.value.value).replace(/\s+/g, ' ').trim() : ''
+      const value = rawValue ? rawValue.slice(0, 200) : undefined
+      const states = interactive ? axStates(node) : undefined
+      const error = !secret && states?.includes('invalid') ? axErrorText(node, name) : undefined
+      const rawUrl = role === 'link' ? axProp(node, 'url') : undefined
+      const url = typeof rawUrl === 'string' && rawUrl.trim() ? rawUrl.trim().slice(0, 300) : undefined
+      lines.push({ depth, role: role === 'StaticText' ? 'text' : role, name, value, states, error, url, ref: interactive ? node.backendDOMNodeId : undefined })
+    }
+    if (secret || role === 'StaticText' || (kept && name && interactive && !HOLDS_OPTIONS.has(role))) return
     for (const id of node.childIds ?? []) {
       const child = byId.get(id)
       if (child) visit(child, kept ? depth + 1 : depth, insideNamedControl || (kept && !!name && (role === 'heading' || HOLDS_OPTIONS.has(role))))
@@ -128,30 +275,76 @@ export function axLines(nodes: AxNode[]): AxLine[] {
   return lines
 }
 
-export const formatLine = (line: AxLine): string => `${'  '.repeat(line.depth)}- ${line.role}${line.name ? ` ${JSON.stringify(line.name)}` : ''}${line.ref ? ` [ref=${line.ref}]` : ''}`
+export const formatLine = (line: AxLine, withUrl = false): string =>
+  `${'  '.repeat(line.depth)}- ${line.role}${line.name ? ` ${JSON.stringify(line.name)}` : ''}${line.value !== undefined ? ` = ${JSON.stringify(line.value)}` : ''}${line.states?.length ? ` [${line.states.join(', ')}]` : ''}${line.error ? ` error=${JSON.stringify(line.error)}` : ''}${withUrl && line.url ? ` (${line.url})` : ''}${line.ref ? ` [ref=${line.ref}]` : ''}`
 
-export function cutAt(text: string, maxChars: number): string {
-  return text.length <= maxChars ? text : `${text.slice(0, maxChars)}\n… cut at ${maxChars} characters; ask for more with max_chars.`
+/** True when a line with `wantedRole` exists and, if `wantedText` is non-empty, the line or any descendant contains it. */
+export function matchesRoleAndText(lines: AxLine[], wantedRole: string, wantedText: string): boolean {
+  const role = wantedRole.toLowerCase()
+  const text = wantedText.toLowerCase()
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]
+    if (line.role.toLowerCase() !== role) continue
+    if (!text) return true
+    if (`${line.name} ${line.value ?? ''} ${line.error ?? ''}`.toLowerCase().includes(text)) return true
+    for (let childIndex = index + 1; childIndex < lines.length && lines[childIndex].depth > line.depth; childIndex++) {
+      const child = lines[childIndex]
+      if (`${child.name} ${child.value ?? ''} ${child.error ?? ''}`.toLowerCase().includes(text)) return true
+    }
+  }
+  return false
 }
 
-export function pageTree(nodes: AxNode[], maxChars: number): string {
-  return cutAt(axLines(nodes).map(formatLine).join('\n'), maxChars)
+/** Concise alerts and invalid-field notices for act() feedback, kept inside the untrusted fence. */
+export function pageNotices(nodes: AxNode[], secretRefs: ReadonlySet<number>, limit = 6): string[] {
+  const lines = axLines(nodes, secretRefs)
+  const notices: string[] = []
+  for (let index = 0; index < lines.length && notices.length < limit; index++) {
+    const line = lines[index]
+    if (line.role === 'alert' || line.role === 'alertdialog') {
+      const texts: string[] = line.name ? [line.name] : []
+      for (let childIndex = index + 1; childIndex < lines.length && lines[childIndex].depth > line.depth; childIndex++) {
+        if (lines[childIndex].role === 'text' && lines[childIndex].name) texts.push(lines[childIndex].name)
+      }
+      const message = texts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 140)
+      if (message) notices.push(`${line.role}: ${JSON.stringify(message)}`)
+    } else if (line.states?.includes('invalid')) {
+      const label = line.name ? ` ${JSON.stringify(line.name)}` : ''
+      const detail = line.error ? ` (${JSON.stringify(line.error)})` : ''
+      notices.push(`invalid ${line.role}${label}${detail}${line.ref ? ` [ref=${line.ref}]` : ''}`)
+    }
+  }
+  return notices
 }
 
-export function pageText(nodes: AxNode[], maxChars: number): string {
+export function cutAt(text: string, maxChars: number, offset = 0): string {
+  const start = Math.max(0, Math.floor(offset))
+  if (start >= text.length) return start === 0 ? text : `(end of page; ${text.length} characters total)`
+  const end = start + Math.max(1, Math.floor(maxChars))
+  if (end >= text.length) return start === 0 ? text : text.slice(start)
+  const range = start > 0 ? `, showing ${start}–${end}` : ''
+  return `${text.slice(start, end)}\n… cut at ${end} characters (${text.length} total${range}); pass offset=${end} for the next part or a larger max_chars.`
+}
+
+export function pageTree(nodes: AxNode[], maxChars: number, secretRefs: ReadonlySet<number>, offset = 0): string {
+  return cutAt(axLines(nodes, secretRefs).map((line) => formatLine(line)).join('\n'), maxChars, offset)
+}
+
+export function pageText(nodes: AxNode[], maxChars: number, secretRefs: ReadonlySet<number>, offset = 0): string {
   return cutAt(
-    axLines(nodes)
+    axLines(nodes, secretRefs)
       .filter((line) => line.role === 'text' || line.role === 'heading' || (line.ref !== undefined && LABELLED.has(line.role)))
       .map((line) => line.name)
       .join('\n'),
-    maxChars
+    maxChars,
+    offset
   )
 }
 
-export function findInPage(nodes: AxNode[], query: string, limit = 50): string {
+export function findInPage(nodes: AxNode[], query: string, secretRefs: ReadonlySet<number>, limit = 50): string {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const hits = axLines(nodes).filter((line) => words.every((word) => `${line.role} ${line.name}`.toLowerCase().includes(word)))
-  return hits.length ? hits.slice(0, limit).map((line) => formatLine({ ...line, depth: 0 })).join('\n') : `Nothing on the page matches "${query}".`
+  const hits = axLines(nodes, secretRefs).filter((line) => words.every((word) => `${line.role} ${line.name} ${line.value ?? ''} ${line.url ?? ''}`.toLowerCase().includes(word)))
+  return hits.length ? hits.slice(0, limit).map((line) => formatLine({ ...line, depth: 0 }, true)).join('\n') : `Nothing on the page matches "${query}".`
 }
 
 export const AGENT_LEVELS: { value: AgentAccess | ''; label: string }[] = [

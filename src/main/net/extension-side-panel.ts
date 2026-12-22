@@ -173,10 +173,11 @@ export class ExtensionSidePanels {
     return { open: windowPanel, url: resolved.url }
   }
 
-  visibleFor(windowId: number, activeTabId?: number): VisibleSidePanel | undefined {
+  visibleFor(windowId: number, activeTabId?: number, keepElsewhere?: (view: View) => boolean): VisibleSidePanel | undefined {
     const match = this.resolveVisiblePanel(windowId, activeTabId)
     if (!match) return undefined
     const { open, url } = match
+    if (keepElsewhere?.(open.panel.view)) return undefined
     if (open.tabId !== undefined) open.windowId = windowId
     if (url && url !== open.configuredUrl) {
       open.configuredUrl = url

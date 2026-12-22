@@ -58,6 +58,10 @@ export function registerUiScheme(): void {
 
 const rendererRoot = () => join(__dirname, '../renderer')
 
+export function publicAsset(file: string): string {
+  return join(devServer() ? join(__dirname, '../../src/renderer/public') : rendererRoot(), file)
+}
+
 const notFound = () => new Response('Not found', { status: 404 })
 
 async function fileResponse(file: string): Promise<Response> {
