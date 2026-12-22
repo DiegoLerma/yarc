@@ -509,8 +509,9 @@ select:focus {
 }
 
 .detached-mark {
-  width: 24px;
-  height: 24px;
+  --detached-mark-size: 24px;
+  width: var(--detached-mark-size);
+  height: var(--detached-mark-size);
   margin-left: var(--spacing-2xs);
   flex-shrink: 0;
 }
