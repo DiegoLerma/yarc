@@ -276,19 +276,20 @@ test('closing tabs in a Blank Window archives Today tabs, resets pinned URLs, an
   // without archiving it and without dismissing an open Peek on the active Blank Window tab.
   const pinPage = await pageWithUrl('/held-pin')
   await pinPage.goto(`${base}/held-pin-away`)
-  await app.evaluate((_electron, { activeId, peekUrl }) => {
+  const peekUrl = `${base}/peek-preserved`
+  await app.evaluate((_electron, { activeId, url }) => {
     const browser = (globalThis as any).arcBrowser
     browser.inWin(browser.blankWindows()[0], () => {
       browser.activate(activeId)
-      browser.openPeek(peekUrl)
+      browser.openPeek(browser.space.profileId, url)
     })
-  }, { activeId: heldTodayId, peekUrl: `${base}/peek-preserved` })
-  await expect.poll(() => app.evaluate(() => !!(globalThis as any).arcBrowser.blankWindows()[0].peek)).toBe(true)
+  }, { activeId: heldTodayId, url: peekUrl })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows()[0].peek?.tab.info().url)).toBe(peekUrl)
   await app.evaluate((_electron, id) => {
     const browser = (globalThis as any).arcBrowser
     browser.inWin(browser.blankWindows()[0], () => browser.tabs.close(id))
   }, heldPinId)
-  await expect.poll(() => app.evaluate(() => !!(globalThis as any).arcBrowser.blankWindows()[0].peek)).toBe(true)
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.blankWindows()[0].peek?.tab.info().url)).toBe(peekUrl)
   await app.evaluate(() => {
     const browser = (globalThis as any).arcBrowser
     browser.inWin(browser.blankWindows()[0], () => browser.closePeek())
