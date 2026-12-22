@@ -1,4 +1,4 @@
-<p align="center"><a href="https://yenebeb.nl/yarc"><img src="docs/screenshots/banner.svg" width="100%" alt="The open-source Arc alternative. Your browser, your data, free to change ships: a fleet of browser boats where the Arc boat sinks and YARC's pirate boat sails in"></a></p>
+<p align="center"><a href="https://yarc.app"><img src="docs/screenshots/banner.svg" width="100%" alt="The open-source Arc alternative. Your browser, your data, free to change ships: a fleet of browser boats where the Arc boat sinks and YARC's pirate boat sails in"></a></p>
 
 <h1 align="center">YARC: an open-source Arc browser alternative</h1>
 
@@ -11,7 +11,7 @@ runs your Chrome extensions, and brings your Arc tabs along in one step.</p>
 <a href="https://yenebeb.github.io/yarc/download/?for=windows"><img src="docs/site/download/windows.svg" height="72" alt="Download for Windows"></a>
 <a href="https://yenebeb.github.io/yarc/download/?for=linux"><img src="docs/site/download/linux.svg" height="72" alt="Download for Linux"></a><br>
 <sub>Also for <a href="https://yenebeb.github.io/yarc/download/?for=mac-intel">Intel Macs</a>, <a href="https://yenebeb.github.io/yarc/download/?for=windows-arm">Windows on Arm</a> and <a href="https://yenebeb.github.io/yarc/download/?for=deb">Debian and Ubuntu (.deb)</a> · <a href="https://github.com/yenebeb/yarc/releases/latest">All files</a></sub><br><br>
-<a href="https://yenebeb.nl/yarc">Website</a> · <a href="#moving-from-arc">Moving from Arc</a> · <a href="#features">Features</a> · <a href="#how-yarc-is-built">How it's built</a> · <a href="#contributing">Contributing</a>
+<a href="https://yarc.app">Website</a> · <a href="#moving-from-arc">Moving from Arc</a> · <a href="#features">Features</a> · <a href="#how-yarc-is-built">How it's built</a> · <a href="#contributing">Contributing</a>
 </p>
 
 ![YARC's start page on the Sea: slow waves behind the sidebar with favorites, a pinned tab, a canvas and Today tabs](docs/screenshots/start-page.webp)
