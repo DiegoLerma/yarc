@@ -93,7 +93,7 @@ Download from the **[Releases page](https://github.com/yenebeb/yarc/releases/lat
 | macOS 13+, Apple silicon | `YARC-<version>-arm64.dmg` |
 | macOS 13+, Intel | `YARC-<version>-x64.dmg` |
 | Windows 10 / 11 | `YARC-Setup-<version>-x64.exe` (`-arm64.exe` on ARM) |
-| Linux (experimental) | `YARC-<version>-x86_64.AppImage`, or `YARC-<version>-amd64.deb` for Debian and Ubuntu |
+| Linux | `YARC-<version>-x86_64.AppImage`, or `YARC-<version>-amd64.deb` for Debian and Ubuntu |
 
 YARC isn't signed by Apple or Microsoft yet, so the first launch needs one extra click:
 
@@ -113,8 +113,6 @@ YARC checks for a new version at startup and every hour (turn it off in **Settin
 - **macOS and Windows** download updates in the background and install them when you quit. A *Restart to Update* pill in the sidebar installs one now. Updates are signed and checked before they install.
 - **macOS** may ask again for camera, microphone or screen recording after an update, because the builds have no Apple Developer ID. If YARC can't write to its own folder, it downloads the new `.dmg` instead.
 - **Linux** shows an *Update Available* pill; download the new AppImage yourself, run `sudo apt update && sudo apt upgrade` if you added the apt repository, or `yarc-update` with the Arch package.
-
-Coming from **Arc Shell**? It's the same app under a new name, and it updates like any other version.
 
 </details>
 
@@ -269,7 +267,7 @@ Where things are: building, releasing and how the code fits together in [docs/de
 Yes. Since 22 December 2026 Arc no longer opens, but its files stay on disk, and YARC imports from those ([Moving from Arc](#moving-from-arc)). Passwords and Easels are the exception: they only come along if you exported them from Arc before it closed.
 
 **Is there an Arc browser for Windows and Linux?**
-YARC runs on macOS, Windows and Linux (experimental), with Arc's sidebar, Spaces and shortcuts on all three.
+YARC runs on macOS, Windows and Linux, with Arc's sidebar, Spaces and shortcuts on all three.
 
 **How do I export my Arc tabs and spaces?**
 You don't need to: YARC reads them straight from Arc's own files. Install YARC, press `⌘T` (`Ctrl+T` on Windows) and run **Import from Arc**.
