@@ -85,7 +85,7 @@ export class LittleWindow implements TabHost {
     this.win.on('close', () => {
       if (this.released || this.discarded || !this.tab || this.tab.destroyed) return
       const { url, title, favicon } = this.tab.info()
-      this.browser.archiveLittle({ url, title, favicon }, this.targetSpace.id, this.profile.id)
+      this.browser.archiveLittle({ url, title, favicon }, this.targetSpace.id)
     })
     this.win.on('closed', () => {
       if (!this.released) this.tab?.destroy()
@@ -112,8 +112,12 @@ export class LittleWindow implements TabHost {
     return this.tab && !this.tab.destroyed ? this.tab.wc.getURL() : ''
   }
 
+  get liveTab(): LiveTab | undefined {
+    return this.tab && !this.tab.destroyed && !this.released ? this.tab : undefined
+  }
+
   get pageId(): number | undefined {
-    return this.tab && !this.tab.destroyed && !this.released ? this.tab.wc.id : undefined
+    return this.liveTab?.wc.id
   }
 
   get activeWebContents(): WebContents | undefined {
@@ -232,6 +236,9 @@ export class LittleWindow implements TabHost {
   canAdoptOpenedPage = (opener: LiveTab) => this.browser.canAdoptOpenedPage(opener)
   adoptOpenedPage = (opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string) =>
     this.browser.adoptOpenedPage(opener, options, disposition, url)
+  shortcuts = () => this.browser.shortcuts()
+  siteDecisions = (profileId: string) => this.browser.siteDecisions(profileId)
+  onSitePermissionsChanged = () => this.browser.onSitePermissionsChanged()
 
   onTabInput(_tab: LiveTab | undefined, e: Event, input: Input): void {
     if (input.type !== 'keyDown') return

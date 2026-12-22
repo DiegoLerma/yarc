@@ -1,6 +1,7 @@
-// What YARC asks of a page through the DevTools protocol; nothing else attaches a debugger.
+// What YARC and attached chrome.debugger extensions ask of a page through the DevTools protocol.
 import { WebContentsView, type WebContents } from 'electron'
-import type { AgentPick, AxNode } from '../../shared/agent'
+import { axSecretCandidates, domAttribute, nodeHasSecretAttributes, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, type AgentPick, type AxNode, type DescribedDomNode } from '../../shared/agent'
+import { LIVE_SECRET_PREAMBLE, SECRET_DESCENDANT_SELECTOR } from '../../shared/agent-secrets'
 import { logError } from './log'
 import { zapTargetAt } from './page-scripts'
 
@@ -26,7 +27,54 @@ export function wholePage(wc: WebContents): Promise<{ png: Buffer; width: number
 /** Calls sharing the debugger they attached: the last one to finish detaches it, so an overlapping call isn't cut off. */
 const borrowers = new WeakMap<WebContents, number>()
 
+interface ExternalDebuggerSession {
+  ownerId: string
+  messageListener: (_event: Electron.Event, method: string, params: Record<string, unknown>) => void
+  onDetach: (reason: string) => void
+}
+
+export interface PendingSyntheticInput {
+  inputTypes: ReadonlySet<string>
+}
+
+const MOUSE_DOWN_EVENTS = new Set(['mouseDown'])
+const MOUSE_UP_EVENTS = new Set(['mouseUp'])
+const KEY_DOWN_EVENTS = new Set(['rawKeyDown', 'keyDown'])
+
+/** An extension attached via chrome.debugger; exclusive per tab and yielded to native DevTools. */
+const externalOwners = new WeakMap<WebContents, ExternalDebuggerSession>()
+/** Per-command expected input events for in-flight external Input.* commands, consumed one-for-one so real user input is not dropped. */
+const syntheticInputs = new WeakMap<WebContents, Set<PendingSyntheticInput>>()
+
+// Chromium skips `before-input-event` for DevTools key events, so only `input-event` activation needs suppression.
+export function pendingSyntheticInputFor(method: string, params?: Record<string, unknown>): PendingSyntheticInput | undefined {
+  const type = typeof params?.type === 'string' ? params.type : undefined
+  if (method === 'Input.dispatchMouseEvent') {
+    if (type === 'mousePressed') return { inputTypes: MOUSE_DOWN_EVENTS }
+    if (type === 'mouseReleased') return { inputTypes: MOUSE_UP_EVENTS }
+    return undefined
+  }
+  if (method === 'Input.dispatchKeyEvent') {
+    return type === 'rawKeyDown' || type === 'keyDown' ? { inputTypes: KEY_DOWN_EVENTS } : undefined
+  }
+  return undefined
+}
+
+export function consumeExternalDebuggerInputEvent(wc: WebContents, input: Pick<Electron.InputEvent, 'type'>): boolean {
+  const pending = syntheticInputs.get(wc)
+  if (!pending) return false
+  for (const entry of pending) {
+    if (entry.inputTypes.has(input.type)) {
+      pending.delete(entry)
+      if (pending.size === 0) syntheticInputs.delete(wc)
+      return true
+    }
+  }
+  return false
+}
+
 export async function withDebugger<T>(wc: WebContents, ask: () => Promise<T>): Promise<T> {
+  if (externalOwners.has(wc)) throw new Error('Another debugger is attached to this tab.')
   const release = holdDebugger(wc)
   try {
     return await ask()
@@ -35,8 +83,9 @@ export async function withDebugger<T>(wc: WebContents, ask: () => Promise<T>): P
   }
 }
 
-/** Undefined when DevTools has the debugger; the release is a no-op once DevTools took it, so it cannot cut off a later hold. */
+/** Undefined when DevTools or an extension debugger has the debugger; the release is a no-op once taken, so it cannot cut off a later hold. */
 export function holdDebugger(wc: WebContents): (() => void) | undefined {
+  if (externalOwners.has(wc)) return undefined
   if (!borrowers.has(wc) && wc.debugger.isAttached()) return undefined
   if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
   forgetHoldsOnDetach(wc)
@@ -53,15 +102,99 @@ export function holdDebugger(wc: WebContents): (() => void) | undefined {
 const detachWatched = new WeakSet<WebContents>()
 const detaches = new WeakMap<WebContents, number>()
 
-// Opening DevTools takes the debugger from YARC: every hold on it ends there.
+// Opening DevTools takes the debugger from YARC or an attached extension: every hold on it ends there.
 function forgetHoldsOnDetach(wc: WebContents): void {
   if (detachWatched.has(wc)) return
   detachWatched.add(wc)
-  wc.debugger.on('detach', () => {
+  wc.debugger.on('detach', (_event, reason) => {
     borrowers.delete(wc)
     schemeHeld.delete(wc)
     detaches.set(wc, (detaches.get(wc) ?? 0) + 1)
+    const external = externalOwners.get(wc)
+    if (external) {
+      externalOwners.delete(wc)
+      if (!wc.isDestroyed()) wc.debugger.off('message', external.messageListener)
+      external.onDetach(reason)
+    }
   })
+  // Electron's DevTools can open without emitting debugger 'detach'; yield to DevTools explicitly as Chrome does.
+  wc.on('devtools-opened', () => {
+    const external = externalOwners.get(wc)
+    if (external) detachExternalDebugger(wc, external.ownerId, 'replaced_with_devtools')
+  })
+}
+
+export function attachExternalDebugger(
+  wc: WebContents,
+  ownerId: string,
+  protocolVersion: string,
+  onEvent: (method: string, params: Record<string, unknown>) => void,
+  onDetach: (reason: string) => void
+): void {
+  if (wc.isDestroyed()) throw new Error('Target tab is closed.')
+  if (externalOwners.has(wc) || wc.isDevToolsOpened()) {
+    throw new Error('Another debugger is already attached to the tab.')
+  }
+  const releasedScheme = schemeHeld.has(wc) && borrowers.get(wc) === 1
+  if (releasedScheme) {
+    schemeHeld.get(wc)?.()
+    schemeHeld.delete(wc)
+  }
+  try {
+    if (wc.debugger.isAttached()) {
+      throw new Error('Another debugger is already attached to the tab.')
+    }
+    wc.debugger.attach(protocolVersion)
+  } catch (err) {
+    if (releasedScheme && !wc.isDestroyed()) sendScheme(wc, wantedScheme.get(wc))
+    throw err
+  }
+  forgetHoldsOnDetach(wc)
+  const messageListener = (_event: Electron.Event, method: string, params: Record<string, unknown>) => onEvent(method, params)
+  wc.debugger.on('message', messageListener)
+  externalOwners.set(wc, { ownerId, messageListener, onDetach })
+}
+
+export async function sendExternalDebuggerCommand(
+  wc: WebContents,
+  ownerId: string,
+  method: string,
+  params?: Record<string, unknown>
+): Promise<unknown> {
+  if (wc.isDestroyed() || externalOwners.get(wc)?.ownerId !== ownerId) {
+    throw new Error('Debugger is not attached to the tab.')
+  }
+  const pending = pendingSyntheticInputFor(method, params)
+  let bucket: Set<PendingSyntheticInput> | undefined
+  if (pending) {
+    bucket = syntheticInputs.get(wc)
+    if (!bucket) {
+      bucket = new Set()
+      syntheticInputs.set(wc, bucket)
+    }
+    bucket.add(pending)
+  }
+  try {
+    return await wc.debugger.sendCommand(method, params)
+  } finally {
+    if (pending && bucket) {
+      bucket.delete(pending)
+      if (bucket.size === 0 && syntheticInputs.get(wc) === bucket) syntheticInputs.delete(wc)
+    }
+  }
+}
+
+export function detachExternalDebugger(wc: WebContents, ownerId: string, notifyReason?: string): boolean {
+  const external = externalOwners.get(wc)
+  if (!external || external.ownerId !== ownerId) return false
+  externalOwners.delete(wc)
+  if (!wc.isDestroyed()) {
+    wc.debugger.off('message', external.messageListener)
+    if (wc.debugger.isAttached() && !borrowers.has(wc)) wc.debugger.detach()
+    if (!wc.isDevToolsOpened()) sendScheme(wc, wantedScheme.get(wc))
+  }
+  if (notifyReason !== undefined) external.onDetach(notifyReason)
+  return true
 }
 
 function releaseDebugger(wc: WebContents): void {
@@ -82,15 +215,132 @@ export async function centerOf(wc: WebContents, ref: number): Promise<{ x: numbe
   return { x: (quad[0] + quad[2] + quad[4] + quad[6]) / 4, y: (quad[1] + quad[3] + quad[5] + quad[7]) / 4 }
 }
 
-/** CDP lists a node's attributes as name, value, name, value… */
-export const attributeOf = (attributes: string[] = [], name: string): string => attributes.find((_entry, index) => index % 2 === 1 && attributes[index - 1] === name) ?? ''
-
 export interface InspectedNode {
   tag: string
   id: string
   classes: string
   background: string
   color: string
+}
+
+export interface ElementState {
+  href?: string
+  value?: string
+  checked?: boolean | 'mixed'
+  disabled?: boolean
+  placeholder?: string
+}
+
+/** True when `target` or any pierced shadow/descendant subtree is marked as password, payment, OTP, or a secret-named control (fails closed on CDP errors or truncated subtrees). */
+export async function describeNodeIsSecret(
+  send: (method: string, params?: object) => Promise<unknown>,
+  target: { backendNodeId: number } | { objectId: string }
+): Promise<boolean> {
+  try {
+    const initial = (await send('DOM.describeNode', { ...target, depth: 2, pierce: true })) as { node?: DescribedDomNode }
+    if (nodeHasSecretAttributes(initial.node)) return true
+    if (nodeNeedsDeepSecretCheck(initial.node)) {
+      const tag = (initial.node?.localName || initial.node?.nodeName || '').toLowerCase()
+      if (tag === 'html' || tag === 'body' || tag === '#document') return true
+      const deep = (await send('DOM.describeNode', { ...target, depth: -1, pierce: true })) as { node?: DescribedDomNode }
+      return nodeHasSecretAttributes(deep.node) || nodeHasUnexpandedChildren(deep.node)
+    }
+    return false
+  } catch {
+    return true
+  }
+}
+
+/** Checks live DOM secret markers (including `<label>`, `aria-labelledby`, `title`, and editable ancestors), failing closed on CDP errors. */
+export async function liveNodeIsSecret(
+  send: (method: string, params?: object) => Promise<unknown>,
+  backendNodeId: number
+): Promise<boolean> {
+  let objectId: string | undefined
+  try {
+    const { object } = (await send('DOM.resolveNode', { backendNodeId })) as { object?: { objectId?: string } }
+    objectId = object?.objectId
+    if (!objectId) return true
+    const { result } = (await send('Runtime.callFunctionOn', {
+      objectId,
+      arguments: [{ value: false }, { value: SECRET_DESCENDANT_SELECTOR }],
+      functionDeclaration: `function (shouldRedact, secretSelector) {
+        if (!this || this.nodeType !== 1) return true
+        ${LIVE_SECRET_PREAMBLE}
+        return liveSecret
+      }`,
+      returnByValue: true
+    })) as { result?: { value?: boolean } }
+    return result?.value !== false
+  } catch {
+    return true
+  } finally {
+    if (objectId) await send('Runtime.releaseObject', { objectId }).catch(() => {})
+  }
+}
+
+/** Checks candidate AX nodes across light DOM and Shadow DOM, failing closed on CDP errors or truncated subtrees. */
+export function secretFieldRefs(wc: WebContents, nodes: AxNode[], candidates?: number[]): Promise<Set<number>> {
+  const candidateRefs = candidates ?? axSecretCandidates(nodes)
+  if (!candidateRefs.length) return Promise.resolve(new Set())
+  return withDebugger(wc, async () => {
+    const send = (method: string, params?: object) => wc.debugger.sendCommand(method, params)
+    const secrets = new Set<number>()
+    await Promise.all(
+      candidateRefs.map(async (backendNodeId) => {
+        if (await describeNodeIsSecret(send, { backendNodeId })) secrets.add(backendNodeId)
+      })
+    )
+    return secrets
+  }).catch(() => new Set(candidateRefs))
+}
+
+/** Live form/link state for `inspect`: href, checked, and non-secret value (fields marked as password, payment, OTP, or secret-named are omitted, fail-closed from main). */
+export function elementState(wc: WebContents, ref: number): Promise<ElementState> {
+  return withDebugger(wc, async () => {
+    const send = (method: string, params?: object) => wc.debugger.sendCommand(method, params)
+    const redactValue = await describeNodeIsSecret(send, { backendNodeId: ref })
+    const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object?: { objectId?: string } }
+    if (!object?.objectId) return {}
+    try {
+      const { result } = (await send('Runtime.callFunctionOn', {
+        objectId: object.objectId,
+        arguments: [{ value: redactValue }, { value: SECRET_DESCENDANT_SELECTOR }],
+        functionDeclaration: `function (shouldRedact, secretSelector) {
+          if (!this || this.nodeType !== 1) return {}
+          const state = {}
+          const link = this.matches?.('a[href]') ? this : this.closest?.('a[href]')
+          if (link?.href) state.href = String(link.href).slice(0, 500)
+          ${LIVE_SECRET_PREAMBLE}
+          if (tag === 'input' && (inputType === 'checkbox' || inputType === 'radio')) {
+            state.checked = inputType === 'checkbox' && this.indeterminate ? 'mixed' : !!this.checked
+          } else if (this.hasAttribute?.('aria-checked')) {
+            const ariaChecked = attr('aria-checked')
+            if (ariaChecked === 'true' || ariaChecked === 'false') state.checked = ariaChecked === 'true'
+            else if (ariaChecked === 'mixed') state.checked = 'mixed'
+          } else if (!liveSecret && tag === 'select') {
+            const selected = this.options?.[this.selectedIndex]
+            const value = (selected?.text || this.value || '').trim()
+            if (value) state.value = value.slice(0, 300)
+          } else if (!liveSecret && ((tag === 'input' && inputType !== 'hidden') || tag === 'textarea')) {
+            const value = String(this.value ?? '').trim()
+            if (value) state.value = value.slice(0, 300)
+          } else if (!liveSecret && (this.isContentEditable || attr('role') === 'spinbutton' || attr('role') === 'combobox')) {
+            const value = String(attr('aria-valuetext') || attr('aria-valuenow') || this.textContent || '').replace(/\\s+/g, ' ').trim()
+            if (value) state.value = value.slice(0, 300)
+          }
+          if (this.disabled || attr('aria-disabled') === 'true') state.disabled = true
+          const placeholder = attr('placeholder').trim()
+          if (placeholder && !state.value) state.placeholder = placeholder.slice(0, 120)
+          return state
+        }`,
+        returnByValue: true
+      })) as { result?: { value?: ElementState } }
+      return result?.value ?? {}
+    } finally {
+      await send('Runtime.releaseObject', { objectId: object.objectId }).catch(() => {})
+    }
+  })
 }
 
 /** Ranked selectors for the element at a ref, from the zap picker: the ones matching it alone first. */
@@ -122,7 +372,7 @@ export function elementChain(wc: WebContents, ref: number, levels: number): Prom
       const chain: InspectedNode[] = []
       for (let node = byId.get(nodeIds[0]); node && node.nodeType !== 9 && chain.length < levels; node = parentOf.get(node.nodeId)) {
         if (node.nodeType !== 1) continue
-        const attribute = (name: string) => attributeOf(node!.attributes, name)
+        const attribute = (name: string) => domAttribute(node!.attributes, name)
         const { computedStyle } = (await send('CSS.getComputedStyleForNode', { nodeId: node.nodeId })) as { computedStyle: { name: string; value: string }[] }
         const style = (name: string) => computedStyle.find((entry) => entry.name === name)?.value ?? ''
         const image = style('background-image')
@@ -173,6 +423,7 @@ export function viewportShot(wc: WebContents): Promise<Buffer> {
 
 /** `metrics`: the parameters of Emulation.setDeviceMetricsOverride. False when the debugger couldn't attach. */
 export function emulateDeviceMetrics(wc: WebContents, metrics: object): boolean {
+  if (externalOwners.has(wc)) return false
   try {
     if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
   } catch {
@@ -188,6 +439,7 @@ const schemeWatched = new WeakSet<WebContents>()
 const schemeHeld = new WeakMap<WebContents, () => void>()
 
 function sendScheme(wc: WebContents, scheme: 'light' | 'dark' | undefined): void {
+  if (externalOwners.has(wc)) return
   try {
     const release = scheme && !schemeHeld.has(wc) ? holdDebugger(wc) : undefined
     if (release) schemeHeld.set(wc, release)

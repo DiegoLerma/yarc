@@ -3,8 +3,9 @@ import { arcLine, bringLabel, importedLine, ONBOARDING_SCREENS, SEA_TIME_OF, typ
 import type { AppState, ImportChoice } from '../../../shared/types'
 import { cx, dispatch, isMac } from '../api'
 import { Icon } from '../icons'
+import { stillSea } from '../../../shared/sea'
 import { Sea } from '../sea/Sea'
-import captain from './captain-on-dark.svg'
+import wordmarkY from './wordmark-y.svg'
 import './onboarding.css'
 
 /** If the sink's animationend never comes (a hidden window paints no frames), the welcome still ends. */
@@ -31,7 +32,7 @@ export function Onboarding({ state, screen }: { state: AppState; screen: Onboard
       className={cx('onboarding', `onboarding-${screen}`, leaving && 'leaving')}
       onAnimationEnd={(event) => leaving && event.target === event.currentTarget && finish(leaving.tour)}
     >
-      <Sea time={SEA_TIME_OF[screen]} moving={state.seaMoving} />
+      <Sea view={stillSea(SEA_TIME_OF[screen])} moving={state.seaMoving} />
       <div className="onboarding-drag" />
       {screen === 'hello' ? <Hello /> : null}
       {screen === 'import' ? <ChangingShips key={state.importChoices?.map((choice) => choice.id).join(' ') ?? 'looking'} choices={state.importChoices} /> : null}
@@ -45,9 +46,8 @@ function Hello() {
   return (
     <main className="onboarding-screen hello">
       <span className="wordmark" role="img" aria-label="YARC">
-        <span aria-hidden="true">Y</span>
-        <img src={captain} alt="" />
-        <span aria-hidden="true">RC</span>
+        <img src={wordmarkY} alt="" />
+        <span aria-hidden="true">ARC</span>
       </span>
       <h1>Hello.</h1>
       <p className="lead">Welcome aboard. Your browser, your data, free to change ships.</p>
@@ -157,8 +157,13 @@ function DefaultBrowserRow({ state }: { state: AppState }) {
           <span className="default-row-text">
             <strong>{current?.name ? `${current.name} still opens your links.` : 'Another browser opens your links.'}</strong> Links from Mail, Slack and other apps go there.
           </span>
-          <button type="button" className="btn primary" onClick={() => dispatch({ type: 'command', id: 'setDefaultBrowser', keepOverlay: true })}>
-            Use YARC
+          <button
+            type="button"
+            className="btn primary"
+            disabled={current?.busy}
+            onClick={() => dispatch({ type: 'command', id: 'setDefaultBrowser', keepOverlay: true })}
+          >
+            {current?.busy ? 'Setting…' : 'Use YARC'}
           </button>
         </>
       )}

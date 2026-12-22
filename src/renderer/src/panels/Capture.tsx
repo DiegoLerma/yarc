@@ -83,6 +83,7 @@ export function Capture({ state, pageInOverlay, close }: { state: AppState; page
             whole={whole}
             pageInOverlay={pageInOverlay}
             canvases={canvases}
+            blank={!!state.blankWindow}
             onRetake={() => {
               setChosenInPage(undefined)
               setPickedInPage(undefined)
@@ -120,13 +121,13 @@ interface SendChoice {
 
 const RECENT_CANVASES = 5
 
-function CaptureTarget({ area, whole, pageInOverlay, canvases, onRetake }: { area: Rect; whole: boolean; pageInOverlay: Rect; canvases: CanvasChoice[]; onRetake: () => void }) {
+function CaptureTarget({ area, whole, pageInOverlay, canvases, blank, onRetake }: { area: Rect; whole: boolean; pageInOverlay: Rect; canvases: CanvasChoice[]; blank: boolean; onRetake: () => void }) {
   const [query, setQuery] = useState('')
   const [showAll, setShowAll] = useState(false)
   const [at, setAt] = useState(0)
   const send = (to: CaptureTo) => dispatch({ type: 'capture', rect: area, to, whole })
-  const words = query.trim().toLowerCase()
-  const matching = canvases.filter((canvas) => canvas.name.toLowerCase().includes(words)).sort((first, second) => second.lastActive - first.lastActive)
+  const words = blank ? '' : query.trim().toLowerCase()
+  const matching = blank ? [] : canvases.filter((canvas) => canvas.name.toLowerCase().includes(words)).sort((first, second) => second.lastActive - first.lastActive)
   const listed = showAll || words ? matching : matching.slice(0, RECENT_CANVASES)
   const actions: SendChoice[] = words
     ? []
@@ -135,16 +136,18 @@ function CaptureTarget({ area, whole, pageInOverlay, canvases, onRetake }: { are
         { key: 'save', label: 'Save…', icon: 'download', run: () => send('save') },
         { key: 'retake', label: 'Retake', icon: 'capture', run: onRetake }
       ]
-  const boards: SendChoice[] = [
-    { key: 'new', label: 'New Canvas', icon: 'plus', run: () => send('new') },
-    ...listed.map((canvas) => ({ key: canvas.id, label: canvas.name, detail: canvas.space, icon: 'canvas', run: () => send(canvas.id) }))
-  ]
+  const boards: SendChoice[] = blank
+    ? []
+    : [
+        { key: 'new', label: 'New Canvas', icon: 'plus', run: () => send('new') },
+        ...listed.map((canvas) => ({ key: canvas.id, label: canvas.name, detail: canvas.space, icon: 'canvas', run: () => send(canvas.id) }))
+      ]
   const choices = [...actions, ...boards]
-  const highlighted = Math.min(at, choices.length - 1)
-  const more = !showAll && !words && matching.length > RECENT_CANVASES
+  const highlighted = Math.min(at, Math.max(0, choices.length - 1))
+  const more = !blank && !showAll && !words && matching.length > RECENT_CANVASES
 
   const width = 248
-  const height = 52 + 32 * choices.length + (actions.length ? 9 : 0) + (more ? 30 : 0)
+  const height = (blank ? 12 : 52) + 32 * choices.length + (actions.length && boards.length ? 9 : 0) + (more ? 30 : 0)
   const below = area.y + area.height + 8
   const top = below + height <= pageInOverlay.height ? below : Math.max(8, area.y - height - 8)
   const left = Math.min(Math.max(8, area.x), Math.max(8, pageInOverlay.width - width - 8))
@@ -156,29 +159,39 @@ function CaptureTarget({ area, whole, pageInOverlay, canvases, onRetake }: { are
     </button>
   )
   return (
-    <div className="capture-target" style={{ left, top, width }} onMouseDown={(event) => event.stopPropagation()} onMouseUp={(event) => event.stopPropagation()}>
-      <input
-        autoFocus
-        placeholder="Send to…"
-        value={query}
-        onChange={(event) => {
-          setQuery(event.target.value)
-          setAt(0)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault()
-            setAt((highlighted + (event.key === 'ArrowDown' ? 1 : choices.length - 1)) % choices.length)
-          } else if (event.key === 'Enter') {
-            event.preventDefault()
-            choices[highlighted]?.run()
-          }
-        }}
-      />
+    <div
+      className="capture-target"
+      style={{ left, top, width }}
+      tabIndex={blank ? -1 : undefined}
+      ref={blank ? (node) => node?.focus() : undefined}
+      onMouseDown={(event) => event.stopPropagation()}
+      onMouseUp={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (!choices.length) return
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault()
+          setAt((highlighted + (event.key === 'ArrowDown' ? 1 : choices.length - 1)) % choices.length)
+        } else if (event.key === 'Enter') {
+          event.preventDefault()
+          choices[highlighted]?.run()
+        }
+      }}
+    >
+      {blank ? null : (
+        <input
+          autoFocus
+          placeholder="Send to…"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value)
+            setAt(0)
+          }}
+        />
+      )}
       {actions.map(row)}
-      {actions.length ? <div className="capture-target-line" /> : null}
-      {boards.map((choice, index) => row(choice, actions.length + index))}
-      {more ? (
+      {!blank && actions.length ? <div className="capture-target-line" /> : null}
+      {blank ? null : boards.map((choice, index) => row(choice, actions.length + index))}
+      {!blank && more ? (
         <button className="more" onClick={() => setShowAll(true)}>
           Show All ({matching.length})
         </button>

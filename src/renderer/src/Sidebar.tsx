@@ -38,8 +38,6 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const [dragId, setDragId] = useState<ID>()
   const swipe = useRef({ distance: 0, at: 0 })
   const newTabRow = useRef<HTMLDivElement>(null)
-  const draggedTabId = useRef<ID | undefined>(undefined)
-  const droppedInside = useRef(false)
 
   useEffect(() => arc.onEdit(setEdit), [])
   useEffect(() => {
@@ -72,6 +70,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
     const id = readDrag(event)
     setHint(undefined)
     setDragging(false)
+    setDragId(undefined)
     if (id) dispatch({ type: 'move', id, to })
   }, [])
 
@@ -83,31 +82,19 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       onContextMenu={(event) => {
         if (!event.defaultPrevented && !blank) dispatch({ type: 'sidebarMenu' })
       }}
-      onDropCapture={() => {
-        droppedInside.current = true
-      }}
       onDragStart={(event) => {
         setDragging(true)
         // The row's own handler has just set what's dragged.
         const id = readDrag(event)
         setDragId(id)
-        const tab = id ? findTab(state, space, id) : undefined
-        draggedTabId.current = tab?.id
-        droppedInside.current = false
-        if (tab) dispatch({ type: 'tabDrag', id: tab.id })
+        if (id && findTab(state, space, id)) dispatch({ type: 'tabDrag', id })
       }}
-      onDragEnd={(event) => {
+      onDragEnd={() => {
         // Fires however the drag ends, even with Escape or outside the window.
-        // Only real pointer drags (isTrusted) correspond to the OS cursor position for drag-out.
-        const id = draggedTabId.current
-        const dropped = droppedInside.current
-        draggedTabId.current = undefined
-        droppedInside.current = false
         setDragging(false)
         setDragId(undefined)
         setHint(undefined)
-        if (id && !dropped && event.isTrusted) dispatch({ type: 'tabDragOut', id })
-        else dispatch({ type: 'tabDrag' })
+        dispatch({ type: 'tabDrag' })
       }}
     >
       <ResizeHandle width={state.settings.sidebarWidth} right={right} />
@@ -156,7 +143,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
           <div className="blank-return">
             <button
               className="blank-return-main"
-              title={`Return active tab to ${blank.activeSpaceName} (${isMac ? '⌘O' : 'Ctrl+O'})`}
+              title={withShortcut(`Return active tab to ${blank.activeSpaceName}`, 'returnTabToSpace')}
               onClick={() => dispatch({ type: 'returnFromBlank' })}
             >
               <Icon name="back" size={14} />
@@ -203,8 +190,18 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
             <div className="divider">
               <hr />
               {space.today.length > 0 ? (
-                <button onClick={() => dispatch({ type: 'clearToday' })} title={withShortcut('Clear unpinned tabs', 'clearToday')}>
-                  ↓ Clear
+                <button
+                  className={cx(state.clearTodayArmed && 'armed')}
+                  onKeyDown={(event) => {
+                    if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+                  }}
+                  onClick={(event) => {
+                    if (event.detail > 1) return
+                    dispatch({ type: 'clearToday' })
+                  }}
+                  title={withShortcut(state.clearTodayArmed ? 'Clear remaining unpinned tabs' : 'Clear unpinned tabs not in use', 'clearToday')}
+                >
+                  {state.clearTodayArmed ? '↓ Clear all' : '↓ Clear'}
                 </button>
               ) : null}
             </div>
@@ -380,7 +377,7 @@ function BottomBar({ ctx }: { ctx: Ctx }) {
               key={space.id}
               className={cx('space-dot', space.id === currentSpace.id && 'active', over && 'drop-into')}
               title={space.name}
-              onClick={() => dispatch(space.id === currentSpace.id ? { type: 'spaceMenu', id: space.id } : { type: 'switchSpace', id: space.id })}
+              onClick={(event) => event.detail <= 1 && dispatch({ type: 'clickSpaceIcon', id: space.id })}
               onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}
               onDragEnter={(event) => {
                 acceptMoveDrag(event)

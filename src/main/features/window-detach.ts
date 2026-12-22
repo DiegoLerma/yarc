@@ -1,26 +1,15 @@
 import { screen } from 'electron'
 import type { DropTarget } from '../../shared/actions'
 import { gatherAllSplits } from '../../shared/split'
-import { sameRect } from '../../shared/state-sync'
 import { findItem, profileOfItem, spaceItems } from '../../shared/tree'
 import type { ID, OverlayMode } from '../../shared/types'
 import type { Browser, WindowSession } from '../browser'
 import { newId } from '../core/store'
-import { supportsGlobalPointerBounds, visibleWindows } from '../core/window'
-import {
-  addHeldTab,
-  createBlankWorkspace,
-  originSpaceIdForTab,
-  removeHeldTab,
-  reorderHeldTab,
-  resolveWindowDropTarget,
-  type HitTestWindow
-} from './blank-state'
-import { detachedBounds, detachedOriginState, newView, targetSpaceForTab, type ScreenPoint } from './window-state'
+import { addHeldTab, createBlankWorkspace, gatherAllBlankSplits, originSpaceIdForTab, removeHeldTab, reorderHeldTab } from './blank-state'
+import { cascade, detachedOriginState, newView, targetSpaceForTab } from './window-state'
 
 export interface DetachTabOptions {
   origin?: WindowSession
-  dropPoint?: ScreenPoint
 }
 
 function isOverlayForTab(mode: OverlayMode, tabId: ID, wasActive: boolean): boolean {
@@ -82,17 +71,36 @@ function clearTabFromAllMainWindows(browser: Browser, tabId: ID, excludedIds: Re
 function clearOriginDragAndOverlay(browser: Browser, origin: WindowSession, tabId: ID): void {
   browser.inWin(origin, () => {
     if (origin.tabDrag) browser.setTabDrag(undefined)
-    const activeId = origin.blank ? origin.blank.activeItemId : browser.space.activeItemId
-    if (isOverlayForTab(origin.main.overlayMode, tabId, activeId === tabId)) browser.setOverlay({ kind: 'none' }, false)
+    if (isOverlayForTab(origin.main.overlayMode, tabId, browser.space.activeItemId === tabId)) browser.setOverlay({ kind: 'none' }, false)
   })
 }
 
-function applyBoundsOnShow(browser: Browser, created: WindowSession, bounds: ReturnType<typeof detachedBounds>): void {
-  created.main.win.once('show', () => {
-    // On Windows with mixed display scaling, BrowserWindow can size itself with the source monitor's DPI before moving.
-    if (process.platform === 'win32' && !created.main.win.isDestroyed() && !sameRect(created.main.win.getBounds(), bounds)) created.main.win.setBounds(bounds)
-    browser.resumeIn(created, () => browser.focusWhatIsShown())
+function removeFromBlankSession(browser: Browser, holder: WindowSession, tabId: ID): void {
+  if (!holder.blank) return
+  const liveIds = browser.liveIds()
+  browser.inWin(holder, () => {
+    const { removed, splits, nextActiveId } = removeHeldTab(holder.blank!, browser.space.splits, browser.space.activeItemId, tabId, {
+      mru: browser.tabs.mru,
+      liveIds
+    })
+    if (!removed) return
+    browser.space.splits = splits
+    browser.space.activeItemId = nextActiveId
   })
+}
+
+function refreshBlankReplacement(browser: Browser, blankWindow: WindowSession): void {
+  if (!blankWindow.blank || !blankWindow.open || blankWindow.blank.held.length === 0) return
+  browser.inWin(blankWindow, () => {
+    const nextId = browser.space.activeItemId
+    const nextFound = nextId ? findItem(browser.state, nextId) : undefined
+    if (nextFound) browser.syncReplacementTab(nextFound.item, blankWindow)
+    browser.layout()
+  })
+}
+
+function closeBlankIfEmpty(blankWindow: WindowSession): void {
+  if (blankWindow.blank && blankWindow.open && blankWindow.blank.held.length === 0) blankWindow.main.win.close()
 }
 
 function openTabInIncognitoWindow(browser: Browser, tabId: ID, options: DetachTabOptions): WindowSession | undefined {
@@ -132,14 +140,12 @@ function openTabInIncognitoWindow(browser: Browser, tabId: ID, options: DetachTa
 
   if (!originSpaceId || !targetSpaceId || !originBounds || !originPlan) return undefined
 
-  const originDisplay = screen.getDisplayMatching(originBounds)
-  const workAreas = screen.getAllDisplays().map((display) => display.workArea)
-  const bounds = detachedBounds({ originBounds, originWorkArea: originDisplay.workArea, workAreas, dropPoint: options.dropPoint })
+  const bounds = cascade(originBounds, screen.getDisplayMatching(originBounds).workArea)
   const view = newView(newId(), targetSpaceId, bounds)
   view.selected[targetSpaceId] = tabId
   browser.state.windows.push(view)
   const created = browser.openWindow(view)
-  applyBoundsOnShow(browser, created, bounds)
+  created.main.win.once('show', () => browser.resumeIn(created, () => browser.focusWhatIsShown()))
 
   if (originPlan.changed && origin.open) {
     const nextSplits = originPlan.splits
@@ -176,48 +182,23 @@ export function openTabInNewWindow(browser: Browser, tabId: ID, options: DetachT
   return openTabInBlankWindow(browser, tabId, { ...options, origin })
 }
 
-function relocateSingleTabBlankWindow(origin: WindowSession, bounds: ReturnType<typeof detachedBounds>, dropPoint?: ScreenPoint): WindowSession {
-  if (dropPoint && !origin.main.win.isDestroyed()) {
-    if (origin.main.win.isMaximized()) origin.main.win.unmaximize()
-    origin.main.win.setBounds(bounds)
-  }
-  origin.main.win.focus()
-  return origin
-}
-
-function refreshBlankReplacement(browser: Browser, blankWindow: WindowSession): void {
-  if (!blankWindow.blank || !blankWindow.open || blankWindow.blank.held.length === 0) return
-  browser.inWin(blankWindow, () => {
-    const nextId = blankWindow.blank!.activeItemId
-    const nextFound = nextId ? findItem(browser.state, nextId) : undefined
-    if (nextFound) browser.syncReplacementTab(nextFound.item, blankWindow)
-    browser.layout()
-  })
-}
-
-function closeBlankIfEmpty(blankWindow: WindowSession): void {
-  if (blankWindow.blank && blankWindow.open && blankWindow.blank.held.length === 0) blankWindow.main.win.close()
-}
-
 export function openTabInBlankWindow(browser: Browser, tabId: ID, options: DetachTabOptions = {}): WindowSession | undefined {
   const origin = options.origin ?? browser.cur
   if (browser.incognito || !canOpenTabInNewWindow(origin, tabId)) return undefined
   const found = findItem(browser.state, tabId)
   if (!found) return undefined
 
-  const originBounds = origin.main.win.getNormalBounds()
-  const originDisplay = screen.getDisplayMatching(originBounds)
-  const workAreas = screen.getAllDisplays().map((display) => display.workArea)
-  const bounds = detachedBounds({ originBounds, originWorkArea: originDisplay.workArea, workAreas, dropPoint: options.dropPoint })
-
   if (origin.blank && origin.blank.held.includes(tabId) && origin.blank.held.length === 1) {
-    return relocateSingleTabBlankWindow(origin, bounds, options.dropPoint)
+    origin.main.win.focus()
+    return origin
   }
 
   const profileId = profileOfItem(browser.state, tabId)
   if (!profileId) return undefined
-  const originSpaceId = origin.blank ? origin.blank.homeSpaceId : browser.spaceIdOfWindow(origin)
+  const originSpaceId = browser.spaceIdOfWindow(origin)
   const homeSpaceId = targetSpaceForTab(browser.state, tabId, originSpaceId) ?? originSpaceId
+  const originBounds = origin.main.win.getNormalBounds()
+  const bounds = cascade(originBounds, screen.getDisplayMatching(originBounds).workArea)
 
   clearOriginDragAndOverlay(browser, origin, tabId)
 
@@ -225,7 +206,7 @@ export function openTabInBlankWindow(browser: Browser, tabId: ID, options: Detac
   let rememberedFavoriteSpace = found.loc.kind === 'favorite' ? homeSpaceId : undefined
   if (previousHolder?.blank) {
     rememberedFavoriteSpace = previousHolder.blank.favoriteOrigins.get(tabId) ?? rememberedFavoriteSpace
-    removeHeldTab(previousHolder.blank, tabId, { mru: browser.tabs.mru, liveIds: browser.liveIds() })
+    removeFromBlankSession(browser, previousHolder, tabId)
   }
 
   detachTabViews(browser, tabId)
@@ -233,8 +214,9 @@ export function openTabInBlankWindow(browser: Browser, tabId: ID, options: Detac
 
   const blank = createBlankWorkspace(newId(), profileId, homeSpaceId, tabId, rememberedFavoriteSpace)
   const view = newView(blank.id, homeSpaceId, bounds)
+  view.selected[homeSpaceId] = tabId
   const created = browser.openWindow(view, false, blank)
-  applyBoundsOnShow(browser, created, bounds)
+  created.main.win.once('show', () => browser.resumeIn(created, () => browser.focusWhatIsShown()))
 
   clearTabFromAllMainWindows(browser, tabId, browser.heldTabIds())
 
@@ -266,26 +248,31 @@ export function moveTabToBlankWindow(
 
   const previousHolder = browser.blankWindowHolding(tabId)
   if (previousHolder === target) {
-    if (options.index !== undefined) reorderHeldTab(target.blank, tabId, options.index)
-    browser.inWin(target, () => browser.activate(tabId))
+    browser.inWin(target, () => {
+      if (options.index !== undefined) reorderHeldTab(target.blank!, browser.space.splits, tabId, options.index)
+      browser.activate(tabId)
+    })
     target.main.win.focus()
     return target
   }
 
-  let favoriteOriginSpaceId = found.loc.kind === 'favorite' ? (origin.blank ? origin.blank.homeSpaceId : browser.spaceIdOfWindow(origin)) : undefined
+  let favoriteOriginSpaceId = found.loc.kind === 'favorite' ? browser.spaceIdOfWindow(origin) : undefined
   if (previousHolder?.blank) {
     favoriteOriginSpaceId = previousHolder.blank.favoriteOrigins.get(tabId) ?? favoriteOriginSpaceId
-    removeHeldTab(previousHolder.blank, tabId, { mru: browser.tabs.mru, liveIds: browser.liveIds() })
+    removeFromBlankSession(browser, previousHolder, tabId)
   }
 
   detachTabViews(browser, tabId)
   if (previousHolder) refreshBlankReplacement(browser, previousHolder)
-  addHeldTab(target.blank, tabId, { activate: true, favoriteOriginSpaceId, index: options.index })
+  addHeldTab(target.blank, tabId, { favoriteOriginSpaceId, index: options.index })
 
   const liveTab = browser.live.get(tabId)
   if (liveTab && !liveTab.destroyed) browser.extensions.rehomeTab(liveTab, target.main.win, { syncActive: false })
 
-  browser.inWin(target, () => browser.activate(tabId))
+  browser.inWin(target, () => {
+    if (browser.space.splits.length) gatherAllBlankSplits(target.blank!, browser.space.splits)
+    browser.activate(tabId)
+  })
   target.main.win.focus()
 
   clearTabFromAllMainWindows(browser, tabId, browser.heldTabIds())
@@ -304,13 +291,14 @@ export function returnTabFromBlank(
 ): boolean {
   const holder = tabId ? browser.blankWindowHolding(tabId) : browser.cur?.blank ? browser.cur : undefined
   if (!holder?.blank) return false
-  const resolvedId = tabId ?? holder.blank.activeItemId ?? holder.blank.held[0]
+  const activeInHolder = holder === browser.cur ? browser.space.activeItemId : holder.view.selected[holder.blank.homeSpaceId]
+  const resolvedId = tabId ?? activeInHolder ?? holder.blank.held[0]
   if (!resolvedId || !holder.blank.held.includes(resolvedId)) return false
   if (!canOpenTabInNewWindow(holder, resolvedId)) return false
 
   clearOriginDragAndOverlay(browser, holder, resolvedId)
   const originSpaceId = originSpaceIdForTab(browser.state, holder.blank, resolvedId)
-  removeHeldTab(holder.blank, resolvedId, { mru: browser.tabs.mru, liveIds: browser.liveIds() })
+  removeFromBlankSession(browser, holder, resolvedId)
   detachTabViews(browser, resolvedId)
   refreshBlankReplacement(browser, holder)
 
@@ -360,14 +348,18 @@ export function returnAllFromBlank(
     if (options.closeWindow && blankWindow.open) blankWindow.main.win.close()
     return
   }
-  const activeId = blank.activeItemId ?? blank.held[0]
+  const activeId = (blankWindow === browser.cur ? browser.space.activeItemId : blankWindow.view.selected[blank.homeSpaceId]) ?? blank.held[0]
   const returnedIds = [...blank.held]
   const activeOriginSpaceId = activeId ? originSpaceIdForTab(browser.state, blank, activeId) : blank.homeSpaceId
 
   blank.held = []
-  blank.splits = []
-  blank.activeItemId = undefined
   blank.favoriteOrigins.clear()
+  blankWindow.view.selected = {}
+  blankWindow.view.splits = {}
+  if (blankWindow === browser.cur) {
+    browser.space.activeItemId = undefined
+    browser.space.splits = []
+  }
   blankWindow.fullscreenTab = undefined
 
   if (blankWindow.open) {
@@ -381,10 +373,9 @@ export function returnAllFromBlank(
     targetMain = browser.preferredMainWindow()
   }
   if (targetMain) {
-    const syncActive = options.focus === false
     for (const id of returnedIds) {
       const liveTab = browser.live.get(id)
-      if (liveTab && !liveTab.destroyed) browser.extensions.rehomeTab(liveTab, targetMain.main.win, { syncActive })
+      if (liveTab && !liveTab.destroyed) browser.extensions.rehomeTab(liveTab, targetMain.main.win, { syncActive: false })
     }
     const activeFound = activeId ? findItem(browser.state, activeId) : undefined
     if (activeFound && options.focus !== false) {
@@ -394,6 +385,7 @@ export function returnAllFromBlank(
       })
       targetMain.main.win.focus()
     } else {
+      browser.extensions.reconcile(blank.profileId)
       for (const mainWindow of browser.mainWindows()) browser.inWin(mainWindow, () => browser.layout())
     }
   }
@@ -411,7 +403,7 @@ export function handleCrossWindowSidebarDrop(browser: Browser, tabId: ID, target
   const holder = browser.blankWindowHolding(tabId)
   if (destination.blank) {
     if (holder === destination) {
-      reorderHeldTab(destination.blank, tabId, target.index)
+      reorderHeldTab(destination.blank, browser.space.splits, tabId, target.index)
       browser.emitSoon()
       return true
     }
@@ -453,49 +445,4 @@ export function handleCrossWindowSpaceDrop(browser: Browser, tabId: ID, spaceId:
   const targetMain = !destination.blank ? destination : browser.preferredMainWindow()
   returnTabFromBlank(browser, tabId, { target: targetMain, spaceId: targetSpace.id, movePinned: true })
   return true
-}
-
-export function detachDraggedTab(browser: Browser, tabId: ID): WindowSession | undefined {
-  const origin = browser.cur
-  const wasDraggingTab = origin.tabDrag === tabId
-  if (origin.tabDrag) browser.setTabDrag(undefined)
-  if (!wasDraggingTab || !canOpenTabInNewWindow(origin, tabId)) return undefined
-  if (!supportsGlobalPointerBounds()) return undefined
-
-  const dropPoint = screen.getCursorScreenPoint()
-  const sessionById = new Map(browser.wins.filter((win) => win.open).map((win) => [win.main.win.id, win]))
-  const visible: HitTestWindow[] = visibleWindows().map((entry) => {
-    const session = sessionById.get(entry.id)
-    return {
-      id: entry.id,
-      bounds: entry.bounds,
-      isBrowserWindow: !!session,
-      lastFocusedAt: Math.max(entry.lastFocusedAt, session?.lastFocusedAt ?? 0)
-    }
-  })
-  const hit = resolveWindowDropTarget({ dropPoint, originWindowId: origin.main.win.id, visibleWindows: visible })
-  if (hit.kind === 'origin' || hit.kind === 'blocked') return undefined
-
-  const dismissFloatingSidebar = (): void => {
-    if (origin.sidebarReveal && origin.main.overlayMode.kind === 'sidebar') {
-      origin.sidebarReveal = false
-      browser.inWin(origin, () => browser.setOverlay({ kind: 'none' }, false))
-    }
-  }
-
-  if (hit.kind === 'window') {
-    const targetWindow = sessionById.get(hit.id)
-    if (!targetWindow) return undefined
-    if (browser.incognito) return undefined
-    dismissFloatingSidebar()
-    if (origin.blank && !targetWindow.blank) {
-      returnTabFromBlank(browser, tabId, { target: targetWindow, spaceId: browser.spaceIdOfWindow(targetWindow) })
-      return targetWindow
-    }
-    if (targetWindow.blank) return moveTabToBlankWindow(browser, tabId, targetWindow, { origin })
-    return undefined
-  }
-
-  dismissFloatingSidebar()
-  return openTabInNewWindow(browser, tabId, { origin, dropPoint })
 }

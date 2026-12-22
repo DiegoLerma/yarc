@@ -45,12 +45,27 @@ describe('built bundle size budgets', () => {
     assert.match(result.stdout, /main\/index\.js: 700\.0 KiB/)
   })
 
+  test('oversized stylesheets fail even when the page totals fit', (testContext) => {
+    const outDir = makeTempBuild(
+      baseBuild({
+        'renderer/assets/index.css': Buffer.alloc(50 * KiB),
+        'renderer/assets/overlay.css': Buffer.alloc(50 * KiB)
+      })
+    )
+    testContext.after(() => rmSync(outDir, { recursive: true, force: true }))
+    const result = spawnSync(process.execPath, [SCRIPT, outDir], { encoding: 'utf8' })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /index\.html css/)
+    assert.match(result.stderr, /overlay\.html css/)
+    assert.doesNotMatch(result.stderr, /\.html total/)
+  })
+
   test('a build over its ceiling fails', (testContext) => {
     const outDir = makeTempBuild(
       baseBuild({
         'renderer/assets/index.js': Buffer.alloc(20 * KiB),
         'renderer/assets/lazy-panel.js': Buffer.alloc(650 * KiB),
-        'main/index.js': Buffer.alloc(1000 * KiB)
+        'main/index.js': Buffer.alloc(1300 * KiB)
       })
     )
     testContext.after(() => rmSync(outDir, { recursive: true, force: true }))

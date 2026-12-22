@@ -1,3 +1,4 @@
+import type { AppIconMode } from './day-cycle'
 import type { Shortcuts } from './keymap'
 import type { LinkRoute } from './link-routes'
 import type { PageProblem } from './page-problems'
@@ -96,8 +97,8 @@ export interface Space {
   color2?: string
   /** Sidebar text appearance over the theme color; unset follows the system. */
   appearance?: 'light' | 'dark'
-  /** Unset is the colour; the Sea draws its own light look. */
-  background?: 'sea'
+  /** Unset is the space's colour. Both landscapes follow the same clock. */
+  background?: 'sea' | 'harbour'
   profileId: ID
   pinned: PinnedNode[]
   /** Newest first. */
@@ -114,7 +115,6 @@ export interface ArchivedTab {
   title: string
   favicon?: string
   spaceId: ID
-  profileId?: ID
   archivedAt: number
 }
 
@@ -130,6 +130,7 @@ export interface Settings {
   devtoolsWidth: number
   devtoolsHeight: number
   devtoolsBottom: boolean
+  sidePanelWidth: number
   sidebarRight: boolean
   /** Windows, Linux: the address and the nav buttons sit atop the sidebar as on the Mac, with no strip across the top; YARC draws the window's buttons, shown when the pointer reaches the top-right corner. */
   addressInSidebar: boolean
@@ -148,6 +149,7 @@ export interface Settings {
   /** Links from pinned tabs and favorites to other sites open in Peek instead of replacing the page. */
   peekPinnedLinks: boolean
   theme: 'system' | 'light' | 'dark'
+  appIcon: AppIconMode
   reduceMotion: boolean
   adblock: boolean
   adblockAllowlist: string[]
@@ -172,6 +174,8 @@ export interface Settings {
   agentPort: number
   /** A window without a tab shows only the search field, not the good parts and links. */
   startSurfaceHidden: boolean
+  /** The sea's sun rises and sets when it really does in this computer's time zone, instead of at 07:00 and 19:00. */
+  seaFollowsSun: boolean
 }
 
 export interface PersistedState {
@@ -294,6 +298,24 @@ export interface ExtensionInfo {
   unpacked?: boolean
 }
 
+export interface SidePanelLayout {
+  extensionId: string
+  profileId: ID
+  title: string
+  bar: Rect
+  rect: Rect
+}
+
+export interface DebuggerBarLayout {
+  id: ID
+  profileId?: ID
+  extensionId: string
+  extensionName: string
+  rect: Rect
+  fullscreen?: boolean
+  background?: boolean
+}
+
 export interface AppState extends PersistedState {
   live: Record<ID, LiveInfo>
   downloads: DownloadItemInfo[]
@@ -317,13 +339,17 @@ export interface AppState extends PersistedState {
   tabDrag?: ID
   /** The command bar is open to make a new tab, so the sidebar highlights "New Tab". */
   newTabOpen: boolean
+  /** A second Clear in this space will also close tabs currently in use. */
+  clearTodayArmed?: boolean
   /** The window is in front and its start surface shows, so the sea's waves move. */
   seaMoving: boolean
+  /** The hour the sea is drawn at instead of the clock's, so a test or a recording always shows the same sea. */
+  seaHour?: number
   peek?: LiveInfo
   /** The running YARC's version, for About; empty in a development build. */
   appVersion: string
   /** `elsewhere`: live in another window, shown here as a still. `bar`: a split pane's bar above the page. */
-  layout: { content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[] }
+  layout: { content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[]; sidePanel?: SidePanelLayout; debuggers?: DebuggerBarLayout[] }
   update: UpdateStatus
   /** While changes wait that the user hasn't looked at: the sidebar's What's New pill. Nothing opens by itself. */
   whatsNew?: { boards: FeatureBoard[] }
@@ -421,8 +447,8 @@ export type OverlayMode =
   | { kind: 'sidebar' }
   /** For `Settings.addressInSidebar`: a title bar that drops down over the top of the page, to drag the window, with minimize, maximize and close. */
   | { kind: 'title-bar' }
-  /** `anchor`: the puzzle button, in window coordinates. */
-  | { kind: 'extensions'; profileId: ID; anchor: Rect; hiddenPins: string[] }
+  /** `anchor`: the puzzle button, in the overlay's coordinates. `overSidebar`: opened from the peeking sidebar, which stays out under it. */
+  | { kind: 'extensions'; profileId: ID; anchor: Rect; hiddenPins: string[]; overSidebar?: boolean }
   | { kind: 'adblock'; itemId: ID; anchor: Rect }
   | { kind: 'ai-hints'; itemId: ID; anchor: Rect }
   | { kind: 'switcher'; order: ID[]; index: number }
@@ -459,4 +485,5 @@ export interface SearchResult {
 export interface DefaultBrowserState {
   name: string
   isYarc: boolean
+  busy?: boolean
 }

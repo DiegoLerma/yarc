@@ -6,10 +6,11 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { Action } from '../../shared/actions'
 import { IPC } from '../../shared/ipc'
 import { markGetStartedUsed } from '../../shared/get-started'
-import { commandForInput, matches, type CommandId } from '../../shared/keymap'
+import { commandForInput, type CommandId } from '../../shared/keymap'
 import { validSettingsPatch } from '../../shared/settings'
 import { resizeGroup, splitOf } from '../../shared/split'
 import { findCanvas, findFolder, findItem, spaceItems } from '../../shared/tree'
+import { showsPeekingSidebar } from '../../shared/sidebar-geometry'
 import type { ID } from '../../shared/types'
 import { hostOf } from '../../shared/url'
 import type { Browser } from '../browser'
@@ -26,7 +27,7 @@ import { buildAppMenu, buildCanvasMenu, buildFolderMenu, buildItemMenu, buildSid
 import { runPageAction } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
 import { isAllowedBlankAction, isAllowedBlankCommand, isMainWindowBlankCommand, originSpaceIdForTab } from './blank-state'
-import { detachDraggedTab, handleCrossWindowSidebarDrop, handleCrossWindowSpaceDrop, openTabInBlankWindow, openTabInNewWindow, returnAllFromBlank, returnTabFromBlank } from './window-detach'
+import { handleCrossWindowSidebarDrop, handleCrossWindowSpaceDrop, openTabInBlankWindow, openTabInNewWindow, returnAllFromBlank, returnTabFromBlank } from './window-detach'
 
 const isMac = process.platform === 'darwin'
 
@@ -142,22 +143,13 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
       if (skippedTheImport) browser.toast('Welcome skipped. Bring your tabs over from Arc, Chrome or Zen any time in Settings › Import.')
       return
     }
-    browser.setOverlay({ kind: 'none' })
-    return
+    return closePanel(browser)
   }
   const cmd = commandForInput(input, isMac, browser.state.settings.shortcuts)
-  if (cmd && (!browser.cur.blank || isAllowedBlankCommand(cmd))) {
-    event.preventDefault()
-    runCommand(browser, cmd)
-    return
-  }
-  if (input.type === 'keyDown' && browser.cur.blank && !browser.cur.peek && !browser.panelInFront() && matches(input, isMac ? 'Cmd+O' : 'Ctrl+O')) {
-    event.preventDefault()
-    if (browser.cur.fullscreenTab) return browser.toast('Exit full screen first')
-    returnTabFromBlank(browser)
-    return
-  }
-  if (cmd) event.preventDefault()
+  if (!cmd) return
+  event.preventDefault()
+  if (cmd === 'clearToday' && input.isAutoRepeat) return
+  runCommand(browser, cmd)
 }
 
 // DevTools binds these keys itself: its own search, element picker and panel history.
@@ -171,7 +163,7 @@ export function handleDevtoolsInput(browser: Browser, event: Event, input: Input
 
 export function runCommand(browser: Browser, cmd: CommandId | string): void {
   const blank = browser.cur?.blank
-  if (blank && !isAllowedBlankCommand(cmd)) return
+  if (blank && !isAllowedBlankCommand(cmd)) return browser.toast('Not in a Blank Window')
   if (blank && isMainWindowBlankCommand(cmd)) {
     browser.ensureWindow()
     browser.focusWindow()
@@ -179,7 +171,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
   }
   if (markGetStartedUsed(browser.state, cmd)) browser.changed()
   const tab = browser.activeTab()
-  const activeItemId = blank ? blank.activeItemId : browser.space.activeItemId
+  const activeItemId = browser.space.activeItemId
   const canvasId = tab || blank ? undefined : activeItemId
   if (canvasId && cmd in CANVAS_FIND_OPS && findCanvas(browser.state, canvasId)) return browser.canvases.find(canvasId, CANVAS_FIND_OPS[cmd as keyof typeof CANVAS_FIND_OPS])
   const findsWithNoPageToSearch = cmd === 'find' && !tab
@@ -264,7 +256,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
     case 'duplicate':
       if (tab) {
         const spaceId = blank ? originSpaceIdForTab(browser.state, blank, tab.itemId) : undefined
-        browser.tabs.newTab(tab.wc.getURL(), { spaceId, inBlank: !!blank })
+        browser.tabs.newTab(tab.wc.getURL(), { spaceId, openerId: tab.itemId, inBlank: !!blank })
       }
       return
     case 'focusPage':
@@ -308,7 +300,21 @@ async function afterYes(browser: Browser, question: Question | undefined, run: (
 
 const UNDOABLE = new Set<Action['type']>(['close', 'clearToday', 'move', 'moveToSpace', 'togglePin', 'addFavorite', 'newFolder', 'renameFolder', 'deleteFolder'])
 /** These take much away at once, with no question first: they say so, with a way back. */
-const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = { clearToday: 'Today cleared', deleteFolder: 'Folder deleted' }
+const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = { deleteFolder: 'Folder deleted' }
+
+const CLEAR_ARMED_TOAST_MS = 4500
+
+function sayClearToday(browser: Browser, step: number | undefined): void {
+  const kept = browser.space.today.length
+  if (step !== undefined) {
+    if (kept === 0) return browser.toast('Today cleared', { key: 'clearToday', press: { kind: 'undo', step } })
+    const message = kept === 1 ? 'Kept 1 tab in use · Clear again to close it' : `Kept ${kept} tabs in use · Clear again to close all`
+    return browser.toast(message, { key: 'clearToday', ms: CLEAR_ARMED_TOAST_MS, press: { kind: 'undo', step } })
+  }
+  if (!browser.tabs.isClearArmed(browser.state, browser.cur)) return
+  const message = kept === 1 ? 'This tab is in use · Clear again to close it' : `All ${kept} tabs are in use · Clear again to close all`
+  browser.toast(message, { key: 'clearToday', ms: CLEAR_ARMED_TOAST_MS })
+}
 
 export async function dispatch(browser: Browser, action: Action): Promise<void> {
   if (browser.cur?.blank && !isAllowedBlankAction(action)) return
@@ -316,6 +322,7 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
   const before = browser.sidebarUndo.beforeChange()
   await perform(browser, action)
   const step = browser.sidebarUndo.remember(before)
+  if (action.type === 'clearToday') return sayClearToday(browser, step)
   const said = SAYS_IT_CAN_BE_UNDONE[action.type]
   if (step !== undefined && said) browser.toast(said, { press: { kind: 'undo', step } })
 }
@@ -330,7 +337,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.tabs.close(action.id)
     case 'open':
       browser.setOverlay({ kind: 'none' }, false)
-      return browser.tabs.open(action.url, action.where, action.splitAt)
+      return browser.tabs.open(action.url, action.where, { splitAt: action.splitAt })
     case 'reopenClosed':
       return browser.tabs.reopenClosed()
     case 'showLog':
@@ -347,7 +354,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       const item = findItem(browser.state, action.id)?.item
       if (item) {
         const spaceId = browser.cur?.blank ? originSpaceIdForTab(browser.state, browser.cur.blank, action.id) : undefined
-        browser.tabs.newTab(browser.live.get(action.id)?.wc.getURL() || item.url, { spaceId, inBlank: !!browser.cur?.blank })
+        browser.tabs.newTab(browser.live.get(action.id)?.wc.getURL() || item.url, { spaceId, openerId: action.id, inBlank: !!browser.cur?.blank })
       }
       return
     }
@@ -395,6 +402,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     }
     case 'devtoolsPopOut':
       return tab && browser.devtools.popOut(tab)
+    case 'closeSidePanel':
+      return browser.closeSidePanel()
+    case 'detachDebugger':
+      return browser.detachDebugger(action.id, action.profileId, action.extensionId)
     case 'newFolder':
       space.pinned.unshift({ kind: 'folder', id: newId(), name: action.name || 'New Folder', open: true, children: [] })
       return browser.changed()
@@ -450,7 +461,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'moveInSplit':
       return browser.splits.moveInSplit(action.id, action.delta)
     case 'addSplit':
-      if (!splitOf(browser.cur.blank ? browser.cur.blank.splits : space.splits, action.id)) return
+      if (!splitOf(space.splits, action.id)) return
       return browser.setOverlay({ kind: 'command', target: 'split', splitAt: { target: action.id, side: action.side } })
     case 'separateFromSplit':
       return browser.splits.separateFromSplit(action.id)
@@ -463,16 +474,13 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.splits.placeInSplit(action.id, action.target, action.side)
     case 'tabDrag':
       return browser.setTabDrag(action.id)
-    case 'tabDragOut':
-      return void detachDraggedTab(browser, action.id)
     case 'moveToBlankWindow':
       return void openTabInBlankWindow(browser, action.id)
     case 'returnFromBlank':
       if (action.all) return returnAllFromBlank(browser, browser.cur, { closeWindow: true, openMainIfMissing: true })
       return void returnTabFromBlank(browser, action.id)
     case 'resizeSplit': {
-      const splitList = browser.cur.blank ? browser.cur.blank.splits : space.splits
-      const split = splitList.find((other) => other.id === action.splitId)
+      const split = space.splits.find((other) => other.id === action.splitId)
       const root = split && resizeGroup(split.root, action.path, action.sizes)
       if (!split || !root) return
       split.root = root
@@ -481,7 +489,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'toggleSidebar':
       return toggleSidebar(browser)
     case 'sidebarReveal': {
-      if (browser.sidebarVisible || browser.cur.sidebarReveal === action.show || browser.panelInFront()) return
+      if (browser.state.settings.sidebarVisible || browser.cur.sidebarReveal === action.show || browser.panelInFront()) return
       browser.cur.sidebarReveal = action.show
       return browser.setOverlay(action.show ? { kind: 'sidebar' } : { kind: 'none' }, false)
     }
@@ -494,6 +502,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'windowButton':
       return pressWindowButton(browser.window.win, action.button)
     case 'overlay':
+      if (action.mode.kind === 'none') return closePanel(browser)
       if (
         browser.cur.blank &&
         (action.mode.kind === 'settings' ||
@@ -648,8 +657,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return setAiHintsEverywhere(browser, true)
     case 'extensionsPopover': {
       if (browser.cur.peek) browser.expandPeek()
-      const origin = browser.sidebarOrigin(browser.window.win) ?? { x: 0, y: 0 }
-      return browser.setOverlay({ kind: 'extensions', profileId: action.profileId, hiddenPins: action.hiddenPins, anchor: { ...action.anchor, x: action.anchor.x + origin.x, y: action.anchor.y + origin.y } })
+      const overSidebar = browser.window.overlayMode.kind === 'sidebar' && puzzleButtonInSidebar(browser)
+      return browser.setOverlay({ kind: 'extensions', profileId: action.profileId, hiddenPins: action.hiddenPins, anchor: action.anchor, overSidebar })
     }
     case 'itemMenu':
       return buildItemMenu(browser, action.id)?.popup({ window: browser.window.win })
@@ -683,9 +692,14 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       browser.setOverlay({ kind: 'none' }, false)
       const page = browser.activeTab()
       if (mode.kind !== 'capture' || !page || browser.incognito) return
+      if (browser.cur.blank && action.to !== 'copy' && action.to !== 'save') return
       return browser.canvases.capture(page, action.rect, action.to, action.whole)
     }
+    case 'clickSpaceIcon':
     case 'spaceMenu':
+      if (action.type === 'clickSpaceIcon' && action.id !== browser.state.activeSpaceId) {
+        return browser.spaces.switchSpace(action.id)
+      }
       return buildSpaceMenu(browser, action.id)?.popup({ window: browser.window.win })
     case 'sidebarMenu':
       return buildSidebarMenu(browser).popup({ window: browser.window.win })
@@ -726,10 +740,27 @@ async function toastWhenLoaded(browser: Browser, window: Browser['cur'], loading
   browser.resumeIn(window, () => browser.toast(toastText))
 }
 
+const puzzleButtonInSidebar = (browser: Browser): boolean => isMac || browser.state.settings.addressInSidebar
+
+function closePanel(browser: Browser): void {
+  const current = browser.window.overlayMode
+  if (current.kind === 'extensions' && current.overSidebar && !browser.state.settings.sidebarVisible) return backToPeekingSidebar(browser)
+  browser.setOverlay({ kind: 'none' })
+}
+
+/** The reveal watcher, not the list, decides when the sidebar goes: the pointer may still be over it. */
+function backToPeekingSidebar(browser: Browser): void {
+  const listHadKeyboard = !!browser.window.overlay?.webContents.isFocused()
+  browser.setOverlay({ kind: 'sidebar' }, false)
+  browser.cur.sidebarReveal = true
+  if (listHadKeyboard) browser.focusWhatIsShown()
+}
+
 function toggleSidebar(browser: Browser): void {
-  browser.sidebarVisible = !browser.sidebarVisible
+  const settings = browser.state.settings
+  settings.sidebarVisible = !settings.sidebarVisible
   browser.cur.sidebarReveal = false
-  if (browser.window.overlayMode.kind === 'sidebar') browser.window.setOverlay({ kind: 'none' }, undefined)
+  if (showsPeekingSidebar(browser.window.overlayMode)) browser.window.setOverlay({ kind: 'none' }, undefined)
   browser.relayout()
   if (browser.tour && browser.window.overlayMode.kind === 'none') browser.setOverlay({ kind: 'tour' }, false)
   browser.tourEvent('toggleSidebar')
@@ -766,11 +797,11 @@ function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settin
   if (patch.aiHints !== undefined) browser.dropAiNoticesSwitchedOff()
   if (patch.theme) nativeTheme.themeSource = patch.theme
   if (patch.autoUpdate !== undefined) browser.updater.sync()
-  if (clean.reduceMotion !== undefined) browser.syncReduceMotion(clean.reduceMotion)
+  if (clean.reduceMotion !== undefined || clean.appIcon !== undefined) browser.syncAppearance(clean)
   if (patch.agentControl !== undefined || patch.agentPort !== undefined) void browser.agent?.sync()
   if (patch.syncSpaces !== undefined) browser.historySync?.spacesSwitched()
   if (patch.titleBarLocked && browser.window.overlayMode.kind === 'title-bar') browser.setOverlay({ kind: 'none' }, false)
-  if (patch.sidebarRight !== undefined || patch.sidebarWidth !== undefined || patch.titleBarLocked !== undefined) {
+  if (patch.sidebarRight !== undefined || patch.sidebarWidth !== undefined || patch.titleBarLocked !== undefined || patch.sidePanelWidth !== undefined) {
     for (const other of browser.wins) if (other !== browser.cur) browser.inWin(other, () => browser.layout())
   }
   browser.relayout()

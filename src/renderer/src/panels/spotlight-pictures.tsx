@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import logo from '../../../../build/icon.svg'
 import { arc } from '../api'
 import { Icon, type IconName } from '../icons'
-import { SeaPicture, SeaStartPage, SeaStill, SeaTurnItOn } from './spotlight-sea'
+import { SeaClockPicture, SeaPicture, SeaStartPage, SeaStill, SeaTurnItOn } from './spotlight-sea'
 import { AiApps, AiAppsConnect, AiAppsInCharge, AiAppsReads } from './spotlight-agent'
 import './spotlights.css'
 
@@ -537,7 +537,67 @@ function AiHints() {
   )
 }
 
+function ExtensionSidePanel() {
+  return (
+    <div className="esp-scene">
+      <MiniWindow active={1}>
+        <div className="esp-layout">
+          <div className="esp-page">
+            <i />
+            <i />
+            <i />
+          </div>
+          <div className="esp-panel">
+            <div className="esp-head">
+              <b />
+              <i />
+            </div>
+            <div className="esp-body">
+              <i />
+              <i />
+            </div>
+          </div>
+        </div>
+      </MiniWindow>
+    </div>
+  )
+}
+
+function BlankWindows() {
+  return (
+    <div className="bw-scene">
+      <div className="bw-back">
+        <MiniWindow active={0}>
+          <div className="ais-page">
+            <i />
+            <i />
+            <i />
+          </div>
+        </MiniWindow>
+      </div>
+      <div className="bw-front">
+        <div className="bw-sidebar">
+          <div className="bw-return">
+            <Icon name="back" size={9} stroke={2.2} />
+            <span />
+          </div>
+          <i className="on" />
+          <i />
+        </div>
+        <div className="bw-page">
+          <i />
+          <i />
+          <i />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 const PICTURES: Record<string, () => ReactNode> = {
+  'blank-windows': BlankWindows,
+  'sea-clock': SeaClockPicture,
+  'extension-side-panel': ExtensionSidePanel,
   'ai-hints': AiHints,
   'address-in-sidebar': AddressInSidebar,
   sea: SeaPicture,

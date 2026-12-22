@@ -1,3 +1,4 @@
+import { APP_ICON_MODES } from './day-cycle.ts'
 import { validShortcuts } from './keymap.ts'
 import { validRoutes } from './link-routes.ts'
 import type { Settings } from './types.ts'
@@ -11,6 +12,7 @@ export const THEMES = [
 
 const ENUMS: Partial<Record<keyof Settings, readonly string[]>> = {
   theme: THEMES.map((theme) => theme.value),
+  appIcon: APP_ICON_MODES.map((mode) => mode.value),
   searchEngine: Object.keys(SEARCH_ENGINES)
 }
 

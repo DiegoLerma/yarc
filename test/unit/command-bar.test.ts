@@ -76,6 +76,84 @@ describe('the top hit, above the search for what was typed', () => {
     const rows = arrange('github.com', typedAddress, [visited('https://github.com/yenebeb/yarc', 'yarc')], NOW)
     assert.deepEqual(rows.map((r) => r.title), ['https://github.com', 'yarc'])
   })
+
+  test('a visited site or open tab beats a command when what was typed is only a short prefix', () => {
+    const exRows = typeInBar('ex', [
+      command('Export Everything'),
+      command('Export Spaces as Bookmarks'),
+      visited('https://exa.example/', 'Exa', { visits: 2 })
+    ])
+    assert.deepEqual(exRows, ['Exa', 'Search "ex"', 'Export Everything', 'Export Spaces as Bookmarks'])
+
+    const neRows = typeInBar('ne', [command('New Space'), visited('https://netflix.example/', 'Netflix', { visits: 20 })])
+    assert.deepEqual(neRows, ['Netflix', 'Search "ne"', 'New Space'])
+
+    const booRows = typeInBar('boo', [
+      { source: 'command', alias: 'Boosts', result: { kind: 'command', id: 'cmd:allBends', title: 'All Bends' } },
+      visited('https://booking.example/', 'Booking', { visits: 5 })
+    ])
+    assert.deepEqual(booRows, ['Booking', 'Search "boo"', 'All Bends'])
+
+    const tabRows = typeInBar('ex', [command('Export Everything'), openTab('Exa Docs', 'https://exa.example/docs')])
+    assert.deepEqual(tabRows, ['Exa Docs', 'Search "ex"', 'Export Everything'])
+  })
+
+  test('a short prefix does not promote a command above web search when no site or tab matches', () => {
+    assert.deepEqual(typeInBar('ex', [command('Export Everything')]), ['Search "ex"', 'Export Everything'])
+    assert.deepEqual(typeInBar('cl', [command('Close Tab'), command('Clear Unpinned Tabs')]), ['Search "cl"', 'Close Tab', 'Clear Unpinned Tabs'])
+  })
+
+  test('a command typed in full stays top hit above history titles sharing its prefix', () => {
+    const rows = typeInBar('settings', [
+      visited('https://a.example/s1', 'Settings · Account', { visits: 50 }),
+      visited('https://b.example/s2', 'Settings · Billing', { visits: 40 }),
+      visited('https://c.example/s3', 'Settings · Security', { visits: 30 }),
+      visited('https://d.example/s4', 'Settings · Team', { visits: 20 }),
+      command('Settings')
+    ])
+    assert.deepEqual(rows.slice(0, 3), ['Settings', 'Search "settings"', 'Settings · Account'])
+  })
+
+  test('a visited site beats a first-word-only command match, while the command still wins when no site competes', () => {
+    const withSite = typeInBar('clear', [command('Clear Unpinned Tabs'), visited('https://clearbit.example/', 'Clearbit', { visits: 10 })])
+    assert.deepEqual(withSite, ['Clearbit', 'Search "clear"', 'Clear Unpinned Tabs'])
+
+    const alone = typeInBar('clear', [command('Clear Unpinned Tabs')])
+    assert.deepEqual(alone, ['Clear Unpinned Tabs', 'Search "clear"'])
+  })
+
+  test('a multi-word command stays the top hit continuously as you keep typing into its second word', () => {
+    for (const typed of ['clear', 'clear u', 'clear un', 'clear unp', 'clear unpi']) {
+      assert.equal(typeInBar(typed, [command('Clear Unpinned Tabs')])[0], 'Clear Unpinned Tabs', `top hit for "${typed}"`)
+    }
+    for (const typed of ['close', 'close s', 'close sp']) {
+      assert.equal(typeInBar(typed, [command('Close Tab'), command('Close Split View')])[0], typed === 'close' ? 'Close Tab' : 'Close Split View', `top hit for "${typed}"`)
+    }
+  })
+
+  test('a visited domain still becomes top hit even when a busier history title starts with what was typed', () => {
+    const rows = typeInBar('git', [
+      visited('https://notes.example/cheatsheet', 'Git commands cheatsheet', { visits: 500 }),
+      visited('https://github.com/', 'GitHub', { visits: 5 }),
+      command('Get Extensions (Chrome Web Store)')
+    ])
+    assert.deepEqual(rows, ['GitHub', 'Search "git"', 'Git commands cheatsheet', 'Get Extensions (Chrome Web Store)'])
+  })
+
+  test('a past search for a site root is never promoted as the top hit for that site', () => {
+    const pastRoot: Candidate = {
+      source: 'history',
+      result: { kind: 'pastSearch', id: 'past:https://github.com/', title: 'https://github.com/', url: 'https://github.com/' },
+      visitCount: 10,
+      lastVisit: NOW - DAY
+    }
+    const rows = typeInBar('git', [
+      visited('https://notes.example/cheatsheet', 'Git commands cheatsheet', { visits: 500 }),
+      pastRoot,
+      visited('https://github.com/yenebeb/yarc', 'yarc', { visits: 5 })
+    ])
+    assert.equal(rows[0], 'yarc')
+  })
 })
 
 describe('canvases in the bar', () => {

@@ -42,6 +42,8 @@ export type Action =
   | { type: 'zoom'; delta: 1 | -1 | 0 }
   | { type: 'devtools'; id?: ID }
   | { type: 'devtoolsPopOut'; id?: ID }
+  | { type: 'closeSidePanel' }
+  | { type: 'detachDebugger'; id?: ID; profileId?: ID; extensionId?: string }
   | { type: 'newFolder'; name?: string }
   | { type: 'toggleFolder'; id: ID }
   | { type: 'renameFolder'; id: ID; name: string }
@@ -51,6 +53,7 @@ export type Action =
   | { type: 'saveLiveFolder'; id?: ID; name: string; source: LiveSource }
   | { type: 'refreshLiveFolder'; id: ID }
   | { type: 'switchSpace'; id: ID }
+  | { type: 'clickSpaceIcon'; id: ID }
   | { type: 'switchSpaceRelative'; delta: 1 | -1 }
   | { type: 'createSpace'; name: string; emoji?: string; color: string; color2?: string; appearance?: Space['appearance']; background?: Space['background']; profileId?: ID | 'new'; profileName?: string }
   /** `color2: ''` goes back to one color, `appearance: ''` to following YARC's own. */
@@ -75,8 +78,6 @@ export type Action =
   | { type: 'flipSplit'; id: ID }
   /** Starts with an `id`, ends without one. */
   | { type: 'tabDrag'; id?: ID }
-  /** Drag ended without an accepted drop target; main checks whether the pointer left all windows or hit another YARC window. */
-  | { type: 'tabDragOut'; id: ID }
   | { type: 'moveToBlankWindow'; id: ID }
   /** Returns a tab (or all tabs) from a Blank Window back to its Space in the main window. */
   | { type: 'returnFromBlank'; id?: ID; all?: boolean }

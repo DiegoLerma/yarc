@@ -1,33 +1,21 @@
 import type { Action } from '../../shared/actions.ts'
 import type { CommandId } from '../../shared/keymap.ts'
-import { appearanceOf } from '../../shared/sea.ts'
 import { paneIds, removeFromSplits, removePane, splitOf } from '../../shared/split.ts'
 import { findItem, profileOfItem } from '../../shared/tree.ts'
-import type { AppState, ID, PersistedState, Rect, Space, Split, TabItem } from '../../shared/types.ts'
-import { DETACH_DROP_MARGIN, isPointOutsideAllWindows, type ScreenPoint } from './window-state.ts'
+import type { AppState, ID, PersistedState, Space, Split, TabItem, WindowView } from '../../shared/types.ts'
 
 export interface BlankWorkspace {
   readonly id: ID
   readonly profileId: ID
   homeSpaceId: ID
   held: ID[]
-  activeItemId: ID | undefined
-  splits: Split[]
   favoriteOrigins: Map<ID, ID>
 }
 
 export function createBlankWorkspace(id: ID, profileId: ID, homeSpaceId: ID, initialTabId: ID, favoriteOriginSpaceId?: ID): BlankWorkspace {
   const favoriteOrigins = new Map<ID, ID>()
   if (favoriteOriginSpaceId) favoriteOrigins.set(initialTabId, favoriteOriginSpaceId)
-  return {
-    id,
-    profileId,
-    homeSpaceId,
-    held: [initialTabId],
-    activeItemId: initialTabId,
-    splits: [],
-    favoriteOrigins
-  }
+  return { id, profileId, homeSpaceId, held: [initialTabId], favoriteOrigins }
 }
 
 export function allHeldIds(blanks: readonly BlankWorkspace[]): Set<ID> {
@@ -43,44 +31,44 @@ export function blankHolding(blanks: readonly BlankWorkspace[], id: ID): BlankWo
 export function addHeldTab(
   blank: BlankWorkspace,
   id: ID,
-  options: { activate?: boolean; favoriteOriginSpaceId?: ID; index?: number } = {}
+  options: { favoriteOriginSpaceId?: ID; index?: number; splits?: Split[] } = {}
 ): void {
   if (options.favoriteOriginSpaceId) blank.favoriteOrigins.set(id, options.favoriteOriginSpaceId)
   const existing = blank.held.indexOf(id)
   if (existing >= 0) {
-    if (options.index !== undefined) reorderHeldTab(blank, id, options.index)
+    if (options.index !== undefined) reorderHeldTab(blank, options.splits ?? [], id, options.index)
   } else if (options.index !== undefined) {
     const clamped = Math.max(0, Math.min(options.index, blank.held.length))
     blank.held.splice(clamped, 0, id)
   } else {
     blank.held.unshift(id)
   }
-  if (options.activate !== false || !blank.activeItemId) blank.activeItemId = id
 }
 
 export function removeHeldTab(
   blank: BlankWorkspace,
+  splits: Split[],
+  activeItemId: ID | undefined,
   id: ID,
   options: { mru?: readonly ID[]; liveIds?: ReadonlySet<ID> } = {}
-): { removed: boolean; nextActiveId: ID | undefined } {
+): { removed: boolean; splits: Split[]; nextActiveId: ID | undefined } {
   const index = blank.held.indexOf(id)
-  if (index < 0) return { removed: false, nextActiveId: blank.activeItemId }
-  const split = splitOf(blank.splits, id)
+  if (index < 0) return { removed: false, splits, nextActiveId: activeItemId }
+  const split = splitOf(splits, id)
   const partner = split ? paneIds(split.root).find((paneId) => paneId !== id) : undefined
-  blank.splits = split ? removeFromSplits(blank.splits, id) : blank.splits
+  const nextSplits = split ? removeFromSplits(splits, id) : splits
   blank.held.splice(index, 1)
-  if (split) gatherAllBlankSplits(blank)
+  if (split) gatherAllBlankSplits(blank, nextSplits)
   blank.favoriteOrigins.delete(id)
-  if (blank.activeItemId !== id) return { removed: true, nextActiveId: blank.activeItemId }
+  if (activeItemId !== id) return { removed: true, splits: nextSplits, nextActiveId: activeItemId }
   const remaining = new Set(blank.held)
   const recent = options.mru?.find((candidate) => remaining.has(candidate) && (!options.liveIds || options.liveIds.has(candidate)))
   const nextActiveId = (partner && remaining.has(partner) ? partner : undefined) ?? recent ?? blank.held[0]
-  blank.activeItemId = nextActiveId
-  return { removed: true, nextActiveId }
+  return { removed: true, splits: nextSplits, nextActiveId }
 }
 
-export function gatherBlankSplit(blank: BlankWorkspace, id: ID): void {
-  const split = splitOf(blank.splits, id)
+export function gatherBlankSplit(blank: BlankWorkspace, splits: Split[], id: ID): void {
+  const split = splitOf(splits, id)
   if (!split) return
   const ids = paneIds(split.root)
   const members = blank.held.filter((heldId) => ids.includes(heldId))
@@ -93,16 +81,16 @@ export function gatherBlankSplit(blank: BlankWorkspace, id: ID): void {
   blank.held = out
 }
 
-export function gatherAllBlankSplits(blank: BlankWorkspace): void {
-  for (const split of blank.splits) {
+export function gatherAllBlankSplits(blank: BlankWorkspace, splits: Split[]): void {
+  for (const split of splits) {
     const first = paneIds(split.root)[0]
-    if (first) gatherBlankSplit(blank, first)
+    if (first) gatherBlankSplit(blank, splits, first)
   }
 }
 
-export function reorderHeldTab(blank: BlankWorkspace, id: ID, targetIndex: number): boolean {
+export function reorderHeldTab(blank: BlankWorkspace, splits: Split[], id: ID, targetIndex: number): boolean {
   if (!blank.held.includes(id)) return false
-  const split = splitOf(blank.splits, id)
+  const split = splitOf(splits, id)
   const groupIds = split ? paneIds(split.root) : [id]
   const group = blank.held.filter((heldId) => groupIds.includes(heldId))
   let index = targetIndex
@@ -128,24 +116,34 @@ export function originSpaceIdForTab(state: PersistedState, blank: BlankWorkspace
 export function reconcileBlank(
   state: PersistedState,
   blank: BlankWorkspace,
+  view: WindowView,
   options: { mru?: readonly ID[]; liveIds?: ReadonlySet<ID> } = {}
-): { removedIds: ID[]; empty: boolean } {
+): { removedIds: ID[]; empty: boolean; spaceChanged: boolean } {
+  const previousSpaceId = blank.homeSpaceId
   const profileExists = state.profiles.some((profile) => profile.id === blank.profileId)
-  const matchingSpace = state.spaces.find((space) => space.id === blank.homeSpaceId && space.profileId === blank.profileId)
-    ?? state.spaces.find((space) => space.profileId === blank.profileId)
+  const matchingSpace =
+    state.spaces.find((space) => space.id === blank.homeSpaceId && space.profileId === blank.profileId) ??
+    state.spaces.find((space) => space.profileId === blank.profileId)
   if (!profileExists || !matchingSpace) {
     const removedIds = [...blank.held]
     blank.held = []
-    blank.splits = []
-    blank.activeItemId = undefined
     blank.favoriteOrigins.clear()
-    return { removedIds, empty: true }
+    view.selected = {}
+    view.splits = {}
+    return { removedIds, empty: true, spaceChanged: false }
   }
+  const spaceChanged = matchingSpace.id !== previousSpaceId
+  let splits = view.splits[previousSpaceId] ?? view.splits[matchingSpace.id] ?? []
+  let activeItemId: ID | undefined = view.selected[previousSpaceId] ?? view.selected[matchingSpace.id]
   blank.homeSpaceId = matchingSpace.id
+  view.activeSpaceId = matchingSpace.id
+
   const removedIds: ID[] = []
   for (const id of [...blank.held]) {
     if (!findItem(state, id) || profileOfItem(state, id) !== blank.profileId) {
-      removeHeldTab(blank, id, options)
+      const result = removeHeldTab(blank, splits, activeItemId, id, options)
+      splits = result.splits
+      activeItemId = result.nextActiveId
       removedIds.push(id)
     }
   }
@@ -154,58 +152,54 @@ export function reconcileBlank(
   for (const [favId, originSpaceId] of [...blank.favoriteOrigins.entries()]) {
     if (!heldSet.has(favId) || !validProfileSpaces.has(originSpaceId)) blank.favoriteOrigins.delete(favId)
   }
-  blank.splits = blank.splits.flatMap((split) => {
+  splits = splits.flatMap((split) => {
     let root: Split['root'] | undefined = split.root
     for (const paneId of paneIds(split.root)) if (root && !heldSet.has(paneId)) root = removePane(root, paneId)
     if (!root || paneIds(root).length < 2) return []
     return root === split.root ? [split] : [{ ...split, root }]
   })
-  gatherAllBlankSplits(blank)
-  if (blank.activeItemId && !heldSet.has(blank.activeItemId)) blank.activeItemId = blank.held[0]
-  return { removedIds, empty: blank.held.length === 0 }
-}
-
-export function blankSpaceOf(state: PersistedState, blank: BlankWorkspace): Space {
-  const home = state.spaces.find((space) => space.id === blank.homeSpaceId) ?? state.spaces[0]
-  const today: TabItem[] = []
-  for (const id of blank.held) {
-    const item = findItem(state, id)?.item
-    if (item) today.push(item)
-  }
-  return {
-    id: blank.id,
-    name: 'Blank Window',
-    color: home?.color ?? '#2b2838',
-    color2: home?.color2,
-    appearance: home ? appearanceOf(home) : undefined,
-    profileId: blank.profileId,
-    pinned: [],
-    today,
-    splits: blank.splits,
-    activeItemId: blank.activeItemId
-  }
+  gatherAllBlankSplits(blank, splits)
+  if (activeItemId && !heldSet.has(activeItemId)) activeItemId = blank.held[0]
+  view.selected = activeItemId ? { [matchingSpace.id]: activeItemId } : {}
+  view.splits = splits.length ? { [matchingSpace.id]: splits } : {}
+  return { removedIds, empty: blank.held.length === 0, spaceChanged }
 }
 
 export function projectBlankState<T extends PersistedState>(
-  state: T,
-  blank: BlankWorkspace,
-  sidebarVisible: boolean
+  windowState: T,
+  blank: BlankWorkspace
 ): T & { blankWindow: NonNullable<AppState['blankWindow']> } {
-  const home = state.spaces.find((space) => space.id === blank.homeSpaceId) ?? state.spaces[0]
-  const activeOriginId = blank.activeItemId ? originSpaceIdForTab(state, blank, blank.activeItemId) : blank.homeSpaceId
-  const activeOrigin = state.spaces.find((space) => space.id === activeOriginId) ?? home
-  const space = blankSpaceOf(state, blank)
+  const home = windowState.spaces.find((space) => space.id === blank.homeSpaceId) ?? windowState.spaces[0]
+  const activeItemId = home.activeItemId
+  const activeOriginId = activeItemId ? originSpaceIdForTab(windowState, blank, activeItemId) : blank.homeSpaceId
+  const activeOrigin = windowState.spaces.find((space) => space.id === activeOriginId) ?? home
+  const today: TabItem[] = []
+  for (const id of blank.held) {
+    const item = findItem(windowState, id)?.item
+    if (item) today.push(item)
+  }
+  const space: Space = {
+    id: blank.id,
+    name: 'Blank Window',
+    color: home.color,
+    color2: home.color2,
+    appearance: home.appearance,
+    profileId: blank.profileId,
+    pinned: [],
+    today,
+    splits: home.splits,
+    activeItemId
+  }
   return {
-    ...state,
+    ...windowState,
     activeSpaceId: space.id,
     spaces: [space],
-    profiles: state.profiles.map((profile) => ({ ...profile, favorites: [] })),
-    settings: { ...state.settings, sidebarVisible },
+    profiles: windowState.profiles.map((profile) => ({ ...profile, favorites: [] })),
     blankWindow: {
-      activeSpaceId: activeOrigin?.id ?? blank.homeSpaceId,
-      activeSpaceName: activeOrigin?.name ?? home?.name ?? 'Main',
+      activeSpaceId: activeOrigin.id,
+      activeSpaceName: activeOrigin.name,
       tabCount: space.today.length,
-      spaces: state.spaces.map((entry) => ({ id: entry.id, name: entry.name, color: entry.color }))
+      spaces: windowState.spaces.map((entry) => ({ id: entry.id, name: entry.name, color: entry.color }))
     }
   }
 }
@@ -239,40 +233,6 @@ export function visibleToFullIndex(list: readonly { id: ID }[], hidden: Readonly
     seen++
   }
   return list.length
-}
-
-export interface HitTestWindow {
-  id: number
-  bounds: Rect
-  isBrowserWindow: boolean
-  lastFocusedAt: number
-}
-
-export type WindowDropTarget =
-  | { kind: 'origin' }
-  | { kind: 'window'; id: number }
-  | { kind: 'blocked' }
-  | { kind: 'outside' }
-
-function containsPoint(rect: Rect, point: ScreenPoint): boolean {
-  return point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height
-}
-
-export function resolveWindowDropTarget(params: {
-  dropPoint: ScreenPoint
-  originWindowId: number
-  visibleWindows: readonly HitTestWindow[]
-  margin?: number
-}): WindowDropTarget {
-  const { dropPoint, originWindowId, visibleWindows, margin = DETACH_DROP_MARGIN } = params
-  const origin = visibleWindows.find((candidate) => candidate.id === originWindowId)
-  if (origin && containsPoint(origin.bounds, dropPoint)) return { kind: 'origin' }
-  const hitOther = visibleWindows
-    .filter((candidate) => candidate.id !== originWindowId && containsPoint(candidate.bounds, dropPoint))
-    .sort((first, second) => second.lastFocusedAt - first.lastFocusedAt)[0]
-  if (hitOther) return hitOther.isBrowserWindow ? { kind: 'window', id: hitOther.id } : { kind: 'blocked' }
-  if (isPointOutsideAllWindows(dropPoint, visibleWindows.map((candidate) => candidate.bounds), margin)) return { kind: 'outside' }
-  return { kind: 'origin' }
 }
 
 const ALLOWED_BLANK_COMMANDS = new Set<CommandId>([
@@ -329,6 +289,7 @@ const ALLOWED_BLANK_COMMANDS = new Set<CommandId>([
   'focusPage',
   'checkForUpdates',
   'installUpdate',
+  'capture',
   'bendSite',
   'zapSomething',
   'allBends',
@@ -365,6 +326,8 @@ const ALLOWED_BLANK_ACTION_TYPES = new Set<Action['type']>([
   'zoom',
   'devtools',
   'devtoolsPopOut',
+  'closeSidePanel',
+  'detachDebugger',
   'splitWith',
   'unsplit',
   'resizeSplit',
@@ -375,7 +338,6 @@ const ALLOWED_BLANK_ACTION_TYPES = new Set<Action['type']>([
   'separateFromSplit',
   'flipSplit',
   'tabDrag',
-  'tabDragOut',
   'moveToBlankWindow',
   'returnFromBlank',
   'toggleSidebar',
@@ -424,6 +386,7 @@ const ALLOWED_BLANK_ACTION_TYPES = new Set<Action['type']>([
   'agentCopyCommand',
   'agentCopyUrl',
   'agentNote',
+  'capture',
   'bend'
 ])
 

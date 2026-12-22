@@ -418,7 +418,7 @@ Triggered from a local test page (`Notification.requestPermission()`, `getUserMe
   - **Answers (2026-11-10), per profile, in `Profiles/<id>/permissions.json` (`src/main/core/site-permissions.ts`); incognito keeps them in memory:**
     - Allow sticks across restarts. Camera and microphone are separate answers.
     - Not Now (and Escape) refuses the site for the rest of the run. After three Not Nows across launches, the site isn't asked for a week and is refused meanwhile, like Chrome's embargo.
-    - Settings > Site Permissions lists each site's answers. You can switch Allow / Block there, or Forget an answer so the site asks again.
+    - Settings > Site Permissions lists each site's answers. You can switch Allow / Block there, or Forget an answer so the site asks again. "Always allow" for external app links on `https:` sites is stored and managed here too.
   - **Frames:** like Chrome, a frame from another site can't ask for notifications. Meet inside Gmail used to ask on every launch.
   - **Background tabs:** a request from a tab that isn't on screen waits until the tab is shown.
   - **Hidden for now:** full-window panels (command bar, settings, library) hide the prompt until they close. There's no site-info button by the URL field yet; answers are changed in Settings.
@@ -431,7 +431,7 @@ Triggered from a local test page (`Notification.requestPermission()`, `getUserMe
 |---|---|
 | Links from other apps (macOS) | Open in **Little Arc** by default. Configurable in Settings > Links: Little Arc vs main window; with the main window they go to the default Space [O/C]. Air Traffic Control rules can route by domain to specific Spaces [O]. |
 | Links from other apps (Windows) | No Little Arc. They open as a new tab in the active window's current Space, in Today [U]. |
-| New tab placement | ⌘T result, + New Tab and ⌘/middle-click links all create a **Today tab at the top of the Today list** [U]. "All new tabs will open in the Today's tabs section by default" [O, S10]. ⌘+click in the background shows a "New Tab Created" toast when the sidebar is hidden [O]. |
+| New tab placement | ⌘T result, + New Tab and ⌘/middle-click links all create a **Today tab at the top of the Today list** [U]. "All new tabs will open in the Today's tabs section by default" [O, S10]. ⌘+click in the background shows a "New Tab Created" toast when the sidebar is hidden [O]. YARC: links and duplicates opened from a Today tab open right above it (or above its Split View row). |
 | Multiple windows | ⌘N opens a full window showing the same Spaces. Pinned tabs sync across windows. Today tabs: briefly per-window in 2023, **then reverted: Today tabs sync across all windows and devices** (Arc 1.5) [O]. **Tab Handoff**: each tab has one live instance across windows, keeping scroll and form state [O]. Two windows can show different Spaces [U]. New Windows windows open staggered [O]. In full screen, ⌘N opens the new window in full screen [O]. |
 | Blank window (⌃⌘N) | Temporary window without your Spaces. A tab dragged out of the sidebar can create one [O]. |
 | Incognito | Black window, "Incognito" label, no Spaces, no history. The "+" button opens the Command Bar [O]. |

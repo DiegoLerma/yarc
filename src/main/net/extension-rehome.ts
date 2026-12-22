@@ -84,6 +84,7 @@ export interface PerWindowSyncHooks {
   reconcile: () => void
   shouldSuppressActivation?: (tabId: number) => boolean
   isLiveWindowId?: (windowId: number) => boolean
+  focusedWindowId?: () => number | undefined
   fallbackFocusedWindowId?: () => number | undefined
 }
 
@@ -110,11 +111,13 @@ export function installPerWindowActiveSync(
     const query = info ?? {}
     const tabs = originalQuery(event, query) ?? []
     if (query.currentWindow === undefined && query.lastFocusedWindow === undefined) return tabs
+    const liveFocused = hooks.focusedWindowId?.()
     const storedFocused = store.lastFocusedWindowId
     const lastFocusedId =
-      typeof storedFocused === 'number' && (!hooks.isLiveWindowId || hooks.isLiveWindowId(storedFocused))
+      liveFocused ??
+      (typeof storedFocused === 'number' && (!hooks.isLiveWindowId || hooks.isLiveWindowId(storedFocused))
         ? storedFocused
-        : hooks.fallbackFocusedWindowId?.()
+        : hooks.fallbackFocusedWindowId?.())
     const senderWin = event?.type === 'frame' && event.sender ? liveWindow(store.tabToWindow?.get(event.sender)) : undefined
     const currentId = senderWin ? senderWin.id : lastFocusedId
     const filtered = tabs.filter((tab) => {

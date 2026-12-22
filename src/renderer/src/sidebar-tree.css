@@ -246,14 +246,27 @@
   padding: var(--spacing-3xs) var(--spacing-xs);
   border-radius: var(--radius-sm);
   color: var(--text-2);
+  transition: opacity var(--duration-fade);
 }
 
-.divider:hover button {
+.sidebar:hover .divider button,
+.divider button.armed,
+.divider button:focus-visible {
   opacity: 1;
 }
 
 .divider button:hover {
   background: var(--hover);
+}
+
+.divider button.armed {
+  color: var(--text);
+  background: var(--hover);
+  font-weight: 600;
+}
+
+.divider button.armed:hover {
+  background: var(--active);
 }
 
 .newtab {

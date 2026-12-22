@@ -6,6 +6,7 @@ import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors.ts'
 import { writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
 import type { FaviconCache } from './favicon-cache.ts'
 import { perf, timed } from './perf.ts'
+import { SIDE_PANEL_WIDTH } from '../../shared/side-panel-layout.ts'
 import { upgradeSplit } from '../../shared/split.ts'
 import type { PersistedState, Profile, Settings, Space } from '../../shared/types.ts'
 
@@ -20,6 +21,7 @@ export const DEFAULT_SETTINGS: Settings = {
   devtoolsWidth: 480,
   devtoolsHeight: 320,
   devtoolsBottom: false,
+  sidePanelWidth: SIDE_PANEL_WIDTH.default,
   sidebarRight: false,
   addressInSidebar: false,
   titleBarLocked: false,
@@ -39,13 +41,15 @@ export const DEFAULT_SETTINGS: Settings = {
   floatVideos: true,
   shortcuts: {},
   theme: 'system',
+  appIcon: 'classic',
   reduceMotion: false,
   syncHistory: false,
   syncSpaces: true,
   syncReminderHidden: false,
   agentControl: false,
   agentPort: AGENT_DEFAULT_PORT,
-  startSurfaceHidden: false
+  startSurfaceHidden: false,
+  seaFollowsSun: false
 }
 
 export function defaultState(): PersistedState {
@@ -80,22 +84,13 @@ export function normalize(raw: Partial<PersistedState>): PersistedState {
     splits: (s.splits ?? []).flatMap((sp) => upgradeSplit(sp) ?? []),
     profileId: profiles.some((p) => p.id === s.profileId) ? s.profileId : profiles[0].id
   }))
-  const spaceProfile = new Map(spaces.map((s) => [s.id, s.profileId]))
-  const archive =
-    profiles.length > 1
-      ? (raw.archive ?? []).map((entry) => {
-          if (entry.profileId) return entry
-          const inferred = spaceProfile.get(entry.spaceId)
-          return inferred ? { ...entry, profileId: inferred } : entry
-        })
-      : (raw.archive ?? [])
   return {
     version: 1,
     profiles: profiles.map((p) => ({ ...p, favorites: p.favorites ?? [] })),
     spaces,
     activeSpaceId: spaces.some((s) => s.id === raw.activeSpaceId) ? raw.activeSpaceId! : spaces[0].id,
     settings: { ...DEFAULT_SETTINGS, ...raw.settings },
-    archive,
+    archive: raw.archive ?? [],
     littleArc: { size: raw.littleArc?.size, profileByHost: raw.littleArc?.profileByHost ?? {} },
     lastSeenVersion: raw.lastSeenVersion,
     seenSpotlights: Array.isArray(raw.seenSpotlights) ? raw.seenSpotlights.filter((id) => typeof id === 'string') : undefined,
@@ -122,6 +117,7 @@ export class Store {
   private timer: NodeJS.Timeout | undefined
   private writeSequence = 0
   beforeWrite: (() => void) | undefined
+  stateToSave: (() => PersistedState) | undefined
 
   /** Without a file (incognito), it lives in memory only. */
   constructor(file: string | undefined, initial?: PersistedState, favicons?: FaviconCache) {
@@ -153,7 +149,7 @@ export class Store {
 
   private serializeForWrite(): string {
     this.beforeWrite?.()
-    const json = JSON.stringify(this.state)
+    const json = JSON.stringify(this.stateToSave ? this.stateToSave() : this.state)
     perf?.add('state.json bytes', Buffer.byteLength(json))
     return json
   }

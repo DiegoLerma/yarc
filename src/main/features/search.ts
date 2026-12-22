@@ -12,7 +12,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
   const query = raw.trim()
   const state = browser.store.state
   const blank = browser.cur?.blank
-  const active = blank ? (browser.store.space(blank.homeSpaceId) ?? browser.store.activeSpace) : browser.store.activeSpace
+  const active = browser.store.activeSpace
   const live = browser.live
 
   // Only the active space (or Blank Window): other spaces usually run other profiles, so a result never pulls you into one.
@@ -89,8 +89,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
         result: { kind: 'canvas', id: `canvas:${canvas.id}`, title: canvas.name, subtitle: 'Canvas', target: canvas.id, spaceId: active.id }
       }))
 
-  const profileId = blank ? blank.profileId : active.profileId
-  const history = historyCandidates(browser.profiles.get(profileId).history.search(query), query)
+  const history = historyCandidates(browser.profiles.get(active.profileId).history.search(query), query)
 
   const openUrls = new Set([typed.url, ...tabs.map((tab) => tab.result.url)])
   const spaceIds = new Set(state.spaces.map((space) => space.id))

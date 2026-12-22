@@ -52,14 +52,14 @@ Three surfaces keep their own colours:
 
 `--font` is `-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, sans-serif`, at a 13px base.
 
-One font is shipped: Space Grotesk 700, Latin only (`src/renderer/src/fonts/`, SIL Open Font License, credited in `NOTICE`). `--font-display` uses it for the welcome's titles and the "Y·RC" wordmark, whose A is the Captain logo, and for the two moments that stop you: the question card and a page that didn't load. Everywhere else headings are the system font. It is bundled and served from `yarc://ui/`, never fetched.
+One font is shipped: Space Grotesk 700, Latin only (`src/renderer/src/fonts/`, SIL Open Font License, credited in `NOTICE`). `--font-display` uses it for the welcome's titles and the wordmark, whose Y is the logo, and for the two moments that stop you: the question card and a page that didn't load. Everywhere else headings are the system font. It is bundled and served from `yarc://ui/`, never fetched.
 
 | Token | Size / weight | Used for |
 |---|---|---|
 | `--type-7xl` | 116 / 700, `--font-display` | "Hello." |
 | `--type-6xl` | 84 / 700, `--font-display` | "All aboard." |
 | `--type-5xl` | 60 / 700, `--font-display` | "Changing ships?" |
-| `--type-wordmark` | 44 / 700, `--font-display` | The "Y·RC" wordmark |
+| `--type-wordmark` | 44 / 700, `--font-display` | The wordmark |
 | `--type-4xl` | 26 / 700 | About title, a page that didn't load (`--font-display`) |
 | `--type-title` | 22 | Welcome and What's New card titles |
 | `--type-3xl` | 20 | Command bar input, Settings section title |
@@ -117,15 +117,20 @@ Shadows: `--active-shadow` for a selected row or tab, `--shadow-lg` for every fl
 
 An animated sea behind the welcome, the start page and any space whose background is Sea (`src/renderer/src/sea/`). Its shape is `src/shared/sea.ts`; its colours are `--sea-*` tokens.
 
-- **Three times of day**, one per welcome screen: `night` (navy sky, gold moon, stars), `dawn` (violet into peach, a low sun, faint stars) and `sunrise` (lilac, a large pale sun, no stars). Each has `--sea-<time>-sky` (a gradient), `-disc`, `-glow` and `-wave-1` (back) to `-wave-4` (front). Stars are `--sea-star`.
+- **Six times of day**: `night` (the icon's night blue, stars), `dawn` (violet into peach, faint stars), `sunrise` (lilac, a large pale sun), `day` (pale blue, a small bright sun), `sunset` (violet into orange) and `dusk` (dawn's evening twin, pinker). Each has `--sea-<time>-sky-1` (top) to `-sky-4` (horizon), `-disc` and `-glow` for the sun, and `-wave-1` (back) to `-wave-4` (front). Stars are `--sea-star`; the moon is a `--gold` crescent, cut like the Day cycle icon's, with `--sea-moon-glow`.
+- **Following the clock.** The start page's sea and a space's sea are drawn for this minute (`seaAt`): the colours are two neighbouring times mixed in CSS (`--from-*`, `--to-*`, `--sea-blend`), the sun rises on the left, crosses the sky getting smaller and sinks behind the waves on the right, and the moon takes the same path while the sun is under. Sunrise and sunset are 07:00 and 19:00, or with *Follow the sun where I am* (Edit Space, `Settings.seaFollowsSun`) the real times for the main city of the computer's time zone (`src/shared/sun.ts`, `zone-places.ts`): worked out on the computer, no location asked for. The welcome keeps three fixed seas (`stillSea`), and under `YARC_TEST` the hour is fixed (`STILL_HOUR`, or `YARC_SEA_HOUR`).
+- **The North Star** `--sea-north-star-glow` is a four-pointed star that never moves, first out at dusk and last to fade at dawn. The Big Dipper's seven stars point at it and the Little Dipper's handle ends in it, placed as in the real sky, in pixels from it so their shapes keep in any window. Only the sea that follows the clock has them.
 - **Four waves**, each a sine path twice the box's width that slides left by half and loops: 38, 26, 18 and 12 seconds, back to front. Only `transform` animates; there is no blur over the waves.
 - **In step everywhere.** A wave's `animation-delay` is minus the time since the start of its loop (`wavePhase`), so the overlay, the window and the practice page show the same sea.
 - **Moving only when seen.** Waves and stars run only with `data-moving` on `.sea` (the sea shows in the active tab of the focused window); otherwise they are paused. Reduce Motion stops them.
-- **Gold** `--gold` `#f5c451` is the moon and the welcome's first button.
-- **A space's background** is Colour or Sea (`Space.background`, the space editor). A new install's first space starts on the Sea; new and imported spaces keep their colour. A Sea space is always light (`appearanceOf` in `src/shared/sea.ts`), so the editor hides Appearance. Its colour is the Sea's (and the accent): the waves are it mixed toward `--white` and `--black`. Its second colour is the Sky's, mixed toward white into `--sea-horizon`; without one the sky stays sunrise.
+- **Gold** `--gold` `#ffbe32`, the gold of the icon's moon, is the moon and the welcome's first button.
+- **A space's background** is Colour, Sea or Harbour (`Space.background`, the space editor). A new install's first space starts on the Sea; new and imported spaces keep their colour. A Sea or Harbour space is light while the sun is up and dark from sunset to sunrise (`appearanceOf` in `src/shared/sea.ts`), so the editor hides Appearance. In Sea, its colour is the Sea's (and the accent): the waves are it mixed toward `--white` and `--black`. Its second colour is the Sky's top, mixed toward white; the horizon keeps the hour's own colours, and without a second colour so does the whole sky. The colour is the hue and the hour the lightness: both sink toward `--sea-deep` and the hour's sky as it gets dark (`dark` in `LOOKS`), the sky a little faster than the water.
+- **Harbour.** Captain stays on the pier, watching the boats leave and return. The crescent moves across the sky while the North Star and both Dippers stay fixed. Harbour shares Sea’s sunrise and sunset and keeps the space’s accent. The editable SVG layers live in `src/renderer/public/harbour/`.
+- **Harbour text.** Start page headings and links use `--harbour-text-glow` with `--white` by day and `--harbour-text-shadow` with `--sea-deep` at night to stay legible over the water.
+- **Harbour motion.** Only the start page loads the boats, glints (`--duration-glint`) and gulls (`--duration-flight`). Motion pauses on battery, in the background, behind panels and with Reduce Motion. The clock keeps the light up to date.
 - **Favicons on light spaces** get `--favicon-edge`, a half-pixel dark halo: pages follow the system's appearance, so with macOS in dark mode a site like GitHub serves a white favicon that vanishes on a light tile.
-- **Frost.** On a Sea space the sidebar sits on `--sea-frost`, white-lilac at 72%: about as light as a colour background, with no `backdrop-filter`. The revealed sidebar puts the frost over `--panel`, since a page is under it.
-- **The start surface** (`StartSurface.tsx`) is where the page would be when no tab is open: a search field that opens the command bar, "The good parts" cards on `--panel` with See it → and a shortcut, and links in `--white`. Its heading is `--sea-ink` `#36315f`, dark ink that reads on the sunrise sky in either appearance. It draws its own sunrise sea unless the space already does. "Hide these for good" leaves only the search field (`Settings.startSurfaceHidden`).
+- **Frost.** On a Sea or Harbour space the sidebar sits on `--sea-frost`, white-lilac at 72%: about as light as a colour background, with no `backdrop-filter`; at night it is `--sea-frost-night`, the night blue at 72%. The revealed sidebar puts the frost over `--panel`, since a page is under it.
+- **The start surface** (`StartSurface.tsx`) is where the page would be when no tab is open: a search field that opens the command bar, "The good parts" cards on `--panel` with See it → and a shortcut, and links in `--white`. Its heading is `--sea-ink` `#36315f`, dark ink that reads on the day's sky in either appearance; from sunset to sunrise `data-sea-dark` turns `--sea-ink` and `--sea-ink-strong` into the light texts, here and on the practice page. It draws its own sea only on a Colour background. "Hide these for good" leaves only the search field (`Settings.startSurfaceHidden`).
 
 ## The welcome
 
@@ -135,13 +140,13 @@ A new profile opens on a full-window welcome in the overlay (`panels/Onboarding.
 - **Changing ships?** (dawn): the browsers found, in a card on `--panel` with the space's primary button; the Arc line changes on 22 December 2026 (`arcLine`).
 - **All aboard.** (sunrise): what came over, the default-browser row, and "Left on the old ship" after an Arc import; Skip the Tour (white outline) and Show Me Around (white, `--sea-ink-strong`).
 
-Text on the night and dawn sky is `--sea-light-text` `#f4f3f8` and `--sea-light-text-2` `#d4d1e6`; on the sunrise sky `--sea-ink-strong` `#1b1840` and `--sea-ink`. The wordmark's A is `panels/captain-on-dark.svg`: the Captain with his A lightened to `#b9adff` so it reads on the night sky, an artwork file like `build/icon.svg`.
+Text on the night and dawn sky is `--sea-light-text` `#f4f3f8` and `--sea-light-text-2` `#d4d1e6`; on the sunrise sky `--sea-ink-strong` `#1b1840` and `--sea-ink`. The wordmark's Y is `panels/wordmark-y.svg`: `build/icon.svg` cropped to its artwork, whose white outline keeps it readable on the night sky.
 
 Leaving, the welcome sinks below the window edge in `--duration-sink`, then the sidebar slides in (`slide-in`), hidden until then. With Reduce Motion the welcome fades out instead.
 
 ## The practice tour
 
-Show Me Around, Take the YARC Tour and See it → on the start surface open a practice tab (`yarc://practice`, `practice.tsx`) with five things to try in any order: hide and peek at the sidebar, the command bar, pin, split view, a Little Window. The page sits on the sunrise sea, lined up with the window's, and shows "Five things, one minute.", a checklist card on `--panel` with a `--success` progress bar, and Done badges that tick themselves. The floating tour card (`TourCard.tsx`) stays at the bottom of the page: the step, Try it with the user's own shortcut, Back and Skip this one, then Start Browsing when all five are done. The split step opens a second practice tab to drag.
+Show Me Around, Take the YARC Tour and See it → on the start surface open a practice tab (`yarc://practice`, `practice.tsx`) with five things to try in any order: hide and peek at the sidebar, the command bar, pin, split view, a Little Window. The page sits on the sea of this minute, lined up with the window's, and shows "Five things, one minute.", a checklist card on `--panel` with a `--success` progress bar, and Done badges that tick themselves. The floating tour card (`TourCard.tsx`) stays at the bottom of the page: the step, Try it with the user's own shortcut, Back and Skip this one, then Start Browsing when all five are done. The split step opens a second practice tab to drag.
 
 ## Motion
 

@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { appearanceOf } from '../../shared/sea'
+import { appearanceOf, hasLandscape } from '../../shared/sea'
 import { createRoot } from 'react-dom/client'
 import { devtoolsHeightWithin, devtoolsWidthWithin } from '../../shared/devtools-layout'
+import { sidePanelWidthWithin } from '../../shared/side-panel-layout'
 import { titleBarStart } from '../../shared/sidebar-geometry'
 import { dividers, dragBorder, SPLIT_GAP, type Divider } from '../../shared/split'
 import { findItem } from '../../shared/tree'
 import type { SwipeHint } from '../../shared/ipc'
-import type { AppState, Rect } from '../../shared/types'
+import type { AppState, Rect, SidePanelLayout } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsToolbar, useAppState, useSpaceTheme } from './api'
+import { DebuggerBars, partitionOf } from './ExtensionBar'
 import { Icon } from './icons'
-import { Sea } from './sea/Sea'
+import { SpaceLandscape } from './sea/Sea'
+import { useSeaNow } from './sea/useSeaNow'
 import { Sidebar } from './Sidebar'
 import { TitleBar } from './title-bar'
 import { PageProblems } from './PageProblems'
@@ -38,16 +41,20 @@ function App() {
   const state = useAppState()
   useUndoKey()
   const space = state ? activeSpace(state) : undefined
-  useSpaceTheme(space, space && appearanceOf(space))
+  const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
+  useSpaceTheme(space, space && appearanceOf(space, sea.dark))
   if (!state || !space) return null
   const s = state.settings
   const hidden = !s.sidebarVisible
-  const fullscreenPage = state.layout.views.length === 1 && state.layout.content.x === 0 && state.layout.content.y === 0
+  const fullscreenPage =
+    state.layout.views.length === 1 &&
+    state.layout.content.x === 0 &&
+    (state.layout.content.y === 0 || Boolean(state.layout.debuggers?.some((bar) => bar.fullscreen)))
   const toolbar = showsToolbar(state)
 
   return (
     <div className={cx(isMac ? 'mac' : 'win', toolbar && 'with-toolbar', hidden && 'sidebar-hidden', s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%' }}>
-      {space.background === 'sea' ? <Sea time="sunrise" moving={state.seaMoving} water={space.color} sky={space.color2} /> : null}
+      <SpaceLandscape space={space} sea={sea} moving={state.seaMoving} home={state.layout.views.length === 0 ? state.layout.content : undefined} sidebar={hidden ? 0 : s.sidebarWidth} />
       {!hidden && !fullscreenPage ? <Sidebar state={state} /> : null}
       {toolbar && !fullscreenPage ? <Toolbar state={state} /> : null}
       {hidden ? (
@@ -70,7 +77,9 @@ function App() {
         )
       ) : null}
       <ContentDecor state={state} />
+      <DebuggerBars state={state} />
       <DevtoolsBars state={state} />
+      <SidePanelChrome state={state} />
       <AgentEdges state={state} />
       <SwipeArrow />
     </div>
@@ -137,7 +146,7 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
   return (
     <>
       {/* Shows in the page's rounded corners, so bar and page read as one card. */}
-      <div className="pane-card" style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height + view.rect.height, background: color }} />
+      <div className="pane-card" style={{ left: bar.x, top: bar.y, width: bar.width, height: view.rect.y + view.rect.height - bar.y, background: color }} />
       <div
         className={cx('pane-bar', active && 'active', isDarkRgb(color) && 'dark')}
         style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height, background: color }}
@@ -256,7 +265,7 @@ function ContentDecor({ state }: { state: AppState }) {
       {active ? (
         <div
           className="focus-ring"
-          style={{ left: active.bar.x - 3, top: active.bar.y - 3, width: active.bar.width + 6, height: active.bar.height + active.rect.height + 6 }}
+          style={{ left: active.bar.x - 3, top: active.bar.y - 3, width: active.bar.width + 6, height: active.rect.y + active.rect.height - active.bar.y + 6 }}
         />
       ) : null}
       {dividers(split.root, content).map((d) => {
@@ -288,7 +297,7 @@ function ContentDecor({ state }: { state: AppState }) {
 
 /** A tab's view is see-through until its page first paints: on the Sea, a blank page waits there instead of the whole sea. Not under canvases, which draw on the space. */
 function PageBlanks({ state }: { state: AppState }) {
-  if (activeSpace(state).background !== 'sea') return null
+  if (!hasLandscape(activeSpace(state).background)) return null
   const tabs = state.layout.views.filter((view) => !view.elsewhere && state.live[view.id])
   return tabs.map(({ id, rect }) => (
     <div key={`blank-${id}`} className={cx('page-blank', rect.x === 0 && rect.y === 0 && 'edge')} style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }} />
@@ -345,6 +354,54 @@ function DevtoolsBar({ id, bottom, bar, rect, paneSpan, splitPaneBar }: { id: st
           <Icon name="external" size={14} />
         </button>
         <button className="icon-btn" title="Close Developer Tools" onClick={() => dispatch({ type: 'devtools', id })}>
+          <Icon name="x" size={14} />
+        </button>
+      </div>
+    </>
+  )
+}
+
+function SidePanelChrome({ state }: { state: AppState }) {
+  const panel = state.layout.sidePanel
+  if (!panel) return null
+  const areaSpan = panel.bar.x + panel.bar.width - state.layout.content.x
+  return <SidePanelBar panel={panel} areaSpan={areaSpan} />
+}
+
+function SidePanelBar({ panel, areaSpan }: { panel: SidePanelLayout; areaSpan: number }) {
+  const drag = useRef<{ start: number; width: number } | undefined>(undefined)
+  const [missingIcon, setMissingIcon] = useState(false)
+  const { bar, rect, extensionId, profileId, title } = panel
+  const iconSrc = `crx://extension-icon/${extensionId}/32/2?partition=${encodeURIComponent(partitionOf(profileId))}`
+  useEffect(() => setMissingIcon(false), [extensionId, profileId])
+  const edge = { left: bar.x - SPLIT_GAP, top: bar.y, width: SPLIT_GAP, height: bar.height + rect.height }
+  return (
+    <>
+      <div className="pane-card" style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height + rect.height }} />
+      <div
+        className="devtools-resize"
+        style={edge}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId)
+          drag.current = { start: event.clientX, width: bar.width }
+        }}
+        onPointerMove={(event) => {
+          const from = drag.current
+          if (!from) return
+          const wanted = from.width + from.start - event.clientX
+          const resized = sidePanelWidthWithin(areaSpan, wanted)
+          if (resized !== bar.width) dispatch({ type: 'settings', patch: { sidePanelWidth: resized } })
+        }}
+        onPointerUp={() => (drag.current = undefined)}
+        onPointerCancel={() => (drag.current = undefined)}
+        onLostPointerCapture={() => (drag.current = undefined)}
+      />
+      <div className="pane-bar side-panel-bar" style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height }}>
+        <span className="side-panel-icon">
+          {missingIcon ? <Icon name="puzzle" size={14} /> : <img src={iconSrc} alt="" onError={() => setMissingIcon(true)} />}
+        </span>
+        <span className="devtools-title">{title}</span>
+        <button className="icon-btn" title="Close side panel" aria-label="Close side panel" onClick={() => dispatch({ type: 'closeSidePanel' })}>
           <Icon name="x" size={14} />
         </button>
       </div>

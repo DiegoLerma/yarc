@@ -37,7 +37,7 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
   const isLittleWindow = tab.host !== browser && !browser.wins.some((window) => window.open && window.peek?.tab === tab)
   const canOpenInTab = !isLittleWindow || !!browser.spaceForProfile(tab.profileId)
   const openInTab = (url: string, where: 'tab' | 'background' | 'split') => {
-    if (!isLittleWindow) return browser.tabs.open(url, where)
+    if (!isLittleWindow) return browser.tabs.open(url, where, { openerId: tab.itemId })
     if (!browser.spaceForProfile(tab.profileId)) {
       browser.toast('No Space uses this profile')
       return
@@ -305,6 +305,7 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
 
   if (origin.blank) {
     const blank = origin.blank
+    const space = browser.store.activeSpace
     const originSpace = browser.store.space(originSpaceIdForTab(state, blank, id))
     const returnLabel = originSpace ? `Return to ${originSpace.name}` : 'Return to Main Window'
     const items: MenuItemConstructorOptions[] = [
@@ -314,8 +315,8 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
         : []),
       { type: 'separator' }
     ]
-    if (blank.activeItemId && blank.activeItemId !== id) items.push({ label: 'Open in Split View', click: dispatchAction({ type: 'splitWith', id }) })
-    if (blank.splits.some((split) => paneIds(split.root).includes(id))) items.push({ label: 'Remove from Split View', click: dispatchAction({ type: 'unsplit', id }) })
+    if (space.activeItemId && space.activeItemId !== id) items.push({ label: 'Open in Split View', click: dispatchAction({ type: 'splitWith', id }) })
+    if (space.splits.some((split) => paneIds(split.root).includes(id))) items.push({ label: 'Remove from Split View', click: dispatchAction({ type: 'unsplit', id }) })
     items.push(
       { label: 'Duplicate', click: dispatchAction({ type: 'duplicate', id }) },
       { label: 'Copy URL', click: () => clipboard.writeText(url) },
@@ -334,7 +335,12 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
         label: 'Focus Blank Window',
         click: () => {
           const current = browser.blankWindowHolding(id)
-          if (current && current.open && !current.main.win.isDestroyed() && current.blank?.activeItemId === id) {
+          const activeInCurrent = current?.blank
+            ? current === browser.cur
+              ? browser.space.activeItemId
+              : current.view.selected[current.blank.homeSpaceId]
+            : undefined
+          if (current && current.open && !current.main.win.isDestroyed() && activeInCurrent === id) {
             if (current.main.win.isMinimized()) current.main.win.restore()
             current.main.win.focus()
           } else {
@@ -389,8 +395,7 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
 
 export function buildSplitMenu(browser: Browser, id: string): Menu | undefined {
   const origin = browser.cur
-  const splits = origin.blank ? origin.blank.splits : browser.store.activeSpace.splits
-  const split = splits.find((candidate) => paneIds(candidate.root).includes(id))
+  const split = browser.store.activeSpace.splits.find((candidate) => paneIds(candidate.root).includes(id))
   if (!split) return undefined
   const model = splitMenuModel(split.root, id)
   const dispatchAction = (action: Parameters<Browser['dispatch']>[0]) => () => void browser.dispatch(action)

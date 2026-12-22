@@ -1,7 +1,8 @@
-import { app, BaseWindow, nativeTheme, screen, WebContentsView, type BrowserWindow, type BrowserWindowConstructorOptions, type Point, type Rectangle, type View, type WebContents } from 'electron'
+import { nativeTheme, screen, WebContentsView, type BrowserWindow, type BrowserWindowConstructorOptions, type Point, type Rectangle, type View, type WebContents } from 'electron'
 import { release } from 'node:os'
 import { IPC } from '../../shared/ipc'
 import { sameRect } from '../../shared/state-sync'
+import { showsPeekingSidebar } from '../../shared/sidebar-geometry'
 import type { OverlayMode } from '../../shared/types'
 import type { AgentBarView } from './agent-bar-view'
 import { perf } from './perf'
@@ -32,49 +33,6 @@ function onSomeDisplay(r: Rectangle): boolean {
     const h = Math.min(r.y + (r.height ?? 0), a.y + a.height) - Math.max(r.y, a.y)
     return w >= 100 && h >= 50
   })
-}
-
-/** On Wayland, `screen` knows neither the global cursor nor the window position. */
-export function supportsGlobalPointerBounds(): boolean {
-  if (process.platform !== 'linux') return true
-  return process.env.XDG_SESSION_TYPE !== 'wayland' && !process.env.WAYLAND_DISPLAY
-}
-
-const windowFocusTimes = new WeakMap<BaseWindow, number>()
-let lastWindowFocusStamp = 0
-
-function recordWindowFocus(win: BaseWindow): void {
-  lastWindowFocusStamp = Math.max(Date.now(), lastWindowFocusStamp + 1)
-  windowFocusTimes.set(win, lastWindowFocusStamp)
-}
-
-if (typeof app?.on === 'function') {
-  app.on('browser-window-focus', (_event, win) => recordWindowFocus(win))
-  app.on('browser-window-created', (_event, win) => {
-    win.once('show', () => {
-      if (!win.isDestroyed() && win.isFocused()) recordWindowFocus(win)
-    })
-  })
-}
-
-export interface VisibleWindowEntry {
-  id: number
-  bounds: Rectangle
-  lastFocusedAt: number
-}
-
-export function visibleWindows(): VisibleWindowEntry[] {
-  return BaseWindow.getAllWindows()
-    .filter((win) => !win.isDestroyed() && win.isVisible() && !win.isMinimized())
-    .map((win) => ({
-      id: win.id,
-      bounds: win.getBounds(),
-      lastFocusedAt: win.isAlwaysOnTop() ? Number.MAX_SAFE_INTEGER : (windowFocusTimes.get(win) ?? 0)
-    }))
-}
-
-export function visibleWindowBounds(): Rectangle[] {
-  return visibleWindows().map((entry) => entry.bounds)
 }
 
 export class MainWindow {
@@ -306,7 +264,7 @@ export class MainWindow {
 
   /** <browser-action-list> measures its anchor inside the view showing the sidebar, not the window. */
   sidebarOrigin(): Point {
-    if (this.overlayMode.kind !== 'sidebar' || !this.overlay) return { x: 0, y: 0 }
+    if (!showsPeekingSidebar(this.overlayMode) || !this.overlay) return { x: 0, y: 0 }
     const { x, y } = this.overlay.getBounds()
     return { x, y }
   }

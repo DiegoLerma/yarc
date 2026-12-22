@@ -12,6 +12,10 @@ body.page-index.sea-space::before {
   display: none;
 }
 
+:root[data-appearance='dark'] body.sea-space {
+  --sea-frost: var(--sea-frost-night);
+}
+
 body.sea-space .sidebar:not(.floating) {
   background: var(--sea-frost);
 }

@@ -258,11 +258,13 @@ test('installPerWindowActiveSync suppresses background activation broadcasts, pr
   assert.equal(tabsApi.onActivated, originalOnActivated)
 
   let windowsOpen = true
+  let liveFocusedWindowId: number | undefined = 1
   assert.equal(
     installPerWindowActiveSync(tabsApi, store, router, {
       reconcile: () => reconcileLibraryActiveTabs(store, expectedActive, managedWindows),
       shouldSuppressActivation: (tabId) => suppressedId === tabId,
       isLiveWindowId: (id) => windowsOpen && (id === 1 || id === 2),
+      focusedWindowId: () => liveFocusedWindowId,
       fallbackFocusedWindowId: () => (windowsOpen ? 1 : undefined)
     }),
     true
@@ -284,7 +286,7 @@ test('installPerWindowActiveSync suppresses background activation broadcasts, pr
   assert.equal(store.tabDetailsCache?.get(101)?.active, true)
   assert.equal(store.tabDetailsCache?.get(102)?.active, false)
 
-  // Router-registered tabs.query respects currentWindow (service worker uses lastFocusedWindowId, tab frame uses sender's window).
+  // Router-registered tabs.query respects currentWindow (service worker uses focusedWindowId / lastFocusedWindowId, tab frame uses sender's window).
   const queryHandler = registeredHandlers.get('tabs.query')!
   assert.equal(queryHandler({ type: 'service-worker' }, { active: true }).length, 2)
   assert.deepEqual(
@@ -300,7 +302,13 @@ test('installPerWindowActiveSync suppresses background activation broadcasts, pr
     [2]
   )
 
+  // Focusing a brand-new empty window (e.g. Ctrl+N, windowId 99) before any tab registers overrides stale store.lastFocusedWindowId.
+  liveFocusedWindowId = 99
+  assert.deepEqual(queryHandler({ type: 'service-worker' }, { currentWindow: true }), [])
+  assert.deepEqual(queryHandler({ type: 'service-worker' }, { lastFocusedWindow: true }), [])
+
   // With zero live windows (macOS all windows closed), currentWindow: true returns empty rather than leaking stale tabs.
+  liveFocusedWindowId = undefined
   windowsOpen = false
   assert.deepEqual(queryHandler({ type: 'service-worker' }, { currentWindow: true }), [])
 })

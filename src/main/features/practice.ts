@@ -65,6 +65,8 @@ export class Practice {
     return {
       done: this.browser.tour?.done ?? [],
       moving: !this.browser.state.settings.reduceMotion && !!shown && !!win && win.isFocused() && !win.isMinimized(),
+      seaFollowsSun: this.browser.state.settings.seaFollowsSun,
+      seaHour: this.browser.seaHour,
       offset: { x: shown?.rect.x ?? 0, y: shown?.rect.y ?? 0 },
       window: { width, height },
       keys: this.keys()

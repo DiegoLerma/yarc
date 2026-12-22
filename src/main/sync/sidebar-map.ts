@@ -21,6 +21,7 @@ export const SYNCED_SETTINGS = [
   'littleCloseAfterHours',
   'peekPinnedLinks',
   'theme',
+  'appIcon',
   'reduceMotion',
   'adblock',
   'adblockAllowlist',
@@ -193,7 +194,7 @@ interface SpaceValue {
   color2: string | null
   appearance: 'light' | 'dark' | null
   /** Missing from records an older YARC wrote. */
-  background?: 'sea' | null
+  background?: Space['background'] | null
   profile: string
 }
 
