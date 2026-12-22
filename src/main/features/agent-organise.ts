@@ -57,7 +57,9 @@ export class AgentOrganise {
       const target = agentSpaces(state).find((space) => space.id === args.space_id && space.agentAccess === 'act')
       if (!target) throw new Error('No space with that id you may act in. Use list_spaces.')
       if (target.profileId !== allowed.space.profileId) throw new Error('Tabs move only between spaces of one profile: another profile is signed in to other accounts.')
-      this.browser.tabs.moveToSpace(id, target.id)
+      const main = this.browser.cur?.blank ? this.browser.preferredMainWindow() : undefined
+      if (main) this.browser.inWin(main, () => this.browser.tabs.moveToSpace(id, target.id))
+      else this.browser.tabs.moveToSpace(id, target.id)
       return done(`Moved tab ${id} to ${target.name}.`)
     }
     if (!args.with_tab_id) {

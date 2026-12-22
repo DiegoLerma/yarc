@@ -27,7 +27,7 @@ import { buildAppMenu, buildCanvasMenu, buildFolderMenu, buildItemMenu, buildSid
 import { runPageAction } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
 import { isAllowedBlankAction, isAllowedBlankCommand, originSpaceIdForTab } from './blank-state'
-import { handleCrossWindowSidebarDrop, handleCrossWindowSpaceDrop, openTabInBlankWindow, openTabInNewWindow, returnAllFromBlank, returnTabFromBlank } from './window-detach'
+import { handleCrossWindowSidebarDrop, handleCrossWindowSpaceDrop, openTabInBlankWindow, returnAllFromBlank, returnTabFromBlank } from './window-detach'
 
 const isMac = process.platform === 'darwin'
 
@@ -209,7 +209,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       if (browser.cur.peek) return browser.toast('Open Peek as a tab first')
       if (browser.cur.fullscreenTab) return browser.toast('Exit full screen first')
       if (!activeItemId || !findItem(browser.state, activeItemId)) return browser.toast('Open a tab first')
-      return void openTabInNewWindow(browser, activeItemId)
+      return void openTabInBlankWindow(browser, activeItemId)
     case 'returnTabToSpace':
       if (browser.cur.peek) return browser.toast('Open Peek as a tab first')
       if (browser.cur.fullscreenTab) return browser.toast('Exit full screen first')

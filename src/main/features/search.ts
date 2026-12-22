@@ -61,7 +61,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
   const commands: Candidate[] = []
   for (const binding of BINDINGS) {
     if (!binding.palette || (binding.id === 'lockTitleBar' && !browser.window.ownButtons)) continue
-    if (binding.id === 'openTabInNewWindow' && browser.incognito) continue
+    if (binding.id === 'openTabInNewWindow' && (browser.incognito || (blank && blank.held.length <= 1))) continue
     if (blank && !isAllowedBlankCommand(binding.id)) continue
     if (!blank && binding.id === 'returnTabToSpace') continue
     const title =
@@ -71,7 +71,9 @@ export function search(browser: Browser, raw: string): SearchResult[] {
           ? 'Unlock Title Bar'
           : binding.id === 'openTabInNewWindow' && blank
             ? 'Move Tab to New Blank Window'
-            : binding.title
+            : binding.id === 'capture' && blank
+              ? 'Capture'
+              : binding.title
     if (title) commands.push({ source: 'command', alias: binding.alias, result: { kind: 'command', id: `cmd:${binding.id}`, title, target: binding.id } })
   }
   if (!blank) {

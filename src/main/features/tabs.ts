@@ -163,6 +163,7 @@ export class Tabs {
     if (wasActive) {
       space.activeItemId = this.nextActiveAfter(space, id, partner)
       if (space.activeItemId) return this.browser.activate(space.activeItemId)
+      this.browser.extensions.reconcileAll()
     }
     this.browser.relayout()
   }
@@ -341,7 +342,10 @@ export class Tabs {
       this.browser.inWin(other, () => (partner ? this.browser.activate(partner, false) : this.browser.layout()))
     }
     if (wasActiveRemoved && survivingPartner) this.browser.activate(survivingPartner)
-    else this.browser.relayout()
+    else {
+      if (wasActiveRemoved) this.browser.extensions.reconcileAll()
+      this.browser.relayout()
+    }
   }
 
   showStart(): void {
@@ -349,6 +353,7 @@ export class Tabs {
     if (!space.activeItemId) return
     this.browser.stampActiveLeft()
     space.activeItemId = undefined
+    this.browser.extensions.reconcileAll()
     this.browser.relayout()
   }
 

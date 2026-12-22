@@ -109,11 +109,6 @@ function focusSession(session: WindowSession): void {
   session.main.win.focus()
 }
 
-export function openTabInNewWindow(browser: Browser, tabId: ID, options: DetachTabOptions = {}): WindowSession | undefined {
-  if (browser.incognito) return undefined
-  return openTabInBlankWindow(browser, tabId, options)
-}
-
 export function openTabInBlankWindow(browser: Browser, tabId: ID, options: DetachTabOptions = {}): WindowSession | undefined {
   const origin = options.origin ?? browser.cur
   if (browser.incognito || !canOpenTabInNewWindow(origin, tabId)) return undefined

@@ -576,10 +576,8 @@ export class Browser implements TabHost {
       if (window.blank && !window.replaced) {
         returnAllFromBlank(this, window, { focus: false, allowFullscreen: true })
       }
-      if (!window.replaced) {
-        const survivor =
-          this.wins.find((other) => other !== window && other.open && !other.blank && !other.replaced) ??
-          this.wins.find((other) => other !== window && other.open && !other.replaced)
+      if (!window.replaced && !window.blank) {
+        const survivor = this.wins.find((other) => other !== window && other.open && !other.blank && !other.replaced)
         if (survivor) this.extensions.rehomeWindowTabs(win, survivor.main.win)
       }
       window.main.show([])
@@ -596,6 +594,13 @@ export class Browser implements TabHost {
       const kind = window.main.overlayMode.kind
       if (mouse.type === 'mouseDown' && (kind === 'command' || kind === 'switcher')) this.inWin(window, () => this.setOverlay({ kind: 'none' }, false))
     })
+    if (!blank && this.mainWindows().length === 1) {
+      const held = this.heldTabIds()
+      for (const [id, tab] of this.live) {
+        if (!tab.destroyed && !held.has(id)) this.extensions.rehomeTab(tab, win, { syncActive: false })
+      }
+      this.extensions.reconcileAll()
+    }
     const active = this.space.activeItemId
     if (active && this.hasItem(active) && (blank || !this.blankWindowHolding(active))) this.activate(active)
     else this.layout()
@@ -1656,6 +1661,7 @@ export class Browser implements TabHost {
     if (!pane) return
     pane.elsewhere = true
     const tab = this.live.get(pane.id)!
+    this.extensions.rehomeTab(tab, this.window.win)
     // The mirror only sends a frame when the page paints again; a still page needs one now.
     void tab.wc
       .capturePage()

@@ -166,7 +166,11 @@ function CaptureTarget({ area, whole, pageInOverlay, canvases, blank, onRetake }
     if (!choices.length) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      setAt((highlighted + (event.key === 'ArrowDown' ? 1 : choices.length - 1)) % choices.length)
+      const next = (highlighted + (event.key === 'ArrowDown' ? 1 : choices.length - 1)) % choices.length
+      setAt(next)
+      if (event.target instanceof HTMLButtonElement) {
+        containerRef.current?.querySelectorAll<HTMLButtonElement>('button')[next]?.focus()
+      }
     } else if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
       event.preventDefault()
       choices[highlighted]?.run()
@@ -180,7 +184,7 @@ function CaptureTarget({ area, whole, pageInOverlay, canvases, blank, onRetake }
       ref={containerRef}
       onMouseDown={(event) => event.stopPropagation()}
       onMouseUp={(event) => event.stopPropagation()}
-      onKeyDown={blank ? onChoiceKeyDown : undefined}
+      onKeyDown={onChoiceKeyDown}
     >
       {blank ? null : (
         <input
@@ -191,7 +195,6 @@ function CaptureTarget({ area, whole, pageInOverlay, canvases, blank, onRetake }
             setQuery(event.target.value)
             setAt(0)
           }}
-          onKeyDown={onChoiceKeyDown}
         />
       )}
       {actions.map(row)}

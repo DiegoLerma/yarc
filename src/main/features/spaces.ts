@@ -26,6 +26,7 @@ export class Spaces {
     if (space.activeItemId && this.browser.hasItem(space.activeItemId)) this.browser.activate(space.activeItemId)
     else {
       space.activeItemId = undefined
+      this.browser.extensions.reconcileAll()
       this.browser.relayout()
     }
   }
@@ -82,6 +83,7 @@ export class Spaces {
     // A page keeps its profile's session: one whose space moved to another profile reopens there.
     for (const id of itemsBefore) if (!itemsNow.has(id) || profileOfItem(state, id) !== profileBefore.get(id)) browser.dropLive(id)
     browser.tabs.mru = browser.tabs.mru.filter((id) => itemsNow.has(id))
+    if (browser.cur && !browser.cur.blank) applyView(state, browser.cur.view)
     browser.reconcileBlankWindows(false)
     if (browser.cur) applyView(state, browser.cur.view, browser.cur.blank ? new Set(browser.cur.blank.held) : undefined)
     browser.adblock.sync(state.settings)
@@ -132,8 +134,9 @@ export class Spaces {
       void this.browser.profiles.remove(space.profileId)
       this.browser.historySync?.profilesChanged()
     }
+    const wasActive = this.browser.state.activeSpaceId === id
     this.browser.reconcileBlankWindows()
-    if (this.browser.state.activeSpaceId === id) this.switchSpace(this.browser.state.spaces[0].id)
+    if (wasActive) this.switchSpace(this.browser.state.spaces[0].id)
     else this.browser.changed()
   }
 

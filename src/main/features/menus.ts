@@ -11,7 +11,7 @@ import { chromeInstalled } from '../core/chrome'
 import type { LiveTab } from '../core/tab'
 import type { Settings } from '../../shared/types'
 import { originSpaceIdForTab } from './blank-state'
-import { canOpenTabInNewWindow, openTabInNewWindow, returnAllFromBlank, returnTabFromBlank } from './window-detach'
+import { canOpenTabInNewWindow, openTabInBlankWindow, returnAllFromBlank, returnTabFromBlank } from './window-detach'
 
 const WEB_LINK = /^https?:/i
 
@@ -367,7 +367,7 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
     items.push({
       label: 'Move to Blank Window',
       enabled: canOpenTabInNewWindow(origin, id),
-      click: () => void openTabInNewWindow(browser, id, { origin })
+      click: () => void openTabInBlankWindow(browser, id, { origin })
     })
   }
   items.push(
@@ -402,7 +402,7 @@ export function buildSplitMenu(browser: Browser, id: string): Menu | undefined {
       ? {
           label: 'Move Tab to Blank Window',
           enabled: canOpenTabInNewWindow(origin, id),
-          click: () => void openTabInNewWindow(browser, id, { origin })
+          click: () => void openTabInBlankWindow(browser, id, { origin })
         }
       : undefined
   return Menu.buildFromTemplate([

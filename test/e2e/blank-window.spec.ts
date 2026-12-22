@@ -388,8 +388,9 @@ test('blocked Space shortcuts show a notice in a Blank Window while page capture
   await expect(capturePage!.getByRole('button', { name: 'Copy' })).toBeVisible()
   await expect(capturePage!.getByRole('button', { name: 'New Canvas' })).toHaveCount(0)
   await expect(capturePage!.locator('.capture-target input')).toHaveCount(0)
-  // Pressing Enter on a focused button activates that button (Retake), not Copy.
-  await capturePage!.getByRole('button', { name: 'Retake' }).focus()
+  // Pressing ArrowDown from a focused button moves focus with the highlight so Enter runs the highlighted button (Retake).
+  await capturePage!.getByRole('button', { name: 'Save…' }).focus()
+  await capturePage!.keyboard.press('ArrowDown')
   await capturePage!.keyboard.press('Enter')
   await expect(capturePage!.locator('.capture-whole')).toBeVisible()
 })
@@ -558,10 +559,33 @@ test('extensions see moved tabs in their Blank Window and keep active tabs per w
   })
   await expect.poll(async () => (await ask()).lastFocused).toEqual([])
 
-  // Closing the Blank Window rehomes /ext-move into the active main window cleanly.
+  // Selecting a shared tab in the second main window and focusing the first transfers extension ownership back via lend().
+  await app.evaluate((_electron, tabB) => {
+    const browser = (globalThis as any).arcBrowser
+    const newest = browser.mainWindows()[browser.mainWindows().length - 1]
+    browser.inWin(newest, () => browser.activate(tabB, false))
+  }, mainTabB)
+  await expect.poll(async () => (await ask()).all.find((t) => t.url?.includes('/ext-main-b'))?.windowId).toBe(newestWinId)
+  await app.evaluate(() => (globalThis as any).arcBrowser.mainWindows()[0].main.win.focus())
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.preferredMainWindow().main.win.id)).toBe(ids.mainWinId)
+  await expect.poll(async () => (await ask()).all.find((t) => t.url?.includes('/ext-main-b'))?.windowId).toBe(ids.mainWinId)
+
+  // Showing the Start Page in the first main window clears its active tab in extension queries.
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.mainWindows()[0], () => browser.tabs.showStart())
+  })
+  await expect.poll(async () => (await ask()).active.some((t) => t.windowId === ids.mainWinId)).toBe(false)
+
+  // Closing the second main window and then the Blank Window rehomes /ext-move cleanly into the remaining main window.
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.mainWindows()[browser.mainWindows().length - 1].main.win.close()
+  })
+  await expect.poll(openWindowCount).toBe(2)
   await app.evaluate(() => (globalThis as any).arcBrowser.blankWindows()[0].main.win.close())
   await expect.poll(openBlankCount).toBe(0)
   await expect
     .poll(async () => (await ask()).all.find((t) => t.url?.includes('/ext-move'))?.windowId)
-    .toBe(newestWinId)
+    .toBe(ids.mainWinId)
 })
