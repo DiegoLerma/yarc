@@ -3,7 +3,7 @@
 <h1 align="center">YARC: an open-source Arc browser alternative</h1>
 
 <p align="center"><b>A free, open-source, Chromium-based browser for people who loved Arc.</b><br>
-Arc shuts down on 22 December 2026. YARC keeps its vertical-tab sidebar, Spaces, the command bar and split view,
+Arc shut down on 22 December 2026. YARC keeps its vertical-tab sidebar, Spaces, the command bar and split view,
 runs your Chrome extensions, and brings your Arc tabs along in one step.</p>
 
 <p align="center">
@@ -122,7 +122,7 @@ Coming from **Arc Shell**? It's the same app under a new name, and it updates li
 
 Import your Arc spaces, tabs and history into YARC in one step.
 
-> **Do this before 22 December 2026.** After that Arc won't open, though its files stay on disk.
+> **Arc closed on 22 December 2026, and the import still works.** Arc no longer opens, but its files stay on disk, and that is all YARC reads.
 
 1. Install YARC.
 2. Press `⌘T` and run **Import from Arc**.
@@ -131,8 +131,8 @@ Your spaces, profiles, favorites, pinned tabs, folders, Today tabs, archive and 
 
 Not imported:
 
-- **Passwords and logins:** export your passwords from Arc (`arc://settings/passwords` → ⋮ → Export) into a password manager first.
-- **Easels:** they live on Arc's servers. Export them from Arc's Library before it shuts down.
+- **Passwords and logins:** Arc had to be open to export them (`arc://settings/passwords` → ⋮ → Export). If you made that export before it closed, import the file into a password manager.
+- **Easels:** they lived on Arc's servers. Only the ones you exported from Arc's Library before it shut down are left.
 - **Notes:** YARC doesn't have these yet.
 - **Boosts made before 2023** (the ones with their own folder of files): paste their styles and script into a new Bend.
 - **Extensions:** reinstall them from the Chrome Web Store.
@@ -257,8 +257,8 @@ Where things are: building, releasing and how the code fits together in [docs/de
 
 ## FAQ
 
-**What happens when Arc shuts down?**
-On 22 December 2026 Arc stops opening; its files stay on disk. Import into YARC before then ([Moving from Arc](#moving-from-arc)), and export your passwords and Easels from Arc first, because YARC can't bring those along.
+**Arc has shut down. Can I still move over?**
+Yes. Since 22 December 2026 Arc no longer opens, but its files stay on disk, and YARC imports from those ([Moving from Arc](#moving-from-arc)). Passwords and Easels are the exception: they only come along if you exported them from Arc before it closed.
 
 **Is there an Arc browser for Windows and Linux?**
 YARC runs on macOS, Windows and Linux (experimental), with Arc's sidebar, Spaces and shortcuts on all three.

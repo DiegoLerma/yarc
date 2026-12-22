@@ -257,7 +257,7 @@ EaselExportViewer.js/.css, fonts/
 
 **Importer** (about 3–4 days): **Import Easels** picks the export folder (or its `easel.json` files) and makes one canvas per Easel, in the space whose sidebar had an Easel with that title (else the current space). Mapping to board items, with 1 Easel point = 1 board pixel: `text` → text (sizes from the style: `ultra` 80, `h0` 60, `h1` 44, `h2` 24, `body` 15–18); `richText` → text, formatting dropped, links kept as the element's link; `shape` → rectangle, ellipse, arrow or drawing (triangle and line once the board has them); `image` → image; `webCard` → a capture card (and live once phase 2 exists); `link` → its thumbnail as an image with the link, or a text card; `browser` → a capture placeholder with the URL. Colors map from the palette names to the board's palette.
 
-**Tell users now:** export your Easels from Arc's Library before Arc's servers shut down (2026-12-22); without the export there is nothing to import. The README says so.
+Arc's servers shut down on 2026-12-22, so only Easels exported from Arc's Library before then can be imported. The README says so.
 
 ---
 
@@ -312,7 +312,7 @@ Sizes are for one person who knows the codebase, including unit and e2e tests, a
 - Not in MVP: live captures, full-page capture, other exports, canvas in a split, incognito canvases.
 
 ### Phase 1b: import Arc's Easel export (about 3–4 days)
-- **Import Easels** reads the folder Arc's Library exports (`easel.json` per Easel, section 5.3) into canvases. Do this before 2026-12-22 so users know to export.
+- **Import Easels** reads the folder Arc's Library exports (`easel.json` per Easel, section 5.3) into canvases. Arc closed on 2026-12-22, so only Easels exported before then can come in.
 
 ### Phase 2: live captures (about 3–4 weeks)
 - **Phase 2a (built):** play / pause with live views placed over the card, as described at the top of 4.1.
