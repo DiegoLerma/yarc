@@ -7,7 +7,7 @@ import { activeSpace, arc, cx, dispatch, isMac, motionReduced, openMenu, showsTo
 import { Icon } from './icons'
 import { MediaCards } from './media-cards'
 import { AddressField, MenuButton, NavButtons, SidebarToggle } from './toolbar'
-import { FavoriteTile, findTab, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
+import { FavoriteTile, findTab, hasDragItem, hasDragTab, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
 
 const SWIPE_MIN_HORIZONTAL_RATIO = 1.5
 const SWIPE_GESTURE_GAP_MS = 400
@@ -53,6 +53,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
     const id = readDrag(event)
     setHint(undefined)
     setDragging(false)
+    setDragId(undefined)
     if (id) dispatch({ type: 'move', id, to })
   }, [])
 
@@ -65,6 +66,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         if (!event.defaultPrevented) dispatch({ type: 'sidebarMenu' })
       }}
       onDragStart={(event) => {
+        if (!hasDragItem(event)) return
         setDragging(true)
         // The row's own handler has just set what's dragged.
         const id = readDrag(event)
@@ -88,7 +90,15 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       )}
 
       {favorites.length > 0 ? (
-        <div className="favorites" onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDrop(event, { section: 'favorites', index: favorites.length })}>
+        <div
+          className="favorites"
+          onDragOver={(event) => {
+            if (hasDragTab(event)) event.preventDefault()
+          }}
+          onDrop={(event) => {
+            if (hasDragTab(event)) onDrop(event, { section: 'favorites', index: favorites.length })
+          }}
+        >
           {favorites.map((favorite, index) => (
             <FavoriteTile
               key={favorite.id}
@@ -102,14 +112,17 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
             />
           ))}
         </div>
-      ) : dragging ? (
+      ) : dragging && dragTab ? (
         <div
           className={cx('favorites-drop', hint && 'section' in hint && hint.section === 'favorites' && 'drop-into')}
           onDragOver={(event) => {
+            if (!hasDragTab(event)) return
             event.preventDefault()
             setHint({ section: 'favorites' })
           }}
-          onDrop={(event) => onDrop(event, { section: 'favorites', index: 0 })}
+          onDrop={(event) => {
+            if (hasDragTab(event)) onDrop(event, { section: 'favorites', index: 0 })
+          }}
         >
           Drop to add to Favorites
         </div>
