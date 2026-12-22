@@ -45,11 +45,13 @@ test('Favorites rejects folders, canvases, and external links while accepting ta
       const stripOver = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer })
       document.querySelector('.favorite')!.dispatchEvent(tileOver)
       document.querySelector('.favorites')!.dispatchEvent(stripOver)
-      row.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: transfer }))
       return { tile: tileOver.defaultPrevented, strip: stripOver.defaultPrevented }
     }, selector)
     expect(accepted).toEqual({ tile: false, strip: false })
     await expect(tile).not.toHaveClass(/drop-into/)
+    await ui.evaluate((sel) => {
+      document.querySelector(sel)!.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true }))
+    }, selector)
   }
 
   const externalAccepted = await ui.evaluate((url) => {
