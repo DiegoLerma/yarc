@@ -1,0 +1,71 @@
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 🧭 Chart a course
+
+        Where should YARC sail next? Tell us what you're missing, from Arc or from any browser.
+
+        - **One idea per post**, so each can be voted on by itself.
+        - **Look at the map first.** If your idea is already here, upvote it and add your case in a comment.
+        - **Upvotes are the stars we steer by:** the ideas with the most are built first, and one that's going to be built becomes an issue.
+
+        > 🛟 Something broken? That's a leak, not a course: send a [bug report](https://github.com/yenebeb/yarc/issues/new?template=bug.yml).
+  - type: textarea
+    id: what
+    attributes:
+      label: 💡 What would you like YARC to do?
+      description: Describe it as you'd use it. A sketch or screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: 🌊 Why?
+      description: What are you trying to get done? How do you work around it today?
+    validations:
+      required: true
+  - type: textarea
+    id: arc
+    attributes:
+      label: ⛵ How did Arc do it?
+      description: If Arc had this, describe how it worked (shortcuts, where it lived in the UI). Skip if it's new.
+  - type: dropdown
+    id: area
+    attributes:
+      label: 🗺️ Area
+      options:
+        - Sidebar, tabs and folders
+        - Spaces and profiles
+        - Command bar and shortcuts
+        - Split view, Little Window and Peek
+        - Canvases
+        - Bends
+        - Extensions
+        - Ad blocking and privacy
+        - Import and sync
+        - Downloads, history and archive
+        - Look and design
+        - Speed and memory
+        - Website compatibility
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 🖥️ Platform
+      options:
+        - Every platform
+        - macOS
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: 🏴‍☠️ Join the crew
+      options:
+        - label: I'd like to build this myself

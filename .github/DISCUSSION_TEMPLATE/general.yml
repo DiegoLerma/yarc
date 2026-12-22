@@ -1,0 +1,15 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 🌊 Open water
+
+        Talk on deck about anything that isn't an idea, a question or a bug: how you use YARC, where it should head, life after Arc.
+
+        > 🧭 A feature you want goes in **Ideas**, where it can be voted on. ⚓ A question goes in **Q&A**, where it can be answered.
+  - type: textarea
+    id: topic
+    attributes:
+      label: 💬 What's on your mind?
+    validations:
+      required: true
