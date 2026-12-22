@@ -325,3 +325,64 @@ test('installPerWindowActiveSync suppresses background activation broadcasts, pr
   windowsOpen = false
   assert.deepEqual(queryHandler({ type: 'service-worker' }, { currentWindow: true }), [])
 })
+
+test('rehomeWindowInLibraryStore broadcasts tabs.onActivated when a survivor takes over its selected tab on window close', () => {
+  const closingWin = fakeWindow(1)
+  const survivorWin = fakeWindow(2)
+  const blankWin = fakeWindow(3)
+  const sharedWc = fakeWc(301)
+  const blankWc = fakeWc(302)
+
+  const store: ExtensionLibraryStore = {
+    tabs: new Set([sharedWc, blankWc]),
+    tabToWindow: new WeakMap([
+      [sharedWc, closingWin],
+      [blankWc, blankWin]
+    ]),
+    windowToActiveTab: new WeakMap([
+      [closingWin, sharedWc],
+      [blankWin, blankWc]
+    ]),
+    tabDetailsCache: new Map([
+      [301, { windowId: 1, active: true }],
+      [302, { windowId: 3, active: true }]
+    ]),
+    addWindow: () => {}
+  }
+
+  const expectedActive = new Map<BaseWindow, WebContents>([
+    [survivorWin, sharedWc],
+    [blankWin, blankWc]
+  ])
+  const managedWindows = new Set<BaseWindow>([survivorWin, blankWin])
+  const events: { tabId: number; windowId: number | undefined }[] = []
+
+  const tabsApi: ExtensionLibraryTabsApi = {
+    onActivated(tabId: number) {
+      const target = [...store.tabs!].find((wc) => wc.id === tabId)!
+      const win = store.tabToWindow!.get(target)!
+      if (store.windowToActiveTab!.get(win)?.id === tabId) return
+      store.windowToActiveTab!.set(win, target)
+      store.tabDetailsCache!.forEach((info, id) => {
+        info.active = id === tabId
+      })
+      events.push({ tabId, windowId: win.id })
+    },
+    query: () => []
+  }
+  const router: ExtensionLibraryRouter = { handle: () => {} }
+  assert.equal(
+    installPerWindowActiveSync(tabsApi, store, router, {
+      reconcile: () => reconcileLibraryActiveTabs(store, expectedActive, managedWindows)
+    }),
+    true
+  )
+
+  const moved = rehomeWindowInLibraryStore(store, closingWin, survivorWin, (wc) => {
+    if (expectedActive.get(survivorWin) === wc) tabsApi.onActivated!(wc.id)
+  })
+  assert.equal(moved, 1)
+  assert.deepEqual(events, [{ tabId: 301, windowId: 2 }])
+  assert.equal(store.tabDetailsCache?.get(301)?.active, true)
+  assert.equal(store.tabDetailsCache?.get(302)?.active, true)
+})

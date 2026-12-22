@@ -509,9 +509,8 @@ select:focus {
 }
 
 .detached-mark {
-  display: inline-flex;
-  align-items: center;
-  color: var(--text-2);
+  width: 24px;
+  height: 24px;
   margin-left: var(--spacing-2xs);
   flex-shrink: 0;
 }
@@ -527,6 +526,8 @@ select:focus {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  border-radius: var(--radius-xs);
   color: var(--text-2);
-  pointer-events: none;
+  cursor: pointer;
 }

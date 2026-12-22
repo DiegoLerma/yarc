@@ -88,9 +88,18 @@ export const FavoriteTile = memo(function FavoriteTile({
     >
       <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
       {detached ? (
-        <span className="detached-dot" aria-label="Open in Blank Window">
+        <button
+          type="button"
+          className="detached-dot"
+          title="Open in Blank Window — click to focus"
+          aria-label={`Focus ${liveTabTitle(item, live?.title)} in Blank Window`}
+          onClick={(event) => {
+            event.stopPropagation()
+            dispatch({ type: 'activate', id: item.id })
+          }}
+        >
           <Icon name="external" size={10} />
-        </span>
+        </button>
       ) : null}
     </div>
   )

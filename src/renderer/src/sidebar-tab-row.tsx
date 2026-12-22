@@ -251,9 +251,18 @@ export const TabRow = memo(function TabRow({
         <SplitPreview liveById={{ [item.id]: live, [dragTab.id]: dragLive }} items={[item]} beside={item.id} dragged={dragTab} side={dropPos === 'split-left' ? 'left' : 'right'} />
       ) : null}
       {detached ? (
-        <span className="detached-mark" title="Open in Blank Window — click to focus">
+        <button
+          type="button"
+          className="icon-btn detached-mark"
+          title="Open in Blank Window — click to focus"
+          aria-label={`Focus ${title} in Blank Window`}
+          onClick={(event) => {
+            event.stopPropagation()
+            dispatch({ type: 'activate', id: item.id })
+          }}
+        >
           <Icon name="external" size={12} />
-        </span>
+        </button>
       ) : (
         <button
           className="icon-btn close"

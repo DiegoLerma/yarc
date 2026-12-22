@@ -69,7 +69,11 @@ export class AgentOrganise {
           if (splitOf(this.browser.space.splits, id)) this.browser.splits.separateFromSplit(id)
         })
       } else {
-        const main = this.browser.preferredMainWindow()
+        let main = this.browser.preferredMainWindow()
+        if (!main) {
+          this.browser.ensureWindow()
+          main = this.browser.preferredMainWindow()
+        }
         if (main) {
           this.browser.inWin(main, () => {
             if (splitOf(allowed.space.splits, id)) this.inSpaceOf(id, () => this.browser.splits.separateFromSplit(id))

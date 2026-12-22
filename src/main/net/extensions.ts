@@ -476,22 +476,28 @@ export class Extensions {
 
   private reportedUnsupportedStore = false
 
+  private activateRehomedTab(internals: LibraryInternals, wc: WebContents): void {
+    this.selecting = true
+    try {
+      if (internals.api?.tabs?.onActivated) internals.api.tabs.onActivated(wc.id)
+      else internals.ctx?.store?.setActiveTab?.(wc)
+    } finally {
+      this.selecting = false
+    }
+  }
+
   rehomeTab(tab: LiveTab, win: BaseWindow, options: { syncActive?: boolean } = {}): void {
     if (tab.destroyed || win.isDestroyed()) return
     const ext = this.byProfile.get(tab.profileId)?.library
     if (!ext) return
     const syncActive = options.syncActive !== false
-    const store = (ext as unknown as LibraryInternals).ctx?.store
+    const internals = ext as unknown as LibraryInternals
+    const store = internals.ctx?.store
     const activate = syncActive
       ? () => {
           const { expectedActive } = this.browser.extensionWindowState(tab.profileId)
           if (expectedActive.get(win) !== tab.wc) return
-          this.selecting = true
-          try {
-            store?.setActiveTab?.(tab.wc)
-          } finally {
-            this.selecting = false
-          }
+          this.activateRehomedTab(internals, tab.wc)
         }
       : undefined
     const result = rehomeInLibraryStore(store, tab.wc, win, activate)
@@ -506,16 +512,12 @@ export class Extensions {
   rehomeWindowTabs(closingWin: BaseWindow, fallbackWin: BaseWindow): void {
     if (closingWin === fallbackWin || fallbackWin.isDestroyed()) return
     for (const [profileId, profile] of this.byProfile) {
-      const store = (profile.library as unknown as LibraryInternals).ctx?.store
+      const internals = profile.library as unknown as LibraryInternals
+      const store = internals.ctx?.store
       const { expectedActive } = this.browser.extensionWindowState(profileId)
       rehomeWindowInLibraryStore(store, closingWin, fallbackWin, (wc) => {
         if (expectedActive.get(fallbackWin) !== wc) return
-        this.selecting = true
-        try {
-          store?.setActiveTab?.(wc)
-        } finally {
-          this.selecting = false
-        }
+        this.activateRehomedTab(internals, wc)
       })
       this.reconcile(profileId)
     }

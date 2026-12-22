@@ -269,13 +269,30 @@ test('closing tabs in a Blank Window archives Today tabs, resets pinned URLs, an
     browser.inWin(browser.blankWindows()[0], () => browser.setOverlay({ kind: 'none' }, false))
   })
 
-  // Navigating the pinned tab away and closing it inside the Blank Window resets its saved URL without archiving it.
+  // Detached pinned tab indicator is a keyboard-operable button in the main sidebar.
+  await expect(mainUi.locator('.row.detached button.detached-mark')).toHaveAttribute('aria-label', /Focus .* in Blank Window/)
+
+  // Navigating the pinned tab away and closing it in the background inside the Blank Window resets its saved URL
+  // without archiving it and without dismissing an open Peek on the active Blank Window tab.
   const pinPage = await pageWithUrl('/held-pin')
   await pinPage.goto(`${base}/held-pin-away`)
+  await app.evaluate((_electron, { activeId, peekUrl }) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.blankWindows()[0], () => {
+      browser.activate(activeId)
+      browser.openPeek(peekUrl)
+    })
+  }, { activeId: heldTodayId, peekUrl: `${base}/peek-preserved` })
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).arcBrowser.blankWindows()[0].peek)).toBe(true)
   await app.evaluate((_electron, id) => {
     const browser = (globalThis as any).arcBrowser
     browser.inWin(browser.blankWindows()[0], () => browser.tabs.close(id))
   }, heldPinId)
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).arcBrowser.blankWindows()[0].peek)).toBe(true)
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.blankWindows()[0], () => browser.closePeek())
+  })
   await expect(mainUi.locator('.row.detached')).toHaveCount(0)
   await expect
     .poll(() =>
@@ -579,6 +596,25 @@ test('extensions see moved tabs in their Blank Window and keep active tabs per w
     })
     .toEqual({ windowId: ids.mainWinId, active: true })
 
+  // Closing a second main window that holds the survivor's selected tab broadcasts tabs.onActivated for the survivor.
+  await app.evaluate((_electron, tabB) => {
+    const browser = (globalThis as any).arcBrowser
+    const newest = browser.mainWindows()[browser.mainWindows().length - 1]
+    browser.inWin(newest, () => browser.activate(tabB, false))
+  }, mainTabB)
+  await expect.poll(async () => (await ask()).all.find((t) => t.url?.includes('/ext-main-b'))?.windowId).toBe(newestWinId)
+  const beforeCloseSnap = await ask()
+  const tabBExtId = beforeCloseSnap.all.find((t) => t.url?.includes('/ext-main-b'))?.id
+  const activatedBeforeClose = beforeCloseSnap.activated.length
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.mainWindows()[browser.mainWindows().length - 1].main.win.close()
+  })
+  await expect.poll(openWindowCount).toBe(2)
+  await expect
+    .poll(async () => (await ask()).activated.slice(activatedBeforeClose))
+    .toContainEqual({ tabId: tabBExtId, windowId: ids.mainWinId })
+
   // Showing the Start Page in the first main window clears its active tab in extension queries.
   await app.evaluate(() => {
     const browser = (globalThis as any).arcBrowser
@@ -586,12 +622,7 @@ test('extensions see moved tabs in their Blank Window and keep active tabs per w
   })
   await expect.poll(async () => (await ask()).active.some((t) => t.windowId === ids.mainWinId)).toBe(false)
 
-  // Closing the second main window and then the Blank Window rehomes /ext-move cleanly into the remaining main window.
-  await app.evaluate(() => {
-    const browser = (globalThis as any).arcBrowser
-    browser.mainWindows()[browser.mainWindows().length - 1].main.win.close()
-  })
-  await expect.poll(openWindowCount).toBe(2)
+  // Closing the Blank Window rehomes /ext-move cleanly into the remaining main window.
   await app.evaluate(() => (globalThis as any).arcBrowser.blankWindows()[0].main.win.close())
   await expect.poll(openBlankCount).toBe(0)
   await expect

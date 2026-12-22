@@ -108,6 +108,7 @@ export class Tabs {
       const blank = blankWindow.blank!
       const found = findItem(this.browser.state, id)
       const liveIds = this.browser.liveIds()
+      const wasActive = this.browser.space.activeItemId === id
       const { removed, splits, nextActiveId } = removeHeldTab(blank, this.browser.space.splits, this.browser.space.activeItemId, id, { mru: this.mru, liveIds })
       if (!removed) return
       this.browser.space.splits = splits
@@ -132,7 +133,7 @@ export class Tabs {
         this.browser.changed()
         return
       }
-      if (nextActiveId) return this.browser.activate(nextActiveId)
+      if (wasActive && nextActiveId) return this.browser.activate(nextActiveId)
       return this.browser.relayout()
     }
     const canvas = findCanvas(this.browser.state, id)
