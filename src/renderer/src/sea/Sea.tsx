@@ -8,7 +8,7 @@ import './sea.css'
 const Harbour = lazy(() => import('./Harbour'))
 
 export function SpaceLandscape({ space, sea, moving, home, sidebar }: { space: Space; sea: ReturnType<typeof useSeaNow>; moving: boolean; home?: Rect; sidebar: number }) {
-  if (space.background === 'sea') return <Sea view={sea.view} moving={moving} water={space.color} sky={space.color2} sidebar={home ? sidebar : 0} />
+  if (space.background === 'sea') return <Sea view={sea.view} moving={moving} water={space.color} sky={space.color2} sidebar={sidebar} />
   if (space.background !== 'harbour') return null
   return (
     <Suspense fallback={null}>
@@ -36,7 +36,7 @@ export function Sea({ view, moving, water, sky, sidebar = 0 }: SeaProps) {
   const source = light && view[light.source]
   const { sky: colours, waves, strength } = palette
   const style = {
-    background: `linear-gradient(${colours[0]}, ${colours[1]} ${percent(view.skyMid)}, ${colours[2]} 50%, ${colours[3]} ${light ? 60 : 58}%)`,
+    background: `linear-gradient(${colours[0]}, ${colours[1]} ${percent(view.skyMid)}, ${colours[2]} 50%, ${colours[3]} 58%)`,
     '--star-opacity': view.stars,
     '--sun-fill': palette.disc,
     '--light': palette.light,
@@ -46,10 +46,10 @@ export function Sea({ view, moving, water, sky, sidebar = 0 }: SeaProps) {
   } as CSSProperties
   return (
     <div className="sea" data-moving={moving || undefined} data-light={light?.source} style={style} aria-hidden="true">
+      {STARS.map(([left, top], index) => (
+        <span key={index} className="sea-star" style={{ left: percent(left), top: percent(top), animationDelay: `${(index % 5) * STAR_STAGGER_SECONDS}s` }} />
+      ))}
       <div className="sea-sky">
-        {STARS.map(([left, top], index) => (
-          <span key={index} className="sea-star" style={{ left: percent(left), top: percent(top), animationDelay: `${(index % 5) * STAR_STAGGER_SECONDS}s` }} />
-        ))}
         {view.constellations ? <Constellations /> : null}
         {view.moon ? <SeaDisc name="sea-moon" disc={view.moon} hidden={light?.source === 'sun'} /> : null}
         {view.sun ? <SeaDisc name="sea-sun" disc={view.sun} hidden={light?.source === 'moon'} /> : null}
@@ -64,7 +64,7 @@ export function Sea({ view, moving, water, sky, sidebar = 0 }: SeaProps) {
             viewBox={`0 0 2560 ${wave.depth}`}
             preserveAspectRatio="none"
           >
-            {light && (
+            {water && (
               <defs>
                 <linearGradient id={gradient} x2="0" y2="1">
                   <stop stopColor={waves[index]} />
@@ -74,8 +74,8 @@ export function Sea({ view, moving, water, sky, sidebar = 0 }: SeaProps) {
             )}
             <path
               d={wavePath(wave)}
-              fill={light ? `url(#${gradient})` : waves[index]}
-              stroke={light && palette.light}
+              fill={water ? `url(#${gradient})` : waves[index]}
+              stroke={water && palette.light}
               strokeOpacity={index === 0 ? 0.46 : 0.17}
             />
           </svg>

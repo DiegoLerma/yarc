@@ -16,7 +16,8 @@ export function seaPalette(view: SeaView, water?: string, sky?: string) {
     colours[1] = mix(mix(sky, 'var(--white)', 0.82), colours[1], shade)
   }
 
-  const light = atHour('glow')
+  const disc = atHour('disc')
+  const light = view.light ? mix(disc, 'var(--sea-moon-light)', view.stars) : atHour('glow')
   const waves = water
     ? [
         mix(mix(water, 'var(--white)', 0.1), light, 0.25),
@@ -25,9 +26,9 @@ export function seaPalette(view: SeaView, water?: string, sky?: string) {
         mix(water, 'var(--black)', 0.39),
         mix(water, 'var(--black)', 0.56)
       ].map((stop) => mix(stop, 'var(--sea-deep)', dark * 0.82))
-    : [1, 2, 3, 4, 5].map((stop) => atHour(`wave-${stop}`))
+    : [1, 2, 3, 4].map((stop) => atHour(`wave-${stop}`))
   return {
-    sky: colours, waves, light, disc: atHour('disc'),
+    sky: colours, waves, light, disc,
     strength: STRENGTH[from] + (STRENGTH[to] - STRENGTH[from]) * blend
   }
 }

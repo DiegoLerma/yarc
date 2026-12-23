@@ -343,7 +343,7 @@ test("a space's Sea background is drawn behind the sidebar until it's turned off
   await dispatch({ type: 'updateSpace', id, background: '' })
 
   await expect(ui.locator('body')).not.toHaveClass(/\bsea-space\b/)
-  await expect(ui.locator('.start-surface .sea')).toHaveCount(1)
+  await expect(ui.locator('.start-surface .sea')).toHaveCSS('background-image', /rgb\(205, 196, 251\)/)
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(1)
 
   await app.evaluate(() => (globalThis as any).arcBrowser.window.win.hide())
@@ -406,7 +406,7 @@ test('Harbour stops moving on battery and with Reduce Motion', async () => {
   await expect(captain).toHaveAttribute('src', /watch-breeze\.svg$/)
 })
 
-test('Sea keeps the reflection under the sun with the sidebar on either side and respects the space colours', async () => {
+test('the sun and its reflection stay in place when a tab opens and closes, with the sidebar on either side', async () => {
   const ui = await sidebar()
   const { id } = await space()
   await dispatch({ type: 'updateSpace', id, background: 'sea', color: '#336699' })
@@ -418,9 +418,19 @@ test('Sea keeps the reflection under the sun with the sidebar on either side and
     return box.x + box.width / 2
   })
   for (const sidebarRight of [false, true]) {
-    await dispatch({ type: 'settings', patch: { sidebarRight } })
-    await expect.poll(() => ui.locator('.sidebar-right').count()).toBe(sidebarRight ? 1 : 0)
-    await expect.poll(async () => Math.abs(await centre('.sea-glow') - await centre('.sea-sun'))).toBeLessThan(1)
+    await dispatch({ type: 'settings', patch: { sidebarRight, sidebarWidth: 260 } })
+    await expect(sea.locator('.sea-sky')).toHaveCSS('left', sidebarRight ? '0px' : '260px')
+    await expect(sea.locator('.sea-reflection')).toHaveCSS('left', sidebarRight ? '0px' : '260px')
+    const sun = await centre('.sea-sun')
+    expect(await centre('.sea-glow')).toBeCloseTo(sun, 0)
+    const tab = await openTab('/reading')
+    await expect(ui.locator('.start-surface')).toBeHidden()
+    expect(await centre('.sea-sun')).toBeCloseTo(sun, 0)
+    expect(await centre('.sea-glow')).toBeCloseTo(sun, 0)
+    await dispatch({ type: 'close', id: tab })
+    await expect(ui.locator('.start-surface')).toBeVisible()
+    expect(await centre('.sea-sun')).toBeCloseTo(sun, 0)
+    expect(await centre('.sea-glow')).toBeCloseTo(sun, 0)
   }
 
   const wave = sea.locator('.sea-wave stop').first()
@@ -434,8 +444,6 @@ test('Sea keeps the reflection under the sun with the sidebar on either side and
   await expect(sea.locator('.sea-wave').first()).toHaveCSS('animation-play-state', 'running')
   await dispatch({ type: 'settings', patch: { reduceMotion: true } })
   await expect(sea.locator('.sea-wave').first()).toHaveCSS('animation-play-state', 'paused')
-  await openTab('/reading')
-  await expect.poll(() => sea.locator('.sea-sky').evaluate((box) => box.clientWidth === window.innerWidth)).toBe(true)
 })
 
 test('both Dippers fit in a narrow night sky with the sidebar on either side', async () => {
@@ -446,7 +454,7 @@ test('both Dippers fit in a narrow night sky with the sidebar on either side', a
   const sky = ui.locator('.sea-sky')
   for (const sidebarRight of [false, true]) {
     await dispatch({ type: 'settings', patch: { sidebarRight, sidebarWidth: 260 } })
-    await expect(ui.locator('.sidebar-right')).toHaveCount(sidebarRight ? 1 : 0)
+    await expect(sky).toHaveCSS('left', sidebarRight ? '0px' : '260px')
     await expect.poll(() => sky.evaluate((box) => box.clientWidth)).toBeLessThanOrEqual(260)
     const starsInView = await sky.evaluate((box) => {
       const bounds = box.getBoundingClientRect()
@@ -478,6 +486,13 @@ test('late at night a Sea space is dark, with the moon and the North Star up and
   await saveSpaceEditor(editor)
 
   await expect.poll(async () => (await state()).settings.seaFollowsSun).toBe(true)
+})
+
+test('a Colour space keeps the indigo waves on its start page at night', async () => {
+  await restart({ YARC_SEA_HOUR: '23' })
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: '' })
+  const sea = (await sidebar()).locator('.start-surface .sea')
+  await expect(sea.locator('.sea-wave path').first()).toHaveCSS('fill', 'rgb(38, 44, 150)')
 })
 
 test('Gallery previews a coast, discards it on Cancel and remembers a fixed coast after a restart', async () => {
