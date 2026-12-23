@@ -123,6 +123,16 @@ test('starting fresh says so and leaves out what Arc keeps, and skipping the tou
   await expect((await sidebar()).locator('.sidebar')).toBeVisible()
   await expect((await sidebar()).locator('.sidebar.waiting')).toHaveCount(0)
   await expect((await sidebar()).locator('.harbour-captain')).toBeVisible()
+  expect((await state()).getStartedUsed, 'the command bar doesn’t ask again about what the welcome asked').toEqual(['importArc', 'tour'])
+})
+
+test('leaving the welcome with Escape before it asked anything keeps its questions for the command bar', async () => {
+  await welcome()
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }))
+
+  await expect.poll(overlayKind).toBe('none')
+  expect((await state()).getStartedUsed).toBeUndefined()
 })
 
 test('with Reduce Motion on, Show Me Around starts the tour on a practice tab that ticks off a step done out of order, while the card stays on its step until Skip this one', async () => {

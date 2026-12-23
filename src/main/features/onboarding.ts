@@ -33,7 +33,7 @@ export async function importForWelcome(browser: Browser, ids: string[]): Promise
     failedBrowsers: browsersWhere((outcome) => outcome.failed),
     browsersWithUnreadHistory: browsersWhere((outcome) => outcome.historyUnread)
   }
-  if (arc) markGetStartedUsed(browser.state, 'importArc')
+  if (browsers.length) markGetStartedUsed(browser.state, 'importArc')
   browser.changed()
   browser.inWin(window, () => {
     if (browser.window.overlayMode.kind === 'onboarding') browser.setOverlay({ kind: 'onboarding', screen: 'aboard' }, false)
@@ -41,9 +41,13 @@ export async function importForWelcome(browser: Browser, ids: string[]): Promise
 }
 
 export function finishOnboarding(browser: Browser, tour: boolean): void {
+  const { overlayMode } = browser.window
+  const reachedTheEnd = overlayMode.kind === 'onboarding' && overlayMode.screen === 'aboard'
+  if (reachedTheEnd && !browser.lastImport?.failedBrowsers.length) markGetStartedUsed(browser.state, 'importArc')
+  if (reachedTheEnd || tour) markGetStartedUsed(browser.state, 'tour')
+  browser.changed()
   browser.lastImport = undefined
   browser.sidebarArrivesUntil = Date.now() + SIDEBAR_ARRIVES_MS
   if (!tour) return browser.setOverlay({ kind: 'none' })
-  markGetStartedUsed(browser.state, 'tour')
   browser.practice.start()
 }

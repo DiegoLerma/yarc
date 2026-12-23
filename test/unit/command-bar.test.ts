@@ -4,6 +4,7 @@ import { describe, test } from 'node:test'
 import { History } from '../../src/main/core/history.ts'
 import { arrange, historyCandidates, searchedFor, type Candidate } from '../../src/main/features/search-rank.ts'
 import { BINDINGS } from '../../src/shared/keymap.ts'
+import { commandBarRows } from '../../src/shared/command-bar-rows.ts'
 import type { SearchResult } from '../../src/shared/types.ts'
 
 const NOW = Date.parse('2026-11-20T12:00:00Z')
@@ -162,6 +163,42 @@ describe('the top hit, above the search for what was typed', () => {
       visited('https://github.com/yenebeb/yarc', 'yarc', { visits: 5 })
     ])
     assert.equal(rows[0], 'yarc')
+  })
+})
+
+describe('what the bar shows once the search engine has answered', () => {
+  const rowsFor = (typed: string, everything: Candidate[], suggestions: string[]) => {
+    const searchRow: SearchResult = { kind: 'suggestion', id: `search:${typed}`, title: `Search "${typed}"`, url: typed }
+    return commandBarRows(typed, arrange(typed, searchRow, everything, NOW), suggestions).map((row) => row.title)
+  }
+
+  test('its suggestions come after what matches here, and before what only has the typed letters in order', () => {
+    const everything = [command('Settings'), visited('https://example.com/', 'Sttn weekly')]
+    assert.deepEqual(rowsFor('sttn', everything, ['sttn radio', 'sttn news']), ['Search "sttn"', 'Sttn weekly', 'sttn radio', 'sttn news', 'Settings'])
+  })
+
+  test('for three letters, matches on letters in order show only when nothing else does', () => {
+    const farFetched = [command('Previous Space'), command('Reopen Closed Tab')]
+    assert.deepEqual(rowsFor('res', farFetched, []), ['Search "res"', 'Previous Space', 'Reopen Closed Tab'])
+    assert.deepEqual(rowsFor('res', farFetched, ['restaurant']), ['Search "res"', 'restaurant'])
+    assert.deepEqual(rowsFor('res', [...farFetched, command('Reset Zoom')], []), ['Search "res"', 'Reset Zoom'])
+  })
+
+  test('a suggestion that is already a row is left out, and five rows fill the bar', () => {
+    const everything = [openTab('Our restaurant', 'https://eat.example/')]
+    assert.deepEqual(rowsFor('restaurant', everything, ['Our Restaurant', 'restaurant one', 'restaurant two', 'restaurant three', 'restaurant four']), [
+      'Search "restaurant"',
+      'Our restaurant',
+      'restaurant one',
+      'restaurant two',
+      'restaurant three'
+    ])
+  })
+
+  test('with nothing typed, five tabs show and the first steps come below them', () => {
+    const tabs = [1, 2, 3, 4, 5, 6].map((number): SearchResult => ({ kind: 'tab', id: `tab:${number}`, title: `Tab ${number}` }))
+    const step: SearchResult = { kind: 'command', id: 'cmd:tour', title: 'Take the YARC Tour', section: 'Get started' }
+    assert.deepEqual(commandBarRows('', [...tabs, step], ['asked for before the field was emptied']).map((row) => row.title), ['Tab 1', 'Tab 2', 'Tab 3', 'Tab 4', 'Tab 5', 'Take the YARC Tour'])
   })
 })
 

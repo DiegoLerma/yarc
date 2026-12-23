@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Action } from '../../shared/actions'
 import { IPC } from '../../shared/ipc'
-import { markGetStartedUsed } from '../../shared/get-started'
+import { GET_STARTED, markGetStartedUsed } from '../../shared/get-started'
 import { commandForInput, type CommandId } from '../../shared/keymap'
 import { validSettingsPatch } from '../../shared/settings'
 import { resizeGroup, splitOf } from '../../shared/split'
@@ -659,6 +659,9 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.agent?.addNote(String(action.itemId), String(action.text), action.pick)
     case 'hideWhatsNew':
       browser.whatsNew.markWhatsNewSeen()
+      return browser.changed()
+    case 'hideGetStarted':
+      browser.state.getStartedUsed = [...GET_STARTED]
       return browser.changed()
     case 'openBoard':
       return browser.whatsNew.openBoard(String(action.spotlight))

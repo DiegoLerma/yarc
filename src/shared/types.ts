@@ -193,7 +193,7 @@ export interface PersistedState {
   /** So the next newer version shows What's New. */
   lastSeenVersion?: string
   seenSpotlights?: string[]
-  /** Get-started suggestions the empty command bar no longer shows, because they were used. */
+  /** Get-started suggestions the empty command bar no longer shows, because they were used, answered in the welcome or hidden. */
   getStartedUsed?: string[]
   /** The newest version whose changes the What's New board showed, or its pill was hidden for. */
   whatsNewSeenVersion?: string
@@ -476,6 +476,8 @@ export interface SearchResult {
   spaceId?: ID
   /** A heading the command bar shows above the first result of a group. */
   section?: string
+  /** Has only the typed letters, in order: "stg" in "Settings". */
+  lettersOnly?: true
 }
 
 /** `name`: the app that opens web links now, as the system calls it; empty when it doesn't say. */

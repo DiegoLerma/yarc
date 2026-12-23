@@ -3,6 +3,8 @@ import type { PersistedState } from './types.ts'
 
 export const GET_STARTED: CommandId[] = ['importArc', 'setDefaultBrowser', 'tour', 'newSpace']
 
+const STEPS_AT_A_TIME = 2
+
 export const GET_STARTED_SECTION = 'Get started'
 
 export const WORTH_KNOWING: { id: CommandId; label: string }[] = [
@@ -18,7 +20,7 @@ export function stillToStart(used: readonly string[], facts: { isDefaultBrowser:
     if (id === 'setDefaultBrowser') return facts.isDefaultBrowser === false
     if (id === 'newSpace') return facts.spaceCount < 2
     return true
-  })
+  }).slice(0, STEPS_AT_A_TIME)
 }
 
 /** False when it isn't a suggestion, or was used before. */

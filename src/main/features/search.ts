@@ -1,8 +1,9 @@
+import { MAX_ROWS } from '../../shared/command-bar-rows'
 import { GET_STARTED_SECTION, stillToStart } from '../../shared/get-started'
 import { BINDINGS, commandTitle } from '../../shared/keymap'
 import { SETTINGS_SECTIONS } from '../../shared/settings-list'
 import { spaceCanvases, spaceItems, tabTitle } from '../../shared/tree'
-import type { SearchResult } from '../../shared/types'
+import type { SearchResult, TabItem } from '../../shared/types'
 import { SEARCH_ENGINES } from '../../shared/url'
 import type { Browser } from '../browser'
 import { searchSuggestions } from '../net/outbound'
@@ -13,31 +14,22 @@ export function search(browser: Browser, raw: string): SearchResult[] {
   const query = raw.trim()
   const state = browser.store.state
   const active = browser.store.activeSpace
-  const live = browser.live
 
   // Only the active space: other spaces usually run other profiles, so a result never pulls you into one.
   const favorites = new Set(state.profiles.flatMap((profile) => profile.favorites))
-  const tabs: Candidate[] = []
-  for (const item of spaceItems(state, active)) {
-    const title = tabTitle(item, live.get(item.id)?.wc.getTitle())
-    const url = item.url
-    const isFav = favorites.has(item)
-    const result: SearchResult = {
-      kind: isFav ? 'favorite' : item.savedUrl ? 'pinned' : 'tab',
-      id: `tab:${item.id}`,
-      title,
-      subtitle: url,
-      url,
-      favicon: item.favicon,
-      target: item.id,
-      spaceId: active.id
-    }
-    tabs.push({ source: 'tab', result, loaded: live.has(item.id) })
-  }
-  if (!query) {
-    const weight = (t: Candidate) => (t.source === 'tab' && t.loaded ? 1 : 0)
-    return [...getStarted(browser), ...[...tabs].sort((a, b) => weight(b) - weight(a)).slice(0, 8).map((t) => t.result)]
-  }
+  const tabResult = (item: TabItem): SearchResult => ({
+    kind: favorites.has(item) ? 'favorite' : item.savedUrl ? 'pinned' : 'tab',
+    id: `tab:${item.id}`,
+    title: tabTitle(item, browser.live.get(item.id)?.wc.getTitle()),
+    subtitle: item.url,
+    url: item.url,
+    favicon: item.favicon,
+    target: item.id,
+    spaceId: active.id
+  })
+  if (!query) return [...recentTabsOffScreen(browser).slice(0, MAX_ROWS).map(tabResult), ...getStarted(browser)]
+
+  const tabs = spaceItems(state, active).map((item): Candidate => ({ source: 'tab', result: tabResult(item), loaded: browser.live.has(item.id) }))
 
   const typed = typedRow(query, SEARCH_ENGINES[state.settings.searchEngine].name)
 
@@ -48,6 +40,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
     if (title) commands.push({ source: 'command', alias: b.alias, result: { kind: 'command', id: `cmd:${b.id}`, title, target: b.id } })
   }
   for (const space of state.spaces) {
+    if (space.id === active.id) continue
     const title = `Switch to ${space.emoji ?? ''} ${space.name}`.replace(/\s+/g, ' ')
     commands.push({ source: 'command', result: { kind: 'command', id: `space:${space.id}`, title, target: `space:${space.id}` } })
   }
@@ -99,6 +92,16 @@ export async function suggest(browser: Browser, query: string): Promise<string[]
   if (!q || toUrl(q) || isNetworkFolder(q)) return []
   // Incognito asks through its own in-memory session, never the default one.
   return searchSuggestions(browser.store.state.settings.searchEngine, q, browser.incognito ? browser.profiles.get(browser.space.profileId).session : undefined)
+}
+
+function recentTabsOffScreen(browser: Browser): TabItem[] {
+  const { mru } = browser.tabs
+  const recency = new Map(mru.map((id, index) => [id, index]))
+  const position = (item: TabItem) => recency.get(item.id) ?? (browser.live.has(item.id) ? mru.length : mru.length + 1)
+  const onScreen = new Set(browser.cur.layout.views.map((view) => view.id))
+  return spaceItems(browser.store.state, browser.store.activeSpace)
+    .filter((item) => !onScreen.has(item.id))
+    .sort((first, second) => position(first) - position(second) || second.lastActive - first.lastActive)
 }
 
 function getStarted(browser: Browser): SearchResult[] {

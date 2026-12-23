@@ -223,7 +223,7 @@ function rankParsed(candidates: Candidate[], query: ParsedQuery, now: number): C
     if (ranked) matched.push(ranked)
   }
   matched.sort((first, second) => second.score - first.score)
-  return matched.map((item) => item.candidate)
+  return matched.map(({ candidate, match }) => (match === Match.letters ? { ...candidate, result: { ...candidate.result, lettersOnly: true } } : candidate))
 }
 
 export function rank(candidates: Candidate[], query: string, now = Date.now()): Candidate[] {

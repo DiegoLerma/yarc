@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { commandBarRows } from '../../../shared/command-bar-rows'
 import { WORTH_KNOWING } from '../../../shared/get-started'
 import type { CommandId } from '../../../shared/keymap'
 import { matchSiteSearch, siteSearchUrl, type SiteSearch } from '../../../shared/site-search'
@@ -6,8 +7,6 @@ import type { AppState, OverlayMode, SearchResult, SettingsSection } from '../..
 import { arc, cx, dispatch, displayHost, shortcutLabel } from '../api'
 import { Favicon, Icon, type IconName } from '../icons'
 import './command-bar.css'
-
-const MAX_RESULTS = 5
 
 const PLACEHOLDER = { tab: 'Search or Enter URL…', split: 'Open in split view…', current: 'Edit URL or search…' }
 
@@ -33,6 +32,7 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
   const [suffix, setSuffix] = useState('')
   const [site, setSite] = useState<{ site: SiteSearch; backspaceRestores: string }>()
   const typing = useRef(false)
+  const pickedLowerRow = useRef(false)
   const submitToken = useRef(0)
   const input = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -58,7 +58,7 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
       setLocal({ query, items })
       setSel(0)
     })
-    const suggestTimer = setTimeout(() => void arc.suggest(query).then((fetched) => alive && setSuggestions(fetched)), 120)
+    const suggestTimer = setTimeout(() => void arc.suggest(query).then((fetched) => alive && !pickedLowerRow.current && setSuggestions(fetched)), 120)
     return () => {
       alive = false
       clearTimeout(suggestTimer)
@@ -70,13 +70,7 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
       const words = query.trim()
       return words ? [{ kind: 'suggestion', id: 'site', title: words, subtitle: `Search ${site.site.name}`, url: siteSearchUrl(site.site, words) } satisfies SearchResult] : []
     }
-    const localItems = local?.items ?? []
-    const seen = new Set(localItems.map((result) => result.title.toLowerCase()))
-    const extra: SearchResult[] = suggestions
-      .filter((suggestion) => !seen.has(suggestion.toLowerCase()))
-      .map((suggestion) => ({ kind: 'suggestion', id: `sug:${suggestion}`, title: suggestion, url: suggestion, subtitle: '' }))
-    const suggested = localItems.filter((result) => result.section).length
-    return [...localItems, ...extra].slice(0, MAX_RESULTS + suggested)
+    return local ? commandBarRows(local.query, local.items, suggestions) : []
   }, [local, suggestions, site, query])
 
   const tabSite = site ? undefined : matchSiteSearch(query)
@@ -95,6 +89,7 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
   }, [suffix, query])
 
   useEffect(() => {
+    pickedLowerRow.current = sel > 0
     listRef.current?.querySelector('.result.sel')?.scrollIntoView({ block: 'nearest' })
   }, [sel])
 
@@ -127,6 +122,13 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
     }
     if (result.kind === 'archive' && result.target) return dispatch({ type: 'archiveRestore', id: result.target })
     dispatch({ type: 'open', url: result.url ?? result.title, where: alt ? 'split' : target, splitAt: target === 'split' ? mode.splitAt : undefined })
+  }
+
+  const hideGetStarted = () => {
+    dispatch({ type: 'hideGetStarted' })
+    setLocal((shown) => shown && { ...shown, items: shown.items.filter((result) => !result.section) })
+    setSel(0)
+    input.current?.focus()
   }
 
   const placeholder = site ? `Search ${site.site.name}…` : PLACEHOLDER[target]
@@ -220,7 +222,14 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
         <div className="results" ref={listRef}>
           {results.map((result, index) => (
             <Fragment key={result.id}>
-              {result.section && result.section !== results[index - 1]?.section ? <h2 className="section">{result.section}</h2> : null}
+              {result.section && result.section !== results[index - 1]?.section ? (
+                <header className="get-started">
+                  <h2 className="section">{result.section}</h2>
+                  <button type="button" title="Hide these first steps for good" onClick={hideGetStarted}>
+                    Hide
+                  </button>
+                </header>
+              ) : null}
               <ResultRow result={result} selected={index === sel} activeSpaceId={state.activeSpaceId} opensBeside={target === 'split'} onHover={() => setSel(index)} onClick={(event) => run(result, event.shiftKey)} />
             </Fragment>
           ))}

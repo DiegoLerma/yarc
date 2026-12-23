@@ -53,6 +53,83 @@ test('the command bar finds an open tab and switches to it', async () => {
   await expect.poll(activeTabId).toBe(one)
 })
 
+test('with nothing typed, the command bar lists the tabs used last without the ones on screen, and Enter goes back to the previous one', async () => {
+  const [, two, three] = [await openTab('/one'), await openTab('/two'), await openTab('/three')]
+  await dispatch({ type: 'activate', id: two })
+  const bar = await openCommandBar()
+  const rows = bar.locator('.result', { hasText: 'Switch to Tab' }).locator('.t')
+  await expect(rows).toHaveText(['Page three', 'Page one'])
+
+  await bar.locator('.command input').press('Enter')
+
+  await expect.poll(activeTabId).toBe(three)
+  await openCommandBar()
+  await expect(rows).toHaveText(['Page two', 'Page one'])
+
+  await dispatch({ type: 'splitWith', id: two })
+  await openCommandBar()
+  await expect(rows).toHaveText(['Page one'])
+})
+
+test('first steps wait below the open tabs, two at a time, until Hide puts them away, and typing still finds them', async () => {
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.defaultBrowser?.isYarc), { message: 'YARC knows which browser is the default' }).toBe(false)
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+  const rows = bar.locator('.result .t')
+  await expect(rows).toHaveText(['Import from Arc', 'Make YARC the Default Browser'])
+
+  await openTab('/one')
+  await openTab('/two')
+  await openCommandBar()
+  await expect(rows).toHaveText(['Page one', 'Import from Arc', 'Make YARC the Default Browser'])
+
+  await bar.getByRole('button', { name: 'Hide' }).click()
+
+  await expect(rows).toHaveText(['Page one'])
+  await expect(input).toBeFocused()
+  await closeOverlay()
+  await openCommandBar()
+  await expect(rows).toHaveText(['Page one'])
+  await input.fill('import from')
+  await expect(rows.first()).toHaveText('Import from Arc')
+})
+
+test('the command bar offers to switch to another space, but not to the one you’re in', async () => {
+  const here = (await space()).name
+  await dispatch({ type: 'createSpace', name: 'Errands', color: '#7c6cf2' })
+  const bar = await openCommandBar()
+
+  await bar.locator('.command input').fill('switch to')
+
+  await expect(bar.locator('.result', { hasText: /Switch to/ }).locator('.t')).toHaveText([new RegExp(`${here}$`)])
+})
+
+test('search suggestions come before far-fetched matches, and arriving late they leave the row you picked where it is', async () => {
+  await openTab('/one')
+  await app.evaluate(({ net }) => {
+    const suggestionsArrive = new Promise((resolve) => ((globalThis as any).letSuggestionsArrive = resolve))
+    net.fetch = async () => {
+      ;(globalThis as any).suggestionsAskedFor = true
+      await suggestionsArrive
+      return new Response(JSON.stringify(['', ['zap sound', 'zap game']]))
+    }
+  })
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+  await input.fill('zpsmth')
+  await expect(bar.locator('.result .t')).toHaveText(['zpsmth', 'Zap Something'])
+  await input.press('ArrowDown')
+  await expect.poll(() => app.evaluate(() => (globalThis as any).suggestionsAskedFor)).toBe(true)
+
+  const answered = bar.evaluate(() => (window as any).arc.suggest('zpsmth'))
+  await app.evaluate(() => (globalThis as any).letSuggestionsArrive())
+  expect(await answered).toEqual(['zap sound', 'zap game'])
+
+  await expect(bar.locator('.result.sel .t')).toHaveText('Zap Something')
+  await input.fill('zpsmthng')
+  await expect(bar.locator('.result .t')).toHaveText(['zpsmthng', 'zap sound', 'zap game', 'Zap Something'])
+})
+
 test('typing a canvas’s name offers it, and Enter opens it', async () => {
   const canvasId: string = await app.evaluate(() => {
     const browser = (globalThis as any).arcBrowser
@@ -258,6 +335,28 @@ test('the command bar sits centred on the window at 35% of its height with the s
   const shortBar = await overlay()
   await expect(shortBar.locator('.command .result').first()).toBeVisible()
   await expect.poll(() => barOnWindow(shortBar)).toMatchObject({ size: { width: 760, height: 360 }, laidOut: true, insideWindow: true })
+})
+
+test('the search field keeps its height as you type, a long tab title uses its whole row, and in a short window Worth Knowing makes room for the list', async () => {
+  for (const path of ['/one', '/two', '/three', '/four', '/five']) await openTab(path)
+  await dispatch({ type: 'rename', id: (await space()).today[1].id, title: 'A title that goes on '.repeat(12) })
+  await resizeWindow(1000, 640)
+  const bar = await openCommandBar()
+  const heightOnScreen = async (selector: string) => (await bar.locator(selector).boundingBox())?.height
+  await expect.poll(() => heightOnScreen('.command .field')).toBe(64)
+  const [title, row] = [await bar.locator('.result .t').first().boundingBox(), await bar.locator('.result .text').first().boundingBox()]
+  expect(title!.width).toBeCloseTo(row!.width, 0)
+  await expect(bar.locator('.worth-knowing')).toBeVisible()
+
+  await bar.locator('.command input').fill('p')
+  await expect(bar.locator('.worth-knowing')).toHaveCount(0)
+  expect(await heightOnScreen('.command .field')).toBe(64)
+
+  await resizeWindow(1000, 500)
+  await openCommandBar()
+  await expect(bar.locator('.worth-knowing')).toBeHidden()
+  await expect.poll(() => heightOnScreen('.command .field')).toBe(64)
+  expect(await heightOnScreen('.command .results'), 'four rows fit').toBeGreaterThan(4 * 50)
 })
 
 test('searching inside a site whose query starts like its own address does not autocomplete the site URL', async () => {

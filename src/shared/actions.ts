@@ -175,6 +175,7 @@ export type Action =
   | { type: 'renameCanvas'; id: ID; name: string }
   | { type: 'canvasMenu'; id: ID }
   | { type: 'hideWhatsNew' }
+  | { type: 'hideGetStarted' }
   | { type: 'agentNewToken' }
   | { type: 'agentCopyCommand'; format?: AgentConnectFormat }
   | { type: 'agentCopyUrl' }
