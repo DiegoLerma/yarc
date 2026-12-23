@@ -1,9 +1,9 @@
-<p align="center"><a href="https://yenebeb.nl/yarc"><img src="docs/screenshots/banner.svg" width="100%" alt="The open-source Arc alternative. Your browser, your data, free to change ships: a fleet of browser boats where the Arc boat sinks and YARC's pirate boat sails in"></a></p>
+<p align="center"><a href="https://yarc.app"><img src="docs/screenshots/banner.svg" width="100%" alt="The open-source Arc alternative. Your browser, your data, free to change ships: a fleet of browser boats where the Arc boat sinks and YARC's pirate boat sails in"></a></p>
 
 <h1 align="center">YARC: an open-source Arc browser alternative</h1>
 
 <p align="center"><b>A free, open-source, Chromium-based browser for people who loved Arc.</b><br>
-Arc shuts down on 22 December 2026. YARC keeps its vertical-tab sidebar, Spaces, the command bar and split view,
+Arc shut down on 22 December 2026. YARC keeps its vertical-tab sidebar, Spaces, the command bar and split view,
 runs your Chrome extensions, and brings your Arc tabs along in one step.</p>
 
 <p align="center">
@@ -11,7 +11,7 @@ runs your Chrome extensions, and brings your Arc tabs along in one step.</p>
 <a href="https://yenebeb.github.io/yarc/download/?for=windows"><img src="docs/site/download/windows.svg" height="72" alt="Download for Windows"></a>
 <a href="https://yenebeb.github.io/yarc/download/?for=linux"><img src="docs/site/download/linux.svg" height="72" alt="Download for Linux"></a><br>
 <sub>Also for <a href="https://yenebeb.github.io/yarc/download/?for=mac-intel">Intel Macs</a>, <a href="https://yenebeb.github.io/yarc/download/?for=windows-arm">Windows on Arm</a> and <a href="https://yenebeb.github.io/yarc/download/?for=deb">Debian and Ubuntu (.deb)</a> · <a href="https://github.com/yenebeb/yarc/releases/latest">All files</a></sub><br><br>
-<a href="https://yenebeb.nl/yarc">Website</a> · <a href="#moving-from-arc">Moving from Arc</a> · <a href="#features">Features</a> · <a href="#how-yarc-is-built">How it's built</a> · <a href="#contributing">Contributing</a>
+<a href="https://yarc.app">Website</a> · <a href="#moving-from-arc">Moving from Arc</a> · <a href="#features">Features</a> · <a href="#how-yarc-is-built">How it's built</a> · <a href="#contributing">Contributing</a>
 </p>
 
 ![YARC's start page on the Sea: slow waves behind the sidebar with favorites, a pinned tab, a canvas and Today tabs](docs/screenshots/start-page.webp)
@@ -93,7 +93,7 @@ Download from the **[Releases page](https://github.com/yenebeb/yarc/releases/lat
 | macOS 13+, Apple silicon | `YARC-<version>-arm64.dmg` |
 | macOS 13+, Intel | `YARC-<version>-x64.dmg` |
 | Windows 10 / 11 | `YARC-Setup-<version>-x64.exe` (`-arm64.exe` on ARM) |
-| Linux (experimental) | `YARC-<version>-x86_64.AppImage`, or `YARC-<version>-amd64.deb` for Debian and Ubuntu |
+| Linux | `YARC-<version>-x86_64.AppImage`, or `YARC-<version>-amd64.deb` for Debian and Ubuntu |
 
 YARC isn't signed by Apple or Microsoft yet, so the first launch needs one extra click:
 
@@ -114,15 +114,13 @@ YARC checks for a new version at startup and every hour (turn it off in **Settin
 - **macOS** may ask again for camera, microphone or screen recording after an update, because the builds have no Apple Developer ID. If YARC can't write to its own folder, it downloads the new `.dmg` instead.
 - **Linux** shows an *Update Available* pill; download the new AppImage yourself, run `sudo apt update && sudo apt upgrade` if you added the apt repository, or `yarc-update` with the Arch package.
 
-Coming from **Arc Shell**? It's the same app under a new name, and it updates like any other version.
-
 </details>
 
 ## Moving from Arc
 
 Import your Arc spaces, tabs and history into YARC in one step.
 
-> **Do this before 22 December 2026.** After that Arc won't open, though its files stay on disk.
+> **Arc closed on 22 December 2026, and the import still works.** Arc no longer opens, but its files stay on disk, and that is all YARC reads.
 
 1. Install YARC.
 2. Press `⌘T` and run **Import from Arc**.
@@ -131,8 +129,8 @@ Your spaces, profiles, favorites, pinned tabs, folders, Today tabs, archive and 
 
 Not imported:
 
-- **Passwords and logins:** export your passwords from Arc (`arc://settings/passwords` → ⋮ → Export) into a password manager first.
-- **Easels:** they live on Arc's servers. Export them from Arc's Library before it shuts down.
+- **Passwords and logins:** Arc had to be open to export them (`arc://settings/passwords` → ⋮ → Export). If you made that export before it closed, import the file into a password manager.
+- **Easels:** they lived on Arc's servers. Only the ones you exported from Arc's Library before it shut down are left.
 - **Notes:** YARC doesn't have these yet.
 - **Boosts made before 2023** (the ones with their own folder of files): paste their styles and script into a new Bend.
 - **Extensions:** reinstall them from the Chrome Web Store.
@@ -229,12 +227,20 @@ Contributing with an AI assistant is welcome on the same terms. You answer for w
 
 ## Contributing
 
-YARC is one person's spare-time project, so help counts. Ways to help, smallest first:
+YARC is one person's spare-time project, so every hand on deck counts. Pick where to come aboard:
 
-- **Report a bug:** [open a bug report](https://github.com/yenebeb/yarc/issues/new?template=bug.yml).
-- **Ask for something:** missing a thing from Arc, or have an idea? [Request a feature](https://github.com/yenebeb/yarc/issues/new?template=feature.yml).
+| | You want to… | Go to |
+|:-:|---|---|
+| 🛟 | **Report a leak:** something is broken | [Bug report](https://github.com/yenebeb/yarc/issues/new?template=bug.yml) |
+| 🧭 | **Chart a course:** a feature you miss from Arc, or a new idea | [Ideas](https://github.com/yenebeb/yarc/discussions/categories/ideas) |
+| ⚓ | **Ask in the harbour:** how do I…? | [Q&A](https://github.com/yenebeb/yarc/discussions/categories/q-a) |
+| 💎 | **Show your treasure:** Bends, setups, tools you made | [Show and tell](https://github.com/yenebeb/yarc/discussions/categories/show-and-tell) |
+| 🌊 | **Talk on deck:** anything else | [General](https://github.com/yenebeb/yarc/discussions/categories/general) |
+
+Upvotes in Ideas are the stars YARC steers by: the ideas with the most are built first, and one that's going to be built becomes an issue.
+
 - **Correct the notes:** [docs/arc-reference.md](docs/arc-reference.md) collects what we know about how Arc behaves. If it's wrong, say so.
-- **Send a pull request.** For anything bigger than a fix, open an issue first so the work isn't wasted.
+- **Send a pull request.** For anything bigger than a fix, post it in [Ideas](https://github.com/yenebeb/yarc/discussions/categories/ideas) first so the work isn't wasted.
 
 Found a vulnerability? Report it privately, as [SECURITY.md](SECURITY.md) says.
 
@@ -257,11 +263,11 @@ Where things are: building, releasing and how the code fits together in [docs/de
 
 ## FAQ
 
-**What happens when Arc shuts down?**
-On 22 December 2026 Arc stops opening; its files stay on disk. Import into YARC before then ([Moving from Arc](#moving-from-arc)), and export your passwords and Easels from Arc first, because YARC can't bring those along.
+**Arc has shut down. Can I still move over?**
+Yes. Since 22 December 2026 Arc no longer opens, but its files stay on disk, and YARC imports from those ([Moving from Arc](#moving-from-arc)). Passwords and Easels are the exception: they only come along if you exported them from Arc before it closed.
 
 **Is there an Arc browser for Windows and Linux?**
-YARC runs on macOS, Windows and Linux (experimental), with Arc's sidebar, Spaces and shortcuts on all three.
+YARC runs on macOS, Windows and Linux, with Arc's sidebar, Spaces and shortcuts on all three.
 
 **How do I export my Arc tabs and spaces?**
 You don't need to: YARC reads them straight from Arc's own files. Install YARC, press `⌘T` (`Ctrl+T` on Windows) and run **Import from Arc**.

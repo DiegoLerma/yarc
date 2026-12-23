@@ -472,7 +472,7 @@ function Import() {
   return (
     <>
       <p className="set-note">
-        Arc shuts down on 22 Dec 2026. Bring your spaces, pinned tabs, favorites and history over now. You can also pick an Arc folder copied from a Mac
+        Arc has closed, but its files are still on this computer. Bring your spaces, pinned tabs, favorites and history over. You can also pick an Arc folder copied from a Mac
         (<code>~/Library/Application Support/Arc</code>).
       </p>
       <Group>
