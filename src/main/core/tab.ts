@@ -41,6 +41,8 @@ export interface TabHost {
   /** The tab got a problem, or its problem went away: its page gives way to the window's card, or comes back. */
   onTabProblem?(tab: LiveTab): void
   onTabInput(tab: LiveTab, event: Event, input: Input): void
+  /** Ctrl and the mouse wheel over the page. */
+  onTabZoom(tab: LiveTab, delta: 1 | -1): void
   onTabDestroyed(tab: LiveTab): void
   onTabFocus(tab: LiveTab): void
   onTabFullscreen(tab: LiveTab, on: boolean): void
@@ -68,6 +70,7 @@ const LOAD_RETRY_MS = 1500
 const PAINT_DELAY_MS = 200
 const SLOW_LOAD_MS = 30_000
 const PINCH_ZOOM_MAX = 5
+const WHEEL_ZOOM_STEP_MS = 50
 /** Chromium's net error for an address that can't be one: trying again won't change it. */
 const INVALID_URL = -300
 /** Chromium's net::ERR_ABORTED when the user stops or navigates away during a load. */
@@ -375,6 +378,12 @@ export class LiveTab {
       this.setPlaying(false)
     })
     wc.on('before-input-event', (e, input) => this.host.onTabInput(this, e, input))
+    let lastWheelZoom = 0
+    wc.on('zoom-changed', (_e, direction) => {
+      if (Date.now() - lastWheelZoom < WHEEL_ZOOM_STEP_MS) return
+      lastWheelZoom = Date.now()
+      this.host.onTabZoom(this, direction === 'in' ? 1 : -1)
+    })
     wc.on('focus', () => this.host.onTabFocus(this))
     wc.on('context-menu', (_e, params) => this.host.showContextMenu(this, params))
     wc.on('found-in-page', (_e, result) => this.host.onFoundInPage(this, result))

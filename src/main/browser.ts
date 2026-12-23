@@ -85,7 +85,7 @@ import { HistorySync } from './sync'
 import { adoptedTabView, LiveTab, type OpenDisposition, type SleepingSnapshot, type TabHost } from './core/tab'
 import { becomeDefaultBrowser, defaultBrowserState, type DefaultBrowserResult } from './core/default-browser'
 import { registerIpc } from './ipc'
-import { dispatch, handleDevtoolsInput, handleInput, runCommand } from './features/commands'
+import { dispatch, handleDevtoolsInput, handleInput, runCommand, zoomTab } from './features/commands'
 import { Agent } from './features/agent'
 import { Spaces } from './features/spaces'
 import { Splits } from './features/splits'
@@ -117,7 +117,6 @@ class WindowSession {
   /** Closing because a window of the other kind took its place (`Browser.reopenWindows`). */
   replaced = false
   fullscreenTab: LiveTab | undefined
-  switcher: { order: ID[]; index: number } | undefined
   layout: AppState['layout'] = { content: { x: 0, y: 0, width: 0, height: 0 }, views: [] }
   uiTarget = new StateTarget()
   overlayTarget = new StateTarget()
@@ -1492,7 +1491,6 @@ export class Browser implements TabHost {
     if (mode.kind !== 'sidebar') this.cur.sidebarReveal = false
     if (mode.kind !== 'sidebar' && mode.kind !== 'split-drop') this.cur.tabDrag = undefined
     this.hideWhenPointerLeaves(mode)
-    if (mode.kind !== 'switcher') this.cur.switcher = undefined
     if (mode.kind !== 'space-editor' && this.colorPreview?.window === this.cur) this.colorPreview = undefined
     mode = this.placed(mode)
     if (mode.kind === 'none') this.cur.overlayTarget.reset()
@@ -1814,6 +1812,10 @@ export class Browser implements TabHost {
   onTabInput(tab: LiveTab, event: Event, input: Input): void {
     this.use(this.winOf(tab))
     this.handleInput(event, input)
+  }
+
+  onTabZoom(tab: LiveTab, delta: 1 | -1): void {
+    this.inWin(this.winOf(tab), () => zoomTab(this, tab, delta))
   }
 
   onTabFocus(tab: LiveTab): void {

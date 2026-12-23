@@ -19,6 +19,7 @@ import {
   overlay,
   overlayKind,
   pageWithUrl,
+  pressInActiveTab,
   restart,
   scratchFolder,
   selfSignedSite,
@@ -152,41 +153,109 @@ test('closing a Today tab archives it, and it can be reopened', async () => {
   await expect.poll(async () => (await space()).today[0]?.url).toBe(`${base}/left`)
 })
 
-test('find in page counts the matches', async () => {
+test('find in page counts the matches and steps through them, forward and back, starting over after the last', async () => {
   await openTab('/findpage')
-
   await dispatch({ type: 'overlay', mode: { kind: 'find' } })
-  await (await overlay()).locator('.findbar input').fill('findme')
+  const bar = (await overlay()).locator('.findbar')
+  const query = bar.getByPlaceholder('Find in page')
+  const count = bar.locator('.count')
 
-  await expect((await overlay()).locator('.findbar .count')).toHaveText(/\/3$/)
+  await query.fill('findme')
+  await expect(count).toHaveText('1/3')
+  for (const match of ['2/3', '3/3', '1/3', '2/3', '3/3']) {
+    await query.press('Enter')
+    await expect(count).toHaveText(match)
+  }
+  for (const match of ['2/3', '1/3', '3/3']) {
+    await query.press('Shift+Enter')
+    await expect(count).toHaveText(match)
+  }
+  await bar.getByTitle('Next').click()
+  await expect(count).toHaveText('1/3')
+  await bar.getByTitle('Previous').click()
+  await expect(count).toHaveText('3/3')
+  await (process.platform === 'darwin' ? pressInActiveTab('G', ['meta']) : pressInActiveTab('F3', []))
+  await expect(count).toHaveText('1/3')
 })
 
-test('letting go of Ctrl after a few Ctrl+Tabs selects the tab the switcher shows', async () => {
-  // Chromium drops a view's key-ups after a key-down the browser handled: once the overlay had
-  // handled a Ctrl+Tab, releasing Ctrl never arrived and the switcher stayed open.
+const switcherKey = (view: 'page' | 'switcher', type: 'keyDown' | 'keyUp', keyCode: string, modifiers: string[]) =>
+  app.evaluate(
+    (_electron, [view, type, keyCode, modifiers]) => {
+      const browser = (globalThis as any).arcBrowser
+      const wc = view === 'page' ? browser.activeTab().wc : browser.window.overlay.webContents
+      wc.sendInputEvent({ type, keyCode, modifiers })
+    },
+    [view, type, keyCode, modifiers] as const
+  )
+const titleOfOpenTab = async () => (await state()).live[await activeTabId()].title
+
+test('letting go of Ctrl opens the tab the switcher highlights, forward and back, with more tabs open than it shows', async () => {
   // A page still loading takes the keyboard when it finishes, which would close the switcher: openTab waits for each.
-  for (const path of ['/switch-a', '/switch-b', '/switch-c']) await openTab(path)
-  const key = (view: 'page' | 'overlay', type: 'keyDown' | 'keyUp', keyCode: string, modifiers: string[]) =>
+  for (let number = 1; number <= 10; number++) await openTab(`/switch-${number}`)
+
+  await switcherKey('page', 'keyDown', 'Tab', ['control'])
+  const highlighted = (await overlay()).locator('.switch-card.sel')
+  await expect(highlighted).toContainText('Page switch-9')
+  // Chromium drops a view's key-ups after a key-down the browser handled: the switcher has the keyboard now, so it handles the next Tab, and must still hear Ctrl go up.
+  for (const next of [8, 7, 6, 5, 4, 3, 10, 9]) {
+    await switcherKey('switcher', 'keyDown', 'Tab', ['control'])
+    await expect(highlighted).toContainText(`Page switch-${next}`)
+  }
+  await switcherKey('switcher', 'keyUp', 'Control', [])
+  await expect.poll(overlayKind).toBe('none')
+  expect(await titleOfOpenTab()).toBe('Page switch-9')
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(620, 600))
+  await switcherKey('page', 'keyDown', 'Tab', ['control', 'shift'])
+  await expect(highlighted).toContainText('Page switch-3')
+  await expect(highlighted, 'the last card shows in a narrow window too').toBeInViewport({ ratio: 1 })
+  await switcherKey('switcher', 'keyUp', 'Control', [])
+  await expect.poll(overlayKind).toBe('none')
+  expect(await titleOfOpenTab()).toBe('Page switch-3')
+})
+
+test('in the tab switcher, moving the pointer over a card selects it and clicking a card opens its tab', async () => {
+  for (const path of ['/point-a', '/point-b', '/point-c']) await openTab(path)
+  await switcherKey('page', 'keyDown', 'Tab', ['control'])
+  const cards = (await overlay()).locator('.switch-card')
+  await expect(cards).toHaveCount(3)
+
+  await cards.nth(2).hover({ position: { x: 20, y: 20 } })
+  await cards.nth(2).hover({ position: { x: 60, y: 40 } })
+  await expect(cards.nth(2)).toHaveClass(/sel/)
+  await switcherKey('switcher', 'keyUp', 'Control', [])
+  await expect.poll(overlayKind).toBe('none')
+  expect(await titleOfOpenTab()).toBe('Page point-a')
+
+  await switcherKey('page', 'keyDown', 'Tab', ['control'])
+  await expect(cards.nth(1)).toHaveClass(/sel/)
+  await cards.filter({ hasText: 'point-b' }).click()
+  await expect.poll(overlayKind).toBe('none')
+  await expect.poll(titleOfOpenTab).toBe('Page point-b')
+})
+
+test('Ctrl and the mouse wheel zoom the page in and out, and one message says how far', async () => {
+  test.skip(process.platform === 'darwin', 'macOS zooms with a pinch: Chromium reports no wheel zoom there')
+  await openTab('/wheel-zoom')
+  const turnWheel = (ticks: 1 | -1) =>
     app.evaluate(
-      (_electron, [view, type, keyCode, modifiers]) => {
-        const browser = (globalThis as any).arcBrowser
-        const wc = view === 'page' ? browser.activeTab().wc : browser.window.overlay.webContents
-        wc.sendInputEvent({ type, keyCode, modifiers })
-      },
-      [view, type, keyCode, modifiers] as const
+      (_electron, ticks) => (globalThis as any).arcBrowser.activeTab().wc.sendInputEvent({ type: 'mouseWheel', x: 200, y: 200, deltaX: 0, deltaY: ticks * 120, wheelTicksY: ticks, modifiers: ['control'] }),
+      ticks
     )
-  const switcher = () => app.evaluate(() => (globalThis as any).arcBrowser.cur.switcher as { order: string[]; index: number } | undefined)
+  const zoom = () => app.evaluate(() => Math.round((globalThis as any).arcBrowser.activeTab().wc.getZoomFactor() * 100))
+  const messageSaysTheZoom = async () => (await (await toasts()).locator('.toast').allTextContents()).join() === `Zoom ${await zoom()}%`
 
-  await key('page', 'keyDown', 'Tab', ['control'])
-  await expect.poll(async () => (await switcher())?.index).toBe(1)
-  // The overlay has the keyboard now: the next Tab is the one it handles.
-  await key('overlay', 'keyDown', 'Tab', ['control'])
-  await expect.poll(async () => (await switcher())?.index).toBe(2)
-  const { order, index } = (await switcher())!
-  await key('overlay', 'keyUp', 'Control', [])
+  await turnWheel(1)
+  await expect.poll(zoom).toBeGreaterThan(100)
+  await expect.poll(messageSaysTheZoom).toBe(true)
 
-  await expect.poll(switcher).toBeUndefined()
-  expect((await space()).activeItemId).toBe(order[index])
+  await expect
+    .poll(async () => {
+      await turnWheel(-1)
+      return zoom()
+    })
+    .toBeLessThan(100)
+  await expect.poll(messageSaysTheZoom).toBe(true)
 })
 
 test('a finished download can be dragged out of the Downloads panel as its file', async () => {

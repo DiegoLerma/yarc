@@ -181,7 +181,7 @@ Arc's shortcuts work. **Mod** is `⌘` on macOS and `Ctrl` on Windows. The full 
 | Library | `⌘⇧L` | `Ctrl+Shift+L` |
 | Developer tools | `⌘⌥I` / `F12` | `Ctrl+Shift+I` / `F12` |
 | Reload / hard reload | `⌘R` / `⌘⇧R` | `Ctrl+R` or `F5` / `Ctrl+Shift+R` or `Ctrl+F5` |
-| Zoom in / out / reset | `⌘=` / `⌘-` / `⌘0` | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
+| Zoom in / out / reset | `⌘=` / `⌘-` / `⌘0` | `Ctrl+=` / `Ctrl+-` / `Ctrl+0`, or `Ctrl` and the mouse wheel |
 | Back / forward | `⌘[` / `⌘]` | `Alt+←` / `Alt+→` |
 | Settings | `⌘,` | `Ctrl+,` |
 | New folder | `⌘⌥⇧N` | `Ctrl+Alt+Shift+N` |

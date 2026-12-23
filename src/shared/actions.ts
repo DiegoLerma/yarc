@@ -84,6 +84,8 @@ export type Action =
   | { type: 'lockTitleBar' }
   | { type: 'windowButton'; button: 'minimize' | 'maximize' | 'close' }
   | { type: 'overlay'; mode: OverlayMode }
+  /** The pointer is over a card of the Ctrl+Tab switcher. */
+  | { type: 'highlightInSwitcher'; index: number }
   /** After the welcome leaves the window. `tour`: Show Me Around. */
   | { type: 'finishOnboarding'; tour: boolean }
   | { type: 'endTour'; browse?: boolean }
@@ -97,7 +99,8 @@ export type Action =
   | { type: 'littleArc'; url?: string }
   | { type: 'peek'; op: 'close' | 'expand' | 'split' }
   | { type: 'openInChrome'; id?: ID }
-  | { type: 'find'; query: string; forward?: boolean; findNext?: boolean }
+  /** With `step`, on to the next or previous match of the same query. */
+  | { type: 'find'; query: string; step?: 1 | -1 }
   | { type: 'stopFind' }
   | { type: 'downloadOpen'; id: ID; reveal?: boolean }
   | { type: 'downloadsClear' }

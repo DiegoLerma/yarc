@@ -24,7 +24,7 @@ import { bookmarksHtml } from './export-files'
 import { exportEverything } from './export-everything'
 import { FLOATING_DEMO_URL } from './floating-demo'
 import { buildAppMenu, buildCanvasMenu, buildFolderMenu, buildItemMenu, buildSidebarMenu, buildSpaceMenu, buildSplitMenu } from './menus'
-import { runPageAction } from './page-actions'
+import { runPageAction, zoomPage } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
 
 const isMac = process.platform === 'darwin'
@@ -112,23 +112,28 @@ async function floatingPlayerDemo(browser: Browser): Promise<void> {
   })
 }
 
+const SWITCHER_CARDS = 8
+
+function recentTabs(browser: Browser): ID[] {
+  const ids = new Set(spaceItems(browser.state, browser.space).map((item) => item.id))
+  return [...new Set([...browser.tabs.mru.filter((id) => ids.has(id)), ...ids])]
+}
+
 /** Chromium drops a view's key-ups after a key-down the browser handled, until its next key-down: send one so releasing Ctrl gets through. */
 function letSwitcherSeeRelease(browser: Browser): void {
   const window = browser.cur
   const overlay = window.main.overlay?.webContents
   if (!overlay) return
   setImmediate(() => {
-    if (window.switcher && !overlay.isDestroyed()) overlay.sendInputEvent({ type: 'keyDown', keyCode: 'Control', modifiers: ['control'] })
+    if (window.main.overlayMode.kind === 'switcher' && !overlay.isDestroyed()) overlay.sendInputEvent({ type: 'keyDown', keyCode: 'Control', modifiers: ['control'] })
   })
 }
 
 export function handleInput(browser: Browser, event: Event, input: Input): void {
-  if (browser.cur.switcher && input.type === 'keyUp' && (input.key === 'Control' || input.key === 'Meta')) {
-    const target = browser.cur.switcher.order[browser.cur.switcher.index]
-    browser.cur.switcher = undefined
+  const switcher = browser.window.overlayMode
+  if (switcher.kind === 'switcher' && input.type === 'keyUp' && (input.key === 'Control' || input.key === 'Meta')) {
     browser.setOverlay({ kind: 'none' }, false)
-    if (target) browser.activate(target)
-    return
+    return browser.activate(switcher.order[switcher.index])
   }
   if (browser.recordingShortcut) return
   if (input.type === 'keyDown' && input.key === 'Escape' && browser.panelInFront()) {
@@ -208,18 +213,10 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
     }
     case 'switcherNext':
     case 'switcherPrev': {
-      const ids = new Set(spaceItems(browser.state, space).map((item) => item.id))
-      if (!browser.cur.switcher) {
-        const order = [...browser.tabs.mru.filter((id) => ids.has(id)), ...[...ids].filter((id) => !browser.tabs.mru.includes(id))]
-        if (order.length < 2) return
-        browser.cur.switcher = { order, index: cmd === 'switcherNext' ? 1 : order.length - 1 }
-      } else {
-        const count = browser.cur.switcher.order.length
-        browser.cur.switcher.index = (browser.cur.switcher.index + (cmd === 'switcherNext' ? 1 : -1) + count) % count
-      }
-      const switcher = browser.cur.switcher
-      browser.setOverlay({ kind: 'switcher', order: switcher.order, index: switcher.index })
-      browser.cur.switcher = switcher
+      const shown = browser.window.overlayMode
+      const { order, index } = shown.kind === 'switcher' ? shown : { order: recentTabs(browser).slice(0, SWITCHER_CARDS), index: 0 }
+      if (order.length < 2) return
+      browser.setOverlay({ kind: 'switcher', order, index: (index + (cmd === 'switcherNext' ? 1 : -1) + order.length) % order.length })
       letSwitcherSeeRelease(browser)
       return
     }
@@ -297,6 +294,11 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
   if (step !== undefined && said) browser.toast(said, { press: { kind: 'undo', step } })
 }
 
+export function zoomTab(browser: Browser, tab: LiveTab, delta: 1 | -1 | 0): void {
+  browser.toast(zoomPage(tab.wc, delta), { key: 'zoom' })
+  browser.emitSoon()
+}
+
 async function perform(browser: Browser, action: Action): Promise<void> {
   const tab = tabFor(browser, action)
   const space = browser.space
@@ -354,7 +356,6 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'forward':
     case 'reload':
     case 'stop':
-    case 'zoom':
     case 'copyUrl':
     case 'devtools':
     case 'find': {
@@ -362,9 +363,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       if (action.type === 'devtools' && browser.docksDevtools(tab)) return browser.devtools.toggle(tab)
       if (action.type === 'reload' && tab.crashed) return browser.reviveCrashed(tab)
       const toast = runPageAction(tab.wc, action)
-      if (toast) browser.toast(toast)
-      return action.type === 'zoom' ? browser.emitSoon() : undefined
+      return toast ? browser.toast(toast) : undefined
     }
+    case 'zoom':
+      return tab && zoomTab(browser, tab, action.delta)
     case 'devtoolsPopOut':
       return tab && browser.devtools.popOut(tab)
     case 'closeSidePanel':
@@ -463,6 +465,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return pressWindowButton(browser.window.win, action.button)
     case 'overlay':
       return action.mode.kind === 'none' ? closePanel(browser) : browser.setOverlay(action.mode)
+    case 'highlightInSwitcher': {
+      const switcher = browser.window.overlayMode
+      return switcher.kind === 'switcher' ? browser.setOverlay({ ...switcher, index: action.index }) : undefined
+    }
     case 'previewSpaceColors':
       browser.colorPreview = { window: browser.cur, spaceId: action.spaceId, background: action.background, gallery: action.gallery, color: action.color, color2: action.color2 || undefined }
       return browser.emitSoon()

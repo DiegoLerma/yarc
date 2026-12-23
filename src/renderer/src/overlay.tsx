@@ -287,7 +287,7 @@ function FindBar() {
     input.current?.focus()
     return arc.onFind((found) => {
       if (found.step) {
-        if (queryRef.current) dispatch({ type: 'find', query: queryRef.current, forward: found.step > 0, findNext: true })
+        if (queryRef.current) dispatch({ type: 'find', query: queryRef.current, step: found.step })
         input.current?.focus()
       } else if (found.matches !== undefined) setCount({ active: found.active ?? 0, matches: found.matches })
     })
@@ -307,7 +307,7 @@ function FindBar() {
           dispatch({ type: 'find', query: event.target.value })
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && query) dispatch({ type: 'find', query, forward: !event.shiftKey, findNext: true })
+          if (event.key === 'Enter' && query) dispatch({ type: 'find', query, step: event.shiftKey ? -1 : 1 })
         }}
       />
       {count && query ? (
@@ -315,10 +315,10 @@ function FindBar() {
           {count.matches ? count.active : 0}/{count.matches}
         </span>
       ) : null}
-      <button className="icon-btn" title="Previous" onClick={() => query && dispatch({ type: 'find', query, forward: false, findNext: true })}>
+      <button className="icon-btn" title="Previous" onClick={() => query && dispatch({ type: 'find', query, step: -1 })}>
         <Icon name="up" />
       </button>
-      <button className="icon-btn" title="Next" onClick={() => query && dispatch({ type: 'find', query, forward: true, findNext: true })}>
+      <button className="icon-btn" title="Next" onClick={() => query && dispatch({ type: 'find', query, step: 1 })}>
         <Icon name="down" />
       </button>
       <button className="icon-btn" title="Close" onClick={() => dispatch({ type: 'stopFind' })}>
@@ -329,17 +329,33 @@ function FindBar() {
 }
 
 function Switcher({ state, order, index }: { state: AppState; order: string[]; index: number }) {
-  const visible = order.slice(0, 8)
+  const pointerAt = useRef('')
+  // Chromium also sends a move for a pointer that lies still where the switcher opens.
+  const pointerMoved = (x: number, y: number) => {
+    const before = pointerAt.current
+    pointerAt.current = `${x},${y}`
+    return before !== '' && before !== pointerAt.current
+  }
+  const openTab = (id: string) => {
+    close()
+    dispatch({ type: 'activate', id })
+  }
   return (
     <>
       <div className="scrim" style={{ background: 'transparent' }} />
       <div className="panel switcher">
-        {visible.map((id, position) => {
+        {order.map((id, position) => {
           const item = findItem(state, id)?.item
           if (!item) return null
           const live = state.live[id]
           return (
-            <div key={id} className={cx('switch-card', position === index % visible.length && 'sel')}>
+            // macOS makes a click with Ctrl held a right click, which never sends onClick.
+            <div
+              key={id}
+              className={cx('switch-card', position === index && 'sel')}
+              onMouseMove={(event) => pointerMoved(event.clientX, event.clientY) && position !== index && dispatch({ type: 'highlightInSwitcher', index: position })}
+              onMouseDown={() => openTab(id)}
+            >
               <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
               <span className="t">{tabTitle(item, live?.title)}</span>
             </div>

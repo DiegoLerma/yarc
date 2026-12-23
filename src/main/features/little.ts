@@ -16,6 +16,7 @@ import { hostOf, withoutTracking } from '../../shared/url'
 import type { Browser } from '../browser'
 import { littleBarColor, littleBounds, littleExpired } from './little-layout'
 import { buildContextMenu } from './menus'
+import { zoomPage } from './page-actions'
 import type { PermissionQueue } from '../core/permission-queue'
 import type { ProfileRuntime } from '../core/profiles'
 import { PromptView } from '../core/prompt-view'
@@ -264,6 +265,10 @@ export class LittleWindow implements TabHost {
   }
 
   onFoundInPage(): void {}
+
+  onTabZoom(tab: LiveTab, delta: 1 | -1): void {
+    zoomPage(tab.wc, delta)
+  }
 
   showContextMenu(tab: LiveTab, params: ContextMenuParams): void {
     buildContextMenu(this.browser, tab, params).popup({ window: this.win })

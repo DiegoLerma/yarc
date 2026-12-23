@@ -276,7 +276,10 @@ select::picker(select) {
   transform: translate(-50%, -50%);
   padding: var(--spacing-md);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: var(--spacing-sm);
+  width: max-content;
   max-width: calc(100vw - 48px);
   animation: none;
 }
