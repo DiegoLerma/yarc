@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   answerOpenDialogWith,
@@ -10,6 +10,7 @@ import {
   captureNextMenu,
   chooseFromCapturedMenu,
   dispatch,
+  downloadsEndAtTheTestServer,
   extensionDir,
   hits,
   inActiveTab,
@@ -60,6 +61,34 @@ test('ad requests on a page are blocked, and blocking can be turned off for one 
 
   expect((await state()).settings.adblockAllowlist).not.toContain('127.0.0.1')
   await expect.poll(async () => (await state()).live[id]?.shielded).toBe(true)
+})
+
+const blockLists = () => join(userData, 'adblock', 'lists.bin')
+const newerListsAreAskedFor = () => expect.poll(() => hits, { message: 'newer lists are asked for' }).toContain('ublockorigin.github.io:443')
+
+test('the page open at launch is filtered with lists of two days old, and newer ones are fetched behind it', async () => {
+  await expect.poll(adblockReady).toBe(true)
+  await openTab('/with-an-ad')
+  const twoDaysAgo = new Date(Date.now() - 48 * 3600_000)
+  utimesSync(blockLists(), twoDaysAgo, twoDaysAgo)
+  hits.length = 0
+
+  await restart(downloadsEndAtTheTestServer())
+
+  await (await pageWithUrl('/with-an-ad')).waitForLoadState()
+  expect(hits).toContain('/favicon.png')
+  expect(hits).not.toContain('/advert.png')
+  await newerListsAreAskedFor()
+})
+
+test('damaged block lists don’t stop YARC from starting, and new ones are fetched at once', async () => {
+  await openTab('/one')
+  writeFileSync(blockLists(), 'cut off halfway')
+
+  await restart(downloadsEndAtTheTestServer())
+
+  await expect((await pageWithUrl('/one')).locator('h1')).toHaveText('one')
+  await newerListsAreAskedFor()
 })
 
 test('the shield’s popover lists what was blocked and turns blocking off everywhere, and the toast’s Undo turns it back on', async () => {

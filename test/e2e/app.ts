@@ -86,12 +86,17 @@ export const SLOW_REDIRECT_MS = 11_000
 
 async function startServer(): Promise<void> {
   const selfSigned = (part: string) => readFileSync(join('test', 'e2e', `self-signed-site.${part}.pem`))
-  server = createServer(answer)
+  server = createServer(answer).on('connect', (request, connection) => {
+    hits.push(request.url ?? '')
+    connection.destroy()
+  })
   secureServer = createSecureServer({ key: selfSigned('key'), cert: selfSigned('cert') }, answer)
   await Promise.all([server, secureServer].map((listener) => new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve))))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   selfSignedSite = `https://127.0.0.1:${(secureServer.address() as AddressInfo).port}`
 }
+
+export const downloadsEndAtTheTestServer = () => ({ NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: base })
 
 function answer(req: IncomingMessage, res: ServerResponse): unknown {
     hits.push(req.url ?? '')
@@ -156,6 +161,7 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
     }
     if (req.url === '/with-favicon') return res.end('<!doctype html><title>With favicon</title><link rel="icon" href="/favicon.png"><h1>with-favicon</h1>')
     if (req.url === '/without-favicon') return res.end('<!doctype html><title>Without favicon</title><link rel="icon" href="/no-icon"><h1>without-favicon</h1>')
+    if (req.url === '/with-an-ad') return res.end('<!doctype html><title>With an ad</title><img src="/advert.png"><img src="/favicon.png">')
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${otherSite()}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
     if (req.url === '/agent-new-tab')
       return res.end(
@@ -177,7 +183,7 @@ function newUserData(): string {
   profileFolders.push(dir)
   // Fresh, so the app doesn't download the real filter lists. The name is AdBlock's cache file in browser.ts.
   mkdirSync(join(dir, 'adblock'))
-  writeFileSync(join(dir, 'adblock', 'lists.bin'), ElectronBlocker.parse("||doubleclick.net^\n||googlesyndication.com^\n/adblock-csp$csp=script-src 'self'").serialize())
+  writeFileSync(join(dir, 'adblock', 'lists.bin'), ElectronBlocker.parse("||doubleclick.net^\n||googlesyndication.com^\n/adblock-csp$csp=script-src 'self'\n/advert.png").serialize())
   // Fresh as well, so the list of AI-written sites isn't downloaded. The name is AiHints' list file in browser.ts.
   mkdirSync(join(dir, 'ai-hints'))
   writeFileSync(join(dir, 'ai-hints', 'sites.txt'), '# Reading file ./src/main.json\n*://*.127.0.0.1/written-by-ai/*\n')

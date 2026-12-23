@@ -4,6 +4,7 @@ import { utilityProcess, type HeadersReceivedResponse, type InsertCSSOptions, ty
 import { readFile, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { Settings } from '../../shared/types'
 import { PAGE_IPC } from '../../shared/ipc'
 import { hostOf } from '../../shared/url'
@@ -15,6 +16,7 @@ const PRELOAD = createRequire(__filename).resolve('@ghostery/adblocker-electron-
 const SCRIPTLETS_PRELOAD = join(__dirname, '../preload/adblock-scriptlets.js')
 const FILTERS_MAX_AGE = 24 * 3600_000
 const FILTERS_CHECK_INTERVAL = 3600_000
+const LONGEST_WAIT_FOR_SAVED_LISTS = 1000
 const FRAME_TYPES = ['mainFrame', 'subFrame'] as const
 
 interface SessionHooks {
@@ -25,6 +27,7 @@ interface SessionHooks {
 
 export class AdBlock {
   private engine: ElectronBlocker | undefined
+  private waitForSavedLists: Promise<unknown> = Promise.resolve()
   private sessions = new Map<Session, SessionHooks>()
   private blocked = new Map<number, { total: number; hosts: Map<string, number> }>()
   private pendingReloads = new Map<WebContents, NodeJS.Timeout>()
@@ -35,29 +38,44 @@ export class AdBlock {
     private cacheFile: string,
     private onChange: () => void
   ) {
-    onPage(PAGE_IPC.adblockScriptlets, (e, url) => {
-      e.returnValue = this.engine && this.activeFor(e.sender, String(url)) ? firstInjection(this.engine, e, String(url)) : []
+    onPage(PAGE_IPC.adblockScriptlets, async (event, url) => {
+      await this.waitForSavedLists
+      event.returnValue = this.engine && this.activeFor(event.sender, String(url)) ? firstInjection(this.engine, event, String(url)) : []
     })
     // Without `msg` it's the page's first injection, which adblock-scriptlets already did synchronously.
     handlePage(PAGE_IPC.cosmeticFilters, (e, url, msg) => {
       if (msg === undefined || !this.engine || !this.activeFor(e.sender, String(url))) return
       return this.engine.onInjectCosmeticFilters(e as never, String(url), msg as never)
     })
-    handlePage(PAGE_IPC.mutationObserverEnabled, (e) =>
-      this.engine ? this.engine.onIsMutationObserverEnabled(e) : false
-    )
+    handlePage(PAGE_IPC.mutationObserverEnabled, async (event) => {
+      await this.waitForSavedLists
+      return this.engine ? this.engine.onIsMutationObserverEnabled(event) : false
+    })
   }
 
-  /** Pages load unfiltered until it's ready. Checked hourly: YouTube's fixes go stale within days in an app left open. */
   async load(): Promise<void> {
-    const age = await stat(this.cacheFile).then((info) => Date.now() - info.mtimeMs, () => Infinity)
-    const built = age >= FILTERS_MAX_AGE && (await buildEngine(this.cacheFile))
-    if (age >= FILTERS_MAX_AGE && !built) console.warn('[adblock] could not download filter lists')
-    if (built || !this.engine) {
-      const cached = await readFile(this.cacheFile).catch(() => undefined)
-      if (cached) this.use(ElectronBlocker.deserialize(new Uint8Array(cached)))
+    const read = this.useSavedLists()
+    this.waitForSavedLists = Promise.race([read, sleep(LONGEST_WAIT_FOR_SAVED_LISTS)])
+    await read
+    await this.keepListsFresh()
+  }
+
+  private async useSavedLists(): Promise<boolean> {
+    try {
+      this.use(ElectronBlocker.deserialize(new Uint8Array(await readFile(this.cacheFile))))
+      return true
+    } catch {
+      return false
     }
-    setTimeout(() => void this.load(), FILTERS_CHECK_INTERVAL).unref()
+  }
+
+  private async keepListsFresh(): Promise<void> {
+    const savedAt = this.engine ? await stat(this.cacheFile).then((info) => info.mtimeMs, () => 0) : 0
+    const areStale = Date.now() - savedAt >= FILTERS_MAX_AGE
+    const areReplaced = areStale && (await buildEngine(this.cacheFile)) && (await this.useSavedLists())
+    if (areStale && !areReplaced) console.warn('[adblock] could not download filter lists')
+    // YouTube's fixes go stale within days in an app left open.
+    setTimeout(() => void this.keepListsFresh(), FILTERS_CHECK_INTERVAL).unref()
   }
 
   private use(engine: ElectronBlocker): void {
@@ -75,7 +93,6 @@ export class AdBlock {
     }
     engine.on('request-blocked', count)
     engine.on('request-redirected', count)
-    this.refreshAllSessions()
   }
 
   attach(session: Session): void {
@@ -112,10 +129,9 @@ export class AdBlock {
 
   private refreshSession(session: Session, state: SessionHooks): void {
     const rules = netRulesFor(session)?.ruleState
-    const adblockActive = this.enabled && !!this.engine
-    const wantBefore = adblockActive || !!rules?.hasRules
+    const wantBefore = this.enabled || !!rules?.hasRules
     // Ghostery's onHeadersReceived only adds CSP directives on frames.
-    const wantHeaders: SessionHooks['headers'] = rules?.hasResponseHeaders ? 'all' : adblockActive ? 'frames' : 'none'
+    const wantHeaders: SessionHooks['headers'] = rules?.hasResponseHeaders ? 'all' : this.enabled ? 'frames' : 'none'
 
     if (wantBefore !== state.before) {
       state.before = wantBefore
@@ -123,7 +139,8 @@ export class AdBlock {
         session.webRequest.onBeforeRequest(null)
       } else {
         // Electron keeps one listener per event: extensions' declarativeNetRequest rules go through this one too.
-        session.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
+        session.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, async (details, callback) => {
+          await this.waitForSavedLists
           const byExtension = netRulesFor(session)?.beforeRequest(details)
           if (byExtension) return callback(byExtension)
           if (!this.engine || !this.activeForRequest(details)) return callback({})
