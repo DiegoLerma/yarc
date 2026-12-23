@@ -25,7 +25,7 @@ const dict = <T>(): Record<string, T> => Object.create(null) as Record<string, T
 
 export class SiteDecisions {
   private data: SitePermissionsFile
-  private refusedThisRun = new Set<string>()
+  private refusedOnPage = new Map<number, Set<string>>()
   private save: (data: SitePermissionsFile) => void
   private now: () => number
 
@@ -36,10 +36,10 @@ export class SiteDecisions {
   }
 
   /** undefined = ask. */
-  answer(origin: string, key: string): boolean | undefined {
+  answer(origin: string, key: string, wcId?: number): boolean | undefined {
     const setting = this.data.settings[origin]?.[key]
     if (setting) return setting === 'allow'
-    if (this.refusedThisRun.has(`${origin}|${key}`)) return false
+    if (wcId !== undefined && this.refusedOnPage.get(wcId)?.has(`${origin}|${key}`)) return false
     const quietUntil = this.data.notNow[origin]?.[key]?.quietUntil
     if (quietUntil === undefined) return undefined
     if (quietUntil > this.now()) return false
@@ -51,12 +51,11 @@ export class SiteDecisions {
   set(origin: string, key: string, setting: SiteSetting): void {
     ;(this.data.settings[origin] ??= dict())[key] = setting
     this.drop('notNow', origin, key)
-    this.refusedThisRun.delete(`${origin}|${key}`)
     this.save(this.data)
   }
 
-  notNow(origin: string, key: string): void {
-    this.refusedThisRun.add(`${origin}|${key}`)
+  notNow(origin: string, key: string, wcId: number): void {
+    this.refusedOnPage.set(wcId, (this.refusedOnPage.get(wcId) ?? new Set()).add(`${origin}|${key}`))
     const entry = ((this.data.notNow[origin] ??= dict())[key] ??= { count: 0 })
     entry.count++
     if (entry.count >= NOT_NOWS_BEFORE_QUIET) {
@@ -69,8 +68,12 @@ export class SiteDecisions {
   reset(origin: string, key: string): void {
     this.drop('settings', origin, key)
     this.drop('notNow', origin, key)
-    this.refusedThisRun.delete(`${origin}|${key}`)
+    for (const refused of this.refusedOnPage.values()) refused.delete(`${origin}|${key}`)
     this.save(this.data)
+  }
+
+  pageLeft(wcId: number): void {
+    this.refusedOnPage.delete(wcId)
   }
 
   list(): SitePermissionRow[] {
@@ -80,10 +83,9 @@ export class SiteDecisions {
     }
     const now = this.now()
     for (const [origin, keys] of Object.entries(this.data.notNow)) {
-      for (const [key, entry] of Object.entries(keys)) {
-        if (entry.quietUntil !== undefined && entry.quietUntil > now && !this.data.settings[origin]?.[key]) {
-          rows.push({ origin, key, setting: 'quiet', until: entry.quietUntil })
-        }
+      for (const [key, { quietUntil }] of Object.entries(keys)) {
+        if (this.data.settings[origin]?.[key]) continue
+        rows.push(quietUntil !== undefined && quietUntil > now ? { origin, key, setting: 'quiet', until: quietUntil } : { origin, key, setting: 'notNow' })
       }
     }
     return rows.sort((a, b) => siteName(a.origin).localeCompare(siteName(b.origin)) || a.origin.localeCompare(b.origin) || a.key.localeCompare(b.key))

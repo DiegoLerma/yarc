@@ -15,12 +15,12 @@ export type PromptOp =
   | { kind: 'size'; id: string; height: number }
   | { kind: 'answer'; id: string; answer: 'allow' | 'deny' | 'dismiss' }
 
-/** `quiet` = refused for a while after several Not Nows, until `until`. */
+/** `notNow` = refused, but the site may ask again; `quiet` = refused for a while after several Not Nows, until `until`. */
 export interface SitePermissionRow {
   origin: string
   /** A key of PERMISSIONS. */
   key: string
-  setting: 'allow' | 'block' | 'quiet'
+  setting: 'allow' | 'block' | 'notNow' | 'quiet'
   until?: number
 }
 

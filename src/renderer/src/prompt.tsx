@@ -40,7 +40,7 @@ function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.preventDefault()
-      // Escape is Not Now, so a site that asks on every page load doesn't come straight back.
+      // Escape is Not Now, so a site that asks on every page load goes quiet after the third.
       void arc.prompt({ kind: 'answer', id: prompt.id, answer: 'deny' })
     }
     window.addEventListener('keydown', onKey)

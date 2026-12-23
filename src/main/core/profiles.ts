@@ -252,7 +252,7 @@ export class Profiles {
       const type = (details as { mediaType?: string }).mediaType
       const media = type === 'video' || type === 'audio' ? [type as MediaType] : undefined
       const askOnRequest = ASK_ON_REQUEST.has(permission) && details.securityOrigin === undefined
-      return this.permissionQueue.decided(profileId, top, permission, media) ?? askOnRequest
+      return this.permissionQueue.decided(profileId, top, permission, media, wc?.id) ?? askOnRequest
     })
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {
       if (AUTO_GRANT.has(permission)) return callback(true)
@@ -279,11 +279,16 @@ export class Profiles {
     wc.on('did-start-navigation', (details) => {
       if (details.isMainFrame && !details.isSameDocument) this.permissionQueue.cancel(id)
     })
-    wc.on('did-navigate', () => this.activeMediaPages.delete(id))
+    wc.on('did-navigate', () => this.pageLeft(id))
     wc.once('destroyed', () => {
-      this.activeMediaPages.delete(id)
+      this.pageLeft(id)
       this.permissionQueue.cancel(id)
     })
+  }
+
+  private pageLeft(wcId: number): void {
+    this.activeMediaPages.delete(wcId)
+    for (const decisions of this.siteDecisions.values()) decisions.pageLeft(wcId)
   }
 }
 

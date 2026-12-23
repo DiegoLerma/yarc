@@ -30,16 +30,16 @@ export class PermissionQueue {
     this.onChange = onChange
   }
 
-  decided(profileId: string, origin: string, permission: string, mediaTypes?: MediaType[]): boolean | undefined {
+  decided(profileId: string, origin: string, permission: string, mediaTypes?: MediaType[], wcId?: number): boolean | undefined {
     const decisions = this.decisionsFor(profileId)
-    const answers = keysFor(permission, mediaTypes).map((k) => decisions.answer(origin, k))
+    const answers = keysFor(permission, mediaTypes).map((key) => decisions.answer(origin, key, wcId))
     if (answers.includes(false)) return false
     if (answers.every((a) => a === true)) return true
     return undefined
   }
 
   request(req: Omit<PermissionRequest, 'id'>, callback: (allowed: boolean) => void): void {
-    const known = this.decided(req.profileId, req.origin, req.permission, req.mediaTypes)
+    const known = this.decided(req.profileId, req.origin, req.permission, req.mediaTypes, req.wcId)
     if (known !== undefined) return callback(known)
     const samePrompt = this.pending.find(
       (p) => p.wcId === req.wcId && p.origin === req.origin && p.permission === req.permission && sameMedia(p.mediaTypes, req.mediaTypes)
@@ -69,7 +69,7 @@ export class PermissionQueue {
     const decisions = this.decisionsFor(req.profileId)
     for (const key of keysFor(req.permission, req.mediaTypes)) {
       if (answer === 'allow') decisions.set(req.origin, key, 'allow')
-      else if (answer === 'deny') decisions.notNow(req.origin, key)
+      else if (answer === 'deny') decisions.notNow(req.origin, key, req.wcId)
     }
     for (const cb of req.callbacks) cb(answer === 'allow')
     this.settle()
@@ -77,7 +77,7 @@ export class PermissionQueue {
 
   settle(): void {
     for (const other of [...this.pending]) {
-      const known = this.decided(other.profileId, other.origin, other.permission, other.mediaTypes)
+      const known = this.decided(other.profileId, other.origin, other.permission, other.mediaTypes, other.wcId)
       if (known === undefined) continue
       this.pending = this.pending.filter((p) => p !== other)
       for (const cb of other.callbacks) cb(known)

@@ -429,12 +429,12 @@ function SitePermissions({ state }: { state: AppState }) {
   return (
     <>
       <p className="set-note">
-        What you told sites that asked for notifications, your camera, microphone or location. Each profile keeps its own answers. After three Not
-        Nows a site isn't asked again for a week. Forget an answer to be asked again.
+        What you told sites that asked for notifications, your camera, microphone or location. Each profile keeps its own answers. Not Now
+        lasts until the page loads again; after three of them the site can’t ask for a week. Forget an answer to be asked again.
       </p>
       {!any && (
         <Group>
-          <div className="set-empty">No site has asked yet.</div>
+          <div className="set-empty">No answers yet.</div>
         </Group>
       )}
       {groups.map(({ profile, rows }) =>
@@ -454,9 +454,11 @@ function SitePermissionLine({ profileId, row }: { profileId: string; row: SitePe
   const send = (setting: 'allow' | 'block' | 'reset') => dispatch({ type: 'sitePermission', profileId, origin: row.origin, key: row.key, setting })
   const until = row.until ? new Date(row.until).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : ''
   const label = `${permissionLabel(row.key)} for ${siteName(row.origin)}`
+  const note = { allow: '', block: '', notNow: ' · not now', quiet: ` · not asking until ${until}` }[row.setting]
   return (
-    <Row title={siteName(row.origin)} hint={row.setting === 'quiet' ? `${permissionLabel(row.key)} · not asking until ${until}` : permissionLabel(row.key)}>
+    <Row title={siteName(row.origin)} hint={permissionLabel(row.key) + note}>
       <Select label={label} value={row.setting} onChange={(setting) => send(setting as 'allow' | 'block')}>
+        {row.setting === 'notNow' && <option value="notNow">Ask again</option>}
         {row.setting === 'quiet' && <option value="quiet">Blocked for now</option>}
         <option value="allow">Allow</option>
         <option value="block">Block</option>
