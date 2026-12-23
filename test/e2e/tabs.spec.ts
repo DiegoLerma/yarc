@@ -1240,3 +1240,22 @@ test('long reverse-DNS schemes still get a one-time dialog, plain HTTP cannot sa
   await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual(['zoommtg://zoom.example/join'])
   expect(await app.evaluate(() => (globalThis as any).__externalLog.dialogs.length)).toBe(1)
 })
+
+const pinchOut = () =>
+  app.evaluate(async () => {
+    const page = (globalThis as any).arcBrowser.activeTab().wc
+    page.debugger.attach()
+    await page.debugger.sendCommand('Input.synthesizePinchGesture', { x: 200, y: 200, scaleFactor: 2 })
+    page.debugger.detach()
+  })
+
+test('pinching a page zooms it in, also after going to another site', async () => {
+  await openTab('/one')
+  await pinchOut()
+  await expect.poll(() => inActiveTab<number>('visualViewport.scale')).toBeGreaterThan(1.5)
+
+  await inActiveTab(`location.href = ${JSON.stringify(`${otherSite()}/two`)}`)
+  await pageWithUrl(`${otherSite()}/two`)
+  await pinchOut()
+  await expect.poll(() => inActiveTab<number>('visualViewport.scale')).toBeGreaterThan(1.5)
+})

@@ -14,7 +14,7 @@ import { perf, savePerfReport } from './core/perf'
 import { installAppMenu, installDockMenu } from './features/menus'
 import { profileDir } from './core/profile-dir'
 import { Profiles } from './core/profiles'
-import { registerUiScheme, serveUi } from './core/ui-origin'
+import { registerSchemes, serveUi } from './core/ui-origin'
 import { browserUserAgent, googleSignInAgent, userAgentFor } from './core/useragent'
 
 // Another program could start YARC with a DevTools port and read every page and cookie.
@@ -45,7 +45,7 @@ if (process.env.YARC_CRASH_DUMPS) {
 }
 
 app.userAgentFallback = browserUserAgent(app.userAgentFallback)
-registerUiScheme()
+registerSchemes()
 askForClientCertificates()
 refuseCertificateErrors()
 app.setAboutPanelOptions({
@@ -57,6 +57,8 @@ app.setAboutPanelOptions({
 app.on('web-contents-created', (_e, wc) => {
   // A <webview> could carry its own preload and preferences.
   wc.on('will-attach-webview', (e) => e.preventDefault())
+  // Chrome hides local addresses behind mDNS names; Electron's default gives any page every network interface's IP.
+  wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
   wc.on('did-start-navigation', (e) => {
     if (!e.isMainFrame || e.isSameDocument) return
     const current = wc.getUserAgent()
@@ -66,8 +68,8 @@ app.on('web-contents-created', (_e, wc) => {
     if (current !== ua) wc.setUserAgent(ua)
   })
 })
-// Matches electron-builder's appId.
-if (process.platform === 'win32') app.setAppUserModelId('org.arcshell.browser')
+// electron-builder's appId. A run from source gets its own: Windows gives the taskbar button to any Start Menu shortcut with the same ID.
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'org.arcshell.browser' : 'org.arcshell.browser.dev')
 
 type LaunchTask = 'newTab' | 'newWindow' | 'littleArc' | 'incognito'
 function taskArg(argv: string[]): LaunchTask | undefined {

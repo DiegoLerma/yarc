@@ -8,6 +8,8 @@ import { Favicon, Icon } from './icons'
 import {
   DROP_CLASS,
   dropPosAt,
+  hasDragItem,
+  hasDragTab,
   liveTabTitle,
   readDrag,
   RenameInput,
@@ -21,7 +23,7 @@ import {
   type RowDrop
 } from './sidebar-tab-row'
 
-export { readDrag, type DropHint }
+export { hasDragItem, hasDragTab, readDrag, type DropHint }
 
 export interface Ctx {
   state: AppState
@@ -63,6 +65,7 @@ export const FavoriteTile = memo(function FavoriteTile({
   onDrop: OnDrop
 }) {
   const handleDrag = (event: DragEvent) => {
+    if (!hasDragTab(event)) return
     event.preventDefault()
     event.stopPropagation()
     event.dataTransfer.dropEffect = 'move'
@@ -78,6 +81,7 @@ export const FavoriteTile = memo(function FavoriteTile({
       onDragEnter={handleDrag}
       onDragOver={handleDrag}
       onDrop={(event) => {
+        if (!hasDragTab(event)) return
         const rect = event.currentTarget.getBoundingClientRect()
         const finalPos = event.clientX < rect.left + rect.width / 2 ? 'before' : 'after'
         onDrop(event, { section: 'favorites', index: finalPos === 'after' ? index + 1 : index })
@@ -263,7 +267,7 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
         className={cx('row folder', node.open && 'open', cls)}
         data-drop-index={index}
         draggable={!editing}
-        onDragStart={(event) => startDrag(event, node.id)}
+        onDragStart={(event) => startDrag(event, node.id, 'folder')}
         onDragEnter={onDragEnter}
         onDragOver={onDragOver}
         onDrop={(event) => {
@@ -316,7 +320,7 @@ function CanvasRow({ node, ctx, index, folderId, onDrop }: { node: PinnedCanvas;
       className={cx('row canvas', active && 'active', cls)}
       data-drop-index={index}
       draggable={!editing}
-      onDragStart={(event) => startDrag(event, node.id)}
+      onDragStart={(event) => startDrag(event, node.id, 'canvas')}
       onDragEnter={onDragEnter}
       onDragOver={onDragOver}
       onDrop={(event) => {
