@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
-import { activeTabId, app, base, closeOverlay, dispatch, mod, openCommandBar, openTab, overlay, overlayKind, pressInActiveTab, restart, sidebar, space, state, useApp } from './app'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  activeTabId, app, base, closeOverlay, dispatch, mod, openCommandBar, openTab, overlay, overlayKind, pageWithUrl, pressInActiveTab, restart, scratchFolder, sidebar, space, state, useApp
+} from './app'
 
 useApp()
 
@@ -323,4 +327,58 @@ test('short command prefixes yield to visited sites and web search while strong 
 
   await input.fill('setti')
   await expect(bar.locator('.result.sel .t')).toHaveText('Settings')
+})
+
+/** Every search engine suggests `suggestion` from now on. */
+const searchEnginesSuggest = (suggestion: string) =>
+  app.evaluate(({ session }, suggestion) => {
+    const asked: string[] = ((globalThis as any).suggestionsAskedFrom = [])
+    session.defaultSession.protocol.handle('https', (request) => {
+      asked.push(request.url)
+      return Response.json(['', [suggestion]])
+    })
+  }, suggestion)
+const suggestionsAskedFrom = (): Promise<string[]> => app.evaluate(() => (globalThis as any).suggestionsAskedFrom)
+
+test('with Kagi as the search engine, what you type goes to Kagi for suggestions and to nobody else', async () => {
+  await searchEnginesSuggest('zebra crossing')
+  await dispatch({ type: 'settings', patch: { searchEngine: 'kagi' } })
+  const bar = await openCommandBar()
+
+  await bar.locator('.command input').fill('zebra')
+
+  await expect(bar.locator('.result', { hasText: 'zebra crossing' })).toBeVisible()
+  expect(await suggestionsAskedFrom()).toEqual(['https://kagisuggest.com/api/autosuggest?q=zebra'])
+})
+
+test('a file’s path typed in the command bar opens the file, and no search engine hears of it', async () => {
+  await searchEnginesSuggest('zebra crossing')
+  const path = join(scratchFolder(), 'My page.html')
+  writeFileSync(path, '<!doctype html><title>My page</title><h1>From this computer</h1>')
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+  await input.fill('zebra')
+  const suggested = bar.locator('.result', { hasText: 'zebra crossing' })
+  await expect(suggested).toBeVisible()
+  const askedForZebra = await suggestionsAskedFrom()
+
+  await input.fill(path)
+
+  await expect(bar.locator('.result.sel')).toContainText('Open File')
+  // The last suggestions stay on screen until the ones for the path are in: none.
+  await expect(suggested).toHaveCount(0)
+  expect(await suggestionsAskedFrom()).toEqual(askedForZebra)
+  await input.press('Enter')
+  await expect((await pageWithUrl('My%20page.html')).getByRole('heading')).toHaveText('From this computer')
+})
+
+test('typing node.js searches for it, and its address is the second choice', async () => {
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+
+  await input.fill('node.js')
+
+  await expect(bar.locator('.result')).toHaveText([/node\.js\s*Search Google/, /https:\/\/node\.js\s*Open URL/])
+  await input.press('Enter')
+  await expect.poll(async () => (await space()).today[0]?.url).toBe('https://www.google.com/search?q=node.js')
 })

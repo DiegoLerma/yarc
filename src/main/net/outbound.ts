@@ -1,17 +1,12 @@
 // Every request a feature makes that isn't a page's own: what goes out, to whom, with whose cookies. Updates and sync have their own folders.
 import { net, type Session } from 'electron'
 import { AI_SITE_LIST } from '../../shared/ai-sites'
-import type { Settings } from '../../shared/types'
+import type { SearchEngine } from '../../shared/types'
+import { SEARCH_ENGINES } from '../../shared/url'
 
 /** `incognito`: asked through its in-memory session, never the default one. */
-export async function searchSuggestions(engine: Settings['searchEngine'], query: string, incognito?: Session): Promise<string[]> {
-  const asked = encodeURIComponent(query)
-  const endpoint =
-    engine === 'duckduckgo'
-      ? `https://duckduckgo.com/ac/?type=list&q=${asked}`
-      : engine === 'bing'
-        ? `https://api.bing.com/osjson.aspx?query=${asked}`
-        : `https://suggestqueries.google.com/complete/search?client=chrome&q=${asked}`
+export async function searchSuggestions(engine: SearchEngine, query: string, incognito?: Session): Promise<string[]> {
+  const endpoint = SEARCH_ENGINES[engine].suggestUrl.replace('%s', encodeURIComponent(query))
   try {
     const res = await (incognito ?? net).fetch(endpoint, { signal: AbortSignal.timeout(1500) })
     const data = (await res.json()) as [string, string[]]

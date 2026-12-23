@@ -3,23 +3,7 @@ import { test } from 'node:test'
 import { BINDINGS, commandForInput, type KeyInput } from '../../src/shared/keymap.ts'
 import { findItem, isAwayFromSaved, profileOfItem, spaceItems } from '../../src/shared/tree.ts'
 import type { PersistedState } from '../../src/shared/types.ts'
-import { addressAfterNavigation, directChromeWebStoreUrl, resolveInput, toUrl, withoutTracking } from '../../src/shared/url.ts'
-
-test('a typed URL, host name or localhost is read as an address', () => {
-  assert.equal(toUrl('github.com'), 'https://github.com')
-  assert.equal(toUrl('news.ycombinator.com/item?id=1'), 'https://news.ycombinator.com/item?id=1')
-  assert.equal(toUrl('localhost:5173'), 'http://localhost:5173')
-  assert.equal(toUrl('192.168.1.10/admin'), 'http://192.168.1.10/admin')
-  assert.equal(toUrl('https://example.com/a b'), undefined)
-  assert.equal(toUrl('about:blank'), 'about:blank')
-  assert.equal(toUrl('hello world'), undefined)
-  assert.equal(toUrl('arc'), undefined)
-})
-
-test('typed words that are not an address are searched with the chosen search engine', () => {
-  assert.equal(resolveInput('cats and dogs', 'google'), 'https://www.google.com/search?q=cats%20and%20dogs')
-  assert.equal(resolveInput('cats', 'duckduckgo'), 'https://duckduckgo.com/?q=cats')
-})
+import { addressAfterNavigation, directChromeWebStoreUrl, withoutTracking } from '../../src/shared/url.ts'
 
 test('a link loses its tracking parameters and keeps the rest as written', () => {
   assert.equal(withoutTracking('https://example.com/a?id=42&utm_source=news&utm_medium=email&fbclid=IwAR3x#top'), 'https://example.com/a?id=42#top')

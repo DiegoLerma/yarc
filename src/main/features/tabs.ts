@@ -2,11 +2,11 @@ import type { DropTarget } from '../../shared/actions'
 import { paneIds, removeFromSplits, splitOf, todayInsertIndex } from '../../shared/split'
 import { containsNode, findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceItems, stripKind, walkPinned } from '../../shared/tree'
 import type { ID, PersistedState, PinnedNode, PinnedTab, Space, SplitAt, TabItem } from '../../shared/types'
-import { resolveInput } from '../../shared/url'
 import type { Browser } from '../browser'
 import { MAX_ARCHIVE, newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
 import { HiddenTabs, isUnderMemoryPressure } from './hidden-tabs'
+import { NETWORK_FOLDER_REFUSED, resolveInput } from './typed-address'
 import { inAnyView, shownInSpace, stateForView, viewFromState } from './window-state'
 
 interface ClosedTab {
@@ -72,6 +72,7 @@ export class Tabs {
 
   open(input: string, where: 'tab' | 'current' | 'split' | 'background' | 'little' = 'tab', opts: { splitAt?: SplitAt; openerId?: ID } = {}): void {
     const url = resolveInput(input, this.browser.state.settings.searchEngine)
+    if (!url) return this.browser.toast(NETWORK_FOLDER_REFUSED)
     if (where === 'little') return void this.browser.openLittle(url)
     if (where === 'current') {
       const tab = this.browser.activeTab()

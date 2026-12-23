@@ -1,37 +1,22 @@
 import type { SearchEngine } from './types'
 
-export const SEARCH_ENGINES: Record<SearchEngine, { name: string; url: string }> = {
-  google: { name: 'Google', url: 'https://www.google.com/search?q=%s' },
-  duckduckgo: { name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=%s' },
-  bing: { name: 'Bing', url: 'https://www.bing.com/search?q=%s' },
-  kagi: { name: 'Kagi', url: 'https://kagi.com/search?q=%s' },
-  brave: { name: 'Brave Search', url: 'https://search.brave.com/search?q=%s' }
+/** Kagi's and Brave's `suggestUrl` are the ones their own /opensearch.xml gives to browsers. */
+export const SEARCH_ENGINES: Record<SearchEngine, { name: string; url: string; suggestUrl: string }> = {
+  google: { name: 'Google', url: 'https://www.google.com/search?q=%s', suggestUrl: 'https://suggestqueries.google.com/complete/search?client=chrome&q=%s' },
+  duckduckgo: { name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=%s', suggestUrl: 'https://duckduckgo.com/ac/?type=list&q=%s' },
+  bing: { name: 'Bing', url: 'https://www.bing.com/search?q=%s', suggestUrl: 'https://api.bing.com/osjson.aspx?query=%s' },
+  kagi: { name: 'Kagi', url: 'https://kagi.com/search?q=%s', suggestUrl: 'https://kagisuggest.com/api/autosuggest?q=%s' },
+  brave: { name: 'Brave Search', url: 'https://search.brave.com/search?q=%s', suggestUrl: 'https://search.brave.com/api/suggest?q=%s' }
 }
 
 export function searchUrl(query: string, engine: SearchEngine): string {
   return SEARCH_ENGINES[engine].url.replace('%s', encodeURIComponent(query))
 }
 
-const SCHEME = /^(https?|file|about|chrome|chrome-extension|view-source|data|blob|mailto):/i
-const LOCAL = /^(localhost|\d{1,3}(\.\d{1,3}){3}|\[[0-9a-f:]+\])(:\d+)?(\/.*)?$/i
-const DOMAIN = /^([a-z0-9-]+\.)+[a-z][a-z0-9-]{1,62}(:\d+)?([/?#].*)?$/i
 export const EXTENSION_STORES = /(^|\.)chromewebstore\.google\.com$|^chrome\.google\.com$|^microsoftedge\.microsoft\.com$/
 
 export function originOf(url: string): string {
   return URL.parse(url)?.origin ?? ''
-}
-
-export function toUrl(input: string): string | undefined {
-  const text = input.trim()
-  if (!text || /\s/.test(text)) return undefined
-  if (SCHEME.test(text)) return text
-  if (LOCAL.test(text)) return `http://${text}`
-  if (DOMAIN.test(text)) return `https://${text}`
-  return undefined
-}
-
-export function resolveInput(input: string, engine: SearchEngine): string {
-  return toUrl(input) ?? searchUrl(input.trim(), engine)
 }
 
 const TRACKING = /^(utm_\w+|fbclid|gclid|gclsrc|dclid|gbraid|wbraid|msclkid|mc_[ce]id|igsh(id)?|twclid|ttclid|li_fat_id|yclid|_hsenc|_hsmi|mkt_tok|srsltid|ref_src)$/i

@@ -2,10 +2,11 @@ import { GET_STARTED_SECTION, stillToStart } from '../../shared/get-started'
 import { BINDINGS, commandTitle } from '../../shared/keymap'
 import { spaceCanvases, spaceItems, tabTitle } from '../../shared/tree'
 import type { SearchResult } from '../../shared/types'
-import { SEARCH_ENGINES, toUrl } from '../../shared/url'
+import { SEARCH_ENGINES } from '../../shared/url'
 import type { Browser } from '../browser'
 import { searchSuggestions } from '../net/outbound'
 import { arrange, historyCandidates, type Candidate } from './search-rank'
+import { isNetworkFolder, NETWORK_FOLDER_REFUSED, toUrl, unlikelyAddress } from './typed-address'
 
 export function search(browser: Browser, raw: string): SearchResult[] {
   const query = raw.trim()
@@ -37,16 +38,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
     return [...getStarted(browser), ...[...tabs].sort((a, b) => weight(b) - weight(a)).slice(0, 8).map((t) => t.result)]
   }
 
-  const url = toUrl(query)
-  const typed: SearchResult = url
-    ? { kind: 'url', id: `url:${url}`, title: url, subtitle: 'Open URL', url }
-    : {
-        kind: 'suggestion',
-        id: `search:${query}`,
-        title: query,
-        subtitle: `Search ${SEARCH_ENGINES[state.settings.searchEngine].name}`,
-        url: query
-      }
+  const typed = typedRow(query, SEARCH_ENGINES[state.settings.searchEngine].name)
 
   const commands: Candidate[] = []
   for (const b of BINDINGS) {
@@ -79,12 +71,24 @@ export function search(browser: Browser, raw: string): SearchResult[] {
       result: { kind: 'archive', id: `arch:${archived.id}`, title: archived.title, subtitle: `Archived · ${archived.url}`, url: archived.url, favicon: archived.favicon, target: archived.id }
     })
   }
-  return arrange(query, typed, candidates)
+  const rows = arrange(query, typed, candidates)
+  const unlikely = unlikelyAddress(query)
+  if (unlikely) rows.splice(rows.indexOf(typed) + 1, 0, addressRow(unlikely))
+  return rows
+}
+
+const addressRow = (url: string): SearchResult => ({ kind: 'url', id: `url:${url}`, title: url, subtitle: 'Open URL', url })
+
+function typedRow(query: string, engineName: string): SearchResult {
+  if (isNetworkFolder(query)) return { ...addressRow(query), subtitle: NETWORK_FOLDER_REFUSED }
+  const url = toUrl(query)
+  if (!url) return { kind: 'suggestion', id: `search:${query}`, title: query, subtitle: `Search ${engineName}`, url: query }
+  return /^file:/i.test(url) ? { ...addressRow(url), title: query, subtitle: 'Open File' } : addressRow(url)
 }
 
 export async function suggest(browser: Browser, query: string): Promise<string[]> {
   const q = query.trim()
-  if (!q || toUrl(q)) return []
+  if (!q || toUrl(q) || isNetworkFolder(q)) return []
   // Incognito asks through its own in-memory session, never the default one.
   return searchSuggestions(browser.store.state.settings.searchEngine, q, browser.incognito ? browser.profiles.get(browser.space.profileId).session : undefined)
 }

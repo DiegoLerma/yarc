@@ -273,7 +273,7 @@ YARC runs on macOS, Windows and Linux, with Arc's sidebar, Spaces and shortcuts 
 You don't need to: YARC reads them straight from Arc's own files. Install YARC, press `⌘T` (`Ctrl+T` on Windows) and run **Import from Arc**.
 
 **Is YARC private?**
-It collects nothing: no telemetry, no account, no servers. It only goes online on its own to check for updates and to refresh its ad-blocking lists.
+It collects nothing: no telemetry, no account, no servers. It only goes online on its own to check for updates and to refresh its ad-blocking lists. What you type in the command bar goes to the search engine you chose, and no other, for its suggestions.
 
 **Can I sign in to Google?**
 Yes, including company SSO. Only sites that demand *managed* Google Chrome won't work; use *Open in Chrome* for those.
