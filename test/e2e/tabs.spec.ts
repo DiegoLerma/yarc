@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PinnedFolder } from '../../src/shared/types'
@@ -19,6 +19,7 @@ import {
   otherSite,
   overlay,
   overlayKind,
+  pageHasClosed,
   pageWithUrl,
   pressInActiveTab,
   restart,
@@ -158,12 +159,14 @@ const todayPaths = async () => (await space()).today.map((tab) => tab.url.replac
 
 test('a reopened tab can still go back to the pages before it, and is no longer in the archive', async () => {
   const id = await openTab('/first')
-  await (await pageWithUrl('/first')).locator('#same').click()
+  const closedPage = await pageWithUrl('/first')
+  await closedPage.locator('#same').click()
   await expect.poll(async () => (await state()).live[id]).toMatchObject({ url: `${base}/next-first`, loading: false })
   await dispatch({ type: 'close', id })
   expect(await archivedPaths()).toEqual(['/next-first'])
 
   await dispatch({ type: 'reopenClosed' })
+  await pageHasClosed(closedPage)
 
   await expect((await pageWithUrl('/next-first')).locator('h1')).toHaveText('next-first')
   expect(await archivedPaths()).toEqual([])
@@ -567,14 +570,15 @@ test('a hidden tab with an active microphone grant stays loaded under memory pre
 })
 
 const sleepHiddenTabs = async () => {
-  const before = app.windows().length
-  const slept = await app.evaluate(() => {
+  const pages: Record<string, Page> = {}
+  for (const [id, { url }] of Object.entries((await state()).live)) pages[id] = await pageWithUrl(url)
+  const slept: string[] = await app.evaluate(() => {
     const browser = (globalThis as any).arcBrowser
     const start = Date.now()
     browser.tabs.unloadHiddenTabs({ now: start, underPressure: false })
     return browser.tabs.unloadHiddenTabs({ now: start + 3600_000, underPressure: false })
   })
-  if (slept.length) await expect.poll(() => app.windows().length).toBeLessThanOrEqual(before - slept.length)
+  for (const id of slept) await pageHasClosed(pages[id])
   return slept
 }
 
