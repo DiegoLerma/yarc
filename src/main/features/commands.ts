@@ -176,6 +176,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
   if (canvasId && cmd in CANVAS_FIND_OPS && findCanvas(browser.state, canvasId)) return browser.canvases.find(canvasId, CANVAS_FIND_OPS[cmd as keyof typeof CANVAS_FIND_OPS])
   const findsWithNoPageToSearch = cmd === 'find' && !tab
   if (findsWithNoPageToSearch) return
+  if (cmd === 'splitAdd' && browser.splits.sayIfFull()) return
   const action = Object.hasOwn(COMMAND_ACTIONS, cmd) && COMMAND_ACTIONS[cmd as CommandId]
   if (action) return void dispatch(browser, action)
   const space = browser.space
@@ -314,6 +315,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'close':
       return browser.tabs.close(action.id)
     case 'open':
+      if (action.where === 'split' && browser.splits.sayIfFull(action.splitAt?.target)) return
       browser.setOverlay({ kind: 'none' }, false)
       return browser.tabs.open(action.url, action.where, { splitAt: action.splitAt })
     case 'reopenClosed':
@@ -365,8 +367,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'reload':
     case 'stop':
     case 'copyUrl':
-    case 'devtools':
-    case 'find': {
+    case 'devtools': {
       if (!tab) return
       if (action.type === 'devtools' && browser.docksDevtools(tab)) return browser.devtools.toggle(tab)
       if (tab.hung && leavesPage(tab.wc, action)) await tab.endHungPage()
@@ -377,6 +378,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     }
     case 'zoom':
       return tab && zoomTab(browser, tab, action.delta)
+    case 'find':
+      return tab && browser.cur.search.find(tab, action)
     case 'devtoolsPopOut':
       return tab && browser.devtools.popOut(tab)
     case 'closeSidePanel':
@@ -434,6 +437,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.changed()
     }
     case 'splitWith':
+      if (browser.splits.sayIfFull(action.at?.target, action.id)) return
+      if (browser.window.overlayMode.kind === 'command') browser.setOverlay({ kind: 'none' }, false)
       return browser.splits.splitWith(action.id, action.at)
     case 'splitMenu':
       return buildSplitMenu(browser, action.id)?.popup({ window: browser.window.win, x: Math.round(action.x), y: Math.round(action.y) })

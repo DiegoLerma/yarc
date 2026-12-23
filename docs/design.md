@@ -96,7 +96,8 @@ On a canvas: title 36/700, heading 24/600, body 16/400, line height 1.25.
 | Command bar | 766 wide; field 64, result 50 |
 | Sheet | 760 wide, 8vh from the top, at most 84vh |
 | Settings and Library | 840 × 620, at most 84vh; rail 212. A fixed size, so in the middle, lifted by 4vh like the question card, not hung from the top |
-| Split panes | 6 apart, at most 4 |
+| Split panes | 6 apart, at most 4. In a narrow pane its bar first drops Copy URL, then the site |
+| Find bar | 380 × 60, 12 from the top right of the page it searches; in a narrow pane as wide as fits |
 | Little Window bar | 47 |
 
 | Token | Radius | Used for |

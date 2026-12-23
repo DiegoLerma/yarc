@@ -272,6 +272,18 @@ select::picker(select) {
   font-variant-numeric: tabular-nums;
 }
 
+@media (max-width: 280px) {
+  .findbar > .icon {
+    display: none;
+  }
+}
+
+@media (max-width: 220px) {
+  .findbar .icon-btn:not(:last-child) {
+    display: none;
+  }
+}
+
 .switcher {
   top: 50%;
   transform: translate(-50%, -50%);

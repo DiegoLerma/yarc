@@ -122,6 +122,12 @@ export function splitOf(splits: Split[], id: ID): Split | undefined {
   return splits.find((sp) => paneIds(sp.root).includes(id))
 }
 
+export function isFullSplit(splits: Split[], target: ID, added?: ID): boolean {
+  const split = splitOf(splits, target)
+  const ids = split ? paneIds(split.root) : []
+  return ids.length >= MAX_PANES && !ids.includes(added ?? '')
+}
+
 export function removeFromSplits(splits: Split[], id: ID, keep?: Split): Split[] {
   return splits.flatMap((sp) => {
     if (sp === keep || !paneIds(sp.root).includes(id)) return [sp]

@@ -46,22 +46,21 @@
 }
 
 .pane-nav {
+  align-items: center;
   gap: var(--spacing-sm);
+}
+
+.pane-nav .link {
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
 }
 
 .pane-host {
   flex: 0 1 auto;
-  position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
-}
-
-.pane-host .icon-btn.link {
-  position: absolute;
-  right: 100%;
-  width: 22px;
-  height: 22px;
 }
 
 .pane-host .host {
@@ -97,6 +96,12 @@
 
 .pane-bar:has(> .pane-nav) {
   container-type: inline-size;
+}
+
+@container (width < 300px) {
+  .pane-nav .link {
+    display: none;
+  }
 }
 
 @container (width < 220px) {

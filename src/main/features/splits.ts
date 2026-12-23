@@ -1,4 +1,4 @@
-import { appendPaneIn, flipSplit, gatherSplit, movePane, paneIds, placePaneIn, removeFromSplits, splitOf, type Side } from '../../shared/split'
+import { appendPaneIn, flipSplit, gatherSplit, isFullSplit, MAX_PANES, movePane, paneIds, placePaneIn, removeFromSplits, splitOf, type Side } from '../../shared/split'
 import { findItem, spaceItems } from '../../shared/tree'
 import type { ID, Space, Split, SplitAt } from '../../shared/types'
 import type { Browser } from '../browser'
@@ -9,6 +9,12 @@ export class Splits {
 
   constructor(browser: Browser) {
     this.browser = browser
+  }
+
+  sayIfFull(target = this.browser.space.activeItemId, added?: ID): boolean {
+    const full = !!target && isFullSplit(this.browser.space.splits, target, added)
+    if (full) this.browser.toast(`Split View holds up to ${MAX_PANES} tabs`)
+    return full
   }
 
   splitWith(id: ID, at?: SplitAt): void {

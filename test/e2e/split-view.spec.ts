@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { app, base, dispatch, openTab, overlay, pageWithUrl, sidebar, space, state, useApp } from './app'
+import { app, base, dispatch, openCommandBar, openTab, overlay, overlayKind, pageWithUrl, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -219,4 +219,122 @@ test('a split is one sidebar row with a half for each tab that focuses its pane,
   expect((await space()).today.some((tab) => tab.id === left)).toBe(true)
   expect((await space()).splits).toEqual([])
   await expect(ui.locator('.pane-bar')).toHaveCount(0)
+})
+
+test('in a narrow pane no button covers another: Reload reloads, Copy URL is the first to go, and a long address ends in an ellipsis', async () => {
+  const longAddress = await openTab('about:blank#a-long-address-that-fits-in-no-narrow-pane')
+  const beside = await openTab('/beside')
+  await dispatch({ type: 'activate', id: longAddress })
+  await dispatch({ type: 'placeInSplit', id: beside, target: longAddress, side: 'right' })
+  await dispatch({ type: 'activate', id: longAddress })
+  const bar = (await sidebar()).locator('.pane-bar.active')
+  const { splitId, views } = (await state()).layout
+  const bothPanes = views[0].bar!.width + views[1].bar!.width
+  for (const width of [340, 300, 240]) {
+    await dispatch({ type: 'resizeSplit', splitId: splitId!, path: [], sizes: [width / bothPanes, 1 - width / bothPanes] })
+    await expect.poll(async () => (await bar.boundingBox())?.width).toBe(width)
+    const parts = await bar.locator('button:visible, .host').evaluateAll((shown) => shown.map((part) => part.getBoundingClientRect()).map(({ left, right }) => ({ left, right })))
+    parts.sort((one, other) => one.left - other.left)
+    for (const [index, part] of parts.slice(1).entries()) expect(part.left, `the bar at ${width} px`).toBeGreaterThanOrEqual(parts[index].right)
+    expect(await bar.locator('.host').evaluate((host) => host.clientWidth > 40 && host.scrollWidth > host.clientWidth), `the address at ${width} px`).toBe(true)
+    await bar.getByTitle('Reload').click()
+  }
+  await expect(bar.getByTitle('Copy URL')).toBeHidden()
+})
+
+test('a full split takes no fifth tab: adding one from the command bar, the sidebar or Peek says so and changes nothing', async () => {
+  const [first, ...others] = await openTabsInSidebar(['full-a', 'full-b', 'full-c', 'full-d', 'full-e'])
+  const fifth = others.pop()!
+  await dispatch({ type: 'activate', id: first })
+  for (const id of others) await dispatch({ type: 'placeInSplit', id, target: first, side: 'right' })
+  const before = await splitLayouts()
+  const saysItIsFull = async () => {
+    const toast = (await toasts()).locator('.toast', { hasText: 'Split View holds up to 4 tabs' })
+    await expect(toast).toBeVisible()
+    await toast.dispatchEvent('mousedown')
+    await expect(toast, 'gone, so the next one is a new one').toHaveCount(0)
+  }
+  const nothingChanged = async () => {
+    expect(await splitLayouts()).toEqual(before)
+    expect((await state()).layout.views).toHaveLength(4)
+    expect((await space()).today).toHaveLength(5)
+  }
+
+  await dispatch({ type: 'command', id: 'splitAdd' })
+  await saysItIsFull()
+  expect(await overlayKind()).toBe('none')
+  await nothingChanged()
+
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+  for (const typed of ['Page full-e', `${base}/full-f`]) {
+    await input.fill(typed)
+    await expect(bar.locator('.result.sel')).toContainText(typed)
+    await input.press('Shift+Enter')
+    await saysItIsFull()
+    await expect(input, 'the bar stays, with what was typed').toHaveValue(typed)
+    await nothingChanged()
+  }
+
+  await dispatch({ type: 'splitWith', id: fifth })
+  await saysItIsFull()
+  await nothingChanged()
+
+  await app.evaluate((_electron, url) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.openPeek(browser.activeTab().profileId, url)
+  }, `${base}/full-g`)
+  await dispatch({ type: 'peek', op: 'split' })
+  await saysItIsFull()
+  expect(await overlayKind(), 'Peek stays open').toBe('peek')
+  await nothingChanged()
+})
+
+test('in the bar that adds a pane, a tab’s row says Open Beside, and Enter opens it there', async () => {
+  await openTabsInSidebar(['beside-a', 'beside-b'])
+  const bar = await openCommandBar()
+  const row = bar.locator('.result', { hasText: 'Page beside-a' })
+  await expect(row).toContainText('Switch to Tab')
+
+  await dispatch({ type: 'command', id: 'splitAdd' })
+  await expect(row).toContainText('Open Beside')
+  const input = bar.locator('.command input')
+  await input.fill('Page beside-a')
+  await expect(bar.locator('.result.sel')).toContainText('Open Beside')
+  await input.press('Enter')
+
+  await expect.poll(splitLayouts).toEqual(['row(beside-b, beside-a)'])
+  await expect.poll(overlayKind).toBe('none')
+})
+
+/** How far the find bar is from the edges of the page it should be over, the active pane's. */
+const findBarInPane = async () => {
+  const bar = await app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.getBounds() as Electron.Rectangle)
+  const active = (await space()).activeItemId
+  const page = (await state()).layout.views.find((view) => view.id === active)!.rect
+  return { left: bar.x - page.x, top: bar.y - page.y, right: page.x + page.width - bar.x - bar.width }
+}
+
+test('the find bar sits in the pane it searches, and moves with its words to the pane that becomes active', async () => {
+  const four = await openTab('/findme')
+  const three = await openTab('/other')
+  const narrow = await openTab('/findme-too')
+  await dispatch({ type: 'activate', id: four })
+  await dispatch({ type: 'placeInSplit', id: three, target: four, side: 'right' })
+  await dispatch({ type: 'placeInSplit', id: narrow, target: three, side: 'right' })
+  await dispatch({ type: 'activate', id: four })
+  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
+  const bar = (await overlay()).locator('.findbar')
+  await bar.locator('input').fill('findme')
+
+  for (const [id, matches] of [[four, 4], [three, 3], [narrow, 4], [three, 3]] as const) {
+    await dispatch({ type: 'activate', id })
+    await expect(bar.locator('.count')).toHaveText(new RegExp(`/${matches}$`))
+    const { left, top, right } = await findBarInPane()
+    expect([top, right]).toEqual([12, 12])
+    expect(left).toBeGreaterThanOrEqual(12)
+    await expect(bar.getByTitle('Close')).toBeInViewport({ ratio: 1 })
+  }
+  const pageLeft = await pageWithUrl('/findme-too')
+  await expect.poll(() => pageLeft.evaluate(() => getSelection()!.toString()), 'the page it left keeps no word marked').toBe('')
 })

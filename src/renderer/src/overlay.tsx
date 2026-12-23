@@ -93,7 +93,7 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
     case 'title-bar':
       return <TitleBar state={state} />
     case 'find':
-      return <FindBar key={freshOnEachOpen} />
+      return <FindBar key={freshOnEachOpen} request={mode} />
     case 'notice':
       return (
         <div className="notice" role="status" onMouseDown={close}>
@@ -312,7 +312,7 @@ function PeekFrame({ card }: { card: Rect }) {
   )
 }
 
-function FindBar() {
+function FindBar({ request }: { request: OverlayMode }) {
   const [query, setQuery] = useState('')
   const [count, setCount] = useState<{ active: number; matches: number }>()
   const input = useRef<HTMLInputElement>(null)
@@ -321,11 +321,15 @@ function FindBar() {
 
   useEffect(() => {
     input.current?.focus()
+    input.current?.select()
+  }, [request])
+
+  useEffect(() => {
     return arc.onFind((found) => {
       if (found.step) {
         if (queryRef.current) dispatch({ type: 'find', query: queryRef.current, step: found.step })
         input.current?.focus()
-      } else if (found.matches !== undefined) setCount({ active: found.active ?? 0, matches: found.matches })
+      } else setCount(found.matches === undefined ? undefined : { active: found.active ?? 0, matches: found.matches })
     })
   }, [])
 

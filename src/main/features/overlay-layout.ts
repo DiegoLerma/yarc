@@ -8,6 +8,8 @@ import { PAD, TRAFFIC_LIGHTS, TRAFFIC_LIGHTS_WIDTH } from '../core/window'
 export interface WindowFrame {
   size: { width: number; height: number }
   content: Rect
+  /** The active pane's in a split. */
+  activePage: Rect
   peekArea: Rect
   settings: Pick<Settings, 'sidebarVisible' | 'sidebarWidth' | 'sidebarRight' | 'titleBarLocked'>
   sidebarRevealed: boolean
@@ -63,8 +65,9 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
       return { x: centeredX(width), y: content.y, width, height: AI_NOTICE.height + (mode.explained ? AI_NOTICE.explanationRoom : AI_NOTICE.shadowRoom) }
     }
     case 'find': {
-      const cardWidth = Math.min(380, content.width - 16)
-      return { x: content.x + content.width - cardWidth - 12, y: content.y + 12, width: cardWidth, height: 60 }
+      const page = frame.activePage
+      const cardWidth = Math.min(380, page.width - 24)
+      return { x: page.x + page.width - cardWidth - 12, y: page.y + 12, width: cardWidth, height: 60 }
     }
     case 'tour': {
       const cardWidth = Math.min(488, Math.max(360, Math.round(content.width * 0.46)), content.width - 24)

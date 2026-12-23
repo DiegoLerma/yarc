@@ -14,6 +14,7 @@ import {
   downloadsGoToNewFolder,
   hits,
   inActiveTab,
+  mod,
   openTab,
   otherSite,
   overlay,
@@ -263,6 +264,45 @@ test('find in page counts the matches and steps through them, forward and back, 
   await expect(count).toHaveText('3/3')
   await (process.platform === 'darwin' ? pressInActiveTab('G', ['meta']) : pressInActiveTab('F3', []))
   await expect(count).toHaveText('1/3')
+})
+
+test('the find bar counts the page under it, after switching tabs, waking one and following a link, and goes where there is no page', async () => {
+  const four = await openTab('/findme')
+  const three = await openTab('/other')
+  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
+  const bar = (await overlay()).locator('.findbar')
+  await bar.locator('input').fill('findme')
+  await expect(bar.locator('.count')).toHaveText(/\/3$/)
+
+  await dispatch({ type: 'activate', id: four })
+  await expect(bar.locator('.count')).toHaveText(/\/4$/)
+  await dispatch({ type: 'activate', id: three })
+  await expect(bar.locator('.count')).toHaveText(/\/3$/)
+  await dispatch({ type: 'unload', id: four })
+  await dispatch({ type: 'activate', id: four })
+  await expect(bar.locator('.count')).toHaveText(/\/4$/)
+
+  await dispatch({ type: 'activate', id: three })
+  await bar.locator('input').fill('next-other')
+  await expect(bar.locator('.count')).toHaveText('0/0')
+  await inActiveTab(`document.getElementById('same').click()`)
+  await expect(bar.locator('.count')).toHaveText('1/1')
+
+  await dispatch({ type: 'showStart' })
+  await expect.poll(overlayKind).toBe('none')
+})
+
+test('Find in Page again, with its bar open, selects what was typed so the next words replace it', async () => {
+  await openTab('/findpage')
+  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
+  const input = (await overlay()).locator('.findbar input')
+  await input.fill('findme')
+  const selected = () => input.evaluate((field: HTMLInputElement) => field.value.slice(field.selectionStart!, field.selectionEnd!))
+  expect(await selected()).toBe('')
+
+  await app.evaluate((_electron, held) => (globalThis as any).arcBrowser.window.overlay.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F', modifiers: [held] }), mod)
+
+  await expect.poll(selected).toBe('findme')
 })
 
 const switcherKey = (view: 'page' | 'switcher', type: 'keyDown' | 'keyUp', keyCode: string, modifiers: string[]) =>

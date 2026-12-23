@@ -90,6 +90,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 | Opening, closing, archiving, pinning, moving tabs | `features/tabs.ts` (`browser.tabs`) |
 | What typed text is: an address, a file or a search | `features/typed-address.ts`; search engines and where their suggestions come from in `src/shared/url.ts` |
 | Split view | `features/splits.ts` (`browser.splits`), layout maths in `src/shared/split.ts` |
+| Find in page | `features/page-search.ts` (one per window), the bar in `src/renderer/src/overlay.tsx` |
 | Spaces and folders | `features/spaces.ts` (`browser.spaces`) |
 | What's New, spotlights, boards | `features/whats-new.ts` (`browser.whatsNew`) |
 | Windows, which pages each shows, the overlay, live pages | `src/main/browser.ts` |

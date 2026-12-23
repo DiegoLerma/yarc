@@ -90,6 +90,7 @@ import { registerIpc } from './ipc'
 import { dispatch, handleDevtoolsInput, handleInput, runCommand, zoomTab } from './features/commands'
 import { Agent } from './features/agent'
 import { Spaces } from './features/spaces'
+import { PageSearch } from './features/page-search'
 import { Splits } from './features/splits'
 import { Tabs } from './features/tabs'
 import { WhatsNew } from './features/whats-new'
@@ -125,11 +126,14 @@ class WindowSession {
   layout: AppState['layout'] = { content: { x: 0, y: 0, width: 0, height: 0 }, views: [] }
   uiTarget = new StateTarget()
   overlayTarget = new StateTarget()
+  readonly search: PageSearch
 
   constructor(
     readonly main: MainWindow,
     readonly view: WindowView
-  ) {}
+  ) {
+    this.search = new PageSearch(main)
+  }
 
   get open(): boolean {
     return !this.main.win.isDestroyed()
@@ -954,6 +958,13 @@ export class Browser implements TabHost {
     if (!stillAbout) this.setOverlay({ kind: 'none' }, false)
   }
 
+  private moveSearchAlong(): void {
+    if (this.window.overlayMode.kind !== 'find') return
+    const tab = this.activeTab()
+    if (tab) this.cur.search.moveTo(tab)
+    else this.setOverlay({ kind: 'none' }, this.window.win.isFocused())
+  }
+
   /** After hints were switched off, everywhere or for a site: a notice may be showing in any window. */
   dropAiNoticesSwitchedOff(): void {
     for (const window of this.wins) if (window.open) this.inWin(window, () => this.dropAiNoticeLeftBehind())
@@ -1159,6 +1170,7 @@ export class Browser implements TabHost {
     return {
       size: this.window.size(),
       content: this.cur.layout.content,
+      activePage: this.cur.layout.views.find((view) => view.id === this.space.activeItemId)?.rect ?? this.cur.layout.content,
       peekArea: this.peekArea(),
       settings,
       sidebarRevealed: !settings.sidebarVisible && showsPeekingSidebar(this.window.overlayMode),
@@ -1313,6 +1325,7 @@ export class Browser implements TabHost {
     mainWindow.toasts?.place(pageArea ?? layoutArea)
     if (this.cur.peek) mainWindow.setTop(this.cur.peek.tab.view, peekRects(content).card)
     this.dropAiNoticeLeftBehind()
+    this.moveSearchAlong()
     const mode = mainWindow.overlayMode.kind === 'peek' ? this.peekMode() : this.placed(mainWindow.overlayMode)
     if (mode.kind !== 'none') mainWindow.setOverlay(mode, overlayRect(mode, this.frame(), !!this.cur.tabDrag))
     this.syncPrompts()
@@ -1522,7 +1535,7 @@ export class Browser implements TabHost {
     if (mode.kind !== 'settings') this.recordingShortcut = false
     if (mode.kind !== 'peek') this.dropPeek()
     this.bends.screenLeft(this, current, mode)
-    if (current.kind === 'find' && mode.kind !== 'find') this.activeTab()?.wc.stopFindInPage('keepSelection')
+    if (current.kind === 'find' && mode.kind !== 'find') this.cur.search.stop()
     if (mode.kind !== 'sidebar') this.cur.sidebarReveal = false
     if (mode.kind !== 'sidebar' && mode.kind !== 'split-drop') this.cur.tabDrag = undefined
     this.hideWhenPointerLeaves(mode)
@@ -1639,7 +1652,7 @@ export class Browser implements TabHost {
 
   expandPeek(split = false): void {
     const peek = this.cur.peek
-    if (!peek || peek.tab.destroyed) return
+    if (!peek || peek.tab.destroyed || (split && this.splits.sayIfFull())) return
     this.cur.peek = undefined
     this.window.setTop(undefined)
     this.setOverlay({ kind: 'none' }, false)
@@ -1818,6 +1831,7 @@ export class Browser implements TabHost {
       })
     }
     if (persist) this.store.save()
+    this.winOf(tab).search.tabChanged(tab, change.navigated)
     this.media.pageChanged(tab.itemId, change.navigated)
     this.emitSoon()
   }
@@ -1900,7 +1914,7 @@ export class Browser implements TabHost {
   }
 
   onFoundInPage(tab: LiveTab, result: Result): void {
-    this.winOf(tab).main.sendToOverlay(IPC.find, { matches: result.matches, active: result.activeMatchOrdinal })
+    this.winOf(tab).search.found(tab, result)
   }
 
   adoptOpenedPage(opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string): WebContents {

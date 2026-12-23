@@ -39,7 +39,7 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
       items.push({ label: 'Open Link in New Tab', click: () => browser.tabs.open(p.linkURL, 'background', { openerId: tab.itemId }) })
       if (WEB_LINK.test(p.linkURL) && tab.host === browser) items.push({ label: 'Open Link in Peek', click: () => browser.peekLink(tab, p.linkURL) })
       items.push(
-        { label: 'Open Link in Split View', click: () => browser.tabs.open(p.linkURL, 'split') },
+        { label: 'Open Link in Split View', click: () => void browser.dispatch({ type: 'open', url: p.linkURL, where: 'split' }) },
         { label: 'Open Link in a Little Window', click: () => browser.openLittle(p.linkURL) },
         { label: 'Open Link in Incognito Window', click: () => browser.openIncognito(p.linkURL) }
       )

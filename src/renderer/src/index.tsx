@@ -179,11 +179,11 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
               <Icon name={live?.loading ? 'x' : 'reload'} size={14} />
             </button>
           ) : null}
-        </div>
-        <div className="pane-host" title={url}>
           <button className="icon-btn link" title="Copy URL" onClick={() => dispatch({ type: 'copyUrl', id: view.id })}>
             <Icon name="link" size={13} />
           </button>
+        </div>
+        <div className="pane-host" title={url}>
           <span
             className="host"
             onClick={() => {

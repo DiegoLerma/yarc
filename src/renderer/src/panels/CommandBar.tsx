@@ -106,8 +106,9 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
       return
     }
     if (isTabResult(result) && result.target) {
+      if (target === 'split' || alt) return dispatch({ type: 'splitWith', id: result.target, at: target === 'split' ? mode.splitAt : undefined })
       close()
-      dispatch(target === 'split' || alt ? { type: 'splitWith', id: result.target, at: target === 'split' ? mode.splitAt : undefined } : { type: 'activate', id: result.target })
+      dispatch({ type: 'activate', id: result.target })
       return
     }
     if (result.kind === 'command' && result.target) {
@@ -218,7 +219,7 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
           {results.map((result, index) => (
             <Fragment key={result.id}>
               {result.section && result.section !== results[index - 1]?.section ? <h2 className="section">{result.section}</h2> : null}
-              <ResultRow result={result} selected={index === sel} activeSpaceId={state.activeSpaceId} onHover={() => setSel(index)} onClick={(event) => run(result, event.shiftKey)} />
+              <ResultRow result={result} selected={index === sel} activeSpaceId={state.activeSpaceId} opensBeside={target === 'split'} onHover={() => setSel(index)} onClick={(event) => run(result, event.shiftKey)} />
             </Fragment>
           ))}
         </div>
@@ -258,18 +259,20 @@ function ResultRow({
   result,
   selected,
   activeSpaceId,
+  opensBeside,
   onHover,
   onClick
 }: {
   result: SearchResult
   selected: boolean
   activeSpaceId: string
+  opensBeside: boolean
   onHover: () => void
   onClick: (event: React.MouseEvent) => void
 }) {
   const icon = KIND_ICON[result.kind]
-  const hint = hintFor(result, activeSpaceId)
   const isTab = isTabResult(result)
+  const hint = isTab && opensBeside ? 'Open Beside' : hintFor(result, activeSpaceId)
   const subtitle = isTab ? '' : result.kind === 'history' && result.url ? `— ${displayHost(result.url)}` : result.subtitle
   return (
     <div className={cx('result', selected && 'sel')} onMouseMove={selected ? undefined : onHover} onMouseDown={(event) => event.preventDefault()} onClick={onClick}>
