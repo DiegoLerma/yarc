@@ -17,16 +17,22 @@ interface PendingApproval {
   resolve: (allowed: boolean) => void
 }
 
+/** Shared across every approval bucket in one run of YARC: tab ownership and whether any AI session has read page data. */
+export interface AgentGuardState {
+  readonly pageOwners: WeakMap<WebContents, AgentApprovals>
+  hasRead: boolean
+}
+
 export class AgentApprovals {
   private grants: AgentGrants = { sites: new Set(), everythingUntil: 0 }
   private readonly visited = new Set<string>()
-  private hasRead = false
   private readonly asking: PendingApproval[] = []
   private lastInput = new WeakMap<WebContents, number>()
   private readonly guarded = new Set<WebContents>()
   private readonly installingCount = new Map<WebContents, number>()
   private readonly cleanups = new Map<WebContents, Set<() => void>>()
   private typed = new WeakSet<WebContents>()
+  private releaseOnNavigate = new WeakSet<WebContents>()
   private appLoading = new WeakSet<WebContents>()
   private readonly loadsTracked = new WeakSet<WebContents>()
   /** A question about a page's request names the app that acted there last, not the one that first did. */
@@ -35,11 +41,11 @@ export class AgentApprovals {
   private session = 0
   private disposed = false
   private readonly changed: () => void
-  private readonly pageOwners: WeakMap<WebContents, AgentApprovals>
+  private readonly shared: AgentGuardState
 
-  constructor(changed: () => void, pageOwners: WeakMap<WebContents, AgentApprovals>) {
+  constructor(changed: () => void, shared: AgentGuardState) {
     this.changed = changed
-    this.pageOwners = pageOwners
+    this.shared = shared
   }
 
   /** Changes when the session ends: work started before it must not go on. */
@@ -55,21 +61,24 @@ export class AgentApprovals {
     return this.asking[0]?.askedAt
   }
 
+  /** True while this bucket still has active protection on `page`, even if DevTools detached the debugger in between. */
   private holds(page: WebContents): boolean {
-    return (this.installingCount.get(page) ?? 0) > 0 || (this.guarded.has(page) && isGuarded(page))
+    if ((this.installingCount.get(page) ?? 0) > 0) return true
+    if (!this.guarded.has(page)) return false
+    return this.typed.has(page) || this.appLoading.has(page) || this.sinceInput(page) < NAVIGATION_ECHO_MS || this.asking.length > 0
   }
 
   isBusyElsewhere(page: WebContents): boolean {
-    const owner = this.pageOwners.get(page)
+    const owner = this.shared.pageOwners.get(page)
     return !!owner && owner !== this && owner.holds(page)
   }
 
   owns(page: WebContents): boolean {
-    return this.pageOwners.get(page) === this && this.guarded.has(page) && isGuarded(page)
+    return this.shared.pageOwners.get(page) === this && this.guarded.has(page) && isGuarded(page)
   }
 
   read(): void {
-    this.hasRead = true
+    this.shared.hasRead = true
   }
 
   inputSent(page: WebContents): void {
@@ -83,10 +92,25 @@ export class AgentApprovals {
     const remove = this.listen(page, 'did-navigate', () => {
       this.typed.delete(page)
       remove()
+      if (this.releaseOnNavigate.has(page)) this.releasePage(page)
     })
   }
 
-  reset(keepRead = false): void {
+  /** Releases one tab's guard once this bucket no longer needs to protect it (e.g. when a tab moves to another space, or after idle handoff). */
+  releasePage(page: WebContents): void {
+    if (this.shared.pageOwners.get(page) !== this || (this.installingCount.get(page) ?? 0) > 0 || this.asking.length > 0) return
+    if (this.typed.has(page) || this.appLoading.has(page)) {
+      this.releaseOnNavigate.add(page)
+      return
+    }
+    unguard(page)
+    this.guarded.delete(page)
+    this.lastInput.delete(page)
+    this.releaseOnNavigate.delete(page)
+    this.shared.pageOwners.delete(page)
+  }
+
+  reset(): void {
     this.session++
     for (const pending of this.asking.splice(0)) {
       clearTimeout(pending.timer)
@@ -94,14 +118,14 @@ export class AgentApprovals {
     }
     this.grants = { sites: new Set(), everythingUntil: 0 }
     this.visited.clear()
-    if (!keepRead) this.hasRead = false
     this.lastInput = new WeakMap()
     this.typed = new WeakSet()
+    this.releaseOnNavigate = new WeakSet()
     this.appLoading = new WeakSet()
     for (const page of this.guarded) {
-      if (this.pageOwners.get(page) === this && !this.installingCount.has(page)) {
+      if (this.shared.pageOwners.get(page) === this && !this.installingCount.has(page)) {
         unguard(page)
-        this.pageOwners.delete(page)
+        this.shared.pageOwners.delete(page)
       }
     }
     this.guarded.clear()
@@ -129,7 +153,7 @@ export class AgentApprovals {
   async allow(request: Omit<GuardedRequest, 'canCarryData'> & { secretField?: boolean }, client: string): Promise<boolean> {
     if (this.disposed) return false
     const site = siteOf(request.url)
-    const action = approvalNeeded(request, { grants: this.grants, visited: this.visited, hasRead: this.hasRead, now: Date.now() })
+    const action = approvalNeeded(request, { grants: this.grants, visited: this.visited, hasRead: this.shared.hasRead, now: Date.now() })
     const allowed = !action || (await this.ask({ id: randomUUID(), client, action, site }))
     if (allowed && request.navigation && site) this.visited.add(site)
     return allowed
@@ -147,10 +171,16 @@ export class AgentApprovals {
 
   /** Holds the page's requests; those right after the app's input are checked like its own. */
   async guard(page: WebContents, client: string): Promise<boolean> {
-    if (this.disposed || this.isBusyElsewhere(page)) return false
+    if (this.disposed) return false
+    const prev = this.shared.pageOwners.get(page)
+    if (prev && prev !== this) {
+      if (prev.holds(page)) return false
+      prev.releasePage(page)
+      if (this.shared.pageOwners.get(page) && this.shared.pageOwners.get(page) !== this) return false
+    }
     this.lastApp.set(page, client)
     if (this.owns(page)) return true
-    this.pageOwners.set(page, this)
+    this.shared.pageOwners.set(page, this)
     this.installingCount.set(page, (this.installingCount.get(page) ?? 0) + 1)
     const session = this.session
     const since = () => this.sinceInput(page)
@@ -168,9 +198,9 @@ export class AgentApprovals {
       else this.installingCount.set(page, remaining)
     }
     if (this.disposed) {
-      if (watching && this.pageOwners.get(page) === this) {
+      if (watching && this.shared.pageOwners.get(page) === this) {
         unguard(page)
-        if (!this.installingCount.has(page) && !this.guarded.has(page)) this.pageOwners.delete(page)
+        if (!this.installingCount.has(page) && !this.guarded.has(page)) this.shared.pageOwners.delete(page)
       }
       return false
     }
@@ -178,8 +208,8 @@ export class AgentApprovals {
     if (watching && !page.isDestroyed() && !this.guarded.has(page)) {
       this.guarded.add(page)
     }
-    if (!watching && this.pageOwners.get(page) === this && !this.installingCount.has(page) && !this.guarded.has(page)) {
-      this.pageOwners.delete(page)
+    if (!watching && this.shared.pageOwners.get(page) === this && !this.installingCount.has(page) && !this.guarded.has(page)) {
+      this.shared.pageOwners.delete(page)
     }
     return watching && session === this.session && this.owns(page)
   }
@@ -190,7 +220,10 @@ export class AgentApprovals {
     this.listen(page, 'did-start-loading', () => {
       if (sinceInput() < NAVIGATION_ECHO_MS) this.appLoading.add(page)
     })
-    this.listen(page, 'did-stop-loading', () => this.appLoading.delete(page))
+    this.listen(page, 'did-stop-loading', () => {
+      this.appLoading.delete(page)
+      if (this.releaseOnNavigate.has(page) && !this.typed.has(page)) this.releasePage(page)
+    })
   }
 
   private listen(page: WebContents, event: string, listener: (...args: unknown[]) => void): () => void {
@@ -202,7 +235,7 @@ export class AgentApprovals {
       this.cleanups.set(page, list)
       const onDestroy = () => {
         this.guarded.delete(page)
-        if (this.pageOwners.get(page) === this) this.pageOwners.delete(page)
+        if (this.shared.pageOwners.get(page) === this) this.shared.pageOwners.delete(page)
         this.dropListeners(page)
       }
       page.once('destroyed', onDestroy)

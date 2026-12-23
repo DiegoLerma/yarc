@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { agentSpaces, untrusted } from '../../shared/agent'
+import { agentSpaces, untrusted, type AgentScope } from '../../shared/agent'
 import { bendParts, LARGEST_CODE, newBend, validBend, type Bend } from '../../shared/bends'
-import type { ID } from '../../shared/types'
 import { objectSchema, type AgentContent, type AgentTool } from '../net/agent-server'
 import type { Browser } from '../browser'
-
 
 export const BEND_TOOLS: AgentTool[] = [
   { name: 'list_bends', description: 'Bends (per-site changes: look, zaps that hide parts, styles, a script) that apply in the spaces you may read.', inputSchema: objectSchema({}) },
@@ -28,43 +26,43 @@ export class AgentBends {
   }
 
   /** An empty list of spaces means every space, so it counts only when the app may reach every one; a Bend for incognito windows reaches pages no space shares. */
-  private within(bend: Bend, level: 'read' | 'act', spaceId?: ID): boolean {
+  private within(bend: Bend, level: 'read' | 'act', scope: AgentScope): boolean {
     if (level === 'act' && bend.when.incognito) return false
-    if (level === 'act' && spaceId && bend.when.spaces.length === 0) return false
-    const allowed = new Set(agentSpaces(this.browser.state, spaceId).filter((space) => level === 'read' || space.agentAccess === 'act').map((space) => space.id))
+    if (level === 'act' && scope.kind === 'space' && bend.when.spaces.length === 0) return false
+    const allowed = new Set(agentSpaces(this.browser.state, scope).filter((space) => level === 'read' || space.agentAccess === 'act').map((space) => space.id))
     const spaces = bend.when.spaces.length ? bend.when.spaces : this.browser.state.spaces.map((space) => space.id)
     return level === 'read' ? spaces.some((id) => allowed.has(id)) : spaces.every((id) => allowed.has(id))
   }
 
-  run(name: string, args: Record<string, unknown>, spaceId?: ID): AgentContent[] {
+  run(name: string, args: Record<string, unknown>, scope: AgentScope): AgentContent[] {
     const library = this.browser.bends
     const fenced = (value: string): AgentContent[] => [{ type: 'text', text: untrusted(value, randomUUID()) }]
     if (name === 'list_bends') {
-      const rows = library.all().filter((bend) => this.within(bend, 'read', spaceId)).map((bend) => ({ id: bend.id, name: bend.name, sites: bend.sites, on: bend.on, has: bendParts(bend), writable: this.within(bend, 'act', spaceId) }))
+      const rows = library.all().filter((bend) => this.within(bend, 'read', scope)).map((bend) => ({ id: bend.id, name: bend.name, sites: bend.sites, on: bend.on, has: bendParts(bend), writable: this.within(bend, 'act', scope) }))
       return fenced(JSON.stringify(rows, null, 1))
     }
     if (name === 'read_bend') {
       const bend = library.get(String(args.id ?? ''))
-      if (!bend || !this.within(bend, 'read', spaceId)) throw new Error('No such Bend in the spaces you may read. Use list_bends.')
+      if (!bend || !this.within(bend, 'read', scope)) throw new Error('No such Bend in the spaces you may read. Use list_bends.')
       const { from: _from, order: _order, ...shown } = bend
-      const visible = spaceId ? { ...shown, when: { ...shown.when, spaces: shown.when.spaces.filter((id) => id === spaceId) } } : shown
+      const visible = scope.kind === 'space' ? { ...shown, when: { ...shown.when, spaces: shown.when.spaces.filter((id) => id === scope.spaceId) } } : shown
       return fenced(JSON.stringify(visible, null, 1))
     }
-    return this.write(args, spaceId)
+    return this.write(args, scope)
   }
 
-  private write(args: Record<string, unknown>, spaceId?: ID): AgentContent[] {
+  private write(args: Record<string, unknown>, scope: AgentScope): AgentContent[] {
     const library = this.browser.bends
-    if (spaceId && args.space_id && String(args.space_id) !== spaceId) {
+    if (scope.kind === 'space' && args.space_id && String(args.space_id) !== scope.spaceId) {
       throw new Error('This session can only write Bends for its own space.')
     }
-    const targetSpaceId = spaceId ?? (args.space_id ? String(args.space_id) : undefined)
-    const acting = agentSpaces(this.browser.state, spaceId).filter((space) => space.agentAccess === 'act' && (!targetSpaceId || space.id === targetSpaceId))
+    const targetSpaceId = scope.kind === 'space' ? scope.spaceId : args.space_id ? String(args.space_id) : undefined
+    const acting = agentSpaces(this.browser.state, scope).filter((space) => space.agentAccess === 'act' && (!targetSpaceId || space.id === targetSpaceId))
     const before = args.id ? library.get(String(args.id)) : undefined
-    if (args.id && (!before || !this.within(before, 'act', spaceId))) throw new Error('No such Bend that you may change: every space it applies in must allow acting.')
+    if (args.id && (!before || !this.within(before, 'act', scope))) throw new Error('No such Bend that you may change: every space it applies in must allow acting.')
     if (!before && !acting.length) {
       throw new Error(
-        spaceId
+        scope.kind === 'space'
           ? 'This space does not allow acting. Allow Act for this space in YARC.'
           : 'No space you may act in. The user can allow it per space in YARC’s Settings → AI Apps.'
       )

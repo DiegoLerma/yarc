@@ -1,6 +1,6 @@
 import type { LoadURLOptions, PostBody, WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { actableItem, AGENT_KEYS, type AxNode, AGENT_TOUCH_MS, agentSpaces, agentTabs, axLines, axNoticeSecretCandidates, axSecretCandidates, axWaitSecretCandidates, findInPage, historyReadable, isWebUrl, matchesRoleAndText, rowLimit, pageNotices, pageText, pageTree, readableItem, untrusted } from '../../shared/agent'
+import { actableItem, AGENT_KEYS, type AgentScope, type AxNode, AGENT_TOUCH_MS, agentSpaces, agentTabs, axLines, axNoticeSecretCandidates, axSecretCandidates, axWaitSecretCandidates, findInPage, historyReadable, isWebUrl, matchesRoleAndText, rowLimit, pageNotices, pageText, pageTree, readableItem, untrusted } from '../../shared/agent'
 import type { ID } from '../../shared/types'
 import { clickAt, dragBetween, isSecretField, pressKey, scrollBy, typeInto } from '../core/page-control'
 import { accessibilityTree, elementChain, elementState, secretFieldRefs, selectorsFor, viewportShot, type ElementState, type InspectedNode } from '../core/page-devtools'
@@ -81,7 +81,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 ]
 
 const ACTS = ['open_tab', 'navigate', 'click', 'drag', 'type', 'press_key', 'scroll']
-const BUSY_TAB = 'Another AI session is using this tab until that session ends.'
+const BUSY_TAB = 'Another AI session is using this tab.'
 
 const text = (value: string): AgentContent[] => [{ type: 'text', text: value }]
 const fromPages = (value: string): AgentContent[] => text(untrusted(value, randomUUID()))
@@ -132,7 +132,7 @@ function loaded(page: WebContents, waitMs = LOAD_WAIT_MS): Promise<void> {
 export interface AgentCaller {
   client: string
   approvals: AgentApprovals
-  spaceId?: ID
+  scope: AgentScope
 }
 
 export class AgentTools {
@@ -155,9 +155,9 @@ export class AgentTools {
   async run(name: string, args: Record<string, unknown>, caller: AgentCaller, live: () => boolean = () => true): Promise<AgentContent[]> {
     const has = (tools: AgentTool[]) => tools.some((tool) => tool.name === name)
     const result = has(BEND_TOOLS)
-      ? this.bends.run(name, args, caller.spaceId)
+      ? this.bends.run(name, args, caller.scope)
       : has(ORGANISE_TOOLS)
-        ? this.organise.run(name, args, caller.spaceId)
+        ? this.organise.run(name, args, caller.scope, (page) => caller.approvals.isBusyElsewhere(page))
         : ACTS.includes(name)
           ? await this.act(name, args, caller, live)
           : await this.read(name, args, caller, live)
@@ -168,32 +168,33 @@ export class AgentTools {
   private async read(name: string, args: Record<string, unknown>, caller: AgentCaller, live: () => boolean): Promise<AgentContent[]> {
     const state = this.browser.state
     if (name === 'list_spaces') {
-      const spaces = agentSpaces(state, caller.spaceId).map((space) => ({ id: space.id, name: space.name, profile: state.profiles.find((profile) => profile.id === space.profileId)?.name, access: space.agentAccess, active: space.id === state.activeSpaceId }))
-      const noneMessage = caller.spaceId
-        ? 'This space is not shared with AI yet. Allow Read or Act for this space in YARC.'
-        : 'The user hasn’t let you into any space. They can allow it per space in YARC’s Settings → AI Apps.'
+      const spaces = agentSpaces(state, caller.scope).map((space) => ({ id: space.id, name: space.name, profile: state.profiles.find((profile) => profile.id === space.profileId)?.name, access: space.agentAccess, active: space.id === state.activeSpaceId }))
+      const noneMessage =
+        caller.scope.kind === 'space'
+          ? 'This space is not shared with AI yet. Allow Read or Act for this space in YARC.'
+          : 'The user hasn’t let you into any space. They can allow it per space in YARC’s Settings → AI Apps.'
       return text(spaces.length ? JSON.stringify(spaces, null, 1) : noneMessage)
     }
     if (name === 'list_tabs') {
-      const spaces = agentSpaces(state, caller.spaceId).filter((space) => !args.space_id || space.id === args.space_id)
+      const spaces = agentSpaces(state, caller.scope).filter((space) => !args.space_id || space.id === args.space_id)
       const isLive = (id: ID) => this.browser.live.get(id)?.destroyed === false
       const rows = spaces.map((space) => ({ space: { id: space.id, name: space.name, access: space.agentAccess }, tabs: agentTabs(state, space).map((tab) => ({ ...tab, loaded: isLive(tab.id), selected: space.activeItemId === tab.id })) }))
       return fromPages(JSON.stringify(rows, null, 1))
     }
     if (name === 'search_history') {
       const limit = rowLimit(args.limit)
-      const profiles = state.profiles.filter((profile) => historyReadable(state, profile.id, caller.spaceId))
+      const profiles = state.profiles.filter((profile) => historyReadable(state, profile.id, caller.scope))
       if (!profiles.length) return text('History is only offered for a profile whose every space you may read, and there is none.')
       const rows = profiles.flatMap((profile) => this.browser.profiles.history(profile.id).search(String(args.query ?? ''), limit).map((entry) => ({ url: entry.url, title: entry.title, visits: entry.visitCount, last: new Date(entry.lastVisit).toISOString() })))
       return fromPages(JSON.stringify(rows.slice(0, limit), null, 1))
     }
     const id = String(args.tab_id ?? '')
     const until = Date.now() + Math.min(Number(args.timeout_ms) || 10_000, WAIT_FOR_MAX_MS)
-    const page = await this.page(id, false, name === 'wait_for' ? until - Date.now() : LOAD_WAIT_MS, caller.spaceId)
-    this.still(id, false, page, live, caller.spaceId)
+    const page = await this.page(id, false, name === 'wait_for' ? until - Date.now() : LOAD_WAIT_MS, caller.scope)
+    this.still(id, false, page, live, caller.scope)
     // Each read is checked again once it's done: sharing may have stopped while the page was being read.
     const checked = <T>(result: T): T => {
-      this.still(id, false, page, live, caller.spaceId)
+      this.still(id, false, page, live, caller.scope)
       return result
     }
     if (name === 'screenshot') {
@@ -201,7 +202,7 @@ export class AgentTools {
         throw new Error('A screenshot needs the tab on screen in a YARC window (this one is in the background). Use read_page (includes field values and states) or select_tab first.')
       return checked([{ type: 'image', data: (await viewportShot(page)).toString('base64'), mimeType: 'image/png' }])
     }
-    if (name === 'wait_for') return this.waitFor(id, page, String(args.text ?? ''), String(args.role ?? ''), until, live, caller.spaceId)
+    if (name === 'wait_for') return this.waitFor(id, page, String(args.text ?? ''), String(args.role ?? ''), until, live, caller.scope)
     if (name === 'inspect') return checked(await this.inspect(page, Number(args.ref), Math.min(Math.max(Number(args.levels) || 6, 1), 20)))
     const nodes = checked(await accessibilityTree(page))
     const secrets = checked(await secretFieldRefs(page, nodes))
@@ -216,15 +217,15 @@ export class AgentTools {
   private async act(name: string, args: Record<string, unknown>, caller: AgentCaller, live: () => boolean): Promise<AgentContent[]> {
     if (name === 'open_tab') return this.openTab(String(args.url ?? ''), args.space_id ? String(args.space_id) : undefined, caller, live)
     const id = String(args.tab_id ?? '')
-    const page = await this.page(id, true, LOAD_WAIT_MS, caller.spaceId)
-    this.still(id, true, page, live, caller.spaceId)
+    const page = await this.page(id, true, LOAD_WAIT_MS, caller.scope)
+    this.still(id, true, page, live, caller.scope)
     if (caller.approvals.isBusyElsewhere(page)) throw new Error(BUSY_TAB)
     this.show(id)
     if (!(await caller.approvals.guard(page, caller.client))) {
       if (caller.approvals.isBusyElsewhere(page)) throw new Error(BUSY_TAB)
       throw new Error('YARC can’t watch this tab’s requests (its DevTools may be open), so it won’t act in it.')
     }
-    this.still(id, true, page, live, caller.spaceId)
+    this.still(id, true, page, live, caller.scope)
     if (name === 'navigate') {
       const url = String(args.url ?? '')
       if (url) {
@@ -261,14 +262,14 @@ export class AgentTools {
     }
     await sleep(SETTLE_MS)
     await loaded(page)
-    this.still(id, false, page, live, caller.spaceId)
+    this.still(id, false, page, live, caller.scope)
     let noticeBlock = ''
     if (name === 'click' || name === 'type' || name === 'press_key') {
       const nodes = await accessibilityTree(page).catch((): AxNode[] => [])
       const allCandidates = axSecretCandidates(nodes)
       const noticeCandidates = axNoticeSecretCandidates(nodes, allCandidates)
       const secrets = await verifyCandidates(page, nodes, allCandidates, noticeCandidates)
-      this.still(id, false, page, live, caller.spaceId)
+      this.still(id, false, page, live, caller.scope)
       const notices = pageNotices(nodes, secrets)
       if (notices.length) noticeBlock = `\nNotices on page:\n${notices.map((entry) => `- ${entry}`).join('\n')}`
     }
@@ -277,31 +278,31 @@ export class AgentTools {
 
   private async openTab(url: string, spaceId: string | undefined, caller: AgentCaller, live: () => boolean): Promise<AgentContent[]> {
     if (!isWebUrl(url)) throw new Error('Only http and https URLs.')
-    if (caller.spaceId && spaceId && spaceId !== caller.spaceId) throw new Error('This session can only open tabs in its own space.')
-    const wantedSpaceId = caller.spaceId ?? spaceId
-    const space = agentSpaces(this.browser.state, caller.spaceId).find((candidate) => candidate.agentAccess === 'act' && (!wantedSpaceId || candidate.id === wantedSpaceId))
+    if (caller.scope.kind === 'space' && spaceId && spaceId !== caller.scope.spaceId) throw new Error('This session can only open tabs in its own space.')
+    const wantedSpaceId = caller.scope.kind === 'space' ? caller.scope.spaceId : spaceId
+    const space = agentSpaces(this.browser.state, caller.scope).find((candidate) => candidate.agentAccess === 'act' && (!wantedSpaceId || candidate.id === wantedSpaceId))
     if (!space) {
       throw new Error(
-        caller.spaceId
+        caller.scope.kind === 'space'
           ? 'This space does not allow acting. Allow Act for this space in YARC.'
           : 'No space you may act in. The user can allow it per space in YARC’s Settings → AI Apps.'
       )
     }
     if (!(await caller.approvals.allow({ url, method: 'GET', navigation: true }, caller.client))) throw new Error('The user didn’t allow that.')
-    if (!live() || !agentSpaces(this.browser.state, caller.spaceId).some((candidate) => candidate.id === space.id && candidate.agentAccess === 'act'))
+    if (!live() || !agentSpaces(this.browser.state, caller.scope).some((candidate) => candidate.id === space.id && candidate.agentAccess === 'act'))
       throw new Error('That space no longer allows acting.')
     const item = this.browser.tabs.newTab('about:blank', { spaceId: space.id, activate: false })
-    const page = await this.page(item.id, true, LOAD_WAIT_MS, caller.spaceId)
-    this.still(item.id, true, page, live, caller.spaceId)
+    const page = await this.page(item.id, true, LOAD_WAIT_MS, caller.scope)
+    this.still(item.id, true, page, live, caller.scope)
     this.show(item.id)
     if (!(await caller.approvals.guard(page, caller.client))) throw new Error(`YARC can’t watch the requests of tab ${item.id} it opened, so it won’t load ${url} in it.`)
-    this.still(item.id, true, page, live, caller.spaceId)
+    this.still(item.id, true, page, live, caller.scope)
     caller.approvals.inputSent(page)
     const failed = await load(page, url)
     if (failed) throw new Error(`Opened tab ${item.id}, but ${url} didn’t load: ${failed}`)
     await sleep(SETTLE_MS)
     await loaded(page)
-    this.still(item.id, false, page, live, caller.spaceId)
+    this.still(item.id, false, page, live, caller.scope)
     return fromPages(`Opened tab ${item.id} in ${space.name}: ${page.getURL()}, “${page.getTitle()}”.`)
   }
 
@@ -313,11 +314,11 @@ export class AgentTools {
 
   private async openHeld(openerId: ID, url: string, owner: AgentCaller, postBody?: PostBody): Promise<void> {
     const epoch = owner.approvals.epoch
-    const profileId = actableItem(this.browser.state, openerId, owner.spaceId)?.space.profileId
+    const profileId = actableItem(this.browser.state, openerId, owner.scope)?.space.profileId
     if (!isWebUrl(url) || !profileId) return
     // The page opens with the opener's own profile: a tab moved to another profile's space meanwhile would lend it other accounts.
     const stillAllowed = () => {
-      const opener = epoch === owner.approvals.epoch ? actableItem(this.browser.state, openerId, owner.spaceId) : undefined
+      const opener = epoch === owner.approvals.epoch ? actableItem(this.browser.state, openerId, owner.scope) : undefined
       return opener?.space.profileId === profileId ? opener : undefined
     }
     // A form's POST is asked about by the guard, once, as sending data.
@@ -325,9 +326,9 @@ export class AgentTools {
     const opener = stillAllowed()
     if (!opener) return
     const item = this.browser.tabs.newTab('about:blank', { spaceId: opener.space.id, activate: false })
-    const page = await this.page(item.id, true, LOAD_WAIT_MS, owner.spaceId).catch(() => undefined)
+    const page = await this.page(item.id, true, LOAD_WAIT_MS, owner.scope).catch(() => undefined)
     const childAllowed = (target: WebContents) =>
-      !!stillAllowed() && !!actableItem(this.browser.state, item.id, owner.spaceId) && this.browser.live.get(item.id)?.wc === target && !target.isDestroyed()
+      !!stillAllowed() && !!actableItem(this.browser.state, item.id, owner.scope) && this.browser.live.get(item.id)?.wc === target && !target.isDestroyed()
     if (page && childAllowed(page)) this.show(item.id)
     if (!page || !childAllowed(page) || !(await owner.approvals.guard(page, owner.client)) || !childAllowed(page)) {
       if (opener.space.today.some((tab) => tab.id === item.id)) this.browser.tabs.close(item.id)
@@ -368,12 +369,12 @@ export class AgentTools {
     if (tab && !this.browser.wins.some((window) => window.open && window.main.isShown(tab.view))) this.browser.activate(id, false)
   }
 
-  private async waitFor(id: ID, page: WebContents, wanted: string, role: string, until: number, live: () => boolean, spaceId?: ID): Promise<AgentContent[]> {
+  private async waitFor(id: ID, page: WebContents, wanted: string, role: string, until: number, live: () => boolean, scope: AgentScope): Promise<AgentContent[]> {
     await loaded(page, Math.max(0, until - Date.now()))
     const wantedText = wanted.trim().toLowerCase()
     const wantedRole = role.trim().toLowerCase()
     while ((wantedText || wantedRole) && Date.now() < until) {
-      this.still(id, false, page, live, spaceId)
+      this.still(id, false, page, live, scope)
       const remaining = Math.max(0, until - Date.now())
       const seen = await Promise.race([
         accessibilityTree(page).then(async (nodes): Promise<boolean> => {
@@ -388,7 +389,7 @@ export class AgentTools {
         sleep(remaining).then(() => false)
       ])
       if (seen && Date.now() <= until) {
-        this.still(id, false, page, live, spaceId)
+        this.still(id, false, page, live, scope)
         if (wantedRole && wantedText) return text(`Found ${role} matching “${wanted}”.`)
         if (wantedRole) return text(`Found ${role}.`)
         return text(`Found “${wanted}”.`)
@@ -401,20 +402,20 @@ export class AgentTools {
   }
 
   /** Access is checked again after each wait: the user may have changed the space, stopped AI apps, or the tab may have closed. */
-  private still(id: ID, acting: boolean, page: WebContents, live: () => boolean, spaceId?: ID): void {
+  private still(id: ID, acting: boolean, page: WebContents, live: () => boolean, scope: AgentScope): void {
     if (!live()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
-    if (!this.allowed(id, acting, spaceId) || this.browser.live.get(id)?.wc !== page || page.isDestroyed()) throw gone(id, acting)
+    if (!this.allowed(id, acting, scope) || this.browser.live.get(id)?.wc !== page || page.isDestroyed()) throw gone(id, acting)
   }
 
   /** DevTools opened while the user was being asked takes the debugger, and with it the guard on the page's requests. */
   private stillGuarded(id: ID, page: WebContents, live: () => boolean, caller: AgentCaller): void {
-    this.still(id, true, page, live, caller.spaceId)
+    this.still(id, true, page, live, caller.scope)
     if (!caller.approvals.owns(page)) throw new Error('YARC can’t watch this tab’s requests any more (its DevTools may be open), so it won’t act in it.')
   }
 
   /** Loads a sleeping tab; a page no window shows gets the window's size, so it lays out and takes clicks. */
-  private async page(id: ID, acting: boolean, waitMs = LOAD_WAIT_MS, spaceId?: ID): Promise<WebContents> {
-    const allowed = this.allowed(id, acting, spaceId)
+  private async page(id: ID, acting: boolean, waitMs: number, scope: AgentScope): Promise<WebContents> {
+    const allowed = this.allowed(id, acting, scope)
     const refusal = `No tab ${id} in a space you may ${acting ? 'act' : 'read'} in. Use list_tabs.`
     if (!allowed) throw new Error(refusal)
     const tab = this.browser.liveFor(allowed.item)
@@ -423,11 +424,11 @@ export class AgentTools {
     this.browser.emitSoon()
     setTimeout(() => this.browser.emitSoon(), AGENT_TOUCH_MS + 100).unref()
     await loaded(tab.wc, Math.max(0, waitMs))
-    if (!this.allowed(id, acting, spaceId) || tab.wc.isDestroyed()) throw gone(id, acting)
+    if (!this.allowed(id, acting, scope) || tab.wc.isDestroyed()) throw gone(id, acting)
     return tab.wc
   }
 
-  private allowed(id: ID, acting: boolean, spaceId?: ID) {
-    return (acting ? actableItem : readableItem)(this.browser.state, id, spaceId)
+  private allowed(id: ID, acting: boolean, scope: AgentScope) {
+    return (acting ? actableItem : readableItem)(this.browser.state, id, scope)
   }
 }

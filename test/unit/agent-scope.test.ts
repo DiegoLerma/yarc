@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { actableItem, agentSpaces, historyReadable, readableArchive, readableItem } from '../../src/shared/agent.ts'
+import { ALL_SPACES, actableItem, agentSpaces, historyReadable, readableArchive, readableItem, spaceScope } from '../../src/shared/agent.ts'
 import { refusal } from '../../src/main/net/agent-server.ts'
 import type { PersistedState, Space } from '../../src/shared/types.ts'
 
@@ -27,32 +27,36 @@ test('a space-scoped session reaches only its own shared space, archive, and sin
   } as unknown as PersistedState
 
   assert.deepEqual(
-    agentSpaces(twoInOneProfile, 'alpha').map((entry) => entry.id),
+    agentSpaces(twoInOneProfile, ALL_SPACES).map((entry) => entry.id),
+    ['alpha', 'beta', 'solo']
+  )
+  assert.deepEqual(
+    agentSpaces(twoInOneProfile, spaceScope('alpha')).map((entry) => entry.id),
     ['alpha']
   )
-  assert.deepEqual(agentSpaces(twoInOneProfile, 'none'), [])
-  assert.deepEqual(agentSpaces(twoInOneProfile, 'missing'), [])
+  assert.deepEqual(agentSpaces(twoInOneProfile, spaceScope('none')), [])
+  assert.deepEqual(agentSpaces(twoInOneProfile, spaceScope('missing')), [])
 
-  assert.equal(readableItem(twoInOneProfile, 'alpha-today', 'alpha')?.space.id, 'alpha')
-  assert.equal(actableItem(twoInOneProfile, 'alpha-today', 'alpha')?.space.id, 'alpha')
-  assert.equal(readableItem(twoInOneProfile, 'beta-today', 'alpha'), undefined)
-  assert.equal(actableItem(twoInOneProfile, 'beta-today', 'alpha'), undefined)
-  assert.equal(readableItem(twoInOneProfile, 'fav', 'alpha'), undefined)
+  assert.equal(readableItem(twoInOneProfile, 'alpha-today', spaceScope('alpha'))?.space.id, 'alpha')
+  assert.equal(actableItem(twoInOneProfile, 'alpha-today', spaceScope('alpha'))?.space.id, 'alpha')
+  assert.equal(readableItem(twoInOneProfile, 'beta-today', spaceScope('alpha')), undefined)
+  assert.equal(actableItem(twoInOneProfile, 'beta-today', spaceScope('alpha')), undefined)
+  assert.equal(readableItem(twoInOneProfile, 'fav', spaceScope('alpha')), undefined)
 
   assert.deepEqual(
-    readableArchive(twoInOneProfile, 'alpha').map((entry) => entry.id),
+    readableArchive(twoInOneProfile, spaceScope('alpha')).map((entry) => entry.id),
     ['a1']
   )
-  assert.equal(historyReadable(twoInOneProfile, 'p1', 'alpha'), false)
-  assert.equal(historyReadable(twoInOneProfile, 'p2', 'solo'), true)
-  assert.equal(historyReadable(twoInOneProfile, 'p2', 'alpha'), false)
+  assert.equal(historyReadable(twoInOneProfile, 'p1', spaceScope('alpha')), false)
+  assert.equal(historyReadable(twoInOneProfile, 'p2', spaceScope('solo')), true)
+  assert.equal(historyReadable(twoInOneProfile, 'p2', spaceScope('alpha')), false)
 })
 
 test('a space-scoped server refuses the external token and wrong host or origin headers', () => {
-  const panelToken = 'panel_token_0123456789abcdefghijklmnopqrstuvwxyz'
+  const spaceToken = 'space_token_0123456789abcdefghijklmnopqrstuvwxyz'
   const externalToken = 'external_token_0123456789abcdefghijklmnopqrstuv'
-  assert.equal(refusal({ host: '127.0.0.1:51234', authorization: `Bearer ${panelToken}` }, 51234, panelToken), undefined)
-  assert.equal(refusal({ host: '127.0.0.1:51234', authorization: `Bearer ${externalToken}` }, 51234, panelToken), 401)
-  assert.equal(refusal({ host: '127.0.0.1:47821', authorization: `Bearer ${panelToken}` }, 51234, panelToken), 403)
-  assert.equal(refusal({ host: '127.0.0.1:51234', origin: 'https://evil.example', authorization: `Bearer ${panelToken}` }, 51234, panelToken), 403)
+  assert.equal(refusal({ host: '127.0.0.1:51234', authorization: `Bearer ${spaceToken}` }, 51234, spaceToken), undefined)
+  assert.equal(refusal({ host: '127.0.0.1:51234', authorization: `Bearer ${externalToken}` }, 51234, spaceToken), 401)
+  assert.equal(refusal({ host: '127.0.0.1:47821', authorization: `Bearer ${spaceToken}` }, 51234, spaceToken), 403)
+  assert.equal(refusal({ host: '127.0.0.1:51234', origin: 'https://evil.example', authorization: `Bearer ${spaceToken}` }, 51234, spaceToken), 403)
 })

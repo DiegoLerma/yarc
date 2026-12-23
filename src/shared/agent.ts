@@ -1,7 +1,7 @@
 import type { AgentAccess, ID } from './types.ts'
 import { hasSecretIdentifier } from './agent-secrets.ts'
 export { domAttribute, hasSecretIdentifier, isSecretAttributes, nodeHasSecretAttributes, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, secretRefsFrom, type DescribedDomNode } from './agent-secrets.ts'
-export { actableItem, agentSpaces, agentTabs, historyReadable, readableArchive, readableItem, type AgentTabRow } from './agent-scope.ts'
+export { ALL_SPACES, actableItem, agentSpaces, agentTabs, historyReadable, readableArchive, readableItem, spaceScope, type AgentScope, type AgentTabRow } from './agent-scope.ts'
 
 export const AGENT_DEFAULT_PORT = 47821
 export const AGENT_ACTIVE_MS = 60_000

@@ -1,29 +1,28 @@
 import { app, clipboard, Notification, type PostBody, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { AGENT_ACTIVE_MS, AGENT_INSTRUCTIONS, agentConnectFormat, agentConnectSnippet, noteBlocks, readableItem, type AgentApproval, type AgentBarOp, type AgentBarState, type AgentConnectFormat, type AgentNote, type AgentPick } from '../../shared/agent'
+import { AGENT_ACTIVE_MS, AGENT_INSTRUCTIONS, ALL_SPACES, agentConnectFormat, agentConnectSnippet, noteBlocks, readableItem, spaceScope, type AgentApproval, type AgentBarOp, type AgentBarState, type AgentConnectFormat, type AgentNote, type AgentPick } from '../../shared/agent'
 import { findItem } from '../../shared/tree'
 import type { AgentConnect, ID } from '../../shared/types'
 import { elementAt } from '../core/page-devtools'
 import { AgentServer, readOrCreateToken, type AgentContent, type AgentTool, type AgentToolHost } from '../net/agent-server'
 import type { Browser } from '../browser'
-import { AgentApprovals } from './agent-approvals'
+import { AgentApprovals, type AgentGuardState } from './agent-approvals'
 import { AGENT_TOOLS, AgentTools, type AgentCaller } from './agent-tools'
 
-const PANEL_CLIENT = 'YARC Assistant'
+const SPACE_SESSION_CLIENT = 'YARC Assistant'
 
-export interface PanelSessionAccess {
+export interface SpaceSessionAccess {
   address: string
   token: string
 }
 
-interface PanelSession {
+interface SpaceSession {
   spaceId: ID
-  token: string
   server: AgentServer
   approvals: AgentApprovals
   stopServing: () => void
-  ready: Promise<PanelSessionAccess>
+  ready: Promise<SpaceSessionAccess>
 }
 
 interface WaitingCall {
@@ -38,9 +37,9 @@ export class Agent {
   /** Says something went wrong without the server having stopped (a token that couldn't be renewed). */
   private warning: string | undefined
   private token: string | undefined
-  private readonly pageOwners = new WeakMap<WebContents, AgentApprovals>()
-  private readonly approvals = new AgentApprovals(() => this.approvalsChanged(), this.pageOwners)
-  private readonly panelSessions = new Map<ID, PanelSession>()
+  private readonly guardState: AgentGuardState = { pageOwners: new WeakMap<WebContents, AgentApprovals>(), hasRead: false }
+  private readonly approvals = new AgentApprovals(() => this.approvalsChanged(), this.guardState)
+  private readonly spaceSessions = new Map<ID, SpaceSession>()
   private disposed = false
   private alerted: { approvalId: string; bounce?: number } | undefined
   private readonly toolbox: AgentTools
@@ -82,7 +81,7 @@ export class Agent {
     this.server.close()
     this.server = undefined
     this.wakeWaiting(undefined)
-    if (!this.panelSessions.size) this.setPaused(false)
+    if (!this.spaceSessions.size) this.setPaused(false)
   }
 
   async sync(): Promise<void> {
@@ -128,26 +127,26 @@ export class Agent {
   }
 
   /** Starts or reuses a dedicated localhost MCP server for one shared space, never above that space's own access level. */
-  ensurePanelAccess(spaceId: ID): Promise<PanelSessionAccess> {
+  openSpaceSession(spaceId: ID): Promise<SpaceSessionAccess> {
     if (this.disposed) return Promise.reject(new Error('YARC is shutting down.'))
-    if (this.browser.incognito) return Promise.reject(new Error('Incognito windows cannot be shared with AI.'))
     const space = this.browser.state.spaces.find((candidate) => candidate.id === spaceId)
     if (!space?.agentAccess) return Promise.reject(new Error('This space is not shared with AI yet. Allow Read or Act for this space first.'))
-    const existing = this.panelSessions.get(spaceId)
+    const existing = this.spaceSessions.get(spaceId)
     if (existing) return existing.ready
     const token = randomBytes(32).toString('base64url')
-    const approvals = new AgentApprovals(() => this.approvalsChanged(), this.pageOwners)
+    const approvals = new AgentApprovals(() => this.approvalsChanged(), this.guardState)
+    const scope = spaceScope(spaceId)
     let serving = 0
     const host: AgentToolHost = {
       tools: () => this.tools(),
       call: (name, args, client, clientWaiting) =>
-        this.runCall(name, args, { client, approvals, spaceId }, () => serving, clientWaiting),
+        this.runCall(name, args, { client, approvals, scope }, () => serving, clientWaiting),
       sessionsChanged: () => this.sessionsChanged()
     }
-    const server = new AgentServer(host, 0, token, AGENT_INSTRUCTIONS, PANEL_CLIENT)
+    const server = new AgentServer(host, 0, token, AGENT_INSTRUCTIONS, SPACE_SESSION_CLIENT)
     const ready = server.listen().then(
       () => {
-        if (this.disposed || this.panelSessions.get(spaceId) !== session) {
+        if (this.disposed || this.spaceSessions.get(spaceId) !== session) {
           server.close()
           approvals.dispose()
           throw new Error('This space is no longer shared with AI.')
@@ -156,16 +155,15 @@ export class Agent {
         return { address: `http://127.0.0.1:${server.boundPort}/mcp`, token }
       },
       (err) => {
-        if (this.panelSessions.get(spaceId) !== session) throw new Error('This space is no longer shared with AI.')
-        this.panelSessions.delete(spaceId)
+        if (this.spaceSessions.get(spaceId) !== session) throw new Error('This space is no longer shared with AI.')
+        this.spaceSessions.delete(spaceId)
         server.close()
         approvals.dispose()
         throw err
       }
     )
-    const session: PanelSession = {
+    const session: SpaceSession = {
       spaceId,
-      token,
       server,
       approvals,
       stopServing: () => {
@@ -173,25 +171,30 @@ export class Agent {
       },
       ready
     }
-    this.panelSessions.set(spaceId, session)
+    this.spaceSessions.set(spaceId, session)
     return ready
   }
 
-  revokePanelSpace(spaceId: ID): void {
-    const session = this.panelSessions.get(spaceId)
+  closeSpaceSession(spaceId: ID): void {
+    const session = this.spaceSessions.get(spaceId)
     if (!session) return
-    this.panelSessions.delete(spaceId)
+    this.spaceSessions.delete(spaceId)
     session.stopServing()
     session.server.close()
     session.approvals.dispose()
     this.wakeWaiting(spaceId)
     if (this.disposed) return
-    if (!this.browser.state.settings.agentControl && !this.panelSessions.size) this.setPaused(false)
+    if (!this.browser.state.settings.agentControl && !this.spaceSessions.size) this.setPaused(false)
     else this.browser.emitAll()
   }
 
-  resetPanelApprovals(spaceId: ID): void {
-    this.panelSessions.get(spaceId)?.approvals.reset(true)
+  resetSpaceApprovals(spaceId: ID): void {
+    this.spaceSessions.get(spaceId)?.approvals.reset()
+  }
+
+  releaseSpaceTab(spaceId: ID, tabId: ID): void {
+    const wc = this.browser.live.get(tabId)?.wc
+    if (wc && !wc.isDestroyed()) this.spaceSessions.get(spaceId)?.approvals.releasePage(wc)
   }
 
   stop(): void {
@@ -200,7 +203,7 @@ export class Agent {
     this.browser.state.settings.agentControl = false
     this.closeServer()
     this.approvals.reset()
-    for (const spaceId of [...this.panelSessions.keys()]) this.revokePanelSpace(spaceId)
+    for (const spaceId of [...this.spaceSessions.keys()]) this.closeSpaceSession(spaceId)
     this.setPaused(false)
     void this.sync()
     this.browser.changed()
@@ -214,7 +217,7 @@ export class Agent {
     this.server = undefined
     this.wakeWaiting(undefined)
     this.approvals.dispose()
-    for (const spaceId of [...this.panelSessions.keys()]) this.revokePanelSpace(spaceId)
+    for (const spaceId of [...this.spaceSessions.keys()]) this.closeSpaceSession(spaceId)
   }
 
   private activeClientsOf(server: AgentServer | undefined): string[] {
@@ -226,14 +229,14 @@ export class Agent {
     return this.activeClientsOf(this.server)
   }
 
-  private panelClients(): string[] {
+  private spaceSessionClients(): string[] {
     const names: string[] = []
-    for (const session of this.panelSessions.values()) names.push(...this.activeClientsOf(session.server))
+    for (const session of this.spaceSessions.values()) names.push(...this.activeClientsOf(session.server))
     return [...new Set(names)]
   }
 
   private allApprovals(): AgentApprovals[] {
-    return [this.approvals, ...[...this.panelSessions.values()].map((session) => session.approvals)]
+    return [this.approvals, ...[...this.spaceSessions.values()].map((session) => session.approvals)]
   }
 
   private currentApproval(): AgentApproval | undefined {
@@ -249,10 +252,10 @@ export class Agent {
 
   private ownerFor(page: WebContents): AgentCaller | undefined {
     const externalClient = this.approvals.actingIn(page)
-    if (externalClient) return { client: externalClient, approvals: this.approvals }
-    for (const session of this.panelSessions.values()) {
-      const panelClient = session.approvals.actingIn(page)
-      if (panelClient) return { client: panelClient, approvals: session.approvals, spaceId: session.spaceId }
+    if (externalClient) return { client: externalClient, approvals: this.approvals, scope: ALL_SPACES }
+    for (const session of this.spaceSessions.values()) {
+      const client = session.approvals.actingIn(page)
+      if (client) return { client, approvals: session.approvals, scope: spaceScope(session.spaceId) }
     }
     return undefined
   }
@@ -318,9 +321,9 @@ export class Agent {
 
   barState(): AgentBarState | undefined {
     const externalOn = !!this.browser.state.settings.agentControl
-    const panelActive = this.panelSessions.size > 0
-    if (!externalOn && !panelActive) return undefined
-    const clients = [...new Set([...(externalOn ? this.clients() : []), ...this.panelClients()])]
+    const spaceActive = this.spaceSessions.size > 0
+    if (!externalOn && !spaceActive) return undefined
+    const clients = [...new Set([...(externalOn ? this.clients() : []), ...this.spaceSessionClients()])]
     const notes = externalOn ? this.notes.length : 0
     const approval = this.currentApproval()
     return clients.length || this.paused || notes || approval ? { clients, paused: this.paused, notes, approval } : undefined
@@ -341,7 +344,7 @@ export class Agent {
   }
 
   call(name: string, args: Record<string, unknown>, client: string, clientWaiting: () => boolean): Promise<AgentContent[]> {
-    return this.runCall(name, args, { client, approvals: this.approvals }, () => this.serving, clientWaiting)
+    return this.runCall(name, args, { client, approvals: this.approvals, scope: ALL_SPACES }, () => this.serving, clientWaiting)
   }
 
   private async runCall(
@@ -353,14 +356,15 @@ export class Agent {
   ): Promise<AgentContent[]> {
     const waited = this.paused
     const servedBy = currentServing()
+    const waitingSpaceId = caller.scope.kind === 'space' ? caller.scope.spaceId : undefined
     while (this.paused && servedBy === currentServing()) {
-      await new Promise<void>((resolve) => this.waiting.push({ resolve, spaceId: caller.spaceId }))
+      await new Promise<void>((resolve) => this.waiting.push({ resolve, spaceId: waitingSpaceId }))
     }
     if (servedBy !== currentServing() || !clientWaiting()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
     const content = await this.toolbox.run(name, args, caller, () => servedBy === currentServing() && clientWaiting())
-    if (caller.spaceId || !this.notes.length || !clientWaiting()) return content
+    if (caller.scope.kind === 'space' || !this.notes.length || !clientWaiting()) return content
     // A space may have stopped being shared since the note was written: its page details stay behind.
-    const notes = this.notes.splice(0).map((note) => (note.itemId && !readableItem(this.browser.state, note.itemId) ? { text: note.text, itemId: '', url: '' } : note))
+    const notes = this.notes.splice(0).map((note) => (note.itemId && !readableItem(this.browser.state, note.itemId, ALL_SPACES) ? { text: note.text, itemId: '', url: '' } : note))
     this.browser.emitSoon()
     return [...noteBlocks(notes, waited, randomUUID()).map((text): AgentContent => ({ type: 'text', text })), ...content]
   }
@@ -374,7 +378,7 @@ export class Agent {
   addNote(itemId: ID, text: string, pick?: AgentNote['pick']): void {
     const note = text.trim().slice(0, 4000)
     if (!note) return
-    if (!readableItem(this.browser.state, itemId)) {
+    if (!readableItem(this.browser.state, itemId, ALL_SPACES)) {
       this.notes.push({ text: note, itemId: '', url: '' })
       return this.setPaused(false)
     }
@@ -391,7 +395,7 @@ export class Agent {
     if (!tab || !pane) return browser.toast('Open a page to tell the AI app about it')
     const content = browser.cur.layout.content
     const page = { x: pane.rect.x - content.x, y: pane.rect.y - content.y, width: pane.rect.width, height: pane.rect.height }
-    browser.setOverlay({ kind: 'agent-note', itemId: tab.itemId, page, readable: !!readableItem(browser.state, tab.itemId) })
+    browser.setOverlay({ kind: 'agent-note', itemId: tab.itemId, page, readable: !!readableItem(browser.state, tab.itemId, ALL_SPACES) })
   }
 
   async pick(x: number, y: number): Promise<AgentPick | undefined> {

@@ -1,33 +1,38 @@
 import { findItem, spaceItems, walkPinned } from './tree.ts'
 import type { ArchivedTab, ID, PersistedState, Space, TabItem } from './types.ts'
 
-export const agentSpaces = (state: PersistedState, spaceId?: ID): Space[] =>
-  state.spaces.filter((space) => !!space.agentAccess && (!spaceId || space.id === spaceId))
+export type AgentScope = { kind: 'all' } | { kind: 'space'; spaceId: ID }
+
+export const ALL_SPACES: AgentScope = { kind: 'all' }
+export const spaceScope = (spaceId: ID): AgentScope => ({ kind: 'space', spaceId })
+
+export const agentSpaces = (state: PersistedState, scope: AgentScope): Space[] =>
+  state.spaces.filter((space) => !!space.agentAccess && (scope.kind === 'all' || space.id === scope.spaceId))
 
 /** Favorites are never reachable: they show in every space of a profile, so no one space's level speaks for them. */
-export function readableItem(state: PersistedState, id: ID, spaceId?: ID): { item: TabItem; space: Space } | undefined {
+export function readableItem(state: PersistedState, id: ID, scope: AgentScope): { item: TabItem; space: Space } | undefined {
   const found = findItem(state, id)
   if (!found || found.loc.kind === 'favorite') return undefined
   const ownerSpaceId = found.loc.spaceId
-  const space = agentSpaces(state, spaceId).find((candidate) => candidate.id === ownerSpaceId)
+  const space = agentSpaces(state, scope).find((candidate) => candidate.id === ownerSpaceId)
   return space && { item: found.item, space }
 }
 
-export const actableItem = (state: PersistedState, id: ID, spaceId?: ID): { item: TabItem; space: Space } | undefined => {
-  const readable = readableItem(state, id, spaceId)
+export const actableItem = (state: PersistedState, id: ID, scope: AgentScope): { item: TabItem; space: Space } | undefined => {
+  const readable = readableItem(state, id, scope)
   return readable?.space.agentAccess === 'act' ? readable : undefined
 }
 
 /** Unlike history, the archive knows each tab's space. */
-export const readableArchive = (state: PersistedState, spaceId?: ID): ArchivedTab[] => {
-  const readable = new Set(agentSpaces(state, spaceId).map((space) => space.id))
+export const readableArchive = (state: PersistedState, scope: AgentScope): ArchivedTab[] => {
+  const readable = new Set(agentSpaces(state, scope).map((space) => space.id))
   return state.archive.filter((entry) => readable.has(entry.spaceId))
 }
 
 /** History doesn't record which space a visit came from, so every space of the profile must be reachable by this session. */
-export const historyReadable = (state: PersistedState, profileId: ID, spaceId?: ID): boolean => {
+export const historyReadable = (state: PersistedState, profileId: ID, scope: AgentScope): boolean => {
   const spaces = state.spaces.filter((space) => space.profileId === profileId)
-  return spaces.length > 0 && spaces.every((space) => !!space.agentAccess && (!spaceId || space.id === spaceId))
+  return spaces.length > 0 && spaces.every((space) => !!space.agentAccess && (scope.kind === 'all' || space.id === scope.spaceId))
 }
 
 export interface AgentTabRow {
