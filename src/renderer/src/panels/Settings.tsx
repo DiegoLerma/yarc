@@ -1,34 +1,25 @@
-import { useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import logo from '../../../../build/icon.svg'
 import { APP_ICON_MODES, dayIcon, DYNAMIC_ICON_SLOTS, formatSlotTime, msUntilNextSlot, slotForDate } from '../../../shared/day-cycle'
 import { cleanMatch } from '../../../shared/link-routes'
 import { permissionLabel, siteName, type SitePermissionRow } from '../../../shared/permissions'
 import { THEMES } from '../../../shared/settings'
-import { SIDEBAR_WIDTH, type AppState, type Profile, type SearchEngine, type SettingsSection as Section } from '../../../shared/types'
+import { findSettings, isOffered, SETTINGS_SECTIONS, type FoundSetting } from '../../../shared/settings-list'
+import { SIDEBAR_WIDTH, type AppState, type OverlayMode, type Profile, type SearchEngine, type SettingsSection as Section } from '../../../shared/types'
 import { SEARCH_ENGINES } from '../../../shared/url'
-import { activeSpace, dispatch, isMac } from '../api'
-import { Icon, type IconName } from '../icons'
-import { Group, HoursSelect, patch, Row, Select, ToggleRow, type HoursOption } from './settings-controls'
+import { activeSpace, cx, dispatch, isShortcut } from '../api'
+import { Icon } from '../icons'
+import { Group, HoursSelect, patch, Row, rowText, Select, ToggleRow, type HoursOption } from './settings-controls'
 import { AgentSettings } from './AgentSettings'
 import { Choice } from './Choice'
 import { ExtensionSettings } from './ExtensionSettings'
+import { SettingsFound, SettingsSearchField } from './SettingsSearch'
 import { ShortcutSettings } from './ShortcutSettings'
 import { SyncSettings } from './SyncSettings'
 import './panels.css'
 import './settings.css'
 
-const SECTIONS: { id: Section; label: string; icon?: IconName }[] = [
-  { id: 'general', label: 'General', icon: 'settings' },
-  { id: 'traffic', label: 'Traffic Control', icon: 'link' },
-  { id: 'profiles', label: 'Profiles', icon: 'profile' },
-  { id: 'sync', label: 'Sync', icon: 'cloud' },
-  { id: 'sites', label: 'Site Permissions', icon: 'lock' },
-  { id: 'import', label: 'Import & Export', icon: 'download' },
-  { id: 'extensions', label: 'Extensions', icon: 'puzzle' },
-  { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: 'command' },
-  { id: 'agents', label: 'AI Apps', icon: 'sparkle' },
-  { id: 'about', label: 'About' }
-]
+const FOUND_MARK_MS = 1600
 
 const ARCHIVE_OPTIONS: HoursOption[] = [
   { hours: 0, label: 'Never' },
@@ -66,56 +57,131 @@ function useLiveIconSlot(enabled: boolean): number {
   return slot
 }
 
-export function Settings({ state, section: initial = 'general', close }: { state: AppState; section?: Section; close: () => void }) {
-  const [section, setSection] = useState<Section>(SECTIONS.some((entry) => entry.id === initial) ? initial : 'general')
+function useFindKey(onFind: () => void): void {
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!isShortcut(event, 'find')) return
+      event.preventDefault()
+      onFind()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+}
+
+function useBringToRow(shown: FoundSetting | undefined): void {
+  useEffect(() => {
+    if (!shown) return
+    const row = shown.setting && document.querySelector<HTMLElement>(`[data-setting="${shown.setting}"]`)
+    if (!row) return document.getElementById(`set-tab-${shown.section}`)?.focus()
+    row.tabIndex = -1
+    row.focus({ preventScroll: true })
+    row.scrollIntoView({ block: 'center' })
+    row.classList.add('found')
+    const unmark = () => row.classList.remove('found')
+    const timer = setTimeout(unmark, FOUND_MARK_MS)
+    return () => {
+      clearTimeout(timer)
+      unmark()
+    }
+  }, [shown])
+}
+
+const sectionIn = ({ section }: { section?: Section }): Section => (SETTINGS_SECTIONS.some((entry) => entry.id === section) ? section! : 'general')
+
+export function Settings({ state, mode, close }: { state: AppState; mode: Extract<OverlayMode, { kind: 'settings' }>; close: () => void }) {
+  const [section, setSection] = useState<Section>(sectionIn(mode))
+  const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState(0)
+  const [shown, setShown] = useState<FoundSetting>()
+  const searchField = useRef<HTMLInputElement>(null)
   const liveSlot = useLiveIconSlot(state.settings.appIcon === 'dynamic')
   const activeLogo = state.settings.appIcon === 'dynamic' ? dayIcon(liveSlot) : logo
-  const current = SECTIONS.find((entry) => entry.id === section)!
+  const found = findSettings(query, state)
+  const openSection = query ? undefined : section
+  const sectionInReach = found[selected]?.section ?? section
+
+  useEffect(() => {
+    if (mode.searching) return
+    setQuery('')
+    if (mode.section) setSection(sectionIn(mode))
+  }, [mode])
+  useEffect(() => {
+    document.getElementById(`set-tab-${sectionInReach}`)?.scrollIntoView({ block: 'nearest' })
+  }, [sectionInReach])
+  useFindKey(() => searchField.current?.select())
+  useBringToRow(shown)
+
+  const tellMain = (now: { section: Section; searching?: boolean }) => dispatch({ type: 'overlay', mode: { kind: 'settings', ...now } })
+  const open = (next: Section) => {
+    setSection(next)
+    setQuery('')
+    tellMain({ section: next })
+  }
+  const openFound = (entry: FoundSetting) => {
+    open(entry.section)
+    setShown(entry)
+  }
+  const search = (typed: string) => {
+    const next = typed.trimStart()
+    setQuery(next)
+    setSelected(0)
+    if (!next !== !query) tellMain({ section, searching: next !== '' })
+  }
   const onNavKey = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     event.preventDefault()
-    const currentIndex = SECTIONS.findIndex((entry) => entry.id === section)
-    const next = SECTIONS[(currentIndex + (event.key === 'ArrowDown' ? 1 : SECTIONS.length - 1)) % SECTIONS.length]
-    setSection(next.id)
+    const currentIndex = SETTINGS_SECTIONS.findIndex((entry) => entry.id === section)
+    const next = SETTINGS_SECTIONS[(currentIndex + (event.key === 'ArrowDown' ? 1 : SETTINGS_SECTIONS.length - 1)) % SETTINGS_SECTIONS.length]
+    open(next.id)
     document.getElementById(`set-tab-${next.id}`)?.focus()
   }
+  const title = query ? `${found.length} ${found.length === 1 ? 'setting' : 'settings'}` : SETTINGS_SECTIONS.find((entry) => entry.id === section)!.label
   return (
-    <div className="panel sheet settings">
-      <nav className="set-nav" role="tablist" aria-orientation="vertical" aria-label="Settings" onKeyDown={onNavKey}>
+    <div className="panel sheet settings" role="dialog" aria-modal="true" aria-label="Settings">
+      <nav className="set-nav" aria-label="Settings sections">
         <div className="set-nav-title">Settings</div>
-        {SECTIONS.map((entry) => (
-          <button
-            key={entry.id}
-            id={`set-tab-${entry.id}`}
-            role="tab"
-            aria-selected={section === entry.id}
-            tabIndex={section === entry.id ? 0 : -1}
-            className="set-nav-item"
-            onClick={() => setSection(entry.id)}
-          >
-            <span className="set-nav-icon">{entry.icon ? <Icon name={entry.icon} size={15} stroke={2} /> : <img src={activeLogo} alt="" />}</span>
-            {entry.label}
-          </button>
-        ))}
+        <SettingsSearchField field={searchField} query={query} onChange={search} found={found} selected={selected} select={setSelected} open={openFound} />
+        <div className="set-nav-list" role="tablist" aria-orientation="vertical" aria-label="Settings" onKeyDown={onNavKey}>
+          {SETTINGS_SECTIONS.map((entry) => {
+            const matches = found.filter((match) => match.section === entry.id).length
+            return (
+              <button
+                key={entry.id}
+                id={`set-tab-${entry.id}`}
+                role="tab"
+                aria-selected={openSection === entry.id}
+                tabIndex={section === entry.id ? 0 : -1}
+                className={cx('set-nav-item', query && !matches && 'without-match')}
+                onClick={() => open(entry.id)}
+              >
+                <span className="set-nav-icon">{entry.icon ? <Icon name={entry.icon} size={15} stroke={2} /> : <img src={activeLogo} alt="" />}</span>
+                {entry.label}
+                {matches > 0 && <span className="set-nav-count">{matches}</span>}
+              </button>
+            )
+          })}
+        </div>
       </nav>
-      <section className="set-main" role="tabpanel" aria-labelledby={`set-tab-${section}`}>
+      <section className="set-main" role="tabpanel" aria-label={title}>
         <header className="set-head">
-          <h2>{current.label}</h2>
+          <h2 aria-live="polite">{title}</h2>
           <button className="icon-btn" title="Close" onClick={close}>
             <Icon name="x" />
           </button>
         </header>
-        <div className="set-body" key={section}>
-          {section === 'general' && <General state={state} liveSlot={liveSlot} />}
-          {section === 'traffic' && <TrafficControl state={state} />}
-          {section === 'profiles' && <Profiles state={state} />}
-          {section === 'sync' && <SyncSettings state={state} />}
-          {section === 'sites' && <SitePermissions state={state} />}
-          {section === 'import' && <Import />}
-          {section === 'extensions' && <ExtensionSettings state={state} />}
-          {section === 'shortcuts' && <ShortcutSettings shortcuts={state.settings.shortcuts} />}
-          {section === 'agents' && <AgentSettings state={state} />}
-          {section === 'about' && <About version={state.appVersion} iconSrc={activeLogo} />}
+        <div className="set-body" key={openSection ?? 'search'}>
+          {query && <SettingsFound query={query} found={found} selected={selected} open={openFound} />}
+          {openSection === 'general' && <General state={state} liveSlot={liveSlot} />}
+          {openSection === 'traffic' && <TrafficControl state={state} />}
+          {openSection === 'profiles' && <Profiles state={state} />}
+          {openSection === 'sync' && <SyncSettings state={state} />}
+          {openSection === 'sites' && <SitePermissions state={state} />}
+          {openSection === 'import' && <Import state={state} />}
+          {openSection === 'extensions' && <ExtensionSettings state={state} />}
+          {openSection === 'shortcuts' && <ShortcutSettings shortcuts={state.settings.shortcuts} />}
+          {openSection === 'agents' && <AgentSettings state={state} />}
+          {openSection === 'about' && <About version={state.appVersion} iconSrc={activeLogo} />}
         </div>
       </section>
     </div>
@@ -128,7 +194,7 @@ function IconPreview({ liveSlot }: { liveSlot: number }) {
   const time = formatSlotTime(slot)
   const last = DYNAMIC_ICON_SLOTS - 1
   return (
-    <Row title="Day cycle preview" hint={preview === null ? 'Current time' : time}>
+    <Row {...rowText('appIconPreview')} hint={preview === null ? 'Current time' : time}>
       <img className="set-icon-preview" src={dayIcon(slot)} alt="" />
       <input
         type="range"
@@ -160,7 +226,7 @@ function General({ state, liveSlot }: { state: AppState; liveSlot: number }) {
   return (
     <>
       <Group title="Browsing">
-        <Row title="Search engine" hint="Used for searches typed in the command bar.">
+        <Row {...rowText('searchEngine')}>
           <Select label="Search engine" value={settings.searchEngine} onChange={(engine) => patch({ searchEngine: engine as SearchEngine })}>
             {(Object.keys(SEARCH_ENGINES) as SearchEngine[]).map((engine) => (
               <option key={engine} value={engine}>
@@ -169,30 +235,20 @@ function General({ state, liveSlot }: { state: AppState; liveSlot: number }) {
             ))}
           </Select>
         </Row>
-        <ToggleRow
-          title="Block ads and trackers"
-          hint="Built in, using uBlock Origin / EasyList-compatible lists. Turn it off per site from the shield in the URL bar."
-          checked={settings.adblock}
-          onChange={(on) => patch({ adblock: on })}
-        />
-        <ToggleRow
-          title="Hint at AI-written sites"
-          hint="An AI badge on the tab of a site that is on a list of AI content farms, and a notice at the top of its page when you arrive there. The list is downloaded once a day and checked on this computer: nothing about what you visit is sent anywhere."
-          checked={settings.aiHints}
-          onChange={(on) => patch({ aiHints: on })}
-        />
-        {settings.aiHints && settings.aiHintsOff.length + settings.aiHintsQuiet.length > 0 ? (
-          <Row title="Sites with AI hints or notices switched off" hint={[...new Set([...settings.aiHintsOff, ...settings.aiHintsQuiet])].join(', ')}>
+        <ToggleRow {...rowText('adblock')} checked={settings.adblock} onChange={(on) => patch({ adblock: on })} />
+        <ToggleRow {...rowText('aiHints')} checked={settings.aiHints} onChange={(on) => patch({ aiHints: on })} />
+        {isOffered('aiHintsOff', state) && (
+          <Row {...rowText('aiHintsOff')} hint={[...new Set([...settings.aiHintsOff, ...settings.aiHintsQuiet])].join(', ')}>
             <button className="btn" onClick={() => patch({ aiHintsOff: [], aiHintsQuiet: [] })}>
               Show Hints Again
             </button>
           </Row>
-        ) : null}
-        <Row title="Archive unpinned tabs" hint="Tabs in Today that you haven't used for a while move to the Archive.">
+        )}
+        <Row {...rowText('archiveAfterHours')}>
           <HoursSelect label="Archive unpinned tabs" value={settings.archiveAfterHours} options={ARCHIVE_OPTIONS} onChange={(hours) => patch({ archiveAfterHours: hours })} />
         </Row>
-        {!state.incognito && (
-          <Row title="Clear browsing data" hint="History, cookies and cached files.">
+        {isOffered('clearData', state) && (
+          <Row {...rowText('clearData')}>
             <button className="btn" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'clear-data' } })}>
               Clear…
             </button>
@@ -200,14 +256,14 @@ function General({ state, liveSlot }: { state: AppState; liveSlot: number }) {
         )}
       </Group>
       <Group title="Appearance">
-        <Row title="Theme">
+        <Row {...rowText('theme')}>
           <Choice className="set-seg" label="Theme" value={settings.theme} options={THEMES} onChange={(theme) => patch({ theme })} />
         </Row>
-        <Row title="App icon" hint="Day cycle follows the sun and moon in your local time.">
+        <Row {...rowText('appIcon')}>
           <Choice className="set-seg" label="App icon" value={settings.appIcon} options={APP_ICON_MODES} onChange={(appIcon) => patch({ appIcon })} />
         </Row>
-        {settings.appIcon === 'dynamic' && <IconPreview liveSlot={liveSlot} />}
-        <Row title="Sidebar width">
+        {isOffered('appIconPreview', state) && <IconPreview liveSlot={liveSlot} />}
+        <Row {...rowText('sidebarWidth')}>
           <input
             type="range"
             className="set-range"
@@ -225,41 +281,19 @@ function General({ state, liveSlot }: { state: AppState; liveSlot: number }) {
           />
           <span className="set-value">{width}px</span>
         </Row>
-        <ToggleRow title="Sidebar on the right" hint="Put the sidebar on the other side of the window." checked={settings.sidebarRight} onChange={(on) => patch({ sidebarRight: on })} />
-        <ToggleRow
-          title="Reduce motion"
-          hint="Turn off sidebar slides, panel animations and moving waves without changing your system setting."
-          checked={settings.reduceMotion}
-          onChange={(on) => patch({ reduceMotion: on })}
-        />
-        {isMac ? null : (
-          <ToggleRow
-            title="Address in the sidebar"
-            hint="The address and buttons sit atop the sidebar. The bar across the top, to move the window and minimize, maximize or close it, drops down when the pointer reaches the top."
-            checked={settings.addressInSidebar}
-            onChange={(on) => patch({ addressInSidebar: on })}
-          />
+        <ToggleRow {...rowText('sidebarRight')} checked={settings.sidebarRight} onChange={(on) => patch({ sidebarRight: on })} />
+        <ToggleRow {...rowText('reduceMotion')} checked={settings.reduceMotion} onChange={(on) => patch({ reduceMotion: on })} />
+        {isOffered('addressInSidebar', state) && (
+          <ToggleRow {...rowText('addressInSidebar')} checked={settings.addressInSidebar} onChange={(on) => patch({ addressInSidebar: on })} />
         )}
-        {!isMac && settings.addressInSidebar ? (
-          <ToggleRow
-            title="Lock the title bar"
-            hint="Keep the bar with the window’s buttons shown above the page, instead of dropping it down when the pointer reaches the top."
-            checked={settings.titleBarLocked}
-            onChange={(on) => patch({ titleBarLocked: on })}
-          />
-        ) : null}
+        {isOffered('titleBarLocked', state) && <ToggleRow {...rowText('titleBarLocked')} checked={settings.titleBarLocked} onChange={(on) => patch({ titleBarLocked: on })} />}
       </Group>
       <Group title="Little Window and Peek">
-        <ToggleRow
-          title="Open links from other apps in a Little Window"
-          hint="When off, they open as a new tab in the current space."
-          checked={settings.littleArcForExternalLinks}
-          onChange={(on) => patch({ littleArcForExternalLinks: on })}
-        />
-        <Row title="Close Little Windows" hint="A Little Window you leave in the background closes after this long. Its page goes to the Archive.">
+        <ToggleRow {...rowText('littleArcForExternalLinks')} checked={settings.littleArcForExternalLinks} onChange={(on) => patch({ littleArcForExternalLinks: on })} />
+        <Row {...rowText('littleCloseAfterHours')}>
           <HoursSelect label="Close Little Windows" value={settings.littleCloseAfterHours} options={LITTLE_CLOSE_OPTIONS} onChange={(hours) => patch({ littleCloseAfterHours: hours })} />
         </Row>
-        <Row title="Little Window profile" hint="Which logins and history Little Windows use.">
+        <Row {...rowText('littleArcProfileId')}>
           <Select label="Little Window profile" value={settings.littleArcProfileId} onChange={(profileId) => patch({ littleArcProfileId: profileId })}>
             <option value="">Current space's profile{spaceProfile ? ` (now: ${spaceProfile.name})` : ''}</option>
             {state.profiles.map((profile) => (
@@ -269,22 +303,12 @@ function General({ state, liveSlot }: { state: AppState; liveSlot: number }) {
             ))}
           </Select>
         </Row>
-        <ToggleRow
-          title="Open other sites from pinned tabs in Peek"
-          hint="Links from pinned tabs and favorites to another site open in a Peek preview."
-          checked={settings.peekPinnedLinks}
-          onChange={(on) => patch({ peekPinnedLinks: on })}
-        />
-        <ToggleRow
-          title="Float playing videos when you leave their tab"
-          hint="The video keeps playing in a small window in front of your other apps. Move it, resize it, double-click it to go back to the tab."
-          checked={settings.floatVideos}
-          onChange={(on) => patch({ floatVideos: on })}
-        />
+        <ToggleRow {...rowText('peekPinnedLinks')} checked={settings.peekPinnedLinks} onChange={(on) => patch({ peekPinnedLinks: on })} />
+        <ToggleRow {...rowText('floatVideos')} checked={settings.floatVideos} onChange={(on) => patch({ floatVideos: on })} />
       </Group>
       <Group title="Updates">
         <ToggleRow
-          title="Check for updates automatically"
+          {...rowText('autoUpdate')}
           hint={
             state.platform === 'win32'
               ? 'New versions download in the background and install when you restart YARC.'
@@ -460,7 +484,7 @@ function SitePermissionLine({ profileId, row }: { profileId: string; row: SitePe
   )
 }
 
-function Import() {
+function Import({ state }: { state: AppState }) {
   return (
     <>
       <p className="set-note">
@@ -468,39 +492,41 @@ function Import() {
         (<code>~/Library/Application Support/Arc</code>).
       </p>
       <Group>
-        <Row title="Arc" hint="Spaces, pinned tabs, folders, favorites and history.">
+        <Row {...rowText('importArc')}>
           <button className="btn primary" onClick={() => dispatch({ type: 'import', source: 'arc' })}>
             Import from Arc…
           </button>
         </Row>
-        <Row title="Boosts from Arc" hint="Each Boost becomes a Bend: its zaps, styles, font, text size and colours. Read from the copy Arc keeps on this Mac.">
-          <button className="btn" onClick={() => dispatch({ type: 'bend', op: 'scanBoosts' })}>
-            Bring Boosts from Arc…
-          </button>
-        </Row>
-        <Row title="Zen" hint="Spaces, pinned tabs, folders, essentials and history.">
+        {isOffered('importBoosts', state) && (
+          <Row {...rowText('importBoosts')}>
+            <button className="btn" onClick={() => dispatch({ type: 'bend', op: 'scanBoosts' })}>
+              Bring Boosts from Arc…
+            </button>
+          </Row>
+        )}
+        <Row {...rowText('importZen')}>
           <button className="btn" onClick={() => dispatch({ type: 'import', source: 'zen' })}>
             Import from Zen…
           </button>
         </Row>
-        <Row title="Chromium browsers" hint="History and bookmarks from Chrome, Edge or Brave.">
+        <Row {...rowText('importChrome')}>
           <button className="btn" onClick={() => dispatch({ type: 'import', source: 'chrome' })}>
             Import from Chrome / Edge / Brave…
           </button>
         </Row>
-        <Row title="Bookmarks file" hint="Exported from any browser, such as Safari or Firefox. A file YARC exported brings back its spaces.">
+        <Row {...rowText('importBookmarks')}>
           <button className="btn" onClick={() => dispatch({ type: 'import', source: 'bookmarks' })}>
             Import Bookmarks File…
           </button>
         </Row>
       </Group>
       <Group>
-        <Row title="Export" hint="Every space's pinned tabs and folders, and your favorites, as a bookmarks file any browser can import.">
+        <Row {...rowText('exportBookmarks')}>
           <button className="btn" onClick={() => dispatch({ type: 'exportBookmarks' })}>
             Export as Bookmarks…
           </button>
         </Row>
-        <Row title="Everything" hint="Bookmarks, history, your extensions and Bends in one folder, with a note on where each goes in another browser.">
+        <Row {...rowText('exportEverything')}>
           <button className="btn" onClick={() => dispatch({ type: 'exportEverything' })}>
             Export Everything…
           </button>

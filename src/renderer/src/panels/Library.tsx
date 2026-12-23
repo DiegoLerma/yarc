@@ -57,7 +57,7 @@ export function Library({ state, close, initialTab }: { state: AppState; close: 
               <Icon name={entry.icon} size={15} stroke={2} />
             </span>
             {entry.label}
-            {!!counts[entry.id] && <span className="lib-count">{counts[entry.id]}</span>}
+            {!!counts[entry.id] && <span className="set-nav-count">{counts[entry.id]}</span>}
           </button>
         ))}
       </nav>

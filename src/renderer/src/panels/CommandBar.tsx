@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type C
 import { WORTH_KNOWING } from '../../../shared/get-started'
 import type { CommandId } from '../../../shared/keymap'
 import { matchSiteSearch, siteSearchUrl, type SiteSearch } from '../../../shared/site-search'
-import type { AppState, OverlayMode, SearchResult } from '../../../shared/types'
+import type { AppState, OverlayMode, SearchResult, SettingsSection } from '../../../shared/types'
 import { arc, cx, dispatch, displayHost, shortcutLabel } from '../api'
 import { Favicon, Icon, type IconName } from '../icons'
 import './command-bar.css'
@@ -115,6 +115,8 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
       if (result.target.startsWith('space:')) {
         close()
         dispatch({ type: 'switchSpace', id: result.target.slice(6) })
+      } else if (result.target.startsWith('settings:')) {
+        dispatch({ type: 'overlay', mode: { kind: 'settings', section: result.target.slice(9) as SettingsSection } })
       } else dispatch({ type: 'command', id: result.target })
       return
     }

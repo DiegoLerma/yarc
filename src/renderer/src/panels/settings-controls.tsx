@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { SETTINGS, type SettingId } from '../../../shared/settings-list'
 import type { Settings } from '../../../shared/types'
 import { dispatch } from '../api'
 import { Icon } from '../icons'
@@ -16,9 +17,17 @@ export function Group({ title, children }: { title?: string; children: ReactNode
   )
 }
 
-export function Row({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
+interface RowText {
+  title: string
+  hint?: ReactNode
+  setting?: SettingId
+}
+
+export const rowText = (setting: SettingId): RowText => ({ setting, title: SETTINGS[setting].title, hint: SETTINGS[setting].hint })
+
+export function Row({ title, hint, setting, children }: RowText & { children: ReactNode }) {
   return (
-    <div className="set-row">
+    <div className="set-row" data-setting={setting}>
       <div className="set-row-text">
         <span className="set-row-title">{title}</span>
         {hint && <small>{hint}</small>}
@@ -28,9 +37,9 @@ export function Row({ title, hint, children }: { title: string; hint?: ReactNode
   )
 }
 
-export function ToggleRow({ title, hint, checked, onChange }: { title: string; hint?: ReactNode; checked: boolean; onChange: (checked: boolean) => void }) {
+export function ToggleRow({ title, hint, setting, checked, onChange }: RowText & { checked: boolean; onChange: (checked: boolean) => void }) {
   return (
-    <label className="set-row click">
+    <label className="set-row click" data-setting={setting}>
       <div className="set-row-text">
         <span className="set-row-title">{title}</span>
         {hint && <small>{hint}</small>}

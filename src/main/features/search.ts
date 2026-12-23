@@ -1,5 +1,6 @@
 import { GET_STARTED_SECTION, stillToStart } from '../../shared/get-started'
 import { BINDINGS, commandTitle } from '../../shared/keymap'
+import { SETTINGS_SECTIONS } from '../../shared/settings-list'
 import { spaceCanvases, spaceItems, tabTitle } from '../../shared/tree'
 import type { SearchResult } from '../../shared/types'
 import { SEARCH_ENGINES } from '../../shared/url'
@@ -51,6 +52,13 @@ export function search(browser: Browser, raw: string): SearchResult[] {
     commands.push({ source: 'command', result: { kind: 'command', id: `space:${space.id}`, title, target: `space:${space.id}` } })
   }
 
+  const commandTitles = new Set(commands.map((command) => command.result.title))
+  const sections: Candidate[] = SETTINGS_SECTIONS.map(({ id, label, alsoCalled }) => ({
+    source: 'settings' as const,
+    names: `${label} ${alsoCalled}`,
+    result: { kind: 'command' as const, id: `settings:${id}`, title: `Settings: ${label}`, target: `settings:${id}` }
+  })).filter((section) => !commandTitles.has(section.result.title))
+
   const canvases: Candidate[] = spaceCanvases(active).map((canvas) => ({
     source: 'canvas',
     result: { kind: 'canvas', id: `canvas:${canvas.id}`, title: canvas.name, subtitle: 'Canvas', target: canvas.id, spaceId: active.id }
@@ -60,7 +68,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
 
   const openUrls = new Set([typed.url, ...tabs.map((tab) => tab.result.url)])
   const spaceIds = new Set(state.spaces.map((space) => space.id))
-  const candidates: Candidate[] = [...commands, ...tabs, ...canvases]
+  const candidates: Candidate[] = [...commands, ...tabs, ...canvases, ...sections]
   for (const entry of history) {
     if (!entry.result.url || !openUrls.has(entry.result.url)) candidates.push(entry)
   }

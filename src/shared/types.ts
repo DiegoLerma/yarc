@@ -430,7 +430,8 @@ export type OverlayMode =
   | { kind: 'notice'; text: string }
   /** `explained`: the pointer is on Says who?, so the view has room for what it says under the notice. */
   | { kind: 'ai-notice'; itemId: ID; site: string; explained?: boolean }
-  | { kind: 'settings'; section?: SettingsSection }
+  /** `searching`: Esc clears the search first. */
+  | { kind: 'settings'; section?: SettingsSection; searching?: boolean }
   | { kind: 'library'; tab?: 'archive' | 'history' | 'downloads' | 'spaces' | 'bends' }
   | { kind: 'bends'; anchor: Rect }
   | { kind: 'bend-editor'; bendId: ID; tab: BendEditorTab; picking?: boolean; repick?: string; height?: number }

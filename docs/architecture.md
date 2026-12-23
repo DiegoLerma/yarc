@@ -134,6 +134,7 @@ The test's failure message names the file, the rule and where the code belongs. 
 
 - **A feature:** a file in `features/`, usually a class that gets the `Browser` (like `Tabs`), wired from `browser.ts`; its actions go in `features/commands.ts`. If the test says it uses a privilege, add one narrow function to the tier named in the message.
 - **A UI call:** add the channel to `IPC`, the handler to `ipc.ts` (coerce every argument: `String(url)`, `Number(offset)`), the method to `preload/ui.ts`.
+- **A setting:** its name, explanation and the other words people use for it go in `src/shared/settings-list.ts`, where the search in Settings finds them; the row takes its text from there (`<Row {...rowText('theme')}>`). A new section is a line in `SETTINGS_SECTIONS`, which also gives the command bar its "Settings: …" row.
 - **A page message:** add the channel to `PAGE_IPC` and register with `onPage`/`handlePage`. Check `e.senderFrame` and the shape of every argument; a web page chose them.
 - **A page script:** a function in `core/page-scripts.ts` with fixed code. Only numbers go into the code string, through `Number()`.
 

@@ -719,6 +719,7 @@ const puzzleButtonInSidebar = (browser: Browser): boolean => isMac || browser.st
 function dismissPanel(browser: Browser): void {
   const mode = browser.window.overlayMode
   if (mode.kind === 'bend-editor' && mode.picking) return browser.setOverlay({ ...mode, picking: false, repick: undefined })
+  if (mode.kind === 'settings' && mode.searching) return browser.setOverlay({ ...mode, searching: false })
   if (mode.kind !== 'onboarding') return closePanel(browser)
   const skippedTheImport = mode.screen !== 'aboard' && !browser.lastImport
   finishOnboarding(browser, false)

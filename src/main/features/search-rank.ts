@@ -131,6 +131,7 @@ export type Candidate =
   | { source: 'history'; result: SearchResult; visitCount: number; lastVisit: number }
   | { source: 'archive'; result: SearchResult }
   | { source: 'canvas'; result: SearchResult }
+  | { source: 'settings'; result: SearchResult; names: string }
 
 interface Ranked {
   candidate: Candidate
@@ -157,6 +158,7 @@ const aliasOf = (candidate: Candidate): string | undefined => (candidate.source 
 const OWN_BASE = 500
 const HISTORY_BASE = 200
 const WEAK_COMMAND_BASE = 100
+const JUST_BELOW_MATCHING_WORDS = Match.letters * 1000 + 900
 const STRONG_COMMAND_COVERAGE = 0.5
 const MIN_COMMAND_TOP_HIT = 4
 
@@ -179,7 +181,14 @@ function isCommandTopHit(match: Match, matched: string, query: ParsedQuery): boo
   return !after || WORD_BREAK.test(after)
 }
 
+function rankSettingsSection(candidate: Extract<Candidate, { source: 'settings' }>, query: ParsedQuery): Ranked | undefined {
+  const maySaySettingsToo = query.hasSpace
+  const match = matchParsed(maySaySettingsToo ? `${candidate.result.title} ${candidate.names}` : candidate.names, query)
+  return match < Match.words ? undefined : { candidate, match, score: JUST_BELOW_MATCHING_WORDS + match }
+}
+
 function rankOne(candidate: Candidate, query: ParsedQuery, now: number): Ranked | undefined {
+  if (candidate.source === 'settings') return rankSettingsSection(candidate, query)
   const { match, length, matched } = bestMatch(candidate.result, query, aliasOf(candidate))
   if (match === Match.none) return undefined
   const coverage = Math.min(1, query.rawLength / Math.max(1, length))

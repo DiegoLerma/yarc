@@ -4,7 +4,7 @@ import type { AgentAccess, AppState, Space } from '../../../shared/types'
 import { dispatch } from '../api'
 import { Icon } from '../icons'
 import { Choice } from './Choice'
-import { Group, patch, Row, ToggleRow } from './settings-controls'
+import { Group, patch, Row, rowText, ToggleRow } from './settings-controls'
 
 const AGENT_RISKS = [
   'What a page says reaches the AI app, and a page can try to steer it (prompt injection). Only share spaces whose pages you’d show the app.',
@@ -36,7 +36,7 @@ export function AgentSettings({ state }: { state: AppState }) {
         </ul>
       </div>
       <Group>
-        <ToggleRow title="Let AI apps use YARC" hint="Turns itself off when YARC quits, so it's on only while you want it. Nothing listens while it's off." checked={settings.agentControl} onChange={(on) => patch({ agentControl: on })} />
+        <ToggleRow {...rowText('agentControl')} checked={settings.agentControl} onChange={(on) => patch({ agentControl: on })} />
         {settings.agentControl && (
           <>
             {connect?.listening && (

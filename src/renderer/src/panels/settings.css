@@ -44,7 +44,25 @@
   letter-spacing: -0.01em;
 }
 
+.settings .set-nav-list {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  overflow-y: auto;
+}
+
+.settings .set-nav-count {
+  margin-left: auto;
+  padding-right: var(--spacing-2xs);
+  font-size: var(--type-sm);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
 .settings .set-nav-item {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--spacing-md);
@@ -735,6 +753,7 @@
 
 .settings .set-steps {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-sm);
   margin: 0 var(--spacing-2xs);
@@ -1118,4 +1137,53 @@
   width: var(--preview-size);
   height: var(--preview-size);
   flex: none;
+}
+
+@media (width < 760px) {
+  .settings .set-nav {
+    width: 168px;
+    padding-inline: var(--spacing-xs);
+  }
+
+  .settings .set-nav-icon {
+    display: none;
+  }
+
+  .sheet.settings header.set-head {
+    padding-left: var(--spacing-2xl);
+  }
+
+  .settings .set-body {
+    padding-inline: var(--spacing-2xl) var(--spacing-xs);
+  }
+
+  .settings .set-row,
+  .settings .set-control,
+  .settings .set-seg,
+  .settings .set-ask,
+  .settings .set-buttons {
+    flex-wrap: wrap;
+  }
+
+  .settings .set-row-text {
+    --beside-a-switch: 150px;
+    flex-basis: var(--beside-a-switch);
+  }
+
+  .settings .set-control {
+    flex-shrink: 1;
+    max-width: 100%;
+  }
+
+  .settings .set-place {
+    flex-wrap: nowrap;
+  }
+
+  .settings .set-place .set-row-title {
+    white-space: normal;
+  }
+
+  .settings .set-pair {
+    grid-template-columns: 1fr;
+  }
 }

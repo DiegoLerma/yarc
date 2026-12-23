@@ -14,15 +14,6 @@
   opacity: var(--disabled-opacity);
 }
 
-.library .lib-count {
-  margin-left: auto;
-  padding-right: var(--spacing-2xs);
-  font-size: var(--type-sm);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-3);
-}
-
 .library .lib-head {
   display: flex;
   flex-direction: column;
@@ -329,5 +320,11 @@
   }
   to {
     transform: translateX(340%);
+  }
+}
+
+@media (width < 760px) {
+  .library .lib-head {
+    padding-inline: var(--spacing-2xl);
   }
 }

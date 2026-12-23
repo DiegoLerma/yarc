@@ -123,7 +123,7 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
       return (
         <>
           <div className="scrim" onMouseDown={close} />
-          <Settings key={freshOnEachOpen} state={state} section={mode.section} close={close} />
+          <Settings key={freshOnEachOpen} state={state} mode={mode} close={close} />
         </>
       )
     case 'library':

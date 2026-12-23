@@ -193,6 +193,16 @@ One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands fo
 - A list to choose from is a `select` with a chevron `Icon` right after it; `styles.css` then hides the platform's own arrow.
 - Popover title: `--type-sm` / 600 in `--text-2`.
 
+## Searching Settings
+
+The field at the top of the rail (`panels/SettingsSearch.tsx`, `settings-search.css`) has the keyboard when Settings opens, and Find gives it back.
+
+- **What matches.** While something is typed the pane is one card, best match first: the name with the typed words in `--accent` / 700, its explanation, its section and a chevron. The title bar says how many. The chosen row is `--accent` at 14%.
+- **Rail.** A section shows how many of its settings match, as in the Library, or fades to `--disabled-opacity`.
+- **Landing.** Enter opens the section with the row in the middle and the keyboard on it, at the same 14% for 1.6 seconds. The colour fades in `--duration-rise`; with Reduce motion it comes and goes at once.
+- **Nothing found.** No tile: a `--type-lg` / 600 line, and under it that commands are in the command bar.
+- **Small windows.** Under 760 wide the rail is 168 without icons and a row's control goes under its text when it doesn't fit beside it. In a low window the rail's list scrolls and the field stays.
+
 ## The row of spaces
 
 The icons at the bottom of the sidebar (`space-icons.tsx`), 28 square like an icon button, each in its own colours. The current space sits on a tile (`--active`, `--active-shadow`); a space without an emoji is an 8px dot in its colour.
@@ -213,7 +223,7 @@ The icons at the bottom of the sidebar (`space-icons.tsx`), 28 square like an ic
 The Library (Archive, History, Downloads, Spaces, Bends) is built on the Settings shell: the panel carries both `settings` and `library`, so it has the `--set-*` tokens, the 840 × 620 size, the side rail and the cards. What is its own is in `panels/library.css` (classes prefixed `lib-`) and `panels/library-controls.tsx`.
 
 - **One size.** The window is the same size for every list, like Settings. Switching lists never resizes it; a short list leaves room, a long one scrolls.
-- **Rail.** `set-nav` with a 20px icon per list. A list that has a count (archived tabs, downloads, spaces) shows it at the right of its item in `--type-sm` `--text-3`, tabular figures. Up and Down move between lists.
+- **Rail.** `set-nav` with a 20px icon per list. A list that has a count (archived tabs, downloads, spaces) shows it (`set-nav-count`) at the right of its item in `--type-sm` `--text-3`, tabular figures. Up and Down move between lists.
 - **Title bar.** `set-head`: the list's name at `--type-3xl` / 700, then, when there is something to say about what the list is of (History's profile when there are several, "since YARC opened" for Downloads), a `--type-md` `--text-3` caption after it. The list's one action (Clear Archive…, Clear List, New Space) is a button at the right, before Close. Only creating something is `primary`.
 - **What stays, what scrolls.** The title bar and a list's own controls (`lib-head`: search, pills) stay; only the rows (`set-body`) scroll.
 - **Search field.** 34 tall on `--set-input` with a `--set-input-line` border, a 16px `search` icon inside at 11px in `--text-3`. Focus is an `--accent` border and a 3px ring of `--accent` at 22%, as on a Settings select. It has the keyboard when the list opens, and Find brings it back.
