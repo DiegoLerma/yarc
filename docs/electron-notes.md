@@ -757,6 +757,9 @@ are what catch them.
      start of the wait is kept in `state.json` (`waitingUpdate`), so a restart that didn't install
      doesn't reset it. While an update is ready, no newer release is downloaded, so a newer one
      never causes a second notice; it arrives with the next check after the restart.
+     After the install, the first check empties electron-updater's `pending` folder
+     (`src/main/update/installed-download.ts`). `installer.exe` and `current.blockmap` next to it stay: the
+     next update downloads only what differs from them.
    - macOS does the same with its own updater (section 7), since Squirrel.Mac refuses ad-hoc
      signatures.
    - Linux only gets a notice and a download link; users replace the AppImage by hand.
