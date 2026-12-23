@@ -234,7 +234,7 @@
   --glass-shadow:  0 14px 29px -10px #10275347, 0 3px 6px #1627571c, 0 0 0 .75px #284d812b, inset 1px 1px 1px #f6fcffb0, inset 0 -4px 10px -6px #e5efffab;
 }
 
-:root[data-appearance='dark'], .space-emoji-picker, .onboarding-card, .start-guide, .sea-pic-explore, .page-practice, .tour-float {
+:root[data-appearance='dark'], .onboarding-card, .start-guide, .sea-pic-explore, .page-practice, .tour-float {
   --glass-solid: #192d50;
   --glass-frost: linear-gradient(151deg,#314e71f2,#142747fa 66%,#19192df5);
   --glass-link: #ffe2a7;

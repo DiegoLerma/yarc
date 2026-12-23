@@ -25,7 +25,7 @@ function cardFor(step: TourStep, state: AppState): Card {
     case 'command':
       return { title: 'The command bar', text: <>{press || 'Click New Tab'} to search, switch tabs or run a command.</> }
     case 'pin':
-      return { title: 'Pin what you keep', text: <>{press || 'Choose “Pin / Unpin Tab” in the command bar'} to keep this tab above the line.</> }
+      return { title: 'Pin what you keep', text: <>{press || 'Choose “Pin / Unpin Tab” in the command bar'} to keep this tab.{state.settings.archiveAfterHours > 0 && ' Inactive Today tabs archive automatically.'}</> }
     case 'split': {
       if (state.layout.splitId && state.tour?.done.includes('split')) {
         return { title: 'Split view', text: 'Drag the divider to give either tab more room.' }
@@ -38,16 +38,14 @@ function cardFor(step: TourStep, state: AppState): Card {
       // Ctrl+Alt+N types ñ on US-International keyboards.
       return {
         title: 'Little Window',
-        text: !press ? 'Find “New Little Window” in the command bar.'
-          : isMac ? <>{press} for a quick look without adding a tab.</>
-          : <>{press} or find “New Little Window” in the command bar.</>
+        text: <>{isMac && press ? press : 'Choose “New Little Window” in the command bar'}.{state.settings.littleArcForExternalLinks && ' Links from other apps open here too.'}</>
       }
   }
 }
 
 const ALL_DONE: Card = {
   title: 'That’s all five',
-  text: 'You can close the practice tabs now. The tour is in the command bar.'
+  text: 'Take the tour again from the command bar.'
 }
 
 /** Floats over the practice tab so the sidebar and the page stay usable. */

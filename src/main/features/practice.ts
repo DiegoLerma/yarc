@@ -1,7 +1,7 @@
 import { PRACTICE_TAB_TITLE, SECOND_TAB_TITLE, type PracticeView } from '../../shared/practice'
 import { bindingLabel } from '../../shared/keymap'
 import { previousStep, skipStep, startTour, TOUR_CHECKLIST, type TourProgress, type TourStep } from '../../shared/tour'
-import { spaceItems } from '../../shared/tree'
+import { findItem, spaceItems } from '../../shared/tree'
 import type { ID, TabItem } from '../../shared/types'
 import type { Browser } from '../browser'
 import { tellPracticePage } from '../core/page-scripts'
@@ -9,6 +9,7 @@ import { isPracticeUrl, practiceUrl } from '../core/ui-origin'
 
 export class Practice {
   private readonly browser: Browser
+  private readonly created = new Map<ID, string>()
   private readonly told = new Map<ID, string>()
 
   constructor(browser: Browser) {
@@ -19,7 +20,7 @@ export class Practice {
     const browser = this.browser
     const practice = this.tab(false)
     if (practice) browser.activate(practice.id)
-    else browser.tabs.newTab(practiceUrl(), { title: PRACTICE_TAB_TITLE })
+    else this.open(false)
     browser.tour = startTour(current)
     browser.setOverlay({ kind: 'tour' }, false)
     this.show(browser.tour)
@@ -31,7 +32,7 @@ export class Practice {
     browser.tour = progress
     if (progress.current === 'split' && !progress.done.includes('split')) {
       const second = this.tab(true)
-      if (!second) browser.tabs.newTab(practiceUrl(true), { activate: false, title: SECOND_TAB_TITLE })
+      if (!second) this.open(true)
       else if (second.title === second.url) second.title = SECOND_TAB_TITLE
       const { splitId, views } = browser.cur.layout
       if (second && splitId && views.some((view) => view.id === second.id)) return browser.tourEvent('split')
@@ -45,7 +46,28 @@ export class Practice {
     const browser = this.browser
     browser.tour = undefined
     browser.setOverlay({ kind: 'none' })
-    if (browse && isPracticeUrl(browser.activeTab()?.wc.getURL() ?? '')) browser.tabs.showStart()
+    if (browse) {
+      if (isPracticeUrl(browser.activeTab()?.wc.getURL() ?? '')) browser.tabs.showStart()
+      for (const [id, url] of this.created) {
+        const found = findItem(browser.state, id)
+        if (!found || found.item.url !== url || found.item.savedTitle) continue
+        const { loc } = found
+        if (loc.kind === 'favorite' || loc.spaceId !== browser.space.id || (loc.kind === 'pinned' && loc.folder)) continue
+        if (browser.windowShowing(id)) continue
+        const liveUrl = browser.live.get(id)?.wc.getURL()
+        if (liveUrl && liveUrl !== url) continue
+        loc.list.splice(loc.index, 1)
+        browser.tabs.detach(browser.space, id)
+      }
+      browser.relayout()
+    }
+    this.created.clear()
+  }
+
+  private open(second: boolean): void {
+    const url = practiceUrl(second)
+    const item = this.browser.tabs.newTab(url, { activate: !second, title: second ? SECOND_TAB_TITLE : PRACTICE_TAB_TITLE })
+    this.created.set(item.id, url)
   }
 
   move(to: 'next' | 'back'): void {

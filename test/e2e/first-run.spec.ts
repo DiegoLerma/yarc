@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, dispatch, overlay, overlayKind, pageWithUrl, sidebar, space, state, useApp, userData } from './app'
+import { app, base, dispatch, overlay, overlayKind, pageWithUrl, sidebar, space, state, useApp, userData } from './app'
 
 useApp({ YARC_STARTUP_SCREENS: '1' })
 
@@ -175,7 +175,43 @@ test('pinning the practice tab leaves a distinct second tab for the next step', 
   await expect(practice.locator('.practice-progress')).toContainText('5 of 5')
   await (await overlay()).getByRole('button', { name: 'Start Browsing' }).click()
   await expect((await sidebar()).locator('.start-search')).toBeVisible()
-  await dispatch({ type: 'activate', id: current.today[0].id })
-  await expect(practice.locator('h1')).toHaveText('YARC shortcuts')
-  await expect(practice.getByRole('progressbar')).toHaveCount(0)
+  expect(await space()).toMatchObject({ today: [], pinned: [], splits: [] })
+})
+
+test('Enter cannot skip the import while YARC is looking for browsers', async () => {
+  const page = await welcome()
+  await findBrowsers([])
+  await app.evaluate(() => { (globalThis as any).arcBrowser.imports.found = undefined })
+  await dispatch({ type: 'overlay', mode: { kind: 'onboarding', screen: 'import' } })
+  const fresh = page.getByRole('button', { name: 'Start Fresh' })
+  await expect(fresh).toBeDisabled()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Looking for other browsers…')).toBeVisible()
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.imports.found = []
+    browser.emitSoon()
+  })
+  await expect(fresh).toBeEnabled()
+})
+
+test('Start Browsing leaves a reused practice tab alone', async () => {
+  await startTour()
+  await practiceTab()
+  const id = (await space()).activeItemId
+  await dispatch({ type: 'endTour' })
+  await app.evaluate(() => (globalThis as any).arcBrowser.practice.start())
+  await dispatch({ type: 'endTour', browse: true })
+  expect((await space()).today).toMatchObject([{ id }])
+})
+
+test('Start Browsing keeps a practice tab used for another page', async () => {
+  await startTour()
+  const page = await practiceTab()
+  const url = `${base}/reading`
+  await page.goto(url)
+  await expect.poll(async () => (await space()).today[0]?.url).toBe(url)
+  await dispatch({ type: 'endTour', browse: true })
+  const after = await space()
+  expect(after.today).toMatchObject([{ id: after.activeItemId, url }])
 })

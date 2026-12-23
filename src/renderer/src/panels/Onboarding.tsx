@@ -59,7 +59,7 @@ function Hello() {
         <span aria-hidden="true">ARC</span>
       </span>
       <h1>Hello<span>.</span></h1>
-      <p className="lead">Welcome aboard. Bring your tabs or start fresh.</p>
+      <p className="lead">Welcome aboard. Your browser, your data, free to change ships.</p>
       <div className="onboarding-go">
         <button type="button" className="onboarding-gold" autoFocus onClick={() => show('import')}>
           Let's Go <Icon name="forward" size={16} />
@@ -91,9 +91,9 @@ function ChangingShips({ choices }: { choices: ImportChoice[] | undefined }) {
         <FoundBrowsers choices={choices} picked={picked} busy={busy} toggle={toggle} />
         <footer>
           <span>
-            Use <strong>Export Everything</strong> to take your data with you.
+            <strong>Free to come, free to go.</strong> Export Everything hands it all back.
           </span>
-          <button type="button" className={cx('btn', !choices?.length && 'primary')} autoFocus={!choices?.length} disabled={busy} onClick={() => show('aboard')}>
+          <button type="button" className={cx('btn', choices?.length === 0 && 'primary')} autoFocus={choices?.length === 0} disabled={busy || !choices} onClick={() => show('aboard')}>
             Start Fresh
           </button>
           {choices?.length ? (

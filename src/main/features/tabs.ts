@@ -110,9 +110,7 @@ export class Tabs {
     const split = splitOf(space.splits, id)
     const partner = split && paneIds(split.root).find((paneId) => paneId !== id)
     const wasActive = space.activeItemId === id
-    space.splits = removeFromSplits(space.splits, id)
-    this.browser.dropLive(id)
-    this.mru = this.mru.filter((recent) => recent !== id)
+    this.detach(space, id)
     if (loc.kind === 'today') {
       loc.list.splice(loc.index, 1)
       this.archiveClosed(found.item, space.id)
@@ -416,14 +414,18 @@ export class Tabs {
     } else this.browser.relayout()
   }
 
+  detach(space: Space, id: ID): void {
+    this.browser.dropLive(id)
+    space.splits = removeFromSplits(space.splits, id)
+    this.mru = this.mru.filter((recent) => recent !== id)
+  }
+
   /** For tabs already taken out of the sidebar. */
   forgetPinned(space: Space, nodes: PinnedNode[]): void {
     const wasActive = space.activeItemId
     for (const node of walkPinned(nodes)) {
       if (node.kind !== 'tab') continue
-      this.browser.dropLive(node.id)
-      space.splits = removeFromSplits(space.splits, node.id)
-      this.mru = this.mru.filter((recent) => recent !== node.id)
+      this.detach(space, node.id)
       if (space.activeItemId === node.id) space.activeItemId = this.nextActiveAfter(space, node.id)
     }
     if (space.activeItemId !== wasActive && space.activeItemId) return this.browser.activate(space.activeItemId)
