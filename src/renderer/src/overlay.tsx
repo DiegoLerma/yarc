@@ -1,9 +1,9 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { themeForSpace } from '../../shared/sea'
 import { useSeaNow } from './sea/useSeaNow'
 import { createRoot } from 'react-dom/client'
 import { MAX_PANES, paneIds, placePane, previewRect, sideAt, type Side } from '../../shared/split'
-import { TOP_BAR_HEIGHT } from '../../shared/sidebar-geometry'
+import { showsPeekingSidebar, TOP_BAR_HEIGHT } from '../../shared/sidebar-geometry'
 import { findItem, tabTitle } from '../../shared/tree'
 import type { AppState, ID, OverlayMode, Rect } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsLockedTitleBar, showsToolbar, useAppState, useOverlayMode, useSpaceTheme } from './api'
@@ -41,7 +41,31 @@ const Onboarding = lazyPanel(() => import('./panels/Onboarding'), (panelModule) 
 const close = () => dispatch({ type: 'overlay', mode: { kind: 'none' } })
 const endTour = () => dispatch({ type: 'endTour' })
 
+class PanelBoundary extends Component<{ panel: OverlayMode['kind']; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError = () => ({ failed: true })
+  componentDidCatch(error: unknown) {
+    dispatch({ type: 'panelFailed', panel: this.props.panel, error: (error instanceof Error && error.stack) || String(error) })
+  }
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
+
+function useEscapeDismissesPanel() {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || document.querySelector(':popover-open, select:open')) return
+      event.preventDefault()
+      dispatch({ type: 'dismissPanel' })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+}
+
 function App() {
+  useEscapeDismissesPanel()
   const state = useAppState()
   const { mode, opened } = useOverlayMode()
   const space = state ? activeSpace(state) : undefined
@@ -50,7 +74,11 @@ function App() {
 
   if (!state || mode.kind === 'none') return null
   const freshOnEachOpen = `${mode.kind}-${opened}`
-  return <Suspense fallback={null}>{renderOverlay(state, mode, freshOnEachOpen, sea.galleryDay)}</Suspense>
+  return (
+    <PanelBoundary key={showsPeekingSidebar(mode) ? 'sidebar' : freshOnEachOpen} panel={mode.kind}>
+      <Suspense fallback={null}>{renderOverlay(state, mode, freshOnEachOpen, sea.galleryDay)}</Suspense>
+    </PanelBoundary>
+  )
 }
 
 function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none' }>, freshOnEachOpen: string, galleryDay: number) {

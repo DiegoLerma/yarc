@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { AgentPick } from '../../../shared/agent'
 import type { AppState, ID, Rect } from '../../../shared/types'
 import { arc, dispatch } from '../api'
@@ -15,12 +15,6 @@ export function AgentNote({ state, itemId, pageInOverlay, readable, close }: { s
   const committed = useRef(false)
   const latestChoice = useRef(0)
   const app = state.agentClients[0] ?? 'the AI app'
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && close()
-    addEventListener('keydown', onKey)
-    return () => removeEventListener('keydown', onKey)
-  }, [close])
 
   const inPage = (event: { clientX: number; clientY: number }) => ({ x: event.clientX - pageInOverlay.x, y: event.clientY - pageInOverlay.y })
   const pickAt = (point: { x: number; y: number }) => {

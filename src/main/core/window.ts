@@ -22,6 +22,8 @@ export const CAPTION_H = mac ? 0 : 32
 /** The UI's --text (base.css). */
 export const captionSymbols = (dark: boolean): string => (dark ? '#f1eff6' : '#1d1b22')
 
+const LEAVES_KEYBOARD_WITH_PAGE = new Set<OverlayMode['kind']>(['none', 'sidebar', 'title-bar', 'notice', 'ai-notice', 'peek', 'split-drop', 'tour'])
+
 export interface ViewSlot {
   view: View
   rect: Rectangle
@@ -258,6 +260,14 @@ export class MainWindow {
     return this.shown.includes(view)
   }
 
+  holds(view: View): boolean {
+    return this.win.contentView.children.includes(view)
+  }
+
+  get overlayWantsKeyboard(): boolean {
+    return !LEAVES_KEYBOARD_WITH_PAGE.has(this.overlayMode.kind)
+  }
+
   setOverlay(mode: OverlayMode, rect: Rectangle | undefined): void {
     const sameMode = this.overlayAttached && mode === this.overlayMode
     const welcome = mode.kind === 'onboarding' || this.overlayMode.kind === 'onboarding'
@@ -280,9 +290,8 @@ export class MainWindow {
       this.overlayAttached = true
       this.raiseOverlay()
     }
-    const keepFocus = mode.kind === 'sidebar' || mode.kind === 'title-bar' || mode.kind === 'notice' || mode.kind === 'ai-notice' || mode.kind === 'peek' || mode.kind === 'split-drop' || mode.kind === 'tour'
     // A question over the panel keeps the keys until it is answered: Esc is its Cancel, not the panel's close.
-    if (!keepFocus && !this.questions?.waiting && (!sameMode || !view.webContents.isFocused())) view.webContents.focus()
+    if (this.overlayWantsKeyboard && !this.questions?.waiting && (!sameMode || !view.webContents.isFocused())) view.webContents.focus()
   }
 
   private raiseOverlay(): void {

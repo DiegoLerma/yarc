@@ -44,7 +44,7 @@ export class AgentBarView {
   /** `page`: the window's page area. A question covers it, dimmed, so it can't go unseen; otherwise the bar sits at its top centre. */
   show(state: AgentBarState | undefined, page: Rectangle): void {
     if (this.win.isDestroyed()) return
-    if (this.state?.approval && !state?.approval && this.view?.webContents.isFocused()) this.focusPage()
+    if (!state?.approval && this.view?.webContents.isFocused()) this.focusPage()
     if (!state) return this.hide()
     this.view ??= this.createView()
     const asking = !!state.approval && !this.state?.approval

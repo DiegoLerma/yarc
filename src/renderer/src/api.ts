@@ -3,7 +3,7 @@ import type { Action } from '../../shared/actions'
 import type { ArcApi } from '../../shared/ipc'
 import { SIDEBAR_CSS_LENGTHS } from '../../shared/sidebar-geometry'
 import type { SpaceTheme } from '../../shared/sea'
-import { bindingLabel, type CommandId, type Shortcuts } from '../../shared/keymap'
+import { bindingLabel, commandForInput, type CommandId, type Shortcuts } from '../../shared/keymap'
 import { reconcileState, type IncomingAppState } from '../../shared/state-sync'
 import type { AppState, OverlayMode, Space } from '../../shared/types'
 
@@ -33,6 +33,9 @@ export const openMenu = (action: Action) => (event: { preventDefault(): void }) 
 
 let shortcuts: Shortcuts = {}
 export const shortcutLabel = (id: CommandId): string => bindingLabel(id, isMac, shortcuts)
+/** For a key main leaves to the page that has the keyboard. */
+export const isShortcut = ({ code, key, ctrlKey, metaKey, altKey, shiftKey }: KeyboardEvent, id: CommandId): boolean =>
+  commandForInput({ type: 'keyDown', code, key, control: ctrlKey, meta: metaKey, alt: altKey, shift: shiftKey }, isMac, shortcuts) === id
 /** "Toggle sidebar (⌘S)" with the keys the command has now, and without the brackets once it has none. */
 export function withShortcut(text: string, id: CommandId): string {
   const keys = shortcutLabel(id)

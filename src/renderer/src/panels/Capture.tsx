@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { CaptureTo } from '../../../shared/actions'
 import { spaceCanvases } from '../../../shared/tree'
 import type { AppState, ID, Rect } from '../../../shared/types'
@@ -29,12 +29,6 @@ export function Capture({ state, pageInOverlay, close }: { state: AppState; page
       setPickedInPage(pickedRect)
     })
   }
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && close()
-    addEventListener('keydown', onKey)
-    return () => removeEventListener('keydown', onKey)
-  }, [close])
 
   const toPagePixels = (pointer: { clientX: number; clientY: number }) => ({
     x: Math.min(Math.max(pointer.clientX - pageInOverlay.x, 0), pageInOverlay.width),

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  activeTabId, app, base, closeOverlay, dispatch, mod, openCommandBar, openTab, overlay, overlayKind, pageWithUrl, pressInActiveTab, restart, scratchFolder, sidebar, space, state, useApp
+  activeTabId, app, base, closeOverlay, dispatch, mod, openCommandBar, openTab, overlay, overlayKind, pageWithUrl, pressInActiveTab, pressInFocusedView, restart, scratchFolder, sidebar, space, state, useApp
 } from './app'
 
 useApp()
@@ -123,14 +123,6 @@ test('a site name then Tab searches that site, and Backspace in the empty search
 })
 
 test('launching to an empty window shows the start surface, whose search field opens the command bar, and ⌘T opens it again after Escape closed it', async () => {
-  const pressInFocusedView = (keyCode: string, modifiers: string[] = []) =>
-    app.evaluate(({ webContents }, [key, held]) => {
-      const focused = webContents.getFocusedWebContents()
-      if (!focused) return false
-      focused.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: held as any })
-      focused.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers: held as any })
-      return true
-    }, [keyCode, modifiers] as const)
   expect((await space()).activeItemId, 'a new profile has no tab open').toBeUndefined()
 
   await restart({ YARC_STARTUP_SCREENS: '1' })

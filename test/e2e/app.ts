@@ -417,4 +417,13 @@ export const pressInActiveTab = (keyCode: string, modifiers: string[]) =>
     keyCode,
     modifiers
   ] as const)
+/** Presses the key where the keyboard is; false when nothing in YARC has it. */
+export const pressInFocusedView = (keyCode: string, modifiers: string[] = []) =>
+  app.evaluate(({ webContents }, [key, held]) => {
+    const focused = webContents.getFocusedWebContents()
+    if (!focused) return false
+    focused.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: held as any })
+    focused.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers: held as any })
+    return true
+  }, [keyCode, modifiers] as const)
 export const mod = process.platform === 'darwin' ? 'meta' : 'control'

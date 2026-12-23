@@ -11,10 +11,11 @@ import { validSettingsPatch } from '../../shared/settings'
 import { resizeGroup, splitOf } from '../../shared/split'
 import { findCanvas, findFolder, findItem, spaceItems } from '../../shared/tree'
 import { showsPeekingSidebar } from '../../shared/sidebar-geometry'
-import type { ID } from '../../shared/types'
+import type { ID, OverlayMode } from '../../shared/types'
 import { hostOf } from '../../shared/url'
 import type { Browser } from '../browser'
 import { openInChrome } from '../core/chrome'
+import { logError } from '../core/log'
 import { showLogFile } from '../core/log-folder'
 import { newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
@@ -81,6 +82,14 @@ const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
   reloadWithoutBends: { type: 'bend', op: 'reloadWithout' }
 }
 
+const LEFT_OPEN_BY_CLOSE_TAB = new Set<OverlayMode['kind']>(['find', 'title-bar', 'split-drop'])
+/** Any other panel covers the page. */
+const PAGE_STAYS_IN_USE_BESIDE = new Set<OverlayMode['kind']>([...LEFT_OPEN_BY_CLOSE_TAB, 'command', 'switcher', 'peek', 'extensions', 'adblock', 'ai-hints', 'bends', 'bend-editor'])
+const CHANGES_THE_TAB_SHOWN =
+  /^((space|tab)\d|(next|prev)(Tab|Space)|togglePin|clearToday|reopenClosed|showStart|duplicate|splitClose|devtools|reload|hardReload|reloadWithoutBends|stop|back|forward|zoom(In|Out|Reset))$/
+
+const panelCoversPage = (browser: Browser): boolean => browser.panelInFront() && !PAGE_STAYS_IN_USE_BESIDE.has(browser.window.overlayMode.kind)
+
 async function exportBookmarks(browser: Browser): Promise<void> {
   const state = (browser.main ?? browser).state
   const defaultPath = join(app.getPath('downloads'), `YARC bookmarks ${new Date().toISOString().slice(0, 10)}.html`)
@@ -138,18 +147,12 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
   if (browser.recordingShortcut) return
   if (input.type === 'keyDown' && input.key === 'Escape' && browser.panelInFront()) {
     event.preventDefault()
-    const mode = browser.window.overlayMode
-    if (mode.kind === 'bend-editor' && mode.picking) return browser.setOverlay({ ...mode, picking: false, repick: undefined })
-    if (mode.kind === 'onboarding') {
-      const skippedTheImport = mode.screen !== 'aboard' && !browser.lastImport
-      finishOnboarding(browser, false)
-      if (skippedTheImport) browser.toast('Welcome skipped. Bring your tabs over from Arc, Chrome or Zen any time in Settings › Import.')
-      return
-    }
-    return closePanel(browser)
+    return dismissPanel(browser)
   }
   const cmd = commandForInput(input, isMac, browser.state.settings.shortcuts)
   if (!cmd) return
+  const panelsOwnSearch = cmd === 'find' && panelCoversPage(browser)
+  if (panelsOwnSearch) return
   event.preventDefault()
   if (cmd === 'clearToday' && input.isAutoRepeat) return
   runCommand(browser, cmd)
@@ -165,6 +168,8 @@ export function handleDevtoolsInput(browser: Browser, event: Event, input: Input
 }
 
 export function runCommand(browser: Browser, cmd: CommandId | string): void {
+  if (cmd === 'closeTab' && browser.panelInFront() && !LEFT_OPEN_BY_CLOSE_TAB.has(browser.window.overlayMode.kind)) return dismissPanel(browser)
+  if (CHANGES_THE_TAB_SHOWN.test(cmd) && panelCoversPage(browser)) return
   if (markGetStartedUsed(browser.state, cmd)) browser.changed()
   const tab = browser.activeTab()
   const canvasId = tab ? undefined : browser.space.activeItemId
@@ -197,7 +202,6 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
     case 'newIncognitoWindow':
       return void browser.openIncognito()
     case 'closeTab':
-      if (browser.cur.peek) return browser.closePeek()
       if (space.activeItemId) void browser.dispatch({ type: 'close', id: space.activeItemId })
       return
     case 'togglePin':
@@ -477,6 +481,12 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       const switcher = browser.window.overlayMode
       return switcher.kind === 'switcher' ? browser.setOverlay({ ...switcher, index: action.index }) : undefined
     }
+    case 'dismissPanel':
+      return browser.panelInFront() ? dismissPanel(browser) : undefined
+    case 'panelFailed':
+      logError(`the ${action.panel} panel failed`, action.error)
+      if (browser.window.overlayMode.kind === action.panel) browser.setOverlay({ kind: 'none' }, false)
+      return browser.toast('Something went wrong in that panel, so it closed. Try opening it again.')
     case 'previewSpaceColors':
       browser.colorPreview = { window: browser.cur, spaceId: action.spaceId, background: action.background, gallery: action.gallery, color: action.color, color2: action.color2 || undefined }
       return browser.emitSoon()
@@ -702,6 +712,15 @@ async function toastWhenLoaded(browser: Browser, window: Browser['cur'], loading
 }
 
 const puzzleButtonInSidebar = (browser: Browser): boolean => isMac || browser.state.settings.addressInSidebar
+
+function dismissPanel(browser: Browser): void {
+  const mode = browser.window.overlayMode
+  if (mode.kind === 'bend-editor' && mode.picking) return browser.setOverlay({ ...mode, picking: false, repick: undefined })
+  if (mode.kind !== 'onboarding') return closePanel(browser)
+  const skippedTheImport = mode.screen !== 'aboard' && !browser.lastImport
+  finishOnboarding(browser, false)
+  if (skippedTheImport) browser.toast('Welcome skipped. Bring your tabs over from Arc, Chrome or Zen any time in Settings › Import.')
+}
 
 function closePanel(browser: Browser): void {
   const current = browser.window.overlayMode

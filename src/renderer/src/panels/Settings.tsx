@@ -67,7 +67,7 @@ function useLiveIconSlot(enabled: boolean): number {
 }
 
 export function Settings({ state, section: initial = 'general', close }: { state: AppState; section?: Section; close: () => void }) {
-  const [section, setSection] = useState<Section>(initial)
+  const [section, setSection] = useState<Section>(SECTIONS.some((entry) => entry.id === initial) ? initial : 'general')
   const liveSlot = useLiveIconSlot(state.settings.appIcon === 'dynamic')
   const activeLogo = state.settings.appIcon === 'dynamic' ? dayIcon(liveSlot) : logo
   const current = SECTIONS.find((entry) => entry.id === section)!

@@ -4,6 +4,7 @@ import {
   nativeTheme,
   powerMonitor,
   screen,
+  webContents,
   type BaseWindow,
   type BrowserWindowConstructorOptions,
   type ContextMenuParams,
@@ -895,7 +896,7 @@ export class Browser implements TabHost {
     const window = this.cur
     const win = this.window?.win
     if (!win || win.isDestroyed()) return
-    this.window.toasts ??= new ToastView(win, this.windowInput(window), (press) => this.resumeIn(window, () => this.toastPressed(press)))
+    this.window.toasts ??= new ToastView(win, this.windowInput(window), (press) => this.resumeIn(window, () => this.toastPressed(press)), () => this.returnKeyboard(window))
     this.window.toasts.show({ text, theme: themeForSpace(this.space, this.seaIsDark()), ...extras }, window.layout.content)
   }
 
@@ -1101,11 +1102,22 @@ export class Browser implements TabHost {
   }
 
   focusWhatIsShown(): void {
+    if (this.window.overlayWantsKeyboard) return this.window.overlay?.webContents.focus()
     const tab = this.activeTab()
-    if (tab) return tab.wc.focus()
+    if (tab && this.window.holds(tab.view)) return tab.wc.focus()
     const canvasId = this.space.activeItemId
     if (canvasId && findCanvas(this.state, canvasId)) return this.canvases.page(canvasId).wc.focus()
     this.window.win.webContents.focus()
+  }
+
+  /** A view that leaves the window takes the keyboard along, and then no shortcut works. Once the window has settled, what is shown gets it. */
+  private returnKeyboard(window: WindowSession): void {
+    setImmediate(() =>
+      this.resumeIn(window, () => {
+        const { win, questions } = window.main
+        if (win.isFocused() && !questions?.waiting && !webContents.getFocusedWebContents()) this.focusWhatIsShown()
+      })
+    )
   }
 
   private activateCanvas(id: ID, focus = true): void {
@@ -1527,7 +1539,11 @@ export class Browser implements TabHost {
       if (request) queue.answer(request.id, 'dismiss')
     }
     for (const little of this.openLittles()) little.syncPrompt(queue)
-    for (const window of this.wins) if (window.open) this.inWin(window, () => this.syncPrompt())
+    for (const window of this.wins) {
+      if (!window.open) continue
+      this.inWin(window, () => this.syncPrompt())
+      this.returnKeyboard(window)
+    }
   }
 
   private pagesThatCanPrompt(): Set<number> {
@@ -1989,7 +2005,8 @@ export class Browser implements TabHost {
 
   private wireOverlay(window: WindowSession, wc: WebContents, onInput: (event: Event, input: Input) => void): void {
     const win = window.main.win
-    wc.on('before-input-event', onInput)
+    // Escape goes to the overlay's page first: an open dropdown or popover there takes it before the panel does.
+    wc.on('before-input-event', (event, input) => input.key !== 'Escape' && onInput(event, input))
     wc.on('blur', () => {
       if (!wc.isDestroyed()) wc.send(IPC.blur)
       if (!window.open) return

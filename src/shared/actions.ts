@@ -90,6 +90,9 @@ export type Action =
   | { type: 'overlay'; mode: OverlayMode }
   /** The pointer is over a card of the Ctrl+Tab switcher. */
   | { type: 'highlightInSwitcher'; index: number }
+  /** Escape in the overlay, when no open dropdown or popover took it. */
+  | { type: 'dismissPanel' }
+  | { type: 'panelFailed'; panel: OverlayMode['kind']; error: string }
   /** After the welcome leaves the window. `tour`: Show Me Around. */
   | { type: 'finishOnboarding'; tour: boolean }
   | { type: 'endTour'; browse?: boolean }
