@@ -213,6 +213,19 @@ test('Explore YARC leaves search usable in the smallest window', async () => {
   await expect(tips).toBeHidden()
 })
 
+test('once the system has said that another browser opens links, the command bar offers to make YARC the default', async () => {
+  await app.evaluate(({ app: electronApp }) => {
+    electronApp.getApplicationNameForProtocol = () => 'Another Browser'
+  })
+
+  const offered = async () => {
+    const bar = await openCommandBar()
+    await expect(bar.locator('.result').first()).toBeVisible()
+    return bar.locator('.result .t').allTextContents()
+  }
+  await expect.poll(offered).toContain('Make YARC the Default Browser')
+})
+
 /** Where the bar is on the window, once the overlay has been laid out for the window's current size. */
 async function barOnWindow(bar: Page) {
   const box = (await bar.locator('.panel.command').boundingBox())!

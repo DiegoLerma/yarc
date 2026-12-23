@@ -96,6 +96,6 @@ export async function suggest(browser: Browser, query: string): Promise<string[]
 function getStarted(browser: Browser): SearchResult[] {
   if (browser.incognito) return []
   const state = browser.store.state
-  const toStart = stillToStart(state.getStartedUsed ?? [], { isDefaultBrowser: browser.defaultBrowser.isYarc, spaceCount: state.spaces.length })
+  const toStart = stillToStart(state.getStartedUsed ?? [], { isDefaultBrowser: browser.defaultBrowser?.isYarc, spaceCount: state.spaces.length })
   return toStart.map((id) => ({ kind: 'command', id: `cmd:${id}`, title: commandTitle(id), target: id, section: GET_STARTED_SECTION }))
 }

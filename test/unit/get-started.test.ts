@@ -12,6 +12,10 @@ test('a suggestion that was used is not offered again', () => {
   assert.deepEqual(stillToStart(['importArc', 'tour'], newInstall), ['setDefaultBrowser', 'newSpace'])
 })
 
+test('making YARC the default browser is not suggested before the system has said which browser it is', () => {
+  assert.ok(!stillToStart(['importArc'], { isDefaultBrowser: undefined, spaceCount: 1 }).includes('setDefaultBrowser'))
+})
+
 test('being the default browser and having a second space count, however they came about', () => {
   assert.deepEqual(stillToStart([], { isDefaultBrowser: true, spaceCount: 2 }), ['importArc', 'tour'])
 })

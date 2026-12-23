@@ -102,6 +102,8 @@ import { applyView, captureView, cascade, newView, selectedIn, spaceOf, splitsIn
 
 const SEA_CHECK_EVERY = 60_000
 const HOUSEKEEPING_EVERY = 5 * 60_000
+// Windows takes over 100 ms to name the default browser the first time, and the main process waits for it.
+const DEFAULT_BROWSER_DELAY = 3_000
 const FAVICON_PRUNE_DELAY = 60_000
 const FAVICON_PRUNE_EVERY = 24 * 3600_000
 // Slack past the revealed sidebar's edge: room to grab it to resize, and no enter/leave flicker at the screen's edge.
@@ -195,7 +197,7 @@ export class Browser implements TabHost {
     return [...this.littles].filter((little) => !little.win.isDestroyed())
   }
   tour: TourProgress | undefined
-  defaultBrowser: DefaultBrowserState = defaultBrowserState()
+  defaultBrowser: DefaultBrowserState | undefined
   lastImport: ImportSummary | undefined
   sidebarArrivesUntil = 0
   readonly imports = new ImportScan(() => this.emitSoon())
@@ -327,6 +329,7 @@ export class Browser implements TabHost {
       if (Date.now() - this.lastFaviconPrune >= FAVICON_PRUNE_EVERY) this.pruneFavicons()
     }, HOUSEKEEPING_EVERY)
     setTimeout(() => this.pruneFavicons(), FAVICON_PRUNE_DELAY).unref()
+    setTimeout(() => (this.defaultBrowser ??= defaultBrowserState()), DEFAULT_BROWSER_DELAY).unref()
     this.tabs.autoArchive()
     this.liveFolders.start()
     this.updater.sync()
@@ -397,7 +400,7 @@ export class Browser implements TabHost {
     )
     win.on('focus', () => {
       this.use(window)
-      this.defaultBrowser = defaultBrowserState()
+      if (this.defaultBrowser) this.defaultBrowser = defaultBrowserState()
       this.saveAsLastFocused(window)
       // Takes back the pages it shares with other windows.
       this.layout()
@@ -691,11 +694,12 @@ export class Browser implements TabHost {
       return { ...snap, blockedHosts: tab && !tab.destroyed ? this.adblock.blockedHosts(tab.wc) : [] }
     }
     if (mode.kind === 'onboarding') {
+      if (mode.screen !== 'hello') this.defaultBrowser ??= defaultBrowserState()
       return {
         ...snap,
         importChoices: this.imports.rows(),
         lastImport: this.lastImport,
-        defaultBrowser: { ...this.defaultBrowser, busy: this.settingDefaultBrowser }
+        defaultBrowser: this.defaultBrowser && { ...this.defaultBrowser, busy: this.settingDefaultBrowser }
       }
     }
     return snap

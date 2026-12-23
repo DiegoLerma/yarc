@@ -110,7 +110,7 @@ const report = (app) => inMain(app, () => globalThis.arcPerf.report())
 async function started() {
   const app = await launch()
   let marks = {}
-  while (!marks['first page loaded'] || !marks['sidebar loaded']) {
+  while (!marks['first page loaded'] || !marks['sidebar loaded'] || !marks['window shown']) {
     await sleep(50)
     marks = (await report(app)).marks
   }

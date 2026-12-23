@@ -68,7 +68,8 @@ test('a new install opens on the harbour at night and can bring its Arc spaces a
   await expect(welcomed.locator('.left-behind details p')).toBeVisible()
   await how.press('Enter')
   await expect(welcomed.locator('.left-behind details p')).toBeHidden()
-  await expect(welcomed.locator('.default-row')).toContainText('opens your links')
+  const defaultBrowser = await app.evaluate(({ app: electronApp }) => electronApp.getApplicationNameForProtocol('https://').replace(/\.app$/i, ''))
+  await expect(welcomed.locator('.default-row')).toContainText(defaultBrowser ? `${defaultBrowser} still opens your links.` : 'Another browser opens your links.')
   // On a new install the import takes the place of the untouched first space.
   expect((await state()).spaces.filter((space) => !spacesBefore.includes(space.id)).map((space) => space.name)).toEqual(['Work'])
   expect((await state()).getStartedUsed).toContain('importArc')

@@ -630,6 +630,10 @@ This is the same layout Firefox and Chrome per-user installs use: HKCU `StartMen
   `shell.openExternal('ms-settings:defaultapps?registeredAppUser=' + encodeURIComponent('YARC'))`.
   The value must equal the `RegisteredApplications` value name. Microsoft documents it for Windows
   11 21H2/22H2 with the 2023-04 CU and later. Use `registeredAppMachine=` for per-machine installs.
+- **Asking which browser is the default blocks the main process on Windows.** The first
+  `app.getApplicationNameForProtocol('https://')` of a run takes about 120 ms, later ones about 1 ms
+  (45.8.2). So YARC asks a few seconds after its windows are open, or when the welcome moves on from
+  its first screen, never before either is drawn.
 - **macOS:** `app.setAsDefaultProtocolClient('http')` and then `('https')` trigger the system's
   "change default web browser?" confirmation. Check with `app.isDefaultProtocolClient('https')`.
 - **Linux:** in Electron 45 (`shell/browser/browser_linux.cc`), `app.setAsDefaultProtocolClient`

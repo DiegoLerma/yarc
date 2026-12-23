@@ -12,10 +12,10 @@ export const WORTH_KNOWING: { id: CommandId; label: string }[] = [
 ]
 
 /** A suggestion leaves once it was used; being the default browser or having a second space counts however it came about. */
-export function stillToStart(used: readonly string[], facts: { isDefaultBrowser: boolean; spaceCount: number }): CommandId[] {
+export function stillToStart(used: readonly string[], facts: { isDefaultBrowser: boolean | undefined; spaceCount: number }): CommandId[] {
   return GET_STARTED.filter((id) => {
     if (used.includes(id)) return false
-    if (id === 'setDefaultBrowser') return !facts.isDefaultBrowser
+    if (id === 'setDefaultBrowser') return facts.isDefaultBrowser === false
     if (id === 'newSpace') return facts.spaceCount < 2
     return true
   })
