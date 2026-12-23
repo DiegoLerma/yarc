@@ -7,14 +7,10 @@ import { SIDEBAR_WIDTH, type AppState, type ID, type FeatureBoard, type UpdateSt
 import { activeSpace, arc, cx, dispatch, isMac, motionReduced, openMenu, showsToolbar, withShortcut } from './api'
 import { Icon } from './icons'
 import { MediaCards } from './media-cards'
+import { useSpaceSwipe } from './space-motion'
 import { AddressField, MenuButton, NavButtons, SidebarToggle } from './toolbar'
 import { FavoriteTile, findTab, hasDragItem, hasDragTab, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
 import { hasDragSpace, SpaceIcons } from './space-icons'
-
-const SWIPE_MIN_HORIZONTAL_RATIO = 1.5
-const SWIPE_GESTURE_GAP_MS = 400
-const SWIPE_DISTANCE = 120
-const SWIPE_COOLDOWN_MS = 500
 
 export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppState; floating?: boolean }) {
   const space = activeSpace(state)
@@ -23,7 +19,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const [hint, setHint] = useState<DropHint>()
   const [dragging, setDragging] = useState(false)
   const [dragId, setDragId] = useState<ID>()
-  const swipe = useRef({ distance: 0, at: 0 })
+  const switchSpaceOnSwipe = useSpaceSwipe(state)
   const newTabRow = useRef<HTMLDivElement>(null)
   const tabList = useRef<HTMLDivElement>(null)
   const listedSpace = useRef<ID>(undefined)
@@ -50,19 +46,6 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab, shownInClosedFolders }
   const favorites = profile?.favorites ?? []
   const right = state.settings.sidebarRight && !floating
-
-  const switchSpaceOnSwipe = (event: React.WheelEvent) => {
-    if (Math.abs(event.deltaX) < Math.abs(event.deltaY) * SWIPE_MIN_HORIZONTAL_RATIO) return
-    const now = Date.now()
-    if (now - swipe.current.at > SWIPE_GESTURE_GAP_MS) swipe.current.distance = 0
-    swipe.current.at = now
-    swipe.current.distance += event.deltaX
-    if (Math.abs(swipe.current.distance) > SWIPE_DISTANCE) {
-      dispatch({ type: 'switchSpaceRelative', delta: swipe.current.distance > 0 ? 1 : -1 })
-      swipe.current.distance = 0
-      swipe.current.at = now + SWIPE_COOLDOWN_MS
-    }
-  }
 
   const onDrop = useCallback((event: DragEvent, to: DropTarget) => {
     event.preventDefault()

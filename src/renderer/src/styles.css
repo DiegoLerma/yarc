@@ -5,10 +5,6 @@
 @import './media-cards.css';
 @import './pane.css';
 
-body.page-index.sea-space {
-  background: none;
-}
-
 body.page-index.sea-space::before {
   display: none;
 }
@@ -17,16 +13,46 @@ body.page-index.sea-space::before {
   --sea-frost: var(--sea-frost-night);
 }
 
-body.sea-space .sidebar:not(.floating) {
-  background: var(--sea-frost);
+body.sea-space .sidebar {
+  --tint: var(--sea-frost);
+  --tint-2: var(--sea-frost);
+}
+
+.toolbar {
+  background: linear-gradient(to right, var(--tint) var(--sidebar-column-start, 0), var(--tint-2) var(--sidebar-column-start, 0) var(--sidebar-column-end, 0), var(--tint) var(--sidebar-column-end, 0));
 }
 
 body.sea-space .toolbar {
-  background: linear-gradient(to right, transparent var(--sidebar-column-start, 0), var(--sea-frost) var(--sidebar-column-start, 0) var(--sidebar-column-end, 0), transparent var(--sidebar-column-end, 0));
+  --tint-2: var(--sea-frost);
 }
 
-body.sea-space .sidebar.floating {
-  background: linear-gradient(var(--sea-frost), var(--sea-frost)), var(--panel);
+.scenes,
+.scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.scene {
+  transition: opacity var(--duration-space) var(--ease);
+}
+
+.scene.loading,
+.scene.leaving {
+  opacity: 0;
+}
+
+/* From opacity 0 to 0, a scene that leaves before it was ever seen, no transition runs or ends; for visibility one always does. */
+.scene.leaving {
+  visibility: hidden;
+  transition-property: opacity, visibility;
+}
+
+@starting-style {
+  .scene:not(.instant) {
+    opacity: 0;
+    visibility: visible;
+  }
 }
 
 /* White like the tab view's own background (src/main/core/tab.ts), which it doesn't draw before the first paint. */

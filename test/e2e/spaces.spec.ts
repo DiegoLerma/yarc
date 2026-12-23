@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HORIZON } from '../../src/shared/sea'
@@ -87,6 +87,122 @@ test('pressing Enter on another space icon switches to it', async () => {
   await ui.locator('.space-dot[title="Personal"]').press('Enter')
 
   await expect(ui.locator('.space-dot.active')).toHaveAttribute('title', 'Personal')
+})
+
+/** Holds everything that starts to move from now on at its first moment, so a test can look at it halfway. */
+async function holdMotion(page: Page): Promise<void> {
+  const inspector = await page.context().newCDPSession(page)
+  await inspector.send('Animation.enable')
+  await inspector.send('Animation.setPlaybackRate', { playbackRate: 0 })
+}
+
+const letMotionGetTo = (page: Page, progress: number) =>
+  page.evaluate((part) => {
+    for (const animation of document.getAnimations()) {
+      const { duration, iterations } = animation.effect!.getTiming()
+      const followsScrolling = animation.timeline !== document.timeline
+      if (iterations === 1 && !followsScrolling) animation.currentTime = part * Number(duration)
+    }
+  }, progress)
+
+test("another space's tabs come in from the side it is on while the window's color moves over and the favorites stand still, and with Reduce Motion it is there at once", async () => {
+  await dispatch({ type: 'addFavorite', id: await openTab('/mail') })
+  const personal = await space()
+  await dispatch({ type: 'updateSpace', id: personal.id, color: '#c2410c' })
+  const ui = await sidebar()
+  const list = ui.locator('.sidebar > .scroll')
+  const leftOf = async (part: Locator) => (await part.boundingBox())!.x
+  const windowColor = () => ui.evaluate(() => getComputedStyle(document.body).backgroundImage)
+  await expect.poll(() => cssVariable(ui, '--space')).toBe('#c2410c')
+  const personalColor = await windowColor()
+  const [listInPlace, favorites] = [await leftOf(list), await leftOf(ui.locator('.favorites'))]
+  await holdMotion(ui)
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#1d4ed8', profileId: personal.profileId })
+  const work = (await space()).id
+  await expect.poll(() => cssVariable(ui, '--space')).toBe('#1d4ed8')
+  await letMotionGetTo(ui, 1)
+  const workColor = await windowColor()
+
+  await dispatch({ type: 'switchSpace', id: personal.id })
+  await expect.poll(() => cssVariable(ui, '--space')).toBe('#c2410c')
+
+  expect(await leftOf(list)).toBeLessThan(listInPlace)
+  expect(await windowColor()).toBe(workColor)
+  await letMotionGetTo(ui, 0.5)
+  expect([personalColor, workColor]).not.toContain(await windowColor())
+  expect(await leftOf(ui.locator('.favorites'))).toBe(favorites)
+  await letMotionGetTo(ui, 1)
+  expect(await leftOf(list)).toBe(listInPlace)
+  expect(await windowColor()).toBe(personalColor)
+
+  await dispatch({ type: 'switchSpace', id: work })
+  await expect.poll(() => cssVariable(ui, '--space')).toBe('#1d4ed8')
+  expect(await leftOf(list)).toBeGreaterThan(listInPlace)
+
+  await letMotionGetTo(ui, 1)
+  await dispatch({ type: 'settings', patch: { reduceMotion: true } })
+  await dispatch({ type: 'switchSpace', id: personal.id })
+  await expect.poll(() => cssVariable(ui, '--space')).toBe('#c2410c')
+  expect(await leftOf(list)).toBe(listInPlace)
+  expect(await windowColor()).toBe(personalColor)
+})
+
+test('two fingers on the sidebar pull its tabs along: a short swipe lets them back, and a long one goes one space, however hard it was', async () => {
+  const { profileId } = await space()
+  for (const name of ['Work', 'Travel']) await dispatch({ type: 'createSpace', name, color: '#3fa7d6', profileId })
+  for (const delta of [-1, -1] as const) await dispatch({ type: 'switchSpaceRelative', delta })
+  const ui = await sidebar()
+  const list = ui.locator('.sidebar > .scroll')
+  const leftOfList = async () => (await list.boundingBox())!.x
+  await expect(ui.locator('.space-name')).toContainText('Personal')
+  await holdMotion(ui)
+  await letMotionGetTo(ui, 1)
+  const inPlace = await leftOfList()
+  const swipeToTheNextSpace = (events: number) =>
+    app.evaluate((_electron, count) => {
+      const contents = (globalThis as any).arcBrowser.window.win.webContents
+      for (let sent = 0; sent < count; sent++) contents.sendInputEvent({ type: 'mouseWheel', x: 100, y: 300, deltaX: -20, deltaY: 0, hasPreciseScrollingDeltas: true, canScroll: true })
+    }, events)
+
+  await swipeToTheNextSpace(3)
+  await expect.poll(leftOfList).toBeLessThan(inPlace)
+  await expect.poll(() => list.evaluate((element) => element.getAnimations().some(({ timeline }) => timeline === document.timeline)), { message: 'the fingers are gone' }).toBe(true)
+  await letMotionGetTo(ui, 1)
+  expect(await leftOfList()).toBe(inPlace)
+  await expect(ui.locator('.space-name')).toContainText('Personal')
+
+  await swipeToTheNextSpace(30)
+  await expect(ui.locator('.space-name')).toContainText('Work')
+  await expect.poll(leftOfList, { message: 'its tabs come in from the other side' }).toBeGreaterThan(inPlace)
+  await letMotionGetTo(ui, 1)
+  expect((await space()).name).toBe('Work')
+})
+
+test("a space's landscape stays until the next one has faded in over it, and many quick switches leave only the last one", async () => {
+  const { id: sea, profileId } = await space()
+  await dispatch({ type: 'updateSpace', id: sea, background: 'sea' })
+  await openTab('/reading')
+  await dispatch({ type: 'createSpace', name: 'Port', color: '#0f766e', background: 'harbour', profileId })
+  await openTab('/boats')
+  const ui = await sidebar()
+  await expect(ui.locator('.harbour')).toBeVisible()
+  await expect(ui.locator('.sea')).toHaveCount(0)
+  await holdMotion(ui)
+
+  await dispatch({ type: 'switchSpace', id: sea })
+
+  await expect(ui.locator('.scene', { has: ui.locator('.sea') })).toHaveCSS('opacity', '0')
+  await expect(ui.locator('.scene', { has: ui.locator('.harbour') })).toHaveCSS('opacity', '1')
+  await letMotionGetTo(ui, 1)
+  await expect(ui.locator('.harbour')).toHaveCount(0)
+  await expect(ui.locator('.scene', { has: ui.locator('.sea') })).toHaveCSS('opacity', '1')
+
+  for (const delta of [1, -1, 1, -1, 1, -1, 1, -1, 1] as const) await dispatch({ type: 'switchSpaceRelative', delta })
+  await expect(ui.locator('.space-name')).toContainText('Port')
+  await expect(ui.locator('.scene:not(.loading)', { has: ui.locator('.harbour') })).toHaveCount(1)
+  await letMotionGetTo(ui, 1)
+  await expect(ui.locator('.scene')).toHaveCount(1)
+  await expect(ui.locator('.harbour')).toBeVisible()
 })
 
 test("a bookmarks file with only a restyled first space gives the new install's space that look, and says so", async () => {
@@ -596,6 +712,7 @@ test('a new Gallery space keeps the same daily picture through tab and space cha
   await expect.poll(async () => (await space()).gallery).toBe('daily')
   const created = (await space()).id
   const picture = ui.locator('.gallery-image')
+  await expect(picture).toHaveCount(1)
   const coast = (await picture.getAttribute('src'))!
   const tab = await openTab('/reading')
   await dispatch({ type: 'close', id: tab })

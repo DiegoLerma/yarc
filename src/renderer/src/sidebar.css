@@ -6,6 +6,7 @@
   flex-direction: column;
   padding: var(--sidebar-pad) var(--spacing-xs) var(--sidebar-pad) var(--spacing-md);
   gap: var(--sidebar-gap);
+  background: linear-gradient(var(--tint), var(--tint-2));
 }
 
 .sidebar.right {
@@ -28,7 +29,10 @@
   top: var(--floating-sidebar-inset);
   bottom: var(--floating-sidebar-inset);
   border-radius: var(--radius-xl);
-  background: linear-gradient(160deg, var(--bg) 0%, var(--bg-2) 100%);
+  overflow-x: clip;
+  --tint: var(--bg);
+  --tint-2: var(--bg-2);
+  background: linear-gradient(160deg, var(--tint) 0%, var(--tint-2) 100%), var(--panel);
   box-shadow: var(--shadow-lg);
   padding-left: var(--spacing-sm);
   animation: slide-in var(--duration-slide) var(--ease);

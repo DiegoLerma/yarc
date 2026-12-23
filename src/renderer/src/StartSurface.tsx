@@ -4,7 +4,7 @@ import { hasLandscape } from '../../shared/sea'
 import type { AppState, Rect } from '../../shared/types'
 import { activeSpace, cx, dispatch, shortcutLabel } from './api'
 import { Icon, type IconName } from './icons'
-import { Sea } from './sea/Sea'
+import { SceneFade, Sea } from './sea/Sea'
 import { useSeaNow } from './sea/useSeaNow'
 import './start-surface.css'
 
@@ -35,7 +35,9 @@ export function StartSurface({ state, rect }: { state: AppState; rect: Rect }) {
   const bar = commandBarPlace({ size: { width: window.innerWidth, height: window.innerHeight }, content: rect })
   return (
     <div className="start-surface" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
-      {spaceDrawsLandscape ? null : <Sea view={sea.view} moving={state.seaMoving} />}
+      <SceneFade id={spaceDrawsLandscape ? undefined : 'sea'}>
+        <Sea view={sea.view} moving={state.seaMoving} />
+      </SceneFade>
       <button
         type="button"
         aria-label="Search or Enter URL…"

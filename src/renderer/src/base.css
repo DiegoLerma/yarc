@@ -9,6 +9,19 @@
   color-scheme: dark;
 }
 
+/* A gradient fades only between registered colours (space-motion.ts). Not inherited: just the surface wearing them is styled again on each frame. */
+@property --tint {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
+@property --tint-2 {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -43,13 +56,18 @@ body,
 }
 
 body.page-index {
-  background: linear-gradient(160deg, var(--bg) 0%, var(--bg-2) 100%);
-  transition: background var(--duration-space) ease;
+  --tint: var(--bg);
+  --tint-2: var(--bg-2);
+
+  background: linear-gradient(160deg, var(--tint) 0%, var(--tint-2) 100%);
   isolation: isolate;
 }
 
 body.page-index.vibrant {
-  background: linear-gradient(170deg, var(--vibrant-1) 0%, var(--vibrant-2) 100%);
+  --tint: var(--vibrant-1);
+  --tint-2: var(--vibrant-2);
+
+  background: linear-gradient(170deg, var(--tint) 0%, var(--tint-2) 100%);
 }
 
 body.page-index::before,

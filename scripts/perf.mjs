@@ -162,6 +162,30 @@ async function switchTabs(app, ids) {
   }
 }
 
+const SPACES_TO_SWITCH = [{ background: '' }, { background: 'sea' }, { background: 'harbour' }]
+
+async function addSpaces(app, tabs) {
+  await inMain(
+    app,
+    ({ base, spaces, tabs }) => {
+      const browser = globalThis.arcBrowser
+      for (const [position, look] of spaces.entries()) {
+        browser.spaces.createSpace({ type: 'createSpace', name: `Space ${position}`, profileId: browser.space.profileId, ...look })
+        for (let number = 0; number < tabs; number++) Object.assign(browser.tabs.newTab(`${base}/space-${position}-tab-${number}`, { activate: number === 0 }), { title: `Tab ${number}` })
+      }
+    },
+    { base, spaces: SPACES_TO_SWITCH, tabs }
+  )
+}
+
+async function switchSpaces(app, pause) {
+  const ids = await inMain(app, () => globalThis.arcBrowser.state.spaces.map((space) => space.id))
+  for (let turn = 0; turn < 50; turn++) {
+    await inMain(app, (id) => globalThis.arcBrowser.spaces.switchSpace(id), ids[turn % ids.length])
+    await sleep(pause)
+  }
+}
+
 async function typeSearch(app, typed) {
   await inMain(app, () => globalThis.arcBrowser.dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } }))
   let bar
@@ -237,7 +261,10 @@ try {
     'Saving the state once (async, main thread)': () => inMain(app, () => globalThis.arcBrowser.store.flushAsync()),
     'Saving the state once (sync flush)': () => inMain(app, () => globalThis.arcBrowser.store.flush()),
     'Loading a page with 100 assets 5 times': () => loadHeavyPage(app),
-    'Switching tabs 10 times with Library open': () => switchTabsWithLibraryOpen(app, loaded)
+    'Switching tabs 10 times with Library open': () => switchTabsWithLibraryOpen(app, loaded),
+    [`Adding ${SPACES_TO_SWITCH.length} spaces of ${sizes.tabs / 2} tabs`]: () => addSpaces(app, sizes.tabs / 2),
+    'Switching spaces 50 times, a moment apart': () => switchSpaces(app, 500),
+    'Switching spaces 50 times in a row': () => switchSpaces(app, 40)
   }
   const scenarioResults = {}
   for (const [name, work] of Object.entries(scenarios)) {

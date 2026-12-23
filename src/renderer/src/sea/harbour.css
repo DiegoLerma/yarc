@@ -148,6 +148,6 @@
   background: linear-gradient(color-mix(in srgb, var(--sea-frost) 56%, transparent), transparent 10%);
 }
 
-.harbour ~ .toolbar {
+.scenes[data-background='harbour'] ~ .toolbar {
   --text-2: var(--text);
 }

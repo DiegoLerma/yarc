@@ -9,40 +9,11 @@
   background: var(--sea-deep);
 }
 
-body.sea-space .gallery-image ~ .toolbar {
+body.sea-space .scenes[data-background='gallery'] ~ .toolbar {
   --text-2: var(--text);
-  background: var(--sea-frost);
+  --tint: var(--sea-frost);
 }
 
-.gallery-image ~ .start-surface:has(.start-good-parts) :is(.start-good-parts, .start-links) {
-  padding: var(--spacing-xl);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-2xl);
-  background: var(--panel);
-  box-shadow: var(--shadow-lg);
-  color: var(--text);
-}
-
-.gallery-image ~ .start-surface .start-card {
-  background: var(--field);
-  border: 1px solid var(--line);
-  padding: var(--spacing-lg);
-  box-shadow: none;
-}
-
-.gallery-image ~ .start-surface:has(.start-good-parts) :is(.start-good-parts h2, .start-links) {
-  color: var(--text);
-  text-shadow: none;
-}
-
-.gallery-image ~ .start-surface .start-card :is(p, .kbd) {
-  color: var(--text-2);
-}
-
-.gallery-image ~ .start-surface .start-see-it {
-  color: var(--accent);
-}
-
-.gallery-image ~ .start-surface .start-search {
+.scenes[data-background='gallery'] ~ .start-surface .start-search {
   box-shadow: var(--shadow-lg), 0 0 0 1px var(--on-dark-line);
 }

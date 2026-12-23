@@ -8,14 +8,15 @@ import { dividers, dragBorder, SPLIT_GAP, type Divider } from '../../shared/spli
 import { findItem } from '../../shared/tree'
 import { windowTitle } from '../../shared/window-title'
 import type { SwipeHint } from '../../shared/ipc'
-import type { AppState, Rect, SidePanelLayout } from '../../shared/types'
+import type { AppState, Rect, SidePanelLayout, Space } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, pressedKeys, showsLockedTitleBar, showsToolbar, useAppState, useSpaceTheme } from './api'
 import { DebuggerBars, partitionOf } from './ExtensionBar'
 import { Icon } from './icons'
 import { GalleryImage, usePhotoCleanup } from './sea/Gallery'
-import { SpaceLandscape } from './sea/Sea'
+import { SceneFade, SpaceLandscape } from './sea/Sea'
 import { useSeaNow } from './sea/useSeaNow'
 import { Sidebar } from './Sidebar'
+import { useSpaceMotion } from './space-motion'
 import { TitleBar } from './title-bar'
 import { StartSurface } from './StartSurface'
 import { Toolbar } from './toolbar'
@@ -40,12 +41,18 @@ function useUndoKey(): void {
   }, [])
 }
 
+/** Every space on Harbour shows the same one; a sea has its space's colours, and a gallery its picture. */
+function sceneId({ id, background }: Space): string | undefined {
+  return background === 'harbour' ? background : background && `${background}-${id}`
+}
+
 function App() {
   const state = useAppState()
   useUndoKey()
   const space = state ? activeSpace(state) : undefined
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
   usePhotoCleanup(state?.galleryPhotos)
+  useSpaceMotion(state)
   useSpaceTheme(space && themeForSpace(space, sea.dark, sea.galleryDay))
   const title = state && space ? windowTitle(state, space) : document.title
   useEffect(() => void (document.title = title), [title])
@@ -60,11 +67,13 @@ function App() {
 
   return (
     <div className={cx(isMac ? 'mac' : 'win', toolbar && 'with-toolbar', showsLockedTitleBar(state) && 'with-title-bar', hidden && 'sidebar-hidden', s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%' }}>
-      {space.background === 'gallery' ? (
-        <GalleryImage choice={space.gallery} day={sea.galleryDay} />
-      ) : (
-        <SpaceLandscape space={space} sea={sea} moving={state.seaMoving} home={state.layout.views.length === 0 ? state.layout.content : undefined} sidebar={hidden ? 0 : s.sidebarWidth} />
-      )}
+      <SceneFade id={sceneId(space)} background={space.background}>
+        {space.background === 'gallery' ? (
+          <GalleryImage choice={space.gallery} day={sea.galleryDay} />
+        ) : (
+          <SpaceLandscape space={space} sea={sea} moving={state.seaMoving} home={state.layout.views.length === 0 ? state.layout.content : undefined} sidebar={hidden ? 0 : s.sidebarWidth} />
+        )}
+      </SceneFade>
       {!hidden && !fullscreenPage ? <Sidebar state={state} /> : null}
       {toolbar && !fullscreenPage ? <Toolbar state={state} /> : null}
       {hidden ? (

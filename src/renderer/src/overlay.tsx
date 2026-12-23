@@ -10,6 +10,7 @@ import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsLockedTitleBar
 import { Favicon, Icon } from './icons'
 import { CommandBar } from './panels/CommandBar'
 import { Sidebar } from './Sidebar'
+import { useSpaceMotion } from './space-motion'
 import { TitleBar } from './title-bar'
 import './styles.css'
 
@@ -70,6 +71,7 @@ function App() {
   const { mode, opened } = useOverlayMode()
   const space = state ? activeSpace(state) : undefined
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
+  useSpaceMotion(state)
   useSpaceTheme(space && themeForSpace(space, sea.dark, sea.galleryDay))
 
   if (!state || mode.kind === 'none') return null

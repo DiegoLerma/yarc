@@ -95,5 +95,5 @@ export function GalleryImage({ choice, day, small, onMissing }: { choice: Galler
     if (local) setPhoto({ key: local })
     onMissing?.()
   }
-  return <img alt="" draggable={false} className="gallery-image" src={src} onError={saved ? unreadable : undefined} />
+  return <img alt="" draggable={false} decoding="sync" className="gallery-image" src={src} onError={saved ? unreadable : undefined} />
 }

@@ -1,7 +1,9 @@
-import { lazy, Suspense, useId, useMemo, type CSSProperties } from 'react'
+import { lazy, Suspense, useId, useMemo, useReducer, useRef, type CSSProperties, type ReactNode } from 'react'
 import type { Rect, Space } from '../../../shared/types'
+import { cx } from '../api'
 import type { useSeaNow } from './useSeaNow'
 import { BIG_DIPPER, LITTLE_DIPPER, NORTH_STAR, SEA_DRAWN_HEIGHT, STAR_STAGGER_SECONDS, STARS, WAVES, wavePath, wavePhase, type Disc, type SeaView } from '../../../shared/sea'
+import { endFade, showScene, type Scene } from './scene-stack'
 import { seaPalette } from './sea-palette'
 import './sea.css'
 
@@ -14,6 +16,33 @@ export function SpaceLandscape({ space, sea, moving, home, sidebar }: { space: S
     <Suspense fallback={null}>
       <Harbour clock={sea.clock} localDay={sea.localDay} moving={moving} home={home} sidebar={sidebar} />
     </Suspense>
+  )
+}
+
+export function SceneFade({ id, background, children }: { id: string | undefined; background?: Space['background']; children: ReactNode }) {
+  const scenes = useRef<Scene<ReactNode>[]>(id ? [{ id, picture: children, state: 'instant' }] : [])
+  const [, redraw] = useReducer((drawn: number) => drawn + 1, 0)
+  scenes.current = showScene(scenes.current, id, children, background && background !== 'sea' ? 'loading' : undefined)
+  return (
+    <div className="scenes" data-background={background}>
+      {scenes.current.map((scene) => (
+        <div
+          key={scene.id}
+          className={cx('scene', scene.state)}
+          onLoadCapture={({ currentTarget }) => {
+            if (scene.state !== 'loading' || ![...currentTarget.querySelectorAll('img')].every((image) => image.complete)) return
+            scene.state = undefined
+            redraw()
+          }}
+          onTransitionEnd={() => {
+            scenes.current = endFade(scenes.current, scene)
+            redraw()
+          }}
+        >
+          {scene.picture}
+        </div>
+      ))}
+    </div>
   )
 }
 
