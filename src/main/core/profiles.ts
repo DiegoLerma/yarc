@@ -8,6 +8,7 @@ import { bendPages } from './page-bends'
 import { PermissionQueue, type MediaType } from './permission-queue'
 import { SessionCookies, type Cipher } from './session-cookies'
 import { SiteDecisions } from './site-permissions'
+import { spellingLanguages } from './spelling-languages'
 import { swipeToNavigate } from './swipe-nav'
 import { servePractice } from './ui-origin'
 import { CHROME_IDENTITY_URLS, clientHintsFor, userAgentFor } from './useragent'
@@ -133,7 +134,7 @@ export class Profiles {
     const ses = session.fromPartition(this.incognito ? `incognito-${id}` : Profiles.partition(id))
     if (!this.spellChecked.has(ses)) {
       this.spellChecked.add(ses)
-      ses.setSpellCheckerLanguages(app.getPreferredSystemLanguages().slice(0, 3).filter((language) => ses.availableSpellCheckerLanguages.includes(language)))
+      ses.setSpellCheckerLanguages(spellingLanguages(app.getPreferredSystemLanguages(), ses.availableSpellCheckerLanguages))
     }
     return ses
   }
