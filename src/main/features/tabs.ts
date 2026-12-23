@@ -408,6 +408,7 @@ export class Tabs {
     if (found.loc.kind === 'pinned') target.pinned.push({ ...item, kind: 'tab' })
     else target.today.unshift(item)
     if (from.profileId !== target.profileId) this.browser.dropLive(id)
+    else this.browser.agent?.releaseSpaceTab(from.id, id)
     if (from.activeItemId === id) {
       from.activeItemId = undefined
       this.browser.activate(id)
