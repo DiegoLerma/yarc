@@ -265,10 +265,10 @@ function PeekFrame({ card }: { card: Rect }) {
         <button title="Close (Esc)" onClick={peek('close')}>
           <Icon name="x" />
         </button>
-        <button title={`Open as a tab (${isMac ? '⌘O' : 'Ctrl+O'})`} onClick={peek('expand')}>
+        <button title={`Open as a Tab (${isMac ? '⌘O' : 'Ctrl+O'})`} onClick={peek('expand')}>
           <Icon name="expand" />
         </button>
-        <button title="Open in split view" onClick={peek('split')}>
+        <button title="Open in Split View" onClick={peek('split')}>
           <Icon name="split" />
         </button>
       </div>

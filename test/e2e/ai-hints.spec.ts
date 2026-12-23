@@ -28,7 +28,7 @@ test('the first listed page on a site gets a notice at the top of the page, whic
 
   await expect(await notice()).toContainText('127.0.0.1 is on a list of sites written by AI')
 
-  await (await notice()).getByTitle('Got it').click()
+  await (await notice()).getByTitle('Got It').click()
 
   await expect.poll(overlayKind).toBe('none')
   await expect(await badge()).toHaveCount(1)
@@ -42,7 +42,7 @@ const goTo = async (id: string, path: string) => {
 test('the notice shows on arriving at a listed site: not again for the next page there, and again after coming back from elsewhere', async () => {
   await expect.poll(listLoaded).toBe(true)
   const id = await openTab(LISTED)
-  await (await notice()).getByTitle('Got it').click()
+  await (await notice()).getByTitle('Got It').click()
   await expect.poll(overlayKind).toBe('none')
 
   await goTo(id, '/written-by-ai/what-is-ram')
@@ -79,7 +79,7 @@ test('Don’t show for this site stops the notice there and keeps the badge', as
   await expect.poll(listLoaded).toBe(true)
   const id = await openTab(LISTED)
 
-  await (await notice()).getByRole('button', { name: 'Don’t show for this site' }).click()
+  await (await notice()).getByRole('button', { name: 'Don’t Show for This Site' }).click()
 
   await expect.poll(overlayKind).toBe('none')
   expect((await state()).settings.aiHintsQuiet).toEqual(['127.0.0.1'])
@@ -100,7 +100,7 @@ test('the badge’s popover says which list the site is on, and switches the hin
   await expect(popover.locator('.popover-title')).toHaveText('Listed as written by AI')
   await expect(popover.locator('.adblock-host')).toContainText('ai-ublock-blacklist')
 
-  await popover.locator('.popover-row', { hasText: 'No hints on 127.0.0.1' }).click()
+  await popover.locator('.popover-row', { hasText: 'No Hints on 127.0.0.1' }).click()
 
   await expect(await badge()).toHaveCount(0)
   expect((await state()).settings.aiHintsOff).toEqual(['127.0.0.1'])
@@ -128,7 +128,7 @@ test('Turn off everywhere takes the badge away, and the toast’s Undo brings it
   await openTab(LISTED)
   await (await badge()).click()
 
-  await (await overlay()).locator('.popover-row', { hasText: 'Turn off everywhere' }).click()
+  await (await overlay()).locator('.popover-row', { hasText: 'Turn Off Everywhere' }).click()
 
   await expect(await badge()).toHaveCount(0)
   expect((await state()).settings.aiHints).toBe(false)

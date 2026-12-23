@@ -250,7 +250,7 @@ test("a shortcut changed in Settings by pressing new keys runs its command with 
   await openTab('/new-keys')
   await inActiveTab(`window.keys = []; addEventListener('keydown', (event) => keys.push(event.code))`)
   await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'shortcuts' } })
-  const keys = (await overlay()).locator('.set-shortcut', { hasText: 'Toggle Sidebar' }).getByTitle('Change shortcut')
+  const keys = (await overlay()).locator('.set-shortcut', { hasText: 'Toggle Sidebar' }).getByTitle('Change Shortcut')
   await keys.click()
   await expect(keys).toHaveText('Press keys…')
 

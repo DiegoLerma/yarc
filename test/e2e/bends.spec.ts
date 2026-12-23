@@ -91,7 +91,7 @@ test('Boosts from Arc are listed with what each brings, and one brought over, ev
   const sheet = await overlay()
   await expect(sheet.locator('.bend-pick')).toHaveCount(2)
   await expect(sheet.locator('.bend-pick.empty')).toContainText('Empty: nothing to bring')
-  await expect(sheet.locator('.bend-pick').filter({ hasText: site() })).toContainText('Colours, font, uppercase, text at 150%, 1 zap, 1 line of styles')
+  await expect(sheet.locator('.bend-pick').filter({ hasText: site() })).toContainText('Colors, font, uppercase, text at 150%, 1 zap, 1 line of styles')
 
   await sheet.getByRole('button', { name: 'Bring 1 Over' }).click()
 
@@ -273,7 +273,7 @@ test('a zap that finds nothing says so, and Pick Again replaces it', async () =>
   const lost = panel.locator('.bend-zap.lost')
   await expect(lost).toContainText('Not found here')
 
-  await lost.getByRole('button', { name: 'Pick again' }).click()
+  await lost.getByRole('button', { name: 'Pick Again' }).click()
   await startPicking(panel)
   const paragraph = (await tab.locator('p').boundingBox())!
   await panel.mouse.click(paragraph.x + 10, paragraph.y + paragraph.height / 2)
@@ -367,7 +367,7 @@ test('a Bend kept to a dark appearance leaves the page alone while YARC is light
   await panel.getByRole('radio', { name: 'Light or dark' }).click()
   await expect(tab.locator('p')).toHaveCSS('letter-spacing', '3px')
 
-  await panel.getByRole('button', { name: 'Add a site' }).click()
+  await panel.getByRole('button', { name: 'Add a Site' }).click()
   await panel.getByLabel('Site to add').fill('https://www.Trailhead.test/stories/')
   await panel.getByLabel('Site to add').press('Enter')
   await expect(panel.locator('.bend-site code')).toHaveText([site(), 'trailhead.test/stories'])
@@ -425,7 +425,7 @@ test('a Bend file is added only once its review sheet, which says what it does, 
   const dialog = sheet.getByRole('dialog', { name: 'Add this Bend?' })
   await expect(dialog).toContainText('It says it was made by “mossy”. YARC can’t check who that is.')
   await expect(sheet.locator('.bend-review-sites li')).toHaveText([new RegExp(`^${site().replaceAll('.', '\\.')}`), /^trailhead\.test\/stories/])
-  await expect(sheet.locator('.bend-does')).toContainText(['Changes colours, the font and letter case', 'Hides, blurs or dims', 'Adds 1 line of styles', 'Loads nothing from the network'])
+  await expect(sheet.locator('.bend-does')).toContainText(['Changes colors, the font and letter case', 'Hides, blurs or dims', 'Adds 1 line of styles', 'Loads nothing from the network'])
   await expect(sheet.locator('.bend-does-text')).toContainText('spy.test')
   await expect(sheet.locator('.bend-caution')).toContainText('It also has a script, 1 line. It arrives off.')
   await sheet.getByRole('button', { name: 'Read the Script' }).click()

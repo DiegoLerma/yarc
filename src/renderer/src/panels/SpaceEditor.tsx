@@ -31,7 +31,7 @@ type Appearance = NonNullable<Space['appearance']> | ''
 type Background = NonNullable<Space['background']> | ''
 
 const BACKGROUNDS: { value: Background; label: string }[] = [
-  { value: '', label: 'Colour' },
+  { value: '', label: 'Color' },
   { value: 'sea', label: 'Sea' },
   { value: 'harbour', label: 'Harbour' },
   { value: 'gallery', label: 'Gallery' }
@@ -271,7 +271,7 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
                 </>
               ) : (
                 <button type="button" className="btn small add-color" onClick={() => setColor2(SPACE_COLORS.find((c) => c !== color.toLowerCase())!)}>
-                  <Icon name="plus" size={13} /> Second color
+                  <Icon name="plus" size={13} /> Second Color
                 </button>
               )}
             </div>
@@ -346,7 +346,7 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
         <div className="actions">
           {space && (
             <button type="button" className="btn danger" onClick={remove} disabled={state.spaces.length <= 1} title={state.spaces.length <= 1 ? 'You need at least one space' : undefined}>
-              Delete space…
+              Delete Space…
             </button>
           )}
           <span className="spacer" />
@@ -354,7 +354,7 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
             Cancel
           </button>
           <button type="submit" disabled={busy} className="btn primary">
-            {isNew ? 'Create space' : 'Save'}
+            {isNew ? 'Create Space' : 'Save'}
           </button>
         </div>
       </form>

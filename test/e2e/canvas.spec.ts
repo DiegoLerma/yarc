@@ -323,7 +323,7 @@ test.describe('the bars around the board', () => {
     await expect.poll(() => savedTexts(canvas)).toEqual(['Marks', '[ ] milk\n[ ] eggs'])
     await canvas.board.getByTitle('Checklist').click()
     await expect.poll(() => savedTexts(canvas)).toEqual(['Marks', 'milk\neggs'])
-    await canvas.board.getByTitle('Bulleted list').click()
+    await canvas.board.getByTitle('Bulleted List').click()
     await expect.poll(() => savedTexts(canvas)).toEqual(['Marks', '- milk\n- eggs'])
     await canvas.board.getByTitle('Checklist').click()
     await expect.poll(() => savedTexts(canvas)).toEqual(['Marks', '[ ] milk\n[ ] eggs'])

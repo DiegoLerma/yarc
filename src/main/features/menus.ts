@@ -312,9 +312,7 @@ export function buildSplitMenu(browser: Browser, id: string): Menu | undefined {
     { label: m.addBefore.label, enabled: m.canAdd, click: d({ type: 'addSplit', id, side: m.addBefore.side }) },
     { type: 'separator' },
     { label: 'Separate Tab from Split', click: d({ type: 'separateFromSplit', id }) },
-    { label: m.convert, click: d({ type: 'flipSplit', id }) },
-    { type: 'separator' },
-    { label: 'Share Split View…', enabled: false }
+    { label: m.convert, click: d({ type: 'flipSplit', id }) }
   ])
 }
 

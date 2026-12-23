@@ -26,11 +26,11 @@ export function AiHintsPopover({ state, itemId, anchor, close }: { state: AppSta
       <div className="popover-line" />
       <button className="popover-row action" onClick={switchOffHere}>
         <Icon name="minus" size={14} />
-        <span className="popover-label">No hints on {hostOf(live.url)}</span>
+        <span className="popover-label">No Hints on {hostOf(live.url)}</span>
       </button>
       <button className="popover-row action" onClick={() => dispatch({ type: 'aiHintsOff' })}>
         <Icon name="x" size={14} />
-        <span className="popover-label">Turn off everywhere</span>
+        <span className="popover-label">Turn Off Everywhere</span>
       </button>
     </Popover>
   )

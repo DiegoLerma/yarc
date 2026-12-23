@@ -14,12 +14,12 @@ export function ExtensionSettings({ state }: { state: AppState }) {
       <Group title="Add extensions">
         <Row title="Chrome Web Store" hint="Install Chrome extensions into this profile.">
           <button className="btn primary" onClick={() => dispatch({ type: 'extensionsStore' })}>
-            Get extensions
+            Get Extensions
           </button>
         </Row>
         <Row title="From a folder" hint="An unpacked extension, such as one you’re making. YARC loads it from that folder.">
           <button className="btn" onClick={() => dispatch({ type: 'loadUnpackedExtension', profileId: space.profileId })}>
-            Load unpacked…
+            Load Unpacked…
           </button>
         </Row>
       </Group>

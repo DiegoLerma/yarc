@@ -46,7 +46,7 @@ test('importing again keeps the Bend’s place, Spaces and switch', () => {
 })
 
 test('a Boost is described by what it holds, and an empty one by nothing', () => {
-  assert.equal(boostParts(boost({ zaps: ['.a'], colorScheme: wheel, font: { family: 'Charter' }, textTransform: 'lowercase', textZoom: { level: 150 } })), 'Colours, font, lowercase, text at 150%, 1 zap')
+  assert.equal(boostParts(boost({ zaps: ['.a'], colorScheme: wheel, font: { family: 'Charter' }, textTransform: 'lowercase', textZoom: { level: 150 } })), 'Colors, font, lowercase, text at 150%, 1 zap')
   assert.equal(boostParts(boost({ zaps: ['.a', '.b'], css: 'a{}\nb{}', js: 'one()\ntwo()\nthree()' })), '2 zaps, 2 lines of styles, a 3-line script')
   assert.equal(boostParts(boost({ zaps: [] })), '')
 })

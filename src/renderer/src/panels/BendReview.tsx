@@ -13,7 +13,7 @@ type Shown = 'zaps' | 'styles' | 'script'
 const DAY = 86_400_000
 
 function lastOpened(site: string, time: number | undefined): string {
-  if (!time) return `You haven’t opened ${site} in this Space’s profile.`
+  if (!time) return `You haven’t opened ${site} in this space’s profile.`
   const days = Math.floor((Date.now() - time) / DAY)
   return `You last opened ${site} ${days < 1 ? 'today' : days < 2 ? 'yesterday' : `${days} days ago`}.`
 }

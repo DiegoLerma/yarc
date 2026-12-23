@@ -81,7 +81,7 @@ export function ShortcutSettings({ shortcuts }: { shortcuts: Shortcuts }) {
           <Icon name="reset" />
         </button>
       )}
-      <button className="set-shortcut-keys" title="Change shortcut" onClick={() => record(recording === id ? undefined : id)}>
+      <button className="set-shortcut-keys" title="Change Shortcut" onClick={() => record(recording === id ? undefined : id)}>
         {recording === id ? (
           held.accel ? <Keys label={accelLabel(held.accel, isMac)} /> : <span className="set-shortcut-hint">Press keys…</span>
         ) : bindingLabel(id, isMac, shortcuts) ? (

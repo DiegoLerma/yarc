@@ -38,11 +38,11 @@ export function AdblockPopover({ state, itemId, anchor, close }: { state: AppSta
       <div className="popover-line" />
       <button className="popover-row action" onClick={toggleSite}>
         <Icon name={live.shielded ? 'unlock' : 'shield'} size={14} />
-        <span className="popover-label">{live.shielded ? `Allow ads on ${site}` : `Block ads on ${site}`}</span>
+        <span className="popover-label">{live.shielded ? `Allow Ads on ${site}` : `Block Ads on ${site}`}</span>
       </button>
       <button className="popover-row action" onClick={() => dispatch({ type: 'adblockOff' })}>
         <Icon name="x" size={14} />
-        <span className="popover-label">Turn off everywhere</span>
+        <span className="popover-label">Turn Off Everywhere</span>
       </button>
     </Popover>
   )

@@ -81,7 +81,7 @@ export function boostParts(boost: ArcBoost): string {
   const styles = lineCount(typeof data.css === 'string' ? data.css : '')
   const script = lineCount(typeof data.js === 'string' ? data.js : '')
   const parts = [
-    (look.wash || look.appearance) && 'colours',
+    (look.wash || look.appearance) && 'colors',
     look.font && 'font',
     look.case && look.case !== 'none' && look.case,
     look.zoom && look.zoom !== 100 && `text at ${look.zoom}%`,

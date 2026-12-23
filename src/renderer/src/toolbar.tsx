@@ -62,7 +62,7 @@ function sidebarColumn(state: AppState): CSSProperties | undefined {
 
 export function SidebarToggle() {
   return (
-    <button className="icon-btn sidebar-toggle" title={withShortcut('Toggle sidebar', 'toggleSidebar')} onClick={() => dispatch({ type: 'toggleSidebar' })}>
+    <button className="icon-btn sidebar-toggle" title={withShortcut('Toggle Sidebar', 'toggleSidebar')} onClick={() => dispatch({ type: 'toggleSidebar' })}>
       <Icon name="sidebar" />
     </button>
   )

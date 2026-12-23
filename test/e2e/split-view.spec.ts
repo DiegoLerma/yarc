@@ -110,8 +110,8 @@ test('opening Second tab first points back to Practice tab, and both panes stay 
   for (const pane of [practice, second]) {
     await expect.poll(() => pane.locator('.practice').evaluate((page) => page.scrollHeight <= page.clientHeight && page.scrollWidth <= page.clientWidth)).toBe(true)
   }
-  await expect(ui.locator('.pane-bar [title="Close tab"]')).toHaveCount(2)
-  for (const close of await ui.locator('.pane-bar [title="Close tab"]').all()) await expect(close).toBeInViewport({ ratio: 1 })
+  await expect(ui.locator('.pane-bar [title="Close Tab"]')).toHaveCount(2)
+  for (const close of await ui.locator('.pane-bar [title="Close Tab"]').all()) await expect(close).toBeInViewport({ ratio: 1 })
 })
 
 test('dragging sidebar tabs onto the page and onto a split row builds a split, and a drag let go elsewhere changes nothing', async () => {
@@ -213,7 +213,7 @@ test('a split is one sidebar row with a half for each tab that focuses its pane,
   await expect.poll(async () => (await space()).activeItemId).toBe(left)
 
   await expect(ui.locator('.pane-bar')).toHaveCount(2)
-  await ui.locator('.pane-bar').nth(1).getByTitle('Close tab').click()
+  await ui.locator('.pane-bar').nth(1).getByTitle('Close Tab').click()
 
   await expect.poll(async () => (await space()).today.some((tab) => tab.id === right)).toBe(false)
   expect((await space()).today.some((tab) => tab.id === left)).toBe(true)

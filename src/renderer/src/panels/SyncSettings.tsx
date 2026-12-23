@@ -235,7 +235,7 @@ function SyncOn({ status, profiles, reminderHidden, syncSpaces }: { status: Stat
               <span className="set-row-title">Now your other computer</span>
               <small>There, open Settings → Sync, {pickTheSamePlace(location)} and type the same sync password.</small>
             </div>
-            <button className="set-dismiss" aria-label="Hide this reminder" onClick={() => patch({ syncReminderHidden: true })}>
+            <button className="set-dismiss" aria-label="Hide This Reminder" onClick={() => patch({ syncReminderHidden: true })}>
               <Icon name="x" size={14} />
             </button>
           </div>

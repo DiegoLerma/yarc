@@ -105,7 +105,7 @@ export function PasswordFields({
       <div className="set-buttons">
         {confirm && allowEmpty && (
           <button className="set-link" type="button" onClick={() => setUnprotected(!unprotected)}>
-            {unprotected ? 'Use a password' : 'Sync without a password…'}
+            {unprotected ? 'Use a Password' : 'Sync Without a Password…'}
           </button>
         )}
         <button className="btn" type="button" onClick={onCancel}>

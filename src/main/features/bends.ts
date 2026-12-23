@@ -446,6 +446,7 @@ export class Bends implements BendHost {
       case 'reloadWithout':
         return this.reloadWithout(browser)
       case 'importMenu':
+        if (process.platform !== 'darwin') return void this.files.choose(browser)
         return Menu.buildFromTemplate([
           { label: 'Boosts from Arc…', click: () => this.run(browser, { op: 'scanBoosts' }) },
           { label: 'A Bend, User Style, Userscript or Hiding Rules File…', click: () => void this.files.choose(browser) }

@@ -201,7 +201,7 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
           >
             <Icon name="split" size={15} />
           </button>
-          <button className="icon-btn" title="Close tab" onClick={() => dispatch({ type: 'close', id: view.id })}>
+          <button className="icon-btn" title="Close Tab" onClick={() => dispatch({ type: 'close', id: view.id })}>
             <Icon name="x" size={15} />
           </button>
         </div>
@@ -407,7 +407,7 @@ function SidePanelBar({ panel, areaSpan }: { panel: SidePanelLayout; areaSpan: n
           {missingIcon ? <Icon name="puzzle" size={14} /> : <img src={iconSrc} alt="" onError={() => setMissingIcon(true)} />}
         </span>
         <span className="devtools-title">{title}</span>
-        <button className="icon-btn" title="Close side panel" aria-label="Close side panel" onClick={() => dispatch({ type: 'closeSidePanel' })}>
+        <button className="icon-btn" title="Close Side Panel" aria-label="Close Side Panel" onClick={() => dispatch({ type: 'closeSidePanel' })}>
           <Icon name="x" size={14} />
         </button>
       </div>

@@ -73,7 +73,7 @@ export function BendImport({ state, close }: { state: AppState; close: () => voi
           </div>
         )}
         <div className="bend-notes">
-          <Note title="Colours come close, not identical.">Arc recoloured pages inside its own engine. Open a Bend afterwards to compare and adjust.</Note>
+          <Note title="Colors come close, not identical.">Arc recolored pages inside its own engine. Open a Bend afterwards to compare and adjust.</Note>
           <Note title="Fonts are your Mac’s.">On Windows and Linux each one falls back to the nearest font there.</Note>
           <Note title="Missing a Boost?">Arc keeps only a copy on this Mac. Open Arc, visit that site once, then scan again.</Note>
         </div>

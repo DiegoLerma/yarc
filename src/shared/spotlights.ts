@@ -22,7 +22,7 @@ export const SPOTLIGHTS: Spotlight[] = [
     id: 'gallery',
     title: 'A coast for each space',
     text:
-      'Choose Gallery in Edit Space to keep a favourite coast or wake up to a different one each morning. ' +
+      'Choose Gallery in Edit Space to keep a favorite coast or wake up to a different one each morning. ' +
       'You can also choose a photo of your own. It stays on this computer.',
     actions: [{ label: 'Edit Space', command: 'editSpace' }]
   },
@@ -81,7 +81,7 @@ export const SPOTLIGHTS: Spotlight[] = [
     id: 'bends',
     title: 'Bend any site your way',
     text:
-      'A Bend changes one site and keeps it that way: hide the parts in your way with a click, wash the page in your own colours, ' +
+      'A Bend changes one site and keeps it that way: hide the parts in your way with a click, wash the page in your own colors, ' +
       'pick its font and text size, or add your own styles. Start from the Bend button in the address field. ' +
       'Boosts you made in Arc come over from Settings, under Import & Export.',
     actions: [

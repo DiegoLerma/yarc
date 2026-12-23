@@ -117,7 +117,7 @@ test("the space editor saves a custom color from its own picker, and a second co
   await expect.poll(async () => (await saved(id)).color).toBe('#993333')
 
   editor = await openSpaceEditor()
-  await editor.getByRole('button', { name: 'Second color', exact: true }).click()
+  await editor.getByRole('button', { name: 'Second Color', exact: true }).click()
   await editor.getByRole('button', { name: 'Second color #3dbb8a' }).click()
   await saveSpaceEditor(editor)
 
@@ -591,7 +591,7 @@ test('a new Gallery space keeps the same daily picture through tab and space cha
   await dispatch({ type: 'overlay', mode: { kind: 'space-editor' } })
   await editor.getByRole('radio', { name: 'Gallery' }).click()
   await editor.getByRole('switch', { name: 'Shuffle daily' }).check()
-  await editor.getByRole('button', { name: 'Create space' }).click()
+  await editor.getByRole('button', { name: 'Create Space' }).click()
   await expect(editor.locator('.space-editor')).toBeHidden()
   await expect.poll(async () => (await space()).gallery).toBe('daily')
   const created = (await space()).id
@@ -622,10 +622,10 @@ test('a personal Gallery picture survives a restart without its source file and 
   const editor = await openSpaceEditor()
   await editor.getByRole('radio', { name: 'Gallery' }).click()
   const chooser = editor.waitForEvent('filechooser')
-  await editor.getByRole('button', { name: 'Use my image…' }).click()
+  await editor.getByRole('button', { name: 'Use My Image…' }).click()
   await (await chooser).setFiles({ name: 'personal.png', mimeType: 'image/png', buffer: readFileSync(join(process.cwd(), 'build', 'icon.png')) })
   const ui = await sidebar()
-  await expect(editor.getByRole('button', { name: 'Replace image…' })).toBeVisible()
+  await expect(editor.getByRole('button', { name: 'Replace Image…' })).toBeVisible()
   await expect(ui.locator('.gallery-image')).toHaveAttribute('src', /^blob:/)
   await saveSpaceEditor(editor)
   await expect.poll(async () => typeof (await space()).gallery).toBe('object')

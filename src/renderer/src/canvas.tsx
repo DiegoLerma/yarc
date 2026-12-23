@@ -392,7 +392,7 @@ function BoardView({ loaded }: { loaded: CanvasLoad }) {
 
       <button
         className="board-menu-button appearance-button"
-        title={dark ? 'Light board' : 'Dark board'}
+        title={dark ? 'Light Board' : 'Dark Board'}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={() => setAppearance(dark ? 'light' : 'dark')}
       >

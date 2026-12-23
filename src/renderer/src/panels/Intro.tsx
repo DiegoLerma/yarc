@@ -16,7 +16,7 @@ export function UpdateReady({ update, close }: { update: UpdateStatus; close: ()
       <div className="intro-hero compact">
         <img className="logo" src={logo} alt="" />
         <h1>{count > 1 ? `${count} updates are ready` : 'An update is ready'}</h1>
-        <p>Relaunch to get YARC {update.version}. Your spaces and tabs come right back.</p>
+        <p>Restart to get YARC {update.version}. Your spaces and tabs come right back.</p>
       </div>
       <div className="intro-body">
         {releases.some((r) => r.changes.length) ? (
@@ -46,7 +46,7 @@ export function UpdateReady({ update, close }: { update: UpdateStatus; close: ()
           Later
         </button>
         <button className="btn primary" onClick={() => dispatch({ type: 'relaunchUpdate' })}>
-          Relaunch now
+          Restart to Update
         </button>
       </footer>
     </div>

@@ -78,7 +78,7 @@ export function TourCard({ state, close }: { state: AppState; close: () => void 
               Back
             </button>
             <button onClick={() => dispatch({ type: 'moveTourCard', to: 'next' })}>
-              Skip this one
+              Skip This One
             </button>
           </>
         )}

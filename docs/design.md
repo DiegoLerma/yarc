@@ -236,6 +236,13 @@ A panel is lit like the window it opens over: dark over the harbour at night, li
 
 Native views, bottom to top: the window's UI (sidebar, pane bars), tab pages, the overlay (only while a panel is open), the Peek page, the permission prompt, the toasts (a view only as big as the stack), and a question (a view over the whole window, only while one is asked). CSS `z-index` is hardly used.
 
+## Words
+
+- Buttons, menu items, dialog titles and tooltips that name a command are in Title Case, with small words small: *Open in Split View*, *Delete Space…*. Labels, switches, hints, placeholders and tooltips that explain are sentences. One action has one name everywhere.
+- An ellipsis (…) means something is still asked before anything happens.
+- American spelling in the interface (*Color*, *favorites*), curly apostrophes, and "space" without a capital.
+- YARC is restarted to update, not relaunched.
+
 ## Rules these values follow
 
 - A colour used for a state (danger, warning, success, disabled, scrim) is a token in `tokens.css`, not a literal.

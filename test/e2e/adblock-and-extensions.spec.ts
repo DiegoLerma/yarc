@@ -74,7 +74,7 @@ test('the shield’s popover lists what was blocked and turns blocking off every
   await expect(popover.locator('.adblock-host', { hasText: 'doubleclick.net' })).toBeVisible()
   await expect(popover.locator('.adblock-host', { hasText: 'googlesyndication.com' })).toBeVisible()
 
-  await popover.locator('.popover-row', { hasText: 'Turn off everywhere' }).click()
+  await popover.locator('.popover-row', { hasText: 'Turn Off Everywhere' }).click()
 
   await expect.poll(async () => (await state()).settings.adblock).toBe(false)
   expect(await overlayKind()).toBe('none')
@@ -435,7 +435,7 @@ test('the puzzle button of a profile without extensions offers to get some', asy
   await puzzleButton(await sidebar()).click()
 
   await expect.poll(overlayKind).toBe('extensions')
-  await expect((await overlay()).getByRole('button', { name: 'Get extensions' })).toBeVisible()
+  await expect((await overlay()).getByRole('button', { name: 'Get Extensions' })).toBeVisible()
 })
 
 test('a pinned extension shows in a space whose profile started after the sidebar', async () => {
@@ -857,7 +857,7 @@ test('Load unpacked in Settings loads a folder’s extension, Reload picks up it
   }
   await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'extensions' } })
   await answerOpenDialogWith(folder)
-  await (await overlay()).getByRole('button', { name: 'Load unpacked…' }).click()
+  await (await overlay()).getByRole('button', { name: 'Load Unpacked…' }).click()
   await expect((await toasts()).locator('.toast', { hasText: 'Loaded my own extension' })).toBeVisible()
   await expect((await openSettings()).locator('.set-tag')).toHaveText('Unpacked')
 

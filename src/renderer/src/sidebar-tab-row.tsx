@@ -221,7 +221,7 @@ export const TabRow = memo(function TabRow({
         {away ? (
           <button
             className="reset"
-            title="Back to pinned URL"
+            title="Back to Pinned URL"
             onClick={(event) => {
               event.stopPropagation()
               dispatch({ type: 'resetToSaved', id: item.id })

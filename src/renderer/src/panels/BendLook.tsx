@@ -44,10 +44,10 @@ export function BendLook({ edit }: { edit: BendEdit }) {
         </div>
       </section>
       <section className="bend-group">
-        <span className="bend-label">Colour</span>
+        <span className="bend-label">Color</span>
         <div className="bend-line">
-          <input type="color" className="bend-swatch" aria-label="Main colour" value={wash.main} onChange={(event) => pickColour({ main: event.target.value })} />
-          <input type="color" className="bend-swatch" aria-label="Second colour" value={wash.second} onChange={(event) => pickColour({ second: event.target.value })} />
+          <input type="color" className="bend-swatch" aria-label="Main color" value={wash.main} onChange={(event) => pickColour({ main: event.target.value })} />
+          <input type="color" className="bend-swatch" aria-label="Second color" value={wash.second} onChange={(event) => pickColour({ second: event.target.value })} />
           <label className="bend-amount">
             <span>Amount</span>
             <input type="range" aria-label="Amount" min={0} max={100} value={Math.round(wash.amount * 100)} onChange={(event) => setWash({ amount: Number(event.target.value) / 100 })} />
@@ -55,7 +55,7 @@ export function BendLook({ edit }: { edit: BendEdit }) {
         </div>
         <Switch label="Leave photos and video alone" on={wash.sparePhotos} onChange={(sparePhotos) => setWash({ sparePhotos })} />
         <Switch label="Flip light and dark" on={wash.flip} onChange={(flip) => setWash({ flip })} />
-        {wash.follow && <Switch label="Use the Space’s colours" on onChange={() => setWash({ follow: undefined })} />}
+        {wash.follow && <Switch label="Use the space’s colors" on onChange={() => setWash({ follow: undefined })} />}
         <Slider label="Brightness" min={50} max={150} value={Math.round((look.brightness ?? 1) * 100)} onChange={(percent) => set({ brightness: percent / 100 })} />
         <Slider label="Contrast" min={50} max={150} value={Math.round((look.contrast ?? 1) * 100)} onChange={(percent) => set({ contrast: percent / 100 })} />
       </section>
@@ -75,11 +75,11 @@ export function BendLook({ edit }: { edit: BendEdit }) {
             <Icon name="down" size={13} stroke={2.2} />
           </span>
           <div className="bend-stepper">
-            <button className="icon-btn" title="Smaller text" disabled={zoom <= ZOOM.min} onClick={() => setZoom(zoom - ZOOM.step)}>
+            <button className="icon-btn" title="Smaller Text" disabled={zoom <= ZOOM.min} onClick={() => setZoom(zoom - ZOOM.step)}>
               <Icon name="minus" />
             </button>
             <output aria-label="Text size">{zoom}%</output>
-            <button className="icon-btn" title="Larger text" disabled={zoom >= ZOOM.max} onClick={() => setZoom(zoom + ZOOM.step)}>
+            <button className="icon-btn" title="Larger Text" disabled={zoom >= ZOOM.max} onClick={() => setZoom(zoom + ZOOM.step)}>
               <Icon name="plus" />
             </button>
           </div>

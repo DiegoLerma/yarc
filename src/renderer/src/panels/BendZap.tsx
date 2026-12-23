@@ -30,7 +30,7 @@ function ZapRow({ zap, edit }: { zap: Zap; edit: BendEdit }) {
           <span className="bend-sub">{since ? `Not found here since ${day(since)}` : 'Not found here'}</span>
         </div>
         <button className="btn small" onClick={() => show({ tab: 'zap', picking: true, repick: zap.selector })}>
-          Pick again
+          Pick Again
         </button>
         <button className="icon-btn" title={`Remove ${name}`} onClick={remove}>
           <Icon name="x" />
@@ -150,7 +150,7 @@ export function ZapPicker({ edit, page }: { edit: BendEdit; page: Rect }) {
           <button className="go" onClick={() => zap(chosen, first.selector, 'hide')}>
             Zap
           </button>
-          {chosen.alike && <button onClick={() => zap(chosen, chosen.alike!.selector, 'hide')}>Zap all {chosen.alike.count} like this</button>}
+          {chosen.alike && <button onClick={() => zap(chosen, chosen.alike!.selector, 'hide')}>Zap All {chosen.alike.count} Like This</button>}
           <button onClick={() => zap(chosen, first.selector, 'blur')}>Blur</button>
           <button onClick={() => restyle(chosen)}>Restyle…</button>
           <span className="bend-pick-line" />

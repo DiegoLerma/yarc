@@ -137,7 +137,7 @@ test('extensions open a tab-scoped side panel, message its service worker, appea
       }),
     profileId
   )
-  await ui.getByRole('button', { name: 'Close side panel' }).click()
+  await ui.getByRole('button', { name: 'Close Side Panel' }).click()
   await expect.poll(async () => (await state()).layout.sidePanel).toBeUndefined()
   expect(JSON.parse(await reopenPromise).error).toMatch(/user gesture/i)
   expect((await state()).layout.sidePanel).toBeUndefined()

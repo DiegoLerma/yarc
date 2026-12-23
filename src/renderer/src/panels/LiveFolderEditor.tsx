@@ -124,7 +124,7 @@ export function LiveFolderEditor({ state, close, folderId }: { state: AppState; 
           <div className="actions">
             {folder && (
               <button type="button" className="btn danger" onClick={remove}>
-                Delete live folder
+                Delete Live Folder
               </button>
             )}
             <span className="spacer" />
@@ -132,7 +132,7 @@ export function LiveFolderEditor({ state, close, folderId }: { state: AppState; 
               Cancel
             </button>
             <button type="submit" className="btn primary" disabled={!valid}>
-              {folder ? 'Save' : 'Create live folder'}
+              {folder ? 'Save' : 'Create Live Folder'}
             </button>
           </div>
         </div>

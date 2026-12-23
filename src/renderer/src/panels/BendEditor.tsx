@@ -168,7 +168,7 @@ function Editor({ state, editing, mode, close }: { state: AppState; editing: Ben
           <span className="bend-sub">{FOOT_NOTE[mode.tab]}</span>
           {mode.tab === 'look' && Object.keys(bend.look).length > 0 && (
             <button className="btn" onClick={() => change({ look: {} })}>
-              Reset look
+              Reset Look
             </button>
           )}
           {mode.tab === 'code' && (

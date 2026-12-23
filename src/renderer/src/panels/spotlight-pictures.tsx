@@ -358,9 +358,9 @@ function SpacesSync() {
 const BENT_STEP_BY_STEP: { icon: IconName; change: string; result: string }[] = [
   { icon: 'bolt', change: 'Zap', result: 'The sign-up box is gone' },
   { icon: 'text', change: 'Text', result: 'Charter, a size larger' },
-  { icon: 'sun', change: 'Colour', result: 'Washed in your Space’s colours' }
+  { icon: 'sun', change: 'Color', result: 'Washed in your space’s colors' }
 ]
-const ZAP_CHOICES = ['Zap', 'Zap all 3 like this', 'Blur', 'Restyle…']
+const ZAP_CHOICES = ['Zap', 'Zap All 3 Like This', 'Blur', 'Restyle…']
 
 function BendsPlay() {
   return (
@@ -374,7 +374,7 @@ function BendsPlay() {
         </nav>
         <small>STORY · 6 MIN</small>
         <h4>Golden hour on the Tagus</h4>
-        <p>Take the last ferry before sunset and stand at the stern. For ten minutes the whole city turns the colour of toast.</p>
+        <p>Take the last ferry before sunset and stand at the stern. For ten minutes the whole city turns the color of toast.</p>
         <aside className="bn-nag">
           <b>Get Trailhead in your inbox</b>
           <span>Sign up</span>
@@ -445,7 +445,7 @@ function Bends() {
 const MAKE_A_BEND = ['Open the site to change', 'Click Bend in its address field', 'Change its look, zap clutter', 'It’s saved as you go']
 const BENDABLE: { icon: IconName; name: string }[] = [
   { icon: 'bolt', name: 'Hide or blur' },
-  { icon: 'sun', name: 'Colours' },
+  { icon: 'sun', name: 'Colors' },
   { icon: 'text', name: 'Font and size' },
   { icon: 'code', name: 'Your own styles' }
 ]
@@ -493,7 +493,7 @@ function BendsFromArc() {
           <li key={step}>{step}</li>
         ))}
       </ol>
-      <p>Zaps, fonts and styles come over as they were; colours come close.</p>
+      <p>Zaps, fonts and styles come over as they were; colors come close.</p>
     </section>
   )
 }

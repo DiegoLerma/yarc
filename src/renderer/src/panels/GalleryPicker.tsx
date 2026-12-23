@@ -67,7 +67,7 @@ export function GalleryPicker({ value, day, onChange, onFile, busy, canPick, err
             }} />
           {personal && !error && <strong className="gallery-personal"><Icon name="check" size={14} /> My image</strong>}
           <button type="button" className="btn small" disabled={busy} onClick={() => input.current?.click()}>
-            {personal ? 'Replace image…' : <><Icon name="plus" size={14} /> Use my image…</>}
+            {personal ? 'Replace Image…' : <><Icon name="plus" size={14} /> Use My Image…</>}
           </button>
         </>}
       </div>

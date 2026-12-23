@@ -102,7 +102,7 @@ export class BendFiles {
     if (!first) return undefined
     const { bend, file } = first
     const { look } = bend
-    const changes = [(look.wash || look.appearance || look.brightness || look.contrast) && 'colours', look.font && 'the font', look.zoom && 'the text size', look.case && 'letter case'].filter((part): part is string => !!part)
+    const changes = [(look.wash || look.appearance || look.brightness || look.contrast) && 'colors', look.font && 'the font', look.zoom && 'the text size', look.case && 'letter case'].filter((part): part is string => !!part)
     const zapped = bend.zaps.length === 1 ? '1 thing' : `${bend.zaps.length} things`
     const styles = lineCount(bend.css)
     const host = bend.sites[0] === EVERY_SITE ? '' : (bend.sites[0] ?? '').split('/')[0]

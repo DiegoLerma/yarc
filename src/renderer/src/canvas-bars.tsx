@@ -141,14 +141,14 @@ export function StyleBar({
       {chosenTexts.length ? (
         <>
           <span className="toolbar-line" />
-          <button title="Bulleted list" onClick={() => onMarkLines('bullet')}>
+          <button title="Bulleted List" onClick={() => onMarkLines('bullet')}>
             <Icon name="list" size={18} />
           </button>
           <button title="Checklist" onClick={() => onMarkLines('checkbox')}>
             <Icon name="checklist" size={18} />
           </button>
           {linkTarget ? (
-            <button className={cx(askingForLink && 'on')} title="Add a link" onClick={() => (askingForLink ? closeLinkField() : setLinkFor(linkTarget))}>
+            <button className={cx(askingForLink && 'on')} title="Add a Link" onClick={() => (askingForLink ? closeLinkField() : setLinkFor(linkTarget))}>
               <Icon name="link" size={18} />
             </button>
           ) : null}
@@ -175,13 +175,13 @@ export function StyleBar({
 export function ZoomBar({ zoom, onZoomBy, onActualSize }: { zoom: number; onZoomBy: (factor: number) => void; onActualSize: () => void }) {
   return (
     <div className="zoombar" onPointerDown={(event) => event.stopPropagation()}>
-      <button title={`Zoom out (${shortcut('-')})`} onClick={() => onZoomBy(0.8)}>
+      <button title={`Zoom Out (${shortcut('-')})`} onClick={() => onZoomBy(0.8)}>
         <Icon name="minus" size={16} />
       </button>
-      <button className="zoom" title={`Actual size (${shortcut('0')})`} onClick={onActualSize}>
+      <button className="zoom" title={`Actual Size (${shortcut('0')})`} onClick={onActualSize}>
         {Math.round(zoom * 100)}%
       </button>
-      <button title={`Zoom in (${shortcut('+')})`} onClick={() => onZoomBy(1.25)}>
+      <button title={`Zoom In (${shortcut('+')})`} onClick={() => onZoomBy(1.25)}>
         <Icon name="plus" size={16} />
       </button>
     </div>

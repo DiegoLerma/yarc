@@ -89,7 +89,7 @@ export type Action =
   | { type: 'endTour'; browse?: boolean }
   /** On the practice tab; `step`: the card to start on (Try Split View in Explore YARC). */
   | { type: 'startTour'; step?: TourStep }
-  /** The tour card's Skip this one and Back. */
+  /** The tour card's Skip This One and Back. */
   | { type: 'moveTourCard'; to: 'next' | 'back' }
   | { type: 'settings'; patch: Partial<Settings> }
   /** While Settings records a shortcut, key presses reach it instead of running commands. */

@@ -50,7 +50,7 @@ function Sites({ edit }: { edit: BendEdit }) {
       <div className="bend-line">
         <button className="btn grow" onClick={() => setAdding('')}>
           <Icon name="plus" />
-          Add a site
+          Add a Site
         </button>
         <button className="btn" disabled={bend.sites.includes(EVERY_SITE)} onClick={() => change({ sites: [EVERY_SITE] })}>
           Every site

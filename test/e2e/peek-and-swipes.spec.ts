@@ -45,7 +45,7 @@ test('a link from a pinned tab to another site opens in Peek, and the tab stays 
   await expect.poll(peekUrl).toBe(`${otherSite()}/elsewhere`)
   expect((await state()).live[id], 'the tab did not start to leave').toMatchObject({ url: `${base}/peekhome`, loading: false })
   const buttons = (await overlay()).locator('.peek-buttons')
-  for (const title of ['Close (Esc)', /^Open as a tab/, 'Open in split view']) await expect(buttons.getByTitle(title)).toBeVisible()
+  for (const title of ['Close (Esc)', /^Open as a Tab/, 'Open in Split View']) await expect(buttons.getByTitle(title)).toBeVisible()
 
   await pageWithUrl('/elsewhere')
   await captureNextMenu('peekLinkMenu')
@@ -70,7 +70,7 @@ test('shift-clicking a link opens it in Peek instead of in the tab, Open as a Ta
   expect((await space()).today.length).toBe(tabCount)
   expect((await state()).live[id]).toMatchObject({ url: `${base}/shiftpeek`, loading: false })
 
-  await (await overlay()).getByTitle(/^Open as a tab/).click()
+  await (await overlay()).getByTitle(/^Open as a Tab/).click()
 
   await expect.poll(async () => (await space()).today[0]?.url).toBe(`${base}/next-shiftpeek`)
   const current = await space()

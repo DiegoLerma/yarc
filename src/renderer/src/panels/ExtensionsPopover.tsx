@@ -46,13 +46,13 @@ export function ExtensionsPopover({ state, profileId, hiddenPins, anchor, close 
       ) : (
         <button className="popover-row action" onClick={() => dispatch({ type: 'extensionsStore' })}>
           <Icon name="plus" size={14} />
-          <span className="popover-label">Get extensions</span>
+          <span className="popover-label">Get Extensions</span>
         </button>
       )}
       <div className="popover-line" />
       <button className="popover-row action" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'extensions' } })}>
         <Icon name="settings" size={14} />
-        <span className="popover-label">Manage extensions</span>
+        <span className="popover-label">Manage Extensions</span>
       </button>
     </Popover>
   )

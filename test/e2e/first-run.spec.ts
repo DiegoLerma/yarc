@@ -114,7 +114,7 @@ test('with Reduce Motion on, Show Me Around starts the tour on a practice tab th
   await expect(welcomed.locator('.tour-dots')).toHaveAttribute('aria-label', '1 of 5 done')
   await expect(welcomed.locator('.tour-float h2')).toHaveText('Hide the sidebar')
 
-  await welcomed.getByRole('button', { name: 'Skip this one' }).click()
+  await welcomed.getByRole('button', { name: 'Skip This One' }).click()
 
   await expect(welcomed.locator('.tour-float h2')).toHaveText('The command bar')
 })
@@ -150,7 +150,7 @@ test('the guide and each step fit above the bottom edge of the smallest window',
     await expect(guide.locator('.tour-float h2')).toHaveText(title)
     await expect.poll(() => guide.locator('.tour-float p').evaluate((text) => text.scrollHeight <= text.clientHeight)).toBe(true)
     await expect(practice.locator('li[aria-current]')).toBeInViewport({ ratio: 1 })
-    await guide.getByRole('button', { name: 'Skip this one' }).click()
+    await guide.getByRole('button', { name: 'Skip This One' }).click()
   }
 })
 
