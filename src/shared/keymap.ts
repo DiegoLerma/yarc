@@ -1,5 +1,3 @@
-// Bindings are matched on physical key codes so Option/AltGr layouts keep working.
-
 export type CommandId =
   | 'newTab'
   | 'editUrl'
@@ -122,7 +120,7 @@ export const BINDINGS: Binding[] = [
   { id: 'find', title: 'Find in Page', ...both('Mod+F'), palette: true },
   { id: 'findNext', title: 'Find Next', ...both('Mod+G', 'F3') },
   { id: 'findPrev', title: 'Find Previous', ...both('Mod+Shift+G', 'Shift+F3') },
-  { id: 'history', title: 'Show History', ...both('Mod+Y'), palette: true },
+  { id: 'history', title: 'Show History', mac: ['Cmd+Y'], other: ['Ctrl+H'], palette: true },
   { id: 'downloads', title: 'Show Downloads', mac: ['Cmd+Shift+J'], other: ['Ctrl+J'], palette: true },
   { id: 'library', title: 'Open Library', mac: ['Cmd+Shift+L'], other: ['Ctrl+Shift+L'], palette: true },
   { id: 'clearData', title: 'Clear Browsing Data…', mac: ['Cmd+Shift+Backspace'], other: ['Ctrl+Shift+Delete'], palette: true, alias: 'clear history, cookies, cache; delete browsing data' },
@@ -178,7 +176,7 @@ export const canRemap = (id: CommandId): boolean => !FIXED.test(id)
 
 export const RESERVED: Record<'mac' | 'other', Record<string, string>> = {
   mac: { 'Cmd+Q': 'Quit', 'Cmd+H': 'Hide YARC', 'Cmd+Alt+H': 'Hide Others', 'Cmd+M': 'Minimize', 'Cmd+Tab': 'Switch Apps', 'Cmd+Space': 'Spotlight', 'Cmd+C': 'Copy', 'Cmd+X': 'Cut', 'Cmd+V': 'Paste', 'Cmd+A': 'Select All', 'Cmd+Z': 'Undo', 'Cmd+Shift+Z': 'Redo' },
-  other: { 'Alt+F4': 'Close Window', 'Alt+Tab': 'Switch Apps', 'Ctrl+C': 'Copy', 'Ctrl+X': 'Cut', 'Ctrl+V': 'Paste', 'Ctrl+A': 'Select All', 'Ctrl+Z': 'Undo', 'Ctrl+Y': 'Redo' }
+  other: { 'Alt+F4': 'Close Window', 'Alt+Tab': 'Switch Apps', 'Ctrl+C': 'Copy', 'Ctrl+X': 'Cut', 'Ctrl+V': 'Paste', 'Ctrl+A': 'Select All', 'Ctrl+Z': 'Undo' }
 }
 
 export function effectiveKeymap(mac: boolean, shortcuts: Shortcuts = {}): Map<CommandId, string[]> {
@@ -232,68 +230,50 @@ export interface KeyInput {
   shift: boolean
 }
 
-type Keys = Pick<KeyInput, 'code' | 'control' | 'meta' | 'alt' | 'shift'>
+type KeyPress = Omit<KeyInput, 'type'>
+
+const KEY_SYMBOLS: Record<string, string> = { Equal: '=', Minus: '-', Comma: ',', Left: '←', Right: '→', Up: '↑', Down: '↓', BracketLeft: '[', BracketRight: ']', Period: '.', Slash: '/', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`' }
+const SYMBOL_KEYS: Record<string, string> = { ...Object.fromEntries(Object.entries(KEY_SYMBOLS).map(([name, symbol]) => [symbol, name])), '+': 'Equal', _: 'Minus', '{': 'BracketLeft', '}': 'BracketRight' }
+
+/** The key's name in an accelerator: the letter or symbol it types on this keyboard, else its place on a US one. */
+export function keyName({ code, key }: Pick<KeyInput, 'code' | 'key'>): string {
+  const place = code.replace(/^(Key|Digit|Arrow)/, '')
+  if (/^(Digit|Numpad)/.test(code)) return place
+  if (/^[a-z]$/i.test(key)) return key.toUpperCase()
+  // Greek, Hebrew and Arabic keyboards have ; ' / [ ] on keys that stand for a letter; French and Dvorak have , and . there.
+  const typesSymbol = !code.startsWith('Key') || key === ',' || key === '.'
+  return (typesSymbol && SYMBOL_KEYS[key]) || place
+}
 
 /** The accelerator for a key press, in canonical modifier order; not `done` while only modifiers are down. */
-export function pressed(k: Keys): { accel: string; done: boolean } {
-  const done = !/^(Shift|Control|Alt|Meta|OS)(Left|Right)?$/.test(k.code)
-  const token = /^Key([A-Z])$/.exec(k.code)?.[1] ?? /^Digit(\d)$/.exec(k.code)?.[1] ?? /^Arrow(\w+)$/.exec(k.code)?.[1] ?? k.code
-  return { accel: [k.control && 'Ctrl', k.meta && 'Cmd', k.alt && 'Alt', k.shift && 'Shift', done && token].filter(Boolean).join('+'), done }
+export function pressed(press: KeyPress): { accel: string; done: boolean } {
+  const done = !/^(Shift|Control|Alt|Meta|OS)(Left|Right)?$/.test(press.code)
+  return { accel: [press.control && 'Ctrl', press.meta && 'Cmd', press.alt && 'Alt', press.shift && 'Shift', done && keyName(press)].filter(Boolean).join('+'), done }
 }
 
 const canon = (accel: string): string => pressed(parse(accel)).accel
 
-const CODE_ALIASES: Record<string, string> = {
-  Left: 'ArrowLeft',
-  Right: 'ArrowRight',
-  Up: 'ArrowUp',
-  Down: 'ArrowDown'
-}
-
-function tokenToCode(token: string): string {
-  if (/^[A-Z]$/.test(token)) return `Key${token}`
-  if (/^[0-9]$/.test(token)) return `Digit${token}`
-  return CODE_ALIASES[token] ?? token
-}
-
-function parse(accel: string): Keys {
+function parse(accel: string): KeyPress {
   const parts = accel.split('+')
-  const code = tokenToCode(parts[parts.length - 1])
   const mods = new Set(parts.slice(0, -1))
-  return { control: mods.has('Ctrl'), meta: mods.has('Cmd'), alt: mods.has('Alt'), shift: mods.has('Shift'), code }
+  return { control: mods.has('Ctrl'), meta: mods.has('Cmd'), alt: mods.has('Alt'), shift: mods.has('Shift'), code: parts[parts.length - 1], key: '' }
 }
 
-const cache = new Map<string, Keys>()
-
-export function matches(input: KeyInput, accel: string): boolean {
-  let p = cache.get(accel)
-  if (!p) cache.set(accel, (p = parse(accel)))
-  return (
-    input.code === p.code &&
-    input.control === p.control &&
-    input.meta === p.meta &&
-    input.alt === p.alt &&
-    input.shift === p.shift
-  )
-}
+export const matches = (input: KeyPress, accel: string): boolean => pressed(input).accel === canon(accel)
 
 /** On Windows/Linux, AltGr arrives as Ctrl+Alt; when it types a character (ñ, €) it's text, not a shortcut. */
-export function isAltGrCharacter(input: KeyInput): boolean {
-  if (!input.control || !input.alt || [...input.key].length !== 1) return false
-  const base = /^Key([A-Z])$/.exec(input.code)?.[1] ?? /^Digit(\d)$/.exec(input.code)?.[1]
-  return input.key.toUpperCase() !== base
+export function isAltGrCharacter(input: KeyPress): boolean {
+  return input.control && input.alt && [...input.key].length === 1 && input.key.toUpperCase() !== keyName(input)
 }
 
 export function commandForInput(input: KeyInput, mac: boolean, shortcuts: Shortcuts = {}): CommandId | undefined {
   if (input.type !== 'keyDown') return undefined
   if (!mac && isAltGrCharacter(input)) return undefined
-  for (const [id, keys] of effectiveKeymap(mac, shortcuts)) {
-    for (const accel of keys) if (matches(input, accel)) return id
-  }
+  const { accel } = pressed(input)
+  for (const [id, keys] of effectiveKeymap(mac, shortcuts)) if (keys.some((key) => canon(key) === accel)) return id
   return undefined
 }
 
-const KEY_SYMBOLS: Record<string, string> = { Equal: '=', Minus: '-', Comma: ',', Left: '←', Right: '→', Up: '↑', Down: '↓', BracketLeft: '[', BracketRight: ']', Period: '.', Slash: '/', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`' }
 const MAC_SYMBOLS: Record<string, string> = { ...KEY_SYMBOLS, Cmd: '⌘', Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Backspace: '⌫' }
 
 export function accelLabel(accel: string, mac: boolean): string {

@@ -9,7 +9,7 @@ import { findItem } from '../../shared/tree'
 import { windowTitle } from '../../shared/window-title'
 import type { SwipeHint } from '../../shared/ipc'
 import type { AppState, Rect, SidePanelLayout } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsLockedTitleBar, showsToolbar, useAppState, useSpaceTheme } from './api'
+import { activeSpace, arc, cx, dispatch, displayHost, isMac, pressedKeys, showsLockedTitleBar, showsToolbar, useAppState, useSpaceTheme } from './api'
 import { DebuggerBars, partitionOf } from './ExtensionBar'
 import { Icon } from './icons'
 import { GalleryImage, usePhotoCleanup } from './sea/Gallery'
@@ -30,7 +30,7 @@ function useUndoKey(): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))
-      const undoKey = event.code === 'KeyZ' && (isMac ? event.metaKey : event.ctrlKey) && !event.shiftKey && !event.altKey
+      const undoKey = pressedKeys(event).accel === (isMac ? 'Cmd+Z' : 'Ctrl+Z')
       if (!undoKey || typing) return
       event.preventDefault()
       dispatch({ type: 'undo' })

@@ -3,7 +3,7 @@ import type { Action } from '../../shared/actions'
 import type { ArcApi } from '../../shared/ipc'
 import { SIDEBAR_CSS_LENGTHS } from '../../shared/sidebar-geometry'
 import type { SpaceTheme } from '../../shared/sea'
-import { bindingLabel, commandForInput, type CommandId, type Shortcuts } from '../../shared/keymap'
+import { bindingLabel, commandForInput, pressed, type CommandId, type Shortcuts } from '../../shared/keymap'
 import { reconcileState, type IncomingAppState } from '../../shared/state-sync'
 import type { AppState, OverlayMode, Space } from '../../shared/types'
 
@@ -30,6 +30,9 @@ export const openMenu = (action: Action) => (event: { preventDefault(): void }) 
   event.preventDefault()
   dispatch(action)
 }
+
+export const pressedKeys = (event: KeyboardEvent) =>
+  pressed({ code: event.code, key: event.key, control: event.ctrlKey, meta: event.metaKey, alt: event.altKey, shift: event.shiftKey })
 
 let shortcuts: Shortcuts = {}
 export const shortcutLabel = (id: CommandId): string => bindingLabel(id, isMac, shortcuts)

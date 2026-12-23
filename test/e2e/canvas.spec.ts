@@ -303,6 +303,22 @@ test.describe('pasting onto a canvas', () => {
   })
 })
 
+test('AltGr with a letter on a canvas types, so it undoes nothing, and an = zooms in on whichever key it is', async () => {
+  const canvas = await openCanvas('Zażółć')
+  const press = (init: Pick<KeyboardEventInit, 'code' | 'key' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey'>) => canvas.board.evaluate((keys) => document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...keys })), init)
+  await startWriting(canvas.board, 'text', 'kept')
+  await canvas.board.keyboard.press('Escape')
+  await expect.poll(() => savedTexts(canvas)).toContain('kept')
+  const zoom = canvas.board.locator('.zoombar')
+  const zoomBefore = await zoom.innerText()
+
+  await press({ code: 'KeyZ', key: 'ż', ctrlKey: true, altKey: true })
+  await press({ code: 'Digit0', key: '=', ctrlKey: true, metaKey: true, shiftKey: true })
+
+  await expect(zoom).not.toHaveText(zoomBefore)
+  await expect(texts(canvas.board)).toHaveText(['Zażółć', 'kept'])
+})
+
 test.describe('the bars around the board', () => {
   test('a selection’s colors and text sizes sit right above it, and the tools stay where they are', async () => {
     const { board } = await openCanvas('Style bar')

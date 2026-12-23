@@ -150,7 +150,7 @@ YARC keeps no passwords, so there are none to export; sign in again on your site
 
 ## Keyboard shortcuts
 
-Arc's shortcuts work. **Mod** is `⌘` on macOS and `Ctrl` on Windows. The full list is also in **Settings → Keyboard Shortcuts**, where you can change them: click one and press the new keys.
+Arc's shortcuts work. **Mod** is `⌘` on macOS and `Ctrl` on Windows. The full list is also in **Settings → Keyboard Shortcuts**, where you can change them: click one and press the new keys. They follow the letters on your keyboard, so they work on AZERTY, QWERTZ and Dvorak too.
 
 <details>
 <summary><b>All shortcuts</b></summary>
@@ -176,7 +176,7 @@ Arc's shortcuts work. **Mod** is `⌘` on macOS and `Ctrl` on Windows. The full 
 | Add split view | `⌃⇧=` | `Ctrl+Shift+=` |
 | Close split view | `⌃⇧-` | `Ctrl+Shift+-` |
 | Find in page / next / previous | `⌘F` / `⌘G` / `⌘⇧G` | `Ctrl+F` / `F3` / `Shift+F3` |
-| History | `⌘Y` | `Ctrl+Y` |
+| History | `⌘Y` | `Ctrl+H` |
 | Clear browsing data | `⌘⇧⌫` | `Ctrl+Shift+Delete` |
 | Downloads | `⌘⌥L` | `Ctrl+J` |
 | Library | `⌘⇧L` | `Ctrl+Shift+L` |

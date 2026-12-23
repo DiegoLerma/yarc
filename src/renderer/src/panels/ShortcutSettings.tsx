@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { accelLabel, assign, BINDINGS, bindingLabel, canRemap, commandTitle, pressed, RESERVED, usedBy, whyNot, type CommandId, type Shortcuts } from '../../../shared/keymap'
-import { cx, dispatch, isMac } from '../api'
+import { accelLabel, assign, BINDINGS, bindingLabel, canRemap, commandTitle, RESERVED, usedBy, whyNot, type CommandId, type Shortcuts } from '../../../shared/keymap'
+import { cx, dispatch, isMac, pressedKeys } from '../api'
 import { Icon } from '../icons'
 import { Group, patch } from './settings-controls'
 
@@ -40,7 +40,7 @@ export function ShortcutSettings({ shortcuts }: { shortcuts: Shortcuts }) {
     const onKey = (event: KeyboardEvent) => {
       event.preventDefault()
       event.stopPropagation()
-      const keys = pressed({ code: event.code, control: event.ctrlKey, meta: event.metaKey, alt: event.altKey, shift: event.shiftKey })
+      const keys = pressedKeys(event)
       if (event.type === 'keyup') return setHeld((previous) => (previous.done ? previous : keys))
       if (event.key === 'Escape') return record(undefined)
       setHeld(keys)

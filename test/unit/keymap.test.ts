@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { assign, bindingLabel, canRemap, commandForInput, effectiveKeymap, pressed, usedBy, validShortcuts, whyNot, type KeyInput } from '../../src/shared/keymap.ts'
+import { assign, BINDINGS, bindingLabel, canRemap, commandForInput, effectiveKeymap, pressed, RESERVED, usedBy, validShortcuts, whyNot, type KeyInput } from '../../src/shared/keymap.ts'
 
 const mac = true
 const windows = false
@@ -100,4 +100,83 @@ test('saved shortcuts keep only known, changeable commands and valid keys', () =
   assert.deepEqual(validShortcuts({ reload: [] }, mac), { reload: [] })
   assert.equal(validShortcuts(['Cmd+K'], mac), undefined)
   assert.equal(validShortcuts(null, mac), undefined)
+})
+
+const control = { control: true }
+const controlShift = { control: true, shift: true }
+const command = { meta: true }
+
+const PRESSES: [keyboard: string, code: string, key: string, held: Partial<KeyInput>, accel: string][] = [
+  ['French', 'KeyW', 'z', control, 'Ctrl+Z'],
+  ['French', 'KeyZ', 'w', control, 'Ctrl+W'],
+  ['French', 'KeyQ', 'a', control, 'Ctrl+A'],
+  ['French', 'KeyA', 'q', control, 'Ctrl+Q'],
+  ['French', 'Semicolon', 'm', control, 'Ctrl+M'],
+  ['French', 'KeyM', ',', control, 'Ctrl+Comma'],
+  ['French', 'Comma', ';', control, 'Ctrl+Semicolon'],
+  ['French', 'Digit2', 'é', control, 'Ctrl+2'],
+  ['French', 'Digit6', '-', control, 'Ctrl+6'],
+  ['German', 'KeyY', 'z', control, 'Ctrl+Z'],
+  ['German', 'KeyZ', 'y', control, 'Ctrl+Y'],
+  ['German', 'BracketRight', '+', control, 'Ctrl+Equal'],
+  ['German', 'Slash', '-', control, 'Ctrl+Minus'],
+  ['German', 'Slash', '_', controlShift, 'Ctrl+Shift+Minus'],
+  ['German', 'Equal', 'Dead', controlShift, 'Ctrl+Shift+Equal'],
+  ['Swedish', 'Minus', '+', control, 'Ctrl+Equal'],
+  ['Dvorak', 'Comma', 'w', control, 'Ctrl+W'],
+  ['Dvorak', 'KeyE', '.', control, 'Ctrl+Period'],
+  ['Dvorak', 'BracketLeft', '/', control, 'Ctrl+Slash'],
+  ['Colemak', 'KeyF', 't', control, 'Ctrl+T'],
+  ['Russian', 'KeyW', 'ц', control, 'Ctrl+W'],
+  ['Russian', 'Comma', 'б', control, 'Ctrl+Comma'],
+  ['Greek', 'KeyT', 'τ', control, 'Ctrl+T'],
+  ['Greek', 'KeyQ', ';', control, 'Ctrl+Q'],
+  ['Hebrew', 'KeyW', "'", control, 'Ctrl+W'],
+  ['Arabic', 'KeyD', ']', controlShift, 'Ctrl+Shift+D'],
+  ['Mac', 'KeyN', '˜', { meta: true, alt: true }, 'Cmd+Alt+N'],
+  ['US', 'KeyT', 'T', control, 'Ctrl+T'],
+  ['US', 'Equal', '=', control, 'Ctrl+Equal'],
+  ['US', 'Equal', '+', controlShift, 'Ctrl+Shift+Equal'],
+  ['US', 'Minus', '_', controlShift, 'Ctrl+Shift+Minus'],
+  ['US', 'BracketRight', '}', controlShift, 'Ctrl+Shift+BracketRight'],
+  ['US', 'Comma', '<', controlShift, 'Ctrl+Shift+Comma'],
+  ['US', 'Digit2', '@', controlShift, 'Ctrl+Shift+2'],
+  ['US', 'NumpadAdd', '+', control, 'Ctrl+NumpadAdd']
+]
+
+for (const [keyboard, code, key, held, accel] of PRESSES)
+  test(`on a ${keyboard} keyboard, the key that types ${key} counts as ${accel}`, () => assert.equal(pressed(press(code, { key, ...held })).accel, accel))
+
+test('on a French keyboard the keys marked Z, W and comma undo, close the tab and open Settings', () => {
+  assert.equal(commandForInput(press('KeyW', { key: 'z', ...control }), windows), undefined)
+  assert.equal(commandForInput(press('KeyZ', { key: 'w', ...control }), windows), 'closeTab')
+  assert.equal(commandForInput(press('KeyM', { key: ',', ...command }), mac), 'settings')
+})
+
+test('on a German keyboard Ctrl+Z undoes, and Ctrl with plus and minus zooms', () => {
+  assert.equal(commandForInput(press('KeyY', { key: 'z', ...control }), windows), undefined)
+  assert.equal(commandForInput(press('BracketRight', { key: '+', ...control }), windows), 'zoomIn')
+  assert.equal(commandForInput(press('Slash', { key: '-', ...command }), mac), 'zoomOut')
+})
+
+test('Ctrl+Alt with a letter that moved is a shortcut; AltGr with a symbol is typing', () => {
+  const shortcuts = { reload: ['Ctrl+Alt+Z'] }
+  assert.equal(commandForInput(press('KeyY', { key: 'z', control: true, alt: true }), windows, shortcuts), 'reload')
+  assert.equal(commandForInput(press('KeyQ', { key: '@', control: true, alt: true }), windows, { reload: ['Ctrl+Alt+Q'] }), undefined)
+})
+
+test('Ctrl+H shows the history on Windows and Linux, and Ctrl+Y is left to the page to redo', () => {
+  assert.equal(commandForInput(press('KeyH', { key: 'h', ...control }), windows), 'history')
+  assert.equal(commandForInput(press('KeyY', { key: 'y', ...control }), windows), undefined)
+  assert.equal(commandForInput(press('KeyY', { key: 'y', ...command }), mac), 'history')
+})
+
+test('someone who gave the history Ctrl+Y keeps it', () => {
+  const shortcuts = validShortcuts({ history: ['Ctrl+Y'] }, windows)
+  assert.equal(commandForInput(press('KeyY', { key: 'y', ...control }), windows, shortcuts), 'history')
+})
+
+test('no command takes a key the system keeps', () => {
+  for (const platform of ['mac', 'other'] as const)
+    for (const binding of BINDINGS) assert.deepEqual(binding[platform].filter((accel) => accel in RESERVED[platform]), [], binding.title)
 })
