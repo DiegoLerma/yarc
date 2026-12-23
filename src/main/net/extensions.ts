@@ -11,6 +11,7 @@ import { ExtensionCaptureTab } from './extension-capture-tab'
 import { ExtensionDebuggers, type DebuggerIndicator, type ExtensionDebuggerHost } from './extension-debugger'
 import { truncateExtensionName } from './extension-debugger-policy'
 import { ExtensionGestures } from './extension-gestures'
+import { ExtensionTabGroups } from './extension-group-api'
 import { ExtensionGrants, readGrants } from './extension-grants'
 import { ExtensionGuard } from './extension-guard'
 import { ExtensionPermissions, onlyUnasked } from './extension-permissions'
@@ -57,6 +58,7 @@ interface ProfileExtensions {
   grants: ExtensionGrants
   access: ExtensionAccess
   rules: NetRules
+  tabGroups: ExtensionTabGroups
   sidePanels: ExtensionSidePanels
   apis: ExtensionApis
   debuggers: ExtensionDebuggers
@@ -104,6 +106,7 @@ export class Extensions {
       access,
       shortcuts: () => b.state.settings.shortcuts
     })
+    const tabGroups = new ExtensionTabGroups(apis)
     const sidePanelHost = this.sidePanelHost(rt.id)
     const sidePanels = new ExtensionSidePanels(apis, sidePanelHost, gestures, join(b.profiles.dir(rt.id), 'extension-side-panel.json'))
     const debuggers = new ExtensionDebuggers(apis, this.debuggerHost(rt.id))
@@ -127,6 +130,9 @@ export class Extensions {
     rt.session.registerPreloadScript({ id: 'yarc-ext-apis-sw', type: 'service-worker', filePath: apisPreload })
     const ext = new ElectronChromeExtensions({
       session: rt.session,
+      assignTabDetails: (details, tab) => {
+        details.groupId = tabGroups.groupIdOf(tab.id)
+      },
       createTab: async (details) => {
         const ownSpace = b.state.spaces.find((space) => space.profileId === rt.id)
         if (!ownSpace) throw new Error(`No space available for profile ${rt.id}`)
@@ -218,8 +224,8 @@ export class Extensions {
     })
     let updates: ExtensionUpdates | undefined
     const updatesReady = import('./extension-updates').then(({ ExtensionUpdates }) => (updates = new ExtensionUpdates(rt.session, folder, join(b.profiles.dir(rt.id), 'Extension Updates'), access, () => refresh())))
-    this.byProfile.set(rt.id, { library: ext, session: rt.session, folder, grants, access, rules, sidePanels, apis, debuggers, unpacked, updates: updatesReady })
-    const internals = ext as unknown as LibraryInternals
+    this.byProfile.set(rt.id, { library: ext, session: rt.session, folder, grants, access, rules, tabGroups, sidePanels, apis, debuggers, unpacked, updates: updatesReady })
+    const extInternals = ext as unknown as LibraryInternals
     const isManagedWindow = (windowId: number) => !!b.windowByElectronId(windowId) || b.openLittles().some((little) => little.win.id === windowId)
     const managedWindowIdFor = (win: BrowserWindow | null | undefined): number | undefined => {
       if (!win || win.isDestroyed()) return undefined
@@ -227,7 +233,8 @@ export class Extensions {
       const parent = win.getParentWindow()
       return parent && !parent.isDestroyed() && isManagedWindow(parent.id) ? parent.id : undefined
     }
-    const synced = installPerWindowActiveSync(internals.api?.tabs, internals.ctx?.store, internals.ctx?.router, {
+    tabGroups.register(extInternals.ctx?.store, () => managedWindowIdFor(BrowserWindow.getFocusedWindow()) ?? sidePanelHost.currentWindowId())
+    const synced = installPerWindowActiveSync(extInternals.api?.tabs, extInternals.ctx?.store, extInternals.ctx?.router, {
       reconcile: () => this.reconcile(rt.id),
       shouldSuppressActivation: (tabId) => this.suppressedActivationTabId === tabId,
       isLiveWindowId: isManagedWindow,
@@ -390,6 +397,7 @@ export class Extensions {
     if (!this.watchedTabs.has(tab.wc)) {
       this.watchedTabs.add(tab.wc)
       tab.wc.once('destroyed', () => {
+        profile.tabGroups.tabRemoved(tabId)
         profile.sidePanels.tabRemoved(tabId)
         profile.debuggers.tabRemoved(tabId)
       })
@@ -545,8 +553,9 @@ export class Extensions {
 
   rehomeTab(tab: LiveTab, win: BaseWindow, options: { syncActive?: boolean } = {}): void {
     if (tab.destroyed || win.isDestroyed()) return
-    const ext = this.byProfile.get(tab.profileId)?.library
-    if (!ext) return
+    const profile = this.byProfile.get(tab.profileId)
+    if (!profile) return
+    const ext = profile.library
     const syncActive = options.syncActive !== false
     const internals = ext as unknown as LibraryInternals
     const store = internals.ctx?.store
@@ -559,8 +568,10 @@ export class Extensions {
       : undefined
     const result = rehomeInLibraryStore(store, tab.wc, win, activate)
     if (result === 'untracked') this.addTab(tab, win)
-    else if (result === 'rehomed' && syncActive) this.reconcile(tab.profileId)
-    else if (result === 'unsupported' && !this.reportedUnsupportedStore) {
+    else if (result === 'rehomed') {
+      profile.tabGroups.tabRehomed(tab.wc, win.id)
+      if (syncActive) this.reconcile(tab.profileId)
+    } else if (result === 'unsupported' && !this.reportedUnsupportedStore) {
       this.reportedUnsupportedStore = true
       logProblem('electron-chrome-extensions store layout changed; skipping tab rehome')
     }
@@ -572,10 +583,15 @@ export class Extensions {
       const internals = profile.library as unknown as LibraryInternals
       const store = internals.ctx?.store
       const { expectedActive } = this.browser.extensionWindowState(profileId)
-      rehomeWindowInLibraryStore(store, closingWin, fallbackWin, (wc) => {
+      const moved = rehomeWindowInLibraryStore(store, closingWin, fallbackWin, (wc) => {
         if (expectedActive.get(fallbackWin) !== wc) return
         this.activateRehomedTab(internals, wc)
       })
+      if (moved) {
+        for (const tab of store?.tabs ?? []) {
+          if (!tab.isDestroyed() && store?.tabToWindow?.get(tab) === fallbackWin) profile.tabGroups.tabRehomed(tab, fallbackWin.id)
+        }
+      }
       this.reconcile(profileId)
     }
   }

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash, generateKeyPairSync } from 'node:crypto'
-import { app, base, extensionDir, inActiveTab, openTab, pageWithUrl, sidebar, space, state, useApp, userData } from './app'
+import { app, base, dispatch, extensionDir, inActiveTab, openTab, pageWithUrl, sidebar, space, state, useApp, userData } from './app'
 
 useApp()
 
@@ -693,4 +693,158 @@ test('clicking an extension button grants temporary activeTab capture, openPopup
   expect(JSON.parse(await afterNavPromise)).toEqual({
     error: 'Either the "<all_urls>" or "activeTab" permission is required.'
   })
+})
+
+test('extensions can group tabs, update and query tabGroups, receive group and tab update events, and use callbacks', async () => {
+  await openTab(`${base}/group-a`)
+  await pageWithUrl(`${base}/group-a`)
+  await openTab(`${base}/group-b`)
+  await pageWithUrl(`${base}/group-b`)
+
+  const result = (await runInExtension(
+    ['tabs', 'tabGroups'],
+    `const events = []
+    class GroupsAtStartup {
+      static colors = [chrome.tabGroups.Color.BLUE, chrome.tabGroups.Color.ORANGE]
+    }
+    const tabGroupUpdates = []
+    const removed = new Promise((resolve) => {
+      chrome.tabGroups.onRemoved.addListener((group) => {
+        events.push({ kind: 'removed', id: group.id, title: group.title })
+        resolve(group)
+      })
+    })
+    chrome.tabGroups.onCreated.addListener((group) => events.push({ kind: 'created', id: group.id, color: group.color }))
+    chrome.tabGroups.onUpdated.addListener((group) => events.push({ kind: 'updated', id: group.id, title: group.title, color: group.color }))
+    chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+      if ('groupId' in changeInfo) tabGroupUpdates.push({ tabId, groupId: changeInfo.groupId })
+    })
+    const tabs = await chrome.tabs.query({})
+    const targetIds = tabs.filter((tab) => tab.url?.includes('/group-')).map((tab) => tab.id)
+    const groupId = await chrome.tabs.group({ tabIds: [targetIds[0]] })
+    await chrome.tabs.group({ tabIds: [targetIds[1]], groupId })
+    const fetched = await chrome.tabGroups.get(groupId)
+    const updated = await chrome.tabGroups.update(groupId, { title: 'Claude', color: chrome.tabGroups.Color.ORANGE, collapsed: false })
+    const queriedGroups = await chrome.tabGroups.query({ title: 'Claude', color: 'orange' })
+    const groupedTabs = await chrome.tabs.query({ groupId })
+    const callbackError = await new Promise((resolve) => {
+      chrome.tabGroups.get(999999, () => resolve(chrome.runtime.lastError?.message ?? ''))
+    })
+    await chrome.tabs.ungroup(targetIds[0])
+    const afterUngroup = await chrome.tabs.get(targetIds[0])
+    await chrome.tabs.remove(targetIds[1])
+    await removed
+    return {
+      tabIdNone: chrome.tabs.TAB_ID_NONE,
+      groupIdNone: chrome.tabGroups.TAB_GROUP_ID_NONE,
+      orange: GroupsAtStartup.colors[1],
+      fetchedId: fetched.id,
+      updated: { title: updated.title, color: updated.color, collapsed: updated.collapsed },
+      queriedCount: queriedGroups.length,
+      groupedCount: groupedTabs.length,
+      allCarryGroupId: groupedTabs.every((tab) => tab.groupId === groupId),
+      ungroupedId: afterUngroup.groupId,
+      callbackError,
+      tabGroupUpdateCount: tabGroupUpdates.length,
+      events
+    }`
+  )) as {
+    tabIdNone: number
+    groupIdNone: number
+    orange: string
+    fetchedId: number
+    updated: { title: string; color: string; collapsed: boolean }
+    queriedCount: number
+    groupedCount: number
+    allCarryGroupId: boolean
+    ungroupedId: number
+    callbackError: string
+    tabGroupUpdateCount: number
+    events: { kind: string; title?: string; color?: string }[]
+  }
+
+  expect(result.tabIdNone).toBe(-1)
+  expect(result.groupIdNone).toBe(-1)
+  expect(result.orange).toBe('orange')
+  expect(result.fetchedId).toBeGreaterThan(0)
+  expect(result.updated).toEqual({ title: 'Claude', color: 'orange', collapsed: false })
+  expect(result.queriedCount).toBe(1)
+  expect(result.groupedCount).toBe(2)
+  expect(result.allCarryGroupId).toBe(true)
+  expect(result.ungroupedId).toBe(-1)
+  expect(result.callbackError).toMatch(/No group with id/)
+  expect(result.tabGroupUpdateCount).toBeGreaterThanOrEqual(2)
+  expect(result.events.some((event) => event.kind === 'created')).toBe(true)
+  expect(result.events.some((event) => event.kind === 'updated' && event.title === 'Claude' && event.color === 'orange')).toBe(true)
+  expect(result.events.some((event) => event.kind === 'removed' && event.title === 'Claude')).toBe(true)
+})
+
+test('top-level extension pages can call chrome.tabGroups over frame IPC', async () => {
+  await openTab(`${base}/page-group`)
+  await pageWithUrl(`${base}/page-group`)
+  const profileId = await profileInFront()
+  const extensionId = await app.evaluate(
+    async (_electron, { profile, dir }) => {
+      const profileSession = (globalThis as any).arcBrowser.profiles.get(profile).session
+      return (await profileSession.extensions.loadExtension(dir)).id as string
+    },
+    {
+      profile: profileId,
+      dir: extensionDir({
+        'manifest.json': { manifest_version: 3, name: 'page apis', version: '1.0', permissions: ['tabs', 'tabGroups'] },
+        'page.html': '<!doctype html><div id="out">pending</div><script src="page.js"></script>',
+        'page.js': `;(async () => {
+          const tabs = await chrome.tabs.query({})
+          const target = tabs.find((tab) => tab.url?.includes('/page-group'))
+          const groupId = await chrome.tabs.group({ tabIds: [target.id] })
+          const group = await chrome.tabGroups.update(groupId, { title: 'FromPage', color: chrome.tabGroups.Color.BLUE })
+          document.getElementById('out').textContent = group.title + ':' + group.color
+        })()`
+      })
+    }
+  )
+
+  await openTab(`chrome-extension://${extensionId}/page.html`)
+  const extensionPage = await pageWithUrl(`chrome-extension://${extensionId}/page.html`)
+  await expect(extensionPage.getByText('FromPage:blue')).toBeVisible()
+})
+
+test('an extension without tabGroups cannot use the group bridge', async () => {
+  expect(await runInExtension(['tabs'], 'return [typeof chrome.tabGroups, typeof chrome.tabs.group]')).toEqual(['undefined', 'undefined'])
+})
+
+test('a group request with an unknown tab leaves all existing memberships alone', async () => {
+  await openTab(`${base}/group-valid`)
+  await pageWithUrl(`${base}/group-valid`)
+  expect(await runInExtension(['tabs', 'tabGroups'], `
+    const tab = (await chrome.tabs.query({})).find(tab => tab.url.endsWith('/group-valid'))
+    const groupId = await chrome.tabs.group({ tabIds: tab.id })
+    try { await chrome.tabs.ungroup([tab.id, 99999999]) } catch {
+      return (await chrome.tabs.get(tab.id)).groupId === groupId
+    }
+    return false
+  `)).toBe(true)
+})
+
+test('moving the last grouped tab to a Blank Window clears its group and keeps the tab live', async () => {
+  await openTab('/stay')
+  const moving = await openTab('/move-group')
+  await pageWithUrl('/move-group')
+  const permissions = ['tabs', 'tabGroups']
+  const grouped = (await runInExtension(
+    permissions,
+    `const tab = (await chrome.tabs.query({})).find(tab => tab.url.endsWith('/move-group'))
+    const groupId = await chrome.tabs.group({ tabIds: tab.id })
+    return { id: tab.id, windowId: tab.windowId, groupId }`
+  )) as { id: number; windowId: number; groupId: number }
+  expect(grouped.groupId).toBeGreaterThan(0)
+
+  await dispatch({ type: 'moveToBlankWindow', id: moving })
+  const result = await runInExtension(
+    permissions,
+    `const tab = await chrome.tabs.get(${grouped.id})
+    const groups = await chrome.tabGroups.query({})
+    return { moved: tab.windowId !== ${grouped.windowId}, groupId: tab.groupId, groups }`
+  )
+  expect(result).toEqual({ moved: true, groupId: -1, groups: [] })
 })

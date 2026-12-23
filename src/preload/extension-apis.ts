@@ -163,6 +163,31 @@ function install(invoke: Invoke, subscribe: Subscribe, isPageFrame: boolean): vo
     }
   }
 
+  if (manifestPerms.includes('tabGroups')) {
+    const tabGroupsApi = {
+      TAB_GROUP_ID_NONE: -1,
+      Color: {
+        GREY: 'grey',
+        BLUE: 'blue',
+        RED: 'red',
+        YELLOW: 'yellow',
+        GREEN: 'green',
+        PINK: 'pink',
+        PURPLE: 'purple',
+        CYAN: 'cyan',
+        ORANGE: 'orange'
+      },
+      get: call('tabGroups.get'),
+      query: call('tabGroups.query'),
+      update: call('tabGroups.update'),
+      onCreated: makeEvent('tabGroups.onCreated'),
+      onUpdated: makeEvent('tabGroups.onUpdated'),
+      onMoved: makeEvent('tabGroups.onMoved'),
+      onRemoved: makeEvent('tabGroups.onRemoved')
+    }
+    Object.defineProperty(chrome, 'tabGroups', { value: tabGroupsApi, enumerable: true, configurable: true })
+  }
+
   const identityApi = {
     getRedirectURL(path?: string) {
       const cleanPath = path == null ? '' : String(path).replace(/^\/+/, '')
@@ -235,6 +260,8 @@ function install(invoke: Invoke, subscribe: Subscribe, isPageFrame: boolean): vo
   const tabsBase: Record<string, unknown> = chrome.tabs ?? {}
   if (!chrome.tabs) Object.defineProperty(chrome, 'tabs', { value: tabsBase, enumerable: true, configurable: true })
   Object.assign(tabsBase, {
+    TAB_ID_NONE: -1,
+    ...(manifestPerms.includes('tabGroups') ? { group: call('tabs.group'), ungroup: call('tabs.ungroup') } : {}),
     MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND: 2,
     captureVisibleTab
   })
