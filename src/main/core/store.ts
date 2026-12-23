@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { AGENT_DEFAULT_PORT } from '../../shared/agent.ts'
 import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors.ts'
-import { writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
+import { readSavedFile, writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
 import type { FaviconCache } from './favicon-cache.ts'
 import { perf, timed } from './perf.ts'
 import { SIDE_PANEL_WIDTH } from '../../shared/side-panel-layout.ts'
@@ -109,6 +109,8 @@ export function incognitoState(settings: Settings): PersistedState {
   return state
 }
 
+export class UnreadableStateError extends Error {}
+
 export class Store {
   state: PersistedState
   readonly firstRun: boolean
@@ -130,8 +132,15 @@ export class Store {
   private load(): PersistedState {
     if (!this.file) return defaultState()
     pruneAbandonedTemps(this.file)
+    let saved: string | undefined
     try {
-      if (existsSync(this.file)) return normalize(JSON.parse(readFileSync(this.file, 'utf8')))
+      saved = readSavedFile(this.file)
+    } catch (err) {
+      throw new UnreadableStateError((err as Error).message)
+    }
+    if (saved === undefined) return defaultState()
+    try {
+      return normalize(JSON.parse(saved))
     } catch (err) {
       console.error('[store] could not read state, keeping a backup and starting fresh', err)
       try {

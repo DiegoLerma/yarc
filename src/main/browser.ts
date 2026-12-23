@@ -70,6 +70,7 @@ import { showsPeekingSidebar, TOP_BAR_HEIGHT } from '../shared/sidebar-geometry'
 import { Peek, sameSite } from './features/peek'
 import { buildContextMenu } from './features/menus'
 import { Profiles, type ProfileRuntime } from './core/profiles'
+import { runEvery } from './core/run-every'
 import type { SiteDecisions } from './core/site-permissions'
 import { overlayRect, peekRects, promptAnchor, trafficLightsAt, type WindowFrame } from './features/overlay-layout'
 import { PageSwipe, type SwipeTarget } from './features/page-swipe'
@@ -1909,7 +1910,7 @@ export class Browser implements TabHost {
     this.tabs.archiveClosed(page, spaceId)
     this.changed()
     // Little Windows close after the state was written for quitting.
-    if (this.quitting) this.store.flush()
+    if (this.quitting) runEvery([() => this.store.flush()])
   }
 
   private closeIdleLittles(): void {
@@ -2038,11 +2039,13 @@ export class Browser implements TabHost {
 
   shutdown(): void {
     this.quitting = true
-    this.historySync?.shutdown()
-    this.agent?.shutdown()
-    this.ownBends?.flush()
-    this.store.flush()
-    this.profiles.closeAll()
+    runEvery([
+      () => this.historySync?.shutdown(),
+      () => this.agent?.shutdown(),
+      () => this.ownBends?.flush(),
+      () => this.store.flush(),
+      () => this.profiles.closeAll()
+    ])
   }
 
   ensureWindow(): void {

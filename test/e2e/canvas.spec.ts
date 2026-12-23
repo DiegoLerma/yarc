@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { BoardItem } from '../../src/shared/canvas'
 import { app, base, captureNextMenu, capturedMenuLabels, openTab, overlayKind, pageWithUrl, useApp } from './app'
 
@@ -23,6 +25,11 @@ async function openCanvas(name: string): Promise<OpenCanvas> {
   const board = await pageWithUrl(id)
   await expect(board.locator('.item.text')).toHaveText(name)
   return { id, board }
+}
+
+async function showCanvas(id: string): Promise<Page> {
+  await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.activate(id), id)
+  return pageWithUrl(id)
 }
 
 const savedItems = (canvas: OpenCanvas): Promise<BoardItem[]> => app.evaluate((_electron, id) => (globalThis as any).arcBrowser.canvases.files(id).readScene()?.items ?? [], canvas.id)
@@ -430,11 +437,6 @@ test.describe('quotes from a page', () => {
     return page
   }
 
-  const showCanvas = async (canvas: OpenCanvas) => {
-    await app.evaluate((_electron, id) => (globalThis as any).arcBrowser.activate(id), canvas.id)
-    return pageWithUrl(canvas.id)
-  }
-
   test('Add Selection to Canvas in a page’s menu puts the selected text on a note with the page as its footer, and the quote can be edited like any note', async () => {
     const canvas = await openCanvas('Quotes')
     const page = await pageWithSelection('quote-first')
@@ -453,7 +455,7 @@ test.describe('quotes from a page', () => {
       add.submenu.items.find((item: Electron.MenuItem) => item.label === 'Quotes').click()
     })
 
-    const board = await showCanvas(canvas)
+    const board = await showCanvas(canvas.id)
     const note = board.locator('.item.text.note')
     await expect(note).toContainText('findme findme findme')
     await expect(note.locator('.footer .title')).toHaveText('Page quote-first')
@@ -468,4 +470,25 @@ test.describe('quotes from a page', () => {
     await expect(note.locator('.footer')).toBeVisible()
     await expect.poll(() => savedNote(canvas)).toMatchObject({ text: 'findme findme findme!', source: { title: 'Page quote-first' } })
   })
+})
+
+test('a canvas that can’t be read says so and is left as it is, and opens once you come back to it and it can be read', async () => {
+  const { id, folder } = await app.evaluate(() => {
+    const { canvases, space } = (globalThis as any).arcBrowser
+    const { id } = canvases.create(space, 'Chairs')
+    const files = canvases.files(id)
+    files.writeScene({ items: [{ kind: 'text', id: 'oak', text: 'Oak lasts longest', size: 'body', color: 'ink', x: 100, y: 100, width: 160, height: 30 }] })
+    return { id, folder: files.dir as string }
+  })
+  const file = join(folder, 'canvas.json')
+  const saved = readFileSync(file, 'utf8')
+  const cutShort = saved.slice(0, -10)
+  writeFileSync(file, cutShort)
+
+  await expect((await showCanvas(id)).getByText('This canvas couldn’t be opened.')).toBeVisible()
+  await openTab('/one')
+  expect(readFileSync(file, 'utf8')).toBe(cutShort)
+
+  writeFileSync(file, saved)
+  await expect(texts(await showCanvas(id))).toHaveText('Oak lasts longest')
 })

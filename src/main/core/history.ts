@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import type { SyncRecord } from '../../shared/sync'
@@ -36,6 +36,27 @@ export const MAX_CLOCK_SKEW = 24 * 3600_000
 /** The tombstone key for "cleared before": real keys are http(s) URLs. */
 const CLEAR = ''
 
+const SQLITE_CORRUPT = 11
+const SQLITE_NOTADB = 26
+
+function isDamaged(err: unknown): boolean {
+  const code = (err as { errcode?: number }).errcode ?? 0
+  // SQLite's extended codes keep the basic one in the low byte.
+  return [SQLITE_CORRUPT, SQLITE_NOTADB].includes(code & 0xff)
+}
+
+function setAside(file: string): void {
+  const backup = `${file}.corrupt-${Date.now()}`
+  for (const suffix of ['', '-wal', '-shm']) if (existsSync(file + suffix)) renameSync(file + suffix, backup + suffix)
+}
+
+function openDatabase(file: string): DatabaseSync {
+  const db = new DatabaseSync(file)
+  // SQLite creates it with the default, usually world-readable, mode.
+  if (file !== ':memory:') chmodSync(file, 0o600)
+  return db
+}
+
 export class History {
   private db: DatabaseSync
   /** Pages can still report navigations while the app quits. */
@@ -51,9 +72,28 @@ export class History {
   constructor(dir: string | undefined, now = Date.now()) {
     if (dir) mkdirSync(dir, { recursive: true, mode: 0o700 })
     const file = dir ? join(dir, 'history.sqlite') : ':memory:'
-    this.db = new DatabaseSync(file)
-    // SQLite creates it with the default, usually world-readable, mode.
-    if (dir) chmodSync(file, 0o600)
+    this.db = openDatabase(file)
+    try {
+      this.searchIndex = this.prepareTables(now)
+    } catch (err) {
+      this.db.close()
+      if (!isDamaged(err)) throw err
+      console.error('[history] the file is damaged, keeping it as a backup and starting a new one', err)
+      setAside(file)
+      this.db = openDatabase(file)
+      this.searchIndex = this.prepareTables(now)
+    }
+    this.visitUrlStmt = this.db.prepare(
+      `INSERT INTO urls (url, title, visit_count, last_visit, fold_url, fold_title) VALUES (?, ?, 1, ?, ?, ?)
+       ON CONFLICT(url) DO UPDATE SET visit_count = visit_count + 1, last_visit = excluded.last_visit,
+         title = CASE WHEN excluded.title != '' THEN excluded.title ELSE urls.title END,
+         fold_title = CASE WHEN excluded.title != '' THEN excluded.fold_title ELSE urls.fold_title END`
+    )
+    this.visitRowStmt = this.db.prepare('INSERT OR IGNORE INTO visits (url, time) VALUES (?, ?)')
+    this.setTitleStmt = this.db.prepare('UPDATE urls SET title = ?, fold_title = ? WHERE url = ? AND title != ?')
+  }
+
+  private prepareTables(now: number): HistorySearchIndex {
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = NORMAL;
@@ -85,20 +125,13 @@ export class History {
       CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `)
     this.removeDuplicateVisits()
-    this.searchIndex = new HistorySearchIndex(
+    const searchIndex = new HistorySearchIndex(
       this.db,
       (work) => this.transaction(work),
       () => this.closed
     )
     this.prune(now)
-    this.visitUrlStmt = this.db.prepare(
-      `INSERT INTO urls (url, title, visit_count, last_visit, fold_url, fold_title) VALUES (?, ?, 1, ?, ?, ?)
-       ON CONFLICT(url) DO UPDATE SET visit_count = visit_count + 1, last_visit = excluded.last_visit,
-         title = CASE WHEN excluded.title != '' THEN excluded.title ELSE urls.title END,
-         fold_title = CASE WHEN excluded.title != '' THEN excluded.fold_title ELSE urls.fold_title END`
-    )
-    this.visitRowStmt = this.db.prepare('INSERT OR IGNORE INTO visits (url, time) VALUES (?, ?)')
-    this.setTitleStmt = this.db.prepare('UPDATE urls SET title = ?, fold_title = ? WHERE url = ? AND title != ?')
+    return searchIndex
   }
 
   /** Once: before visits were unique, importing a browser again added all its history a second time. */

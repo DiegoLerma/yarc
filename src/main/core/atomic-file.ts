@@ -1,6 +1,9 @@
-import { closeSync, fsyncSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
+import { closeSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs'
 import { mkdir, open, rm } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
+
+const READ_ATTEMPTS = 10
+const READ_AGAIN_MS = 100
 
 const generations = new Map<string, number>()
 let nextTempSequence = 0
@@ -10,6 +13,19 @@ function bumpGeneration(file: string): { key: string; generation: number } {
   const generation = (generations.get(key) ?? 0) + 1
   generations.set(key, generation)
   return { key, generation }
+}
+
+/** Virus scanners and backups on Windows hold a file for a moment. One that stays unreadable throws, so that nothing is saved over it. */
+export function readSavedFile(file: string): string | undefined {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return readFileSync(file, 'utf8')
+    } catch (err) {
+      if (['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '')) return undefined
+      if (attempt === READ_ATTEMPTS) throw err
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, READ_AGAIN_MS)
+    }
+  }
 }
 
 /** A crash or power cut leaves the old or the new contents; readable only by this user. */

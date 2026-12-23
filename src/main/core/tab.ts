@@ -326,8 +326,10 @@ export class LiveTab {
 
   private wire(): void {
     const wc = this.wc
-    // Electron turns pinch zoom off for every page.
-    void wc.setVisualZoomLevelLimits(1, PINCH_ZOOM_MAX)
+    // Electron turns pinch zoom off for every page. In a new tab, which has no page yet, this turns it on and rejects all the same.
+    void wc.setVisualZoomLevelLimits(1, PINCH_ZOOM_MAX).catch((err: Error) => {
+      if (!err.message.startsWith('Render frame was disposed')) throw err
+    })
     wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
     wireChromeWebStoreTab(wc, this.session, (url) => void this.load(url))
     wc.on('page-title-updated', (_e, title) => this.host.onTabChanged(this, { title }))

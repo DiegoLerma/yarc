@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -62,6 +62,48 @@ describe('importing history', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('a damaged history file', () => {
+  const setAsideFiles = (dir: string) => readdirSync(dir).filter((name) => name.includes('.corrupt-'))
+
+  test('one that is no database any more is kept as a backup, and a new history starts', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-'))
+    writeFileSync(join(dir, 'history.sqlite'), 'not a database '.repeat(1000))
+    const history = new History(dir, NOW)
+    history.visit('https://a.example/', 'A', NOW)
+    assert.equal(history.recent().length, 1)
+    history.close()
+    const [backup] = setAsideFiles(dir)
+    assert.match(backup, /^history\.sqlite\.corrupt-\d+$/)
+    assert.match(readFileSync(join(dir, backup), 'utf8'), /^not a database/)
+  })
+
+  test('one cut short is set aside too, and the new one opens again at the next launch', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-'))
+    const before = new History(dir, NOW)
+    before.import(Array.from({ length: 1000 }, (_unused, index) => visit(`https://${index}.example/`, 1)))
+    before.close()
+    truncateSync(join(dir, 'history.sqlite'), 20_000)
+    const started = new History(dir, NOW)
+    started.visit('https://a.example/', 'A', NOW)
+    started.close()
+    const reopened = new History(dir, NOW)
+    assert.equal(reopened.recent().length, 1)
+    reopened.close()
+    assert.equal(setAsideFiles(dir).length, 1)
+  })
+
+  test('a file another program has locked is not damaged: it stays where it is', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-'))
+    new History(dir, NOW).close()
+    const other = new DatabaseSync(join(dir, 'history.sqlite'))
+    other.exec('BEGIN EXCLUSIVE')
+    assert.throws(() => new History(dir, NOW), /database is locked/)
+    other.close()
+    assert.deepEqual(setAsideFiles(dir), [])
+    new History(dir, NOW).close()
   })
 })
 

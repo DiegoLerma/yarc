@@ -199,7 +199,7 @@ Profiles/<profileId>/Canvases/<canvasId>/
   images/<sha256>.png captures and pasted images, named by content hash (deduplicates)
 ```
 
-- `canvas.json` is written the way `store.ts` writes `state.json`: temp file, fsync, rename. Save 1 s after the last change and on close.
+- `canvas.json` is written the way `store.ts` writes `state.json`: temp file, fsync, rename. Save 1 s after the last change and on close. A board that can't be read shows “This canvas couldn’t be opened.”, isn't saved over, and is read again when you come back to it.
 - Image data is not kept in the JSON. The canvas page gets the images with the canvas (`IPC`, as data URLs) and sends new ones (pasted, dropped, picked) with the next save. Orphaned images are deleted when a canvas is saved.
 - Capture metadata lives on the image element: `customData.yarc = { sourceUrl, title, favicon?, imageUrl?, viewport, rect, scroll, selector?, offset?, playing, muted, refreshedAt, status }`. `imageUrl` is set for "Add image to canvas"; `favicon` is a small data URL.
 - Deleting a canvas moves its folder to `Canvases/.trash/` for 30 days (undo with a toast), like closed tabs going to the archive.

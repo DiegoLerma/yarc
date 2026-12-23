@@ -433,11 +433,11 @@ function BoardView({ loaded }: { loaded: CanvasLoad }) {
 function App() {
   const [loaded, setLoaded] = useState<CanvasLoad>()
   const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    arc.canvasLoad().then(setLoaded, () => setFailed(true))
-  }, [])
-  if (failed) return <div className="board-message">This canvas couldn’t be opened.</div>
-  return loaded ? <BoardView loaded={loaded} /> : null
+  const load = () => void arc.canvasLoad().then(setLoaded, () => setFailed(true))
+  useEffect(load, [])
+  useEffect(() => (failed ? arc.onCanvasShown((shown) => shown && load()) : undefined), [failed])
+  if (loaded) return <BoardView loaded={loaded} />
+  return failed ? <div className="board-message">This canvas couldn’t be opened.</div> : null
 }
 
 createRoot(document.getElementById('root')!).render(<App />)

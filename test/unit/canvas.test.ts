@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, utimesSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { arrangeInGrid, freeSpot, isBoardItem, MAX_PLACED, placedSize, placeNext, resized, snapMove, withBox, type BoardItem } from '../../src/shared/canvas.ts'
 import { CanvasFiles, emptyOldTrash } from '../../src/main/features/canvas-store.ts'
 import { placeBarBy } from '../../src/renderer/src/canvas-view.ts'
+import { holdFile } from './held-file-fixture.ts'
 
 const GAP = 24
 const DAY = 86_400_000
@@ -273,6 +274,54 @@ describe('captures waiting for the canvas page (the inbox)', () => {
     files.pushInbox(captureOf(waiting))
     files.writeScene(noItems)
     assert.equal(files.hasImage(waiting), true)
+  })
+})
+
+describe('a canvas’s files while another program holds them', () => {
+  test('a board held for a moment opens as it was saved', (context) => {
+    const { files } = aCanvas()
+    const scene = { items: [imageOn('green-chair')] }
+    files.writeScene(scene)
+    holdFile(context, join(files.dir, 'canvas.json'), 3)
+    assert.deepEqual(files.readScene(), scene)
+  })
+
+  test('a board that stays held doesn’t open as an empty one, which would be saved over it', (context) => {
+    const { files } = aCanvas()
+    files.writeScene({ items: [imageOn('green-chair')] })
+    holdFile(context, join(files.dir, 'canvas.json'))
+    assert.throws(() => files.readScene(), { code: 'EBUSY' })
+  })
+
+  test('a damaged board doesn’t open as an empty one either', () => {
+    const { files } = aCanvas()
+    files.writeScene(noItems)
+    for (const damaged of ['{"items":[{"ki', 'null', '{}']) {
+      writeFileSync(join(files.dir, 'canvas.json'), damaged)
+      assert.throws(() => files.readScene())
+    }
+  })
+
+  test('captures still waiting survive a save and another capture', (context) => {
+    const { files } = aCanvas()
+    const waiting = files.addImage(pngBytes('just captured'), 'image/png')
+    files.pushInbox(captureOf(waiting))
+    const { letGo } = holdFile(context, join(files.dir, 'inbox.json'))
+    assert.throws(() => files.writeScene(noItems), { code: 'EBUSY' })
+    assert.throws(() => files.pushInbox(captureOf(waiting)), { code: 'EBUSY' })
+    letGo()
+    assert.deepEqual(files.readScene(), noItems)
+    assert.equal(files.takeInbox().length, 1)
+  })
+
+  test('a waiting capture whose image is held stays waiting', (context) => {
+    const { files } = aCanvas()
+    const waiting = files.addImage(pngBytes('just captured'), 'image/png')
+    files.pushInbox(captureOf(waiting))
+    const { letGo } = holdFile(context, join(files.dir, 'images', `${waiting}.png`))
+    assert.throws(() => files.takeInbox(), { code: 'EBUSY' })
+    letGo()
+    assert.equal(files.takeInbox().length, 1)
   })
 })
 

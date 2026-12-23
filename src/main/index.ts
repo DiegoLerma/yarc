@@ -1,4 +1,4 @@
-import { app, BrowserWindow, crashReporter } from 'electron'
+import { app, BrowserWindow, crashReporter, dialog } from 'electron'
 import { rmSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -14,6 +14,7 @@ import { perf, savePerfReport } from './core/perf'
 import { installAppMenu, installDockMenu } from './features/menus'
 import { profileDir } from './core/profile-dir'
 import { Profiles } from './core/profiles'
+import { UnreadableStateError } from './core/store'
 import { registerSchemes, serveUi } from './core/ui-origin'
 import { browserUserAgent, googleSignInAgent, userAgentFor } from './core/useragent'
 
@@ -70,6 +71,21 @@ app.on('web-contents-created', (_e, wc) => {
 })
 // electron-builder's appId. A run from source gets its own: Windows gives the taskbar button to any Start Menu shortcut with the same ID.
 if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'org.arcshell.browser' : 'org.arcshell.browser.dev')
+
+function openBrowser(favicons: FaviconCache): Browser | undefined {
+  try {
+    return new Browser(undefined, favicons)
+  } catch (err) {
+    if (!(err instanceof UnreadableStateError)) throw err
+    console.error('[store] could not read state, quitting so that nothing is saved over it', err)
+    dialog.showErrorBox(
+      'YARC couldn’t read your spaces and tabs',
+      `YARC will quit, so that nothing is saved over them. Another program, such as a virus scanner or a backup, may be using the file. Wait a moment, then open YARC again.\n\n${err.message}`
+    )
+    app.quit()
+    return undefined
+  }
+}
 
 type LaunchTask = 'newTab' | 'newWindow' | 'littleArc' | 'incognito'
 function taskArg(argv: string[]): LaunchTask | undefined {
@@ -145,7 +161,8 @@ if (!app.requestSingleInstanceLock()) {
     const favicons = new FaviconCache(join(app.getPath('userData'), 'Favicons'))
     serveUi(favicons)
     Extensions.prepareUiSession()
-    const b = new Browser(undefined, favicons)
+    const b = openBrowser(favicons)
+    if (!b) return
     perf?.mark('state read')
     await b.restoreSessions()
     perf?.mark('cookies restored')
