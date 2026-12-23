@@ -526,6 +526,12 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'sharePick':
       if (browser.answerSharePick(action.id, action.sourceId, action.systemAudio === true) && browser.window.overlayMode.kind === 'share-picker') browser.setOverlay({ kind: 'none' })
       return
+    case 'downloadPause':
+      return browser.downloads.pause(action.id)
+    case 'downloadResume':
+      return browser.downloads.resume(action.id)
+    case 'downloadCancel':
+      return browser.downloads.cancel(action.id)
     case 'downloadsClear':
       return browser.downloads.clearFinished()
     case 'archiveRestore':

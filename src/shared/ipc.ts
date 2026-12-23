@@ -151,6 +151,7 @@ export type ToastPress =
   | { kind: 'adblockOn'; turnedOff: number }
   | { kind: 'aiHintsOn'; turnedOff: number }
   | { kind: 'download'; id: string }
+  | { kind: 'downloadAgain'; id: string }
   | { kind: 'openPopup'; tabId: string; id: number }
 
 /** `key`: a later toast with the same key takes this one's place, as "Downloaded" does of "Downloading". */

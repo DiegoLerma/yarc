@@ -10,6 +10,11 @@ export interface Question {
 
 export const CLEARING_THE_ARCHIVE: Question = { message: 'Clear the archive?', detail: 'Archived tabs from every space will be removed. This can’t be undone.', button: 'Clear' }
 
+export const stoppingDownloads = (names: string[]): Question =>
+  names.length === 1
+    ? { message: 'A download is still running', detail: `${names[0]} stops if you quit now.`, button: 'Quit Anyway' }
+    : { message: `${names.length} downloads are still running`, detail: 'They stop if you quit now.', button: 'Quit Anyway' }
+
 export function deletingSpace(browser: Browser, id: ID): Question | undefined {
   const { spaces } = browser.state
   const space = browser.store.space(id)

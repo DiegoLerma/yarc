@@ -5,7 +5,7 @@ import { Favicon, Icon, type IconName } from '../icons'
 import { Empty, ListHead, Pane, Rows, SearchField } from './library-controls'
 import { Bends } from './LibraryBends'
 import { History } from './LibraryHistory'
-import { countPinned, formatBytes, groupByDay, timeLabel } from './util'
+import { bytesSoFar, countPinned, formatBytes, groupByDay, timeLabel } from './util'
 import './panels.css'
 import './settings.css'
 import './library.css'
@@ -142,17 +142,75 @@ function Archive({ state, close }: { state: AppState; close: () => void }) {
   )
 }
 
-function downloadStatus(download: DownloadItemInfo): string {
-  switch (download.state) {
-    case 'progressing':
-      return download.total > 0 ? `${formatBytes(download.received)} of ${formatBytes(download.total)}` : formatBytes(download.received)
-    case 'completed':
-      return formatBytes(download.total || download.received)
-    case 'cancelled':
-      return 'Cancelled'
-    case 'interrupted':
-      return 'Failed'
-  }
+function downloadStatus({ state, received, total, paused, timeLeft, failure, url }: DownloadItemInfo): string {
+  if (state === 'completed') return displayHost(url)
+  if (state === 'cancelled') return 'Cancelled'
+  if (state === 'interrupted') return `Failed · ${failure}`
+  const amount = total > 0 ? bytesSoFar(received, total) : formatBytes(received)
+  if (paused) return `Paused · ${amount}`
+  return timeLeft ? `${amount} · ${timeLeft}` : amount
+}
+
+function DownloadRow({ download }: { download: DownloadItemInfo }) {
+  const { id, filename, state, received, total, paused } = download
+  const done = state === 'completed'
+  const running = state === 'progressing'
+  const open = () => done && dispatch({ type: 'downloadOpen', id })
+  return (
+    <div
+      className={cx('lib-row tall', done && 'click')}
+      role={done ? 'link' : undefined}
+      tabIndex={done ? 0 : undefined}
+      title={download.path || download.url}
+      draggable={done}
+      onDragStart={(event) => {
+        event.preventDefault()
+        arc.dragDownload(id)
+      }}
+      onClick={open}
+      onKeyDown={(event) => event.key === 'Enter' && event.target === event.currentTarget && open()}
+    >
+      <span className={cx('lib-tile', state === 'interrupted' && 'failed')}>
+        <Icon name="download" size={15} stroke={2} />
+      </span>
+      <span className="lib-text">
+        <span className="lib-title">{filename}</span>
+        {running && (
+          <span className={cx('progress', total <= 0 && 'indeterminate', paused && 'paused')}>
+            <span style={total > 0 ? { width: `${Math.min(100, (received / total) * 100)}%` } : undefined} />
+          </span>
+        )}
+        <small>{downloadStatus(download)}</small>
+      </span>
+      {done && <span className="lib-meta">{formatBytes(total || received)}</span>}
+      {done && (
+        <button
+          className="btn"
+          onClick={(event) => {
+            event.stopPropagation()
+            dispatch({ type: 'downloadOpen', id, reveal: true })
+          }}
+        >
+          Show in Folder
+        </button>
+      )}
+      {running && (
+        <span className="lib-buttons">
+          <button className="icon-btn" title={paused ? 'Resume' : 'Pause'} aria-label={`${paused ? 'Resume' : 'Pause'} ${filename}`} onClick={() => dispatch({ type: paused ? 'downloadResume' : 'downloadPause', id })}>
+            <Icon name={paused ? 'play' : 'pause'} />
+          </button>
+          <button className="icon-btn" title="Cancel" aria-label={`Cancel ${filename}`} onClick={() => dispatch({ type: 'downloadCancel', id })}>
+            <Icon name="x" />
+          </button>
+        </span>
+      )}
+      {!done && !running && (
+        <button className="btn" onClick={() => dispatch({ type: 'downloadResume', id })}>
+          Try Again
+        </button>
+      )}
+    </div>
+  )
 }
 
 function Downloads({ state, close }: { state: AppState; close: () => void }) {
@@ -176,53 +234,9 @@ function Downloads({ state, close }: { state: AppState; close: () => void }) {
       )}
       {downloads.length > 0 && (
         <Rows>
-          {downloads.map((download) => {
-            const done = download.state === 'completed'
-            const percent = download.total > 0 ? Math.min(100, (download.received / download.total) * 100) : 0
-            const open = () => done && dispatch({ type: 'downloadOpen', id: download.id })
-            return (
-              <div
-                key={download.id}
-                className={cx('lib-row tall', done && 'click')}
-                role={done ? 'link' : undefined}
-                tabIndex={done ? 0 : undefined}
-                title={download.path || download.url}
-                draggable={done}
-                onDragStart={(event) => {
-                  event.preventDefault()
-                  arc.dragDownload(download.id)
-                }}
-                onClick={open}
-                onKeyDown={(event) => event.key === 'Enter' && event.target === event.currentTarget && open()}
-              >
-                <span className={cx('lib-tile', download.state === 'interrupted' && 'failed')}>
-                  <Icon name="download" size={15} stroke={2} />
-                </span>
-                <span className="lib-text">
-                  <span className="lib-title">{download.filename}</span>
-                  {download.state === 'progressing' ? (
-                    <span className={cx('progress', download.total <= 0 && 'indeterminate')}>
-                      <span style={download.total > 0 ? { width: `${percent}%` } : undefined} />
-                    </span>
-                  ) : (
-                    <small>{displayHost(download.url)}</small>
-                  )}
-                </span>
-                <span className="lib-meta">{downloadStatus(download)}</span>
-                {done && (
-                  <button
-                    className="btn"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      dispatch({ type: 'downloadOpen', id: download.id, reveal: true })
-                    }}
-                  >
-                    Show in Folder
-                  </button>
-                )}
-              </div>
-            )
-          })}
+          {downloads.map((download) => (
+            <DownloadRow key={download.id} download={download} />
+          ))}
         </Rows>
       )}
     </Pane>

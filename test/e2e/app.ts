@@ -23,10 +23,39 @@ let server: Server
 let secureServer: Server
 let feedPosts: string[] = []
 const downloads = new Map<string, string>()
+interface DownloadInHalves {
+  name: string
+  body: string
+  waiting: ServerResponse[]
+  rest?: 'sent' | 'cut'
+}
+const downloadsInHalves = new Map<string, DownloadInHalves>()
 const launchedApps: ElectronApplication[] = []
 const profileFolders: string[] = []
 
 export const serveDownload = (name: string, body: string) => downloads.set(`/${name}`, body)
+
+/** A download whose second half waits until the test sends it, or cuts every connection that asks for it. */
+export function serveDownloadInHalves(name: string, body: string): { sendTheRest: () => void; cutTheConnection: () => void } {
+  const download: DownloadInHalves = { name, body, waiting: [] }
+  downloadsInHalves.set(`/${name}`, download)
+  const finishAll = (rest: 'sent' | 'cut') => () => {
+    download.rest = rest
+    for (const res of download.waiting.splice(0)) finishDownload(download, res)
+  }
+  return { sendTheRest: finishAll('sent'), cutTheConnection: finishAll('cut') }
+}
+
+function sendFirstHalf(download: DownloadInHalves, res: ServerResponse): void {
+  const { name, body } = download
+  res.writeHead(200, { 'content-disposition': `attachment; filename="${name}"`, 'content-length': body.length })
+  res.write(body.slice(0, body.length / 2), () => (download.rest ? finishDownload(download, res) : download.waiting.push(res)))
+}
+
+function finishDownload({ body, rest }: DownloadInHalves, res: ServerResponse): void {
+  if (rest === 'sent') res.end(body.slice(body.length / 2))
+  else res.destroy()
+}
 
 /** The posts /feed.xml lists from now on. */
 export const serveFeed = (posts: string[]) => {
@@ -96,6 +125,8 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
       res.setHeader('content-type', 'application/rss+xml')
       return res.end(`<rss><channel>${feedPosts.map((post) => `<item><title>Post ${post}</title><link>${base}/post-${post}</link></item>`).join('')}</channel></rss>`)
     }
+    const inHalves = downloadsInHalves.get(req.url ?? '')
+    if (inHalves) return sendFirstHalf(inHalves, res)
     const offered = downloads.get(req.url ?? '')
     if (offered !== undefined) {
       res.setHeader('content-disposition', `attachment; filename="${req.url!.slice(1)}"`)
@@ -230,8 +261,16 @@ export async function warmUp(): Promise<void> {
   await closeEverything()
 }
 
+/** As the computer shutting down ends it, so YARC doesn't ask about a download the test left running. */
+const shutDown = (launched: ElectronApplication) =>
+  launched
+    .evaluate(({ powerMonitor }) => powerMonitor.emit('shutdown'))
+    .catch(() => undefined)
+    .then(() => launched.close())
+    .catch(() => undefined)
+
 async function closeEverything(): Promise<void> {
-  await Promise.all(launchedApps.splice(0).map((launched) => launched.close().catch(() => undefined)))
+  await Promise.all(launchedApps.splice(0).map(shutDown))
   // Windows can hold a file in a just-closed profile for a moment; a folder left behind in the temp dir harms nothing.
   for (const dir of profileFolders.splice(0))
     try {
@@ -251,6 +290,7 @@ export function useApp(env: Record<string, string> = {}): void {
     hits.length = 0
     feedPosts = []
     downloads.clear()
+    downloadsInHalves.clear()
     appOutput = []
     userData = newUserData()
     app = await launch(env)

@@ -52,7 +52,7 @@ import { AdBlock } from './net/adblock'
 import { AiHints } from './features/ai-hints'
 import { BEND_SCREENS, Bends } from './features/bends'
 import { Canvases } from './features/canvas'
-import { DownloadList } from './core/download-list'
+import { DownloadList, runningDownloadNames, stopDownloads } from './core/download-list'
 import { FaviconCache } from './core/favicon-cache'
 import { Extensions } from './net/extensions'
 import { ImportScan } from './importers'
@@ -78,7 +78,7 @@ import { PageSwipe, type SwipeTarget } from './features/page-swipe'
 import { AgentBarView } from './core/agent-bar-view'
 import { PromptView } from './core/prompt-view'
 import { QuestionView } from './core/question-view'
-import type { Question } from './features/questions'
+import { stoppingDownloads, type Question } from './features/questions'
 import { ToastView } from './core/toast-view'
 import { SharePicker } from './core/share-picker'
 import { setSwipeStage } from './core/swipe-nav'
@@ -447,7 +447,12 @@ export class Browser implements TabHost {
     }
     const windowId = win.id
     // Detach the pages before the window goes, so they stay alive for the other windows.
-    win.on('close', () => {
+    win.on('close', (event) => {
+      const quits = process.platform !== 'darwin' && BrowserWindow.getAllWindows().length === 1
+      if (quits && runningDownloadNames().length) {
+        event.preventDefault()
+        return app.quit()
+      }
       window.main.show([])
       window.main.setTop(undefined)
     })
@@ -916,6 +921,19 @@ export class Browser implements TabHost {
     return window.main.questions.ask({ ...question, theme: themeForSpace(this.space, this.seaIsDark()) })
   }
 
+  /** Asks first when downloads would stop, in the window in front; a yes stops them. */
+  async mayQuit(): Promise<boolean> {
+    const running = runningDownloadNames()
+    if (!running.length) return true
+    const focused = BrowserWindow.getFocusedWindow()
+    const inFront = (focused && this.everyController().find((browser) => browser.isMainWindow(focused))) ?? this
+    inFront.useFocused()
+    inFront.focusWindow()
+    if (!(await inFront.ask(stoppingDownloads(running)))) return false
+    stopDownloads()
+    return true
+  }
+
   private toastedDownloads = new Map<ID, WindowSession>()
   private blockedPopups = new Map<ID, { id: number; url: string; openerOrigin: string }>()
   private nextBlockedPopup = 0
@@ -924,10 +942,10 @@ export class Browser implements TabHost {
   private toastOfDownload(text: string, id: ID): void {
     const first = this.toastedDownloads.get(id)
     const window = first?.open ? first : this.cur
-    const stillComing = this.downloads.items.find((item) => item.id === id)?.state === 'progressing'
-    if (stillComing) this.toastedDownloads.set(id, window)
+    const state = this.downloads.items.find((item) => item.id === id)?.state
+    if (state === 'progressing') this.toastedDownloads.set(id, window)
     else this.toastedDownloads.delete(id)
-    const extras: Omit<ToastMessage, 'text' | 'theme'> = { key: id, press: { kind: 'download', id } }
+    const extras: Omit<ToastMessage, 'text' | 'theme'> = { key: id, press: { kind: state === 'interrupted' ? 'downloadAgain' : 'download', id } }
     if (window?.open) this.inWin(window, () => this.toast(text, extras))
     else this.toast(text, extras)
   }
@@ -938,6 +956,7 @@ export class Browser implements TabHost {
     if (press?.kind === 'adblockOn') return void dispatch(this, { type: 'adblockOn', turnedOff: Number(press.turnedOff) })
     if (press?.kind === 'aiHintsOn') return void dispatch(this, { type: 'aiHintsOn', turnedOff: Number(press.turnedOff) })
     if (press?.kind === 'openPopup') return this.openBlockedPopup(press.tabId, Number(press.id))
+    if (press?.kind === 'downloadAgain') return this.downloads.resume(press.id)
     if (press?.kind !== 'download') return
     const download = this.downloads.items.find((item) => item.id === press.id)
     if (download?.state === 'completed') void this.downloads.open(download.id, false, this.window.win)
@@ -2112,6 +2131,7 @@ export class Browser implements TabHost {
   shutdown(): void {
     this.quitting = true
     runEvery([
+      stopDownloads,
       () => this.historySync?.shutdown(),
       () => this.agent?.shutdown(),
       () => this.ownBends?.flush(),

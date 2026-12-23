@@ -53,6 +53,13 @@ export function formatBytes(n: number): string {
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`
 }
 
+/** "12 of 48 MB", naming the unit once when both have the same. */
+export function bytesSoFar(received: number, total: number): string {
+  const [amount, unit] = formatBytes(received).split(' ')
+  const whole = formatBytes(total)
+  return whole.endsWith(` ${unit}`) ? `${amount} of ${whole}` : `${amount} ${unit} of ${whole}`
+}
+
 export function countPinned(nodes: PinnedNode[]): number {
   let n = 0
   for (const node of nodes) n += node.kind === 'folder' ? countPinned(node.children) : 1

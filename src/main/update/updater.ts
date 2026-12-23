@@ -68,6 +68,7 @@ export class Updater {
   /** `notesRead`: relaunched from the card, which already listed the changes, so skip What's New after. */
   async apply(notesRead = false): Promise<void> {
     if (this.status.state === 'ready') {
+      if (!(await this.browser.mayQuit())) return
       if (notesRead && this.status.notes?.length) {
         this.browser.state.lastSeenVersion = this.status.version
         this.browser.store.save()

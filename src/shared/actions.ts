@@ -110,6 +110,10 @@ export type Action =
   | { type: 'find'; query: string; step?: 1 | -1 }
   | { type: 'stopFind' }
   | { type: 'downloadOpen'; id: ID; reveal?: boolean }
+  | { type: 'downloadPause'; id: ID }
+  /** Also Try Again on one that failed or was cancelled. */
+  | { type: 'downloadResume'; id: ID }
+  | { type: 'downloadCancel'; id: ID }
   | { type: 'downloadsClear' }
   | { type: 'archiveRestore'; id: ID }
   | { type: 'archiveClear'; ask?: boolean }

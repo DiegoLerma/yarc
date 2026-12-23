@@ -42,6 +42,7 @@ body.page-question #root {
   line-height: 1.5;
   color: var(--text-2);
   text-wrap: pretty;
+  overflow-wrap: anywhere;
 }
 
 .question-buttons {

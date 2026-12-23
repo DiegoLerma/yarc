@@ -44,6 +44,7 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
         { label: 'Open Link in Incognito Window', click: () => browser.openIncognito(p.linkURL) }
       )
     }
+    if (WEB_LINK.test(p.linkURL)) items.push({ label: 'Save Link As…', click: () => browser.downloads.saveAs(wc, p.linkURL) })
     items.push({ label: 'Copy Link', click: () => clipboard.writeText(p.linkURL) })
     sep()
   }
@@ -55,7 +56,7 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
       items.push(addToCanvasItem(browser, 'Add Image to Canvas', (canvasId) => void browser.canvases.addImage(tab, p.srcURL, canvasId)))
     }
     items.push(
-      { label: 'Save Image As…', click: () => wc.downloadURL(p.srcURL) },
+      { label: 'Save Image As…', click: () => browser.downloads.saveAs(wc, p.srcURL) },
       { label: 'Copy Image', click: () => wc.copyImageAt(p.x, p.y) },
       { label: 'Copy Image Address', click: () => clipboard.writeText(p.srcURL) }
     )

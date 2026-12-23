@@ -1,9 +1,9 @@
-import { app, dialog, shell, type BaseWindow, type NativeImage, type Session, type WebContents } from 'electron'
+import { app, dialog, shell, type BaseWindow, type DownloadItem, type NativeImage, type Session, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join, parse } from 'node:path'
 import type { DownloadItemInfo, ID } from '../../shared/types'
 import { hostOf } from '../../shared/url'
-import { DownloadBurst, isDangerous, markFromInternet } from './downloads'
+import { DownloadBurst, isDangerous, markFromInternet, savingProblem, TimeLeft } from './downloads'
 import { newId } from './store'
 
 export interface DownloadHost {
@@ -15,55 +15,118 @@ export interface DownloadHost {
   finished?(path: string, unasked: boolean): void
 }
 
+const TOASTS: Partial<Record<DownloadItemInfo['state'], string>> = { progressing: 'Downloading', completed: 'Downloaded', interrupted: 'Couldn’t download' }
+
+/** From every window, an incognito one that closed meanwhile too: its downloads go on. */
+const unfinished = new Map<DownloadItemInfo, DownloadItem>()
+
+export const runningDownloadNames = (): string[] => [...unfinished.keys()].filter((info) => info.state === 'progressing').map((info) => info.filename)
+
+/** Also those that failed, whose half of the file would stay behind under its full name. */
+export function stopDownloads(): void {
+  for (const item of unfinished.values()) item.cancel()
+}
+
 export class DownloadList {
   items: DownloadItemInfo[] = []
   private burst = new DownloadBurst()
   private icons = new Map<ID, NativeImage>()
+  private startOver = new Map<ID, () => void>()
+  private startingOverByAddress = new Map<string, DownloadItemInfo>()
+  private addressesToAskWhere = new Set<string>()
 
   constructor(private host: DownloadHost) {}
 
   watch(session: Session, profileId: ID): void {
-    session.on('will-download', (e, item, wc) => {
+    session.on('will-download', (event, item, wc) => {
+      const [address] = item.getURLChain()
+      const asksWhere = this.addressesToAskWhere.delete(address)
       const site = hostOf(wc && !wc.isDestroyed() ? wc.getURL() : item.getURL())
-      const unasked = !!wc && this.host.startedByPage(wc)
+      const unasked = !asksWhere && !!wc && this.host.startedByPage(wc)
       if (unasked && !this.burst.allow(`${profileId}|${site}`)) {
-        e.preventDefault()
+        event.preventDefault()
         this.host.toast(`Blocked more downloads from ${site || 'this page'}`)
         return
       }
-      const info: DownloadItemInfo = {
+      const info: DownloadItemInfo = this.startingOverByAddress.get(address) ?? {
         id: newId(),
         filename: item.getFilename(),
         path: '',
         url: item.getURL(),
         state: 'progressing',
         received: 0,
-        total: item.getTotalBytes(),
+        total: 0,
         startedAt: Date.now()
       }
-      item.setSavePath(uniquePath(app.getPath('downloads'), item.getFilename()))
-      info.path = item.getSavePath()
-      this.items.unshift(info)
-      this.host.toast(`Downloading ${info.filename}`, info.id)
-      item.on('updated', (_ev, state) => {
-        info.received = item.getReceivedBytes()
-        info.total = item.getTotalBytes()
-        info.state = state === 'interrupted' ? 'interrupted' : 'progressing'
-        this.host.progressed()
-      })
-      item.once('done', (_ev, state) => {
-        info.state = state
-        info.received = item.getReceivedBytes()
-        if (state === 'completed') {
-          markFromInternet(info.path, info.url)
-          this.host.toast(`Downloaded ${info.filename}`, info.id)
-          this.host.finished?.(info.path, unasked)
-          void app.getFileIcon(info.path).then((icon) => this.icons.set(info.id, icon), () => undefined)
-        }
-        this.host.changed()
-      })
-      this.host.changed()
+      this.startingOverByAddress.delete(address)
+      // Without a path Electron asks where, with the name the site gives the file filled in.
+      if (asksWhere) item.setSaveDialogOptions({ title: 'Save As' })
+      else item.setSavePath(uniquePath(info.path || join(app.getPath('downloads'), info.filename)))
+      const startOver = () => {
+        this.startingOverByAddress.set(address, info)
+        session.downloadURL(address)
+      }
+      this.follow(item, info, unasked, startOver)
     })
+  }
+
+  private follow(item: DownloadItem, info: DownloadItemInfo, unasked: boolean, startOver: () => void): void {
+    const timeLeft = new TimeLeft()
+    const update = (state: DownloadItemInfo['state']) => {
+      const path = item.getSavePath()
+      const placeNotChosen = !path && state !== 'interrupted'
+      if (placeNotChosen) return
+      const listed = this.items.includes(info)
+      const news = !listed || info.state !== state
+      const paused = item.isPaused()
+      const pausedOrResumed = !!info.paused !== paused
+      const [received, total] = [item.getReceivedBytes(), item.getTotalBytes()]
+      Object.assign(info, { path, state, received, total, paused, timeLeft: timeLeft.inWords(total - received, item.getCurrentBytesPerSecond()) })
+      if (path) info.filename = basename(path)
+      if (!listed) this.items.unshift(info)
+      if (news && state === 'interrupted') info.failure = item.canResume() ? (path && savingProblem(path, total - received)) || 'the connection was lost' : 'the site refused it'
+      if (news && TOASTS[state]) this.host.toast(`${TOASTS[state]} ${info.filename}`, info.id)
+      if (news || pausedOrResumed) this.host.changed()
+      else this.host.progressed()
+    }
+    unfinished.set(info, item)
+    update('progressing')
+    item.on('updated', (_event, state) => update(state))
+    item.once('done', (_event, state) => {
+      unfinished.delete(info)
+      update(state)
+      if (state !== 'completed') return void this.startOver.set(info.id, startOver)
+      markFromInternet(info.path, info.url)
+      this.host.finished?.(info.path, unasked)
+      void app.getFileIcon(info.path).then((icon) => this.icons.set(info.id, icon), () => undefined)
+    })
+  }
+
+  saveAs(page: WebContents, url: string): void {
+    this.addressesToAskWhere.add(url)
+    page.downloadURL(url)
+  }
+
+  private unfinishedItem(id: ID): DownloadItem | undefined {
+    const info = this.items.find((candidate) => candidate.id === id)
+    return info && unfinished.get(info)
+  }
+
+  pause(id: ID): void {
+    this.unfinishedItem(id)?.pause()
+  }
+
+  cancel(id: ID): void {
+    this.unfinishedItem(id)?.cancel()
+  }
+
+  /** On from where it stopped when that can be done, else from the start, in the same row. */
+  resume(id: ID): void {
+    const item = this.unfinishedItem(id)
+    if (item?.canResume()) return item.resume()
+    const startOver = this.startOver.get(id)
+    this.startOver.delete(id)
+    startOver?.()
   }
 
   async open(id: ID, reveal: boolean | undefined, win: BaseWindow): Promise<void> {
@@ -97,17 +160,17 @@ export class DownloadList {
   }
 
   clearFinished(): void {
-    this.items = this.items.filter((d) => d.state === 'progressing')
-    this.icons = new Map([...this.icons].filter(([id]) => this.items.some((d) => d.id === id)))
+    for (const info of this.items) if (info.state === 'interrupted') this.cancel(info.id)
+    const cleared = this.items.filter((info) => info.state !== 'progressing')
+    this.items = this.items.filter((info) => info.state === 'progressing')
+    for (const { id } of cleared) for (const kept of [this.icons, this.startOver]) kept.delete(id)
     this.host.changed()
   }
 }
 
-function uniquePath(dir: string, filename: string): string {
-  const dot = filename.lastIndexOf('.')
-  const base = dot > 0 ? filename.slice(0, dot) : filename
-  const ext = dot > 0 ? filename.slice(dot) : ''
-  let candidate = join(dir, filename)
-  for (let i = 1; existsSync(candidate); i++) candidate = join(dir, `${base} (${i})${ext}`)
+function uniquePath(path: string): string {
+  const { dir, name, ext } = parse(path)
+  let candidate = path
+  for (let copy = 1; existsSync(candidate); copy++) candidate = join(dir, `${name} (${copy})${ext}`)
   return candidate
 }

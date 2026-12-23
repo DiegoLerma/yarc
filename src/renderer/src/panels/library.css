@@ -259,6 +259,12 @@
   background: color-mix(in oklab, var(--danger) 14%, transparent);
 }
 
+.library .lib-buttons {
+  flex: none;
+  display: flex;
+  gap: var(--spacing-3xs);
+}
+
 .library .lib-empty {
   display: flex;
   flex-direction: column;
@@ -296,6 +302,7 @@
 
 .library .progress {
   height: 4px;
+  margin-block: var(--spacing-3xs);
   border-radius: var(--radius-3xs);
   background: var(--line);
   overflow: hidden;
@@ -312,6 +319,11 @@
 .library .progress.indeterminate > span {
   width: 30%;
   animation: indeterminate var(--duration-indeterminate) ease-in-out infinite;
+}
+
+.library .progress.paused > span {
+  background: var(--text-3);
+  animation-play-state: paused;
 }
 
 @keyframes indeterminate {

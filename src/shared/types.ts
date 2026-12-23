@@ -292,6 +292,11 @@ export interface DownloadItemInfo {
   received: number
   total: number
   startedAt: number
+  paused?: boolean
+  /** In words, once the speed has settled. */
+  timeLeft?: string
+  /** Why it failed, in words. */
+  failure?: string
 }
 
 export interface ExtensionInfo {

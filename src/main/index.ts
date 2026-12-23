@@ -1,4 +1,4 @@
-import { app, BrowserWindow, crashReporter, dialog } from 'electron'
+import { app, BrowserWindow, crashReporter, dialog, powerMonitor } from 'electron'
 import { rmSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -6,6 +6,7 @@ import { Browser } from './browser'
 import { refuseCertificateErrors } from './core/certificate-exceptions'
 import { askForClientCertificates } from './core/client-certificates'
 import { syncLinuxDesktopEntry } from './core/default-browser'
+import { runningDownloadNames } from './core/download-list'
 import { FaviconCache } from './core/favicon-cache'
 import { Extensions } from './net/extensions'
 import { urlArg } from './core/launch-args'
@@ -129,6 +130,7 @@ if (!app.requestSingleInstanceLock()) {
   let browser: Browser | undefined
   const pendingUrls = [urlArg(process.argv, process.cwd())].filter((u) => u !== undefined)
   let pendingTask: LaunchTask | undefined = taskArg(process.argv)
+  let computerShutsDown = false
   const openUrl = (url: string): void => {
     if (browser) browser.openExternalUrl(url)
     else pendingUrls.push(url)
@@ -177,13 +179,20 @@ if (!app.requestSingleInstanceLock()) {
     else if (pendingTask) runTask(browser, pendingTask)
     pendingTask = undefined
 
+    powerMonitor.on('shutdown', () => {
+      computerShutsDown = true
+    })
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) browser?.openWindow()
       else browser?.focusWindow()
     })
   })
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
+    if (browser && runningDownloadNames().length && !computerShutsDown) {
+      event.preventDefault()
+      return void browser.mayQuit().then((yes) => yes && app.quit())
+    }
     browser?.shutdown()
     savePerfReport()
   })
