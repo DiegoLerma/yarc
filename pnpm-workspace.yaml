@@ -10,6 +10,8 @@ overrides:
   # The 3.x/5.x copies (glob 7, @electron/asar 3, dir-compare, filelist) use the default
   # export that 11 dropped, so they stay until electron-builder moves off them.
   "minimatch@>=9 <11.0.8": 11.0.10
+  # electron-updater asks for ~7.7.3 (GHSA-rfgr-cjwv-66j6).
+  "semver@>=7 <7.8.6": 7.8.6
 
 patchedDependencies:
   # A native messaging host that exits at once (e.g. on extension install) made stdin.write throw an uncaught EPIPE; drop once upstream handles it.
