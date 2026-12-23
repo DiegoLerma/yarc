@@ -212,7 +212,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
     case 'editUrl':
       // The command bar replaces Peek; edit the Peek page's URL as a real tab.
       if (browser.cur.peek) browser.expandPeek()
-      return browser.setOverlay({ kind: 'command', target: 'current', editCurrent: true, initial: tab?.wc.getURL() ?? '' })
+      return browser.setOverlay({ kind: 'command', target: 'current', editCurrent: true, initial: tab?.address ?? '' })
     case 'newWindow':
       return browser.openNewWindow()
     case 'newIncognitoWindow':

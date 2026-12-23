@@ -254,7 +254,10 @@ export interface LittleArcMemory {
 
 export interface LiveInfo {
   wcId: number
+  /** '' until the first page has come. */
   url: string
+  /** What the address field shows: `url`, or while no page has come the address asked for. */
+  address: string
   title: string
   favicon?: string
   loading: boolean

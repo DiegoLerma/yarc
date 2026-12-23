@@ -72,10 +72,10 @@ const PAINT_DELAY_MS = 200
 const SLOW_LOAD_MS = 30_000
 const PINCH_ZOOM_MAX = 5
 const WHEEL_ZOOM_STEP_MS = 50
-/** Chromium's net error for an address that can't be one: trying again won't change it. */
-const INVALID_URL = -300
 /** Chromium's net::ERR_ABORTED when the user stops or navigates away during a load. */
 const ABORTED = -3
+/** Electron's error for a load that ended without a page and without failing: a download, Stop, or a server with nothing to show. */
+const NO_PAGE = -2
 
 /** For a page a site opened itself: Chromium already made its webContents, with the opener's preferences. */
 export function adoptedTabView(options: BrowserWindowConstructorOptions): WebContentsView {
@@ -113,6 +113,7 @@ export class LiveTab {
   private lastUnrequestedPopup = 0
   private restoring = false
   private restoredUrl: string | undefined
+  private readonly openerCanWrite: boolean
 
   get lastActivatedAt(): number {
     return this.lastActivation
@@ -134,6 +135,7 @@ export class LiveTab {
     this.view = adopt ?? createTabView(session)
     this.wc = this.view.webContents
     this.view.setBorderRadius(8)
+    this.openerCanWrite = !!this.wc.opener
     this.wire()
     if (restore) void this.restore(restore)
     else if (url) void this.load(url)
@@ -152,8 +154,9 @@ export class LiveTab {
     return this.wc.isDestroyed()
   }
 
-  wantedUrl?: string
+  private wantedUrl?: string
   private loadAttempts = 0
+  private retry: NodeJS.Timeout | undefined
   private navSeq = 0
 
   async load(url: string, retryOnFailure = false): Promise<void> {
@@ -180,10 +183,10 @@ export class LiveTab {
         console.warn('[tab] load failed', code, name ?? '', perf && this.session.isPersistent() ? originOf(targetUrl) : '')
       }
       // Right after waking or unlocking, the Mac's network is often still coming back and the first load fails.
-      if (code !== INVALID_URL && code !== ABORTED && (this.neverLoaded || retryOnFailure) && this.loadAttempts++ < LOAD_RETRIES) {
+      if (retryOnFailure && code !== ABORTED && code !== NO_PAGE && this.loadAttempts++ < LOAD_RETRIES) {
         this.setProblem(undefined)
         const seq = this.navSeq
-        setTimeout(() => (retryOnFailure ? this.retryLoad(targetUrl, seq) : this.loadIfEmpty()), LOAD_RETRY_MS * this.loadAttempts)
+        this.retry = setTimeout(() => this.retryLoad(targetUrl, seq), LOAD_RETRY_MS * this.loadAttempts)
         return
       }
       if (this.restoredUrl === targetUrl) this.restoredUrl = undefined
@@ -208,7 +211,7 @@ export class LiveTab {
       // navigationHistory.restore() starts one main-frame navigation, incrementing navSeq once.
       const stillOurRestore = this.restoring && this.navSeq <= startSeq + 1
       this.restoring = false
-      if (code !== ABORTED && !this.wc.isDestroyed() && stillOurRestore) {
+      if (code !== ABORTED && code !== NO_PAGE && !this.wc.isDestroyed() && stillOurRestore) {
         console.warn('[tab] restore failed, falling back to load', code, name ?? '')
         this.setProblem(undefined)
         this.restoredUrl = directChromeWebStoreUrl(snapshot.url) ?? snapshot.url
@@ -274,8 +277,32 @@ export class LiveTab {
     return !this.restoring && !this.wc.isDestroyed() && this.wc.getURL() === '' && !this.wc.isLoading()
   }
 
-  loadIfEmpty(): void {
-    if (this.wantedUrl && this.neverLoaded) void this.load(this.wantedUrl)
+  /** True as well for a blank window its opener wrote in: Chromium keeps no entry for that. */
+  get waitsForFirstPage(): boolean {
+    return !!this.goingTo && !this.wc.navigationHistory.getAllEntries().length
+  }
+
+  private get askedUrl(): string {
+    return this.wantedUrl ?? this.goingTo ?? ''
+  }
+
+  /** The page's, or while none has come the one asked for. Never that one if the page that opened this tab can write in it: it could pose as that site. */
+  get address(): string {
+    return this.wc.getURL() || (this.openerCanWrite ? '' : this.askedUrl)
+  }
+
+  stop(): void {
+    clearTimeout(this.retry)
+    this.wc.stop()
+  }
+
+  reload(ignoreCache = false): void {
+    // Chromium has nothing to reload while no page has come.
+    if (this.neverLoaded) return void this.load(this.askedUrl)
+    if (ignoreCache) this.wc.reloadIgnoringCache()
+    else this.wc.reload()
+    // Electron doesn't reload a page that came from a form. One that is gone loads again without the form.
+    if (this.problem && !this.problem.connectionLostAt && !this.wc.isLoading()) void this.load(this.address)
   }
 
   info(): LiveInfo {
@@ -283,6 +310,7 @@ export class LiveTab {
     return {
       wcId: wc.id,
       url: wc.getURL(),
+      address: this.address,
       title: wc.getTitle(),
       favicon: this.favicon,
       loading: wc.isLoading(),
@@ -302,7 +330,9 @@ export class LiveTab {
     }
   }
 
+  /** '' for a page without one, or the icon kept with the tab would stand in for it. */
   favicon?: string
+  readonly faviconsBySite = new Map<string, string>()
   private latestFaviconRequest = 0
   barColor?: string
   /** Set once the tab has been in a split, so later loads read the bar color again. */
@@ -328,6 +358,19 @@ export class LiveTab {
         })
         .catch(() => {})
     }, PAINT_DELAY_MS)
+  }
+
+  startWithFavicon(favicon: string, url: string): void {
+    this.favicon = favicon
+    this.faviconsBySite.set(originOf(url), favicon)
+  }
+
+  /** The page's own icon, else the last one its site showed in this tab. */
+  private showFavicon(ownIcon?: string): void {
+    const site = originOf(this.wc.getURL())
+    if (ownIcon) this.faviconsBySite.set(site, ownIcon)
+    this.favicon = this.faviconsBySite.get(site) ?? ''
+    this.host.onTabChanged(this, { favicon: this.favicon })
   }
 
   private setPlaying(on: boolean): void {
@@ -362,11 +405,7 @@ export class LiveTab {
       const asked = ++this.latestFaviconRequest
       void faviconData(this.session, icons[0]).then((data) => {
         if (asked !== this.latestFaviconRequest || wc.isDestroyed()) return
-        // Not for incognito: the sidebar would fetch the URL through the default, persistent session.
-        const cached = data && this.session.isPersistent() ? this.host.storeFavicon(data) : data
-        const favicon = cached ?? (this.session.isPersistent() && /^https:/i.test(icons[0] ?? '') ? icons[0] : undefined)
-        this.favicon = favicon
-        this.host.onTabChanged(this, { favicon })
+        this.showFavicon(data && this.session.isPersistent() ? this.host.storeFavicon(data) : data)
       })
     })
     wc.on('did-start-loading', () => {
@@ -376,12 +415,17 @@ export class LiveTab {
     wc.on('did-stop-loading', () => {
       perf?.mark('first page loaded')
       clearTimeout(this.slowLoad)
+      // Chromium names an icon for every web page that loads, if only its site's /favicon.ico, and none for the rest.
+      if (this.problem || !/^https?:/i.test(wc.getURL())) this.showFavicon()
       this.host.onTabChanged(this, {})
       if (this.sampledFor !== undefined) this.sampleBarColor(true)
     })
     wc.on('did-navigate', (_e, url, status) => {
       this.goingTo = undefined
       this.hung = false
+      this.latestFaviconRequest++
+      // Chromium doesn't always name the icon again for a page it kept, after Back.
+      if (this.faviconsBySite.has(originOf(url))) this.showFavicon()
       this.setProblem(undefined)
       if (status >= 400) void this.explainEmptyAnswer(status, url)
       const restored = this.restoredUrl !== undefined && url === this.restoredUrl
@@ -515,18 +559,20 @@ export async function faviconData(session: Session, url: string | undefined): Pr
   if (!url) return undefined
   if (/^data:image\//i.test(url)) return url.length <= FAVICON_MAX * 1.4 ? url : undefined
   if (!/^https?:/i.test(url)) return undefined
+  // Not for incognito: the sidebar would fetch the URL through the default, persistent session.
+  const uncached = session.isPersistent() && /^https:/i.test(url) ? url : undefined
   try {
     const res = await session.fetch(url, { signal: AbortSignal.timeout(10_000) })
     if (!res.ok) return undefined
     let type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
     // Servers often send .ico files as text/plain or application/octet-stream.
     if (!type.startsWith('image/')) type = FAVICON_EXT_TO_MIME[/\.(\w+)$/.exec(new URL(url).pathname)?.[1]?.toLowerCase() ?? ''] ?? ''
-    if (!type) return undefined
+    if (!type) return uncached
     const body = Buffer.from(await res.arrayBuffer())
-    if (!body.length || body.length > FAVICON_MAX) return undefined
+    if (!body.length || body.length > FAVICON_MAX) return uncached
     return `data:${type};base64,${body.toString('base64')}`
   } catch {
-    return undefined
+    return uncached
   }
 }
 

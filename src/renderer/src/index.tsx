@@ -157,7 +157,7 @@ type PaneView = AppState['layout']['views'][number] & { bar: Rect }
 function PaneBar({ state, view, active }: { state: AppState; view: PaneView; active: boolean }) {
   const live = state.live[view.id]
   const item = findItem(state, view.id)?.item
-  const url = live?.url || item?.url || ''
+  const url = live?.address ?? item?.url ?? ''
   const { bar } = view
   const color = live?.problem ? undefined : live?.barColor
   const hint = (text: string, command: CommandId) => (active ? withShortcut(text, command) : text)

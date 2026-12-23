@@ -414,13 +414,12 @@ export class AgentTools {
     if (!caller.approvals.owns(page)) throw new Error('YARC can’t watch this tab’s requests any more (its DevTools may be open), so it won’t act in it.')
   }
 
-  /** Loads a sleeping tab; a page no window shows gets the window's size, so it lays out and takes clicks. */
+  /** Loads a sleeping tab. */
   private async page(id: ID, acting: boolean, waitMs: number, scope: AgentScope): Promise<WebContents> {
     const allowed = this.allowed(id, acting, scope)
     const refusal = `No tab ${id} in a space you may ${acting ? 'act' : 'read'} in. Use list_tabs.`
     if (!allowed) throw new Error(refusal)
-    const tab = this.browser.liveFor(allowed.item)
-    if (!tab.view.getBounds().width) tab.view.setBounds(this.browser.cur.layout.content)
+    const tab = this.browser.liveInBackground(allowed.item)
     this.touched.set(id, Date.now())
     this.browser.emitSoon()
     setTimeout(() => this.browser.emitSoon(), AGENT_TOUCH_MS + 100).unref()

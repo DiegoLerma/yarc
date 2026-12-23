@@ -25,15 +25,11 @@ export async function runPageAction(tab: LiveTab, a: PageAction): Promise<string
     case 'forward':
       return void (wc.navigationHistory.canGoForward() && wc.navigationHistory.goForward())
     case 'reload':
-      if (a.hard) wc.reloadIgnoringCache()
-      else wc.reload()
-      // Electron doesn't reload a page that came from a form. One that is gone loads again without the form.
-      if (tab.problem && !tab.problem.connectionLostAt && !wc.isLoading()) void tab.load(wc.getURL())
-      return
+      return void tab.reload(a.hard)
     case 'stop':
-      return void wc.stop()
+      return void tab.stop()
     case 'copyUrl': {
-      const url = withoutTracking(wc.getURL())
+      const url = withoutTracking(tab.address)
       clipboard.writeText(a.markdown ? `[${wc.getTitle()}](${url})` : url)
       return a.markdown ? 'Copied URL as Markdown' : 'Copied URL'
     }

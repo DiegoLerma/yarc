@@ -96,6 +96,12 @@ async function startServer(): Promise<void> {
 function answer(req: IncomingMessage, res: ServerResponse): unknown {
     hits.push(req.url ?? '')
     if (req.url === '/never-loads') return
+    if (req.url === '/hangs-once' && hits.filter((hit) => hit === '/hangs-once').length === 1) return
+    if (req.url === '/hangs-on-wake') {
+      res.setHeader('cache-control', 'no-store')
+      if (hits.filter((hit) => hit === '/hangs-on-wake').length === 2) return
+    }
+    if (req.url === '/no-icon') return void res.writeHead(404).end()
     if (req.url === '/down-once' && hits.filter((hit) => hit === '/down-once').length === 1) return void req.socket.destroy()
     if (req.url === '/down-on-wake') {
       res.setHeader('cache-control', 'no-store')
@@ -149,6 +155,7 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
       return res.end(`<!doctype html><title>Page ${name}</title><body style="height:4000px"><h1>${name}</h1><a id="next" href="/tall-next">next</a><div style="margin-top:2400px">bottom</div></body>`)
     }
     if (req.url === '/with-favicon') return res.end('<!doctype html><title>With favicon</title><link rel="icon" href="/favicon.png"><h1>with-favicon</h1>')
+    if (req.url === '/without-favicon') return res.end('<!doctype html><title>Without favicon</title><link rel="icon" href="/no-icon"><h1>without-favicon</h1>')
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${otherSite()}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
     if (req.url === '/agent-new-tab')
       return res.end(

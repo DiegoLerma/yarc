@@ -97,7 +97,7 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
     items.push(
       { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
       { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
-      { label: 'Reload', click: () => wc.reload() },
+      { label: 'Reload', click: () => tab.reload() },
       { type: 'separator' },
       { label: 'Save Page As…', click: () => void savePageAs(browser, wc) },
       { label: 'Print…', click: () => wc.print() },

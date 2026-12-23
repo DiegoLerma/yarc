@@ -11,6 +11,7 @@ function live(wcId: number, overrides: Partial<LiveInfo> = {}): LiveInfo {
   return {
     wcId,
     url: `https://tab-${wcId}.test/`,
+    address: `https://tab-${wcId}.test/`,
     title: `Page ${wcId}`,
     loading: false,
     audible: false,

@@ -29,8 +29,8 @@ export function liveTabTitle(item: TabItem, liveTitle?: string): string {
 
 export function tabTooltip(item: TabItem, live: LiveInfo | undefined): string {
   const title = liveTabTitle(item, live?.title)
-  const address = live?.url || item.url
-  return title === address ? address : `${title}\n${address}`
+  const address = live?.address ?? item.url
+  return title === address || !address ? title : `${title}\n${address}`
 }
 
 export function hasDragItem(event: DragEvent): boolean {
@@ -176,7 +176,7 @@ export const TabRow = memo(function TabRow({
   setHint: (hint: DropHint | undefined) => void
   onDrop: OnDrop
 }) {
-  const away = section === 'pinned' && isAwayFromSaved(item, live?.url)
+  const away = section === 'pinned' && isAwayFromSaved(item, live?.address)
   const { onDragOver, cls } = useRowDrop(item.id, dropPos, setHint, 'split', canSplitDrop)
   const title = liveTabTitle(item, live?.title)
 

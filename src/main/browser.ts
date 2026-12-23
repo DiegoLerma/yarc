@@ -186,6 +186,7 @@ export class Browser implements TabHost {
   readonly downloads = new DownloadList({
     toast: (text, downloadId) => (downloadId ? this.toastOfDownload(text, downloadId) : this.toast(text)),
     startedByPage: (page) => [...this.live.values()].some((tab) => tab.wc === page && !tab.userActivated),
+    closeOpenedForDownload: (page) => this.closeOpenedForDownload(page),
     changed: () => this.emitSoon(),
     progressed: () => this.emitSlowly(),
     finished: (path, unasked) => this.reviewDownloadedBend(path, unasked)
@@ -1033,9 +1034,16 @@ export class Browser implements TabHost {
     const runtime = this.profiles.get(profileId)
     const snapshot = this.takeSleepSnapshot(item, profileId)
     const tab = new LiveTab(this, item.id, profileId, runtime.session, snapshot ? undefined : item.url, undefined, snapshot)
-    tab.favicon = item.favicon
+    if (item.favicon) tab.startWithFavicon(item.favicon, item.url)
     this.live.set(item.id, tab)
     this.extensions.addTab(tab, this.window.win)
+    return tab
+  }
+
+  /** A page no window shows gets the window's size, so it lays out and takes clicks. */
+  liveInBackground(item: TabItem): LiveTab {
+    const tab = this.liveFor(item)
+    if (!tab.view.getBounds().width) tab.view.setBounds(this.cur.layout.content)
     return tab
   }
 
@@ -1133,7 +1141,6 @@ export class Browser implements TabHost {
     found.item.lastActive = now
     this.tabs.used(id)
     const tab = this.liveFor(found.item)
-    tab.loadIfEmpty()
     this.extensions.selectTab(tab)
     this.layout()
     if (focus && this.pageInFront()) tab.wc.focus()
@@ -1836,9 +1843,8 @@ export class Browser implements TabHost {
     this.lastFaviconPrune = Date.now()
     const referenced: string[] = [...this.sidebarUndo.referencedFavicons()]
     for (const item of itemsWithFavicon(this.state)) if (item.favicon) referenced.push(item.favicon)
-    for (const tab of this.live.values()) if (tab.favicon) referenced.push(tab.favicon)
-    for (const little of this.openLittles()) if (little.favicon) referenced.push(little.favicon)
-    for (const window of this.wins) if (window.peek?.tab.favicon) referenced.push(window.peek.tab.favicon)
+    const tabs = [...this.live.values(), ...this.openLittles().map((little) => little.liveTab), ...this.wins.map((window) => window.peek?.tab)]
+    for (const tab of tabs) if (tab) referenced.push(...tab.faviconsBySite.values())
     this.favicons.prune(referenced)
   }
 
@@ -1856,8 +1862,9 @@ export class Browser implements TabHost {
       item.title = change.title
       this.recordHistory(tab, (history) => history.setTitle(tab.wc.getURL(), change.title!))
     }
-    if (change.favicon && change.favicon !== item.favicon) {
-      item.favicon = change.favicon
+    // Where there is none, a pinned tab or favorite keeps its last one for when it goes back to its own site.
+    if (change.favicon !== undefined && change.favicon !== (item.favicon ?? '') && (change.favicon || !item.savedUrl)) {
+      item.favicon = change.favicon || undefined
       persist = true
     }
     if (change.navigated && change.url) {
@@ -1889,6 +1896,22 @@ export class Browser implements TabHost {
       this.layout()
       this.emitSoon()
     }
+  }
+
+  /** As in Chrome, what was opened only for a file closes once the file comes; a pinned tab or favorite stays. */
+  private closeOpenedForDownload(page: WebContents): void {
+    const little = this.openLittles().find((candidate) => candidate.pageId === page.id)
+    const peekWindow = this.wins.find((window) => window.peek?.tab.wc === page)
+    const tab = little?.liveTab ?? peekWindow?.peek?.tab ?? [...this.live.values()].find((live) => live.wc === page)
+    if (!tab?.waitsForFirstPage) return
+    if (little) this.focusWindow()
+    // Not at once: Chromium is still busy with the page's download.
+    setImmediate(() => {
+      if (tab.destroyed) return
+      if (little) little.discard()
+      else if (peekWindow) this.inWin(peekWindow, () => this.closePeek())
+      else if (findItem(this.state, tab.itemId)?.loc.kind === 'today') this.inWin(this.winOf(tab), () => this.tabs.close(tab.itemId, false))
+    })
   }
 
   private recordHistory(tab: LiveTab, write: (history: ProfileRuntime['history']) => void): void {

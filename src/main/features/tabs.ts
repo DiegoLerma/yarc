@@ -52,7 +52,7 @@ export class Tabs {
   }
 
   takeInAsTodayTab(tab: LiveTab, space: Space): ID {
-    const item: TabItem = { id: newId(), url: tab.wc.getURL() || tab.wantedUrl || '', title: tab.wc.getTitle(), favicon: tab.favicon, lastActive: Date.now() }
+    const item: TabItem = { id: newId(), url: tab.address, title: tab.wc.getTitle(), favicon: tab.favicon, lastActive: Date.now() }
     space.today.unshift(item)
     tab.itemId = item.id
     this.browser.live.set(item.id, tab)
@@ -83,7 +83,8 @@ export class Tabs {
       const item = this.newTab(url, { activate: false })
       return this.browser.splits.splitWith(item.id, opts.splitAt)
     }
-    this.newTab(url, { activate: where === 'tab', openerId: opts.openerId })
+    const item = this.newTab(url, { activate: where === 'tab', openerId: opts.openerId })
+    if (where === 'background') this.browser.liveInBackground(item)
   }
 
   nextActiveAfter(space: Space, closedId: ID, splitPartner?: ID): ID | undefined {
@@ -95,7 +96,7 @@ export class Tabs {
     return space.today.find((item) => item.id !== closedId)?.id
   }
 
-  close(id: ID): void {
+  close(id: ID, archived = true): void {
     const canvas = findCanvas(this.browser.state, id)
     if (canvas) {
       // Closing a canvas only deselects it; Delete Canvas is in its menu.
@@ -115,7 +116,7 @@ export class Tabs {
     this.detach(space, id)
     if (loc.kind === 'today') {
       loc.list.splice(loc.index, 1)
-      this.archiveClosed(found.item, space.id, page)
+      if (archived) this.archiveClosed(found.item, space.id, page)
     } else if (found.item.savedUrl) found.item.url = found.item.savedUrl
     if (wasActive) {
       space.activeItemId = this.nextActiveAfter(space, id, partner)

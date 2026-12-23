@@ -10,6 +10,7 @@ export interface DownloadHost {
   /** `downloadId`: the toast is this download's, the one its next toast replaces and a press opens. */
   toast(text: string, downloadId?: ID): void
   startedByPage(page: WebContents): boolean
+  closeOpenedForDownload(page: WebContents): void
   changed(): void
   progressed(): void
   finished?(path: string, unasked: boolean): void
@@ -41,8 +42,9 @@ export class DownloadList {
     session.on('will-download', (event, item, wc) => {
       const [address] = item.getURLChain()
       const asksWhere = this.addressesToAskWhere.delete(address)
-      const site = hostOf(wc && !wc.isDestroyed() ? wc.getURL() : item.getURL())
+      const site = hostOf(wc && !wc.isDestroyed() ? wc.getURL() : '') || hostOf(item.getURL())
       const unasked = !asksWhere && !!wc && this.host.startedByPage(wc)
+      if (wc && !wc.isDestroyed()) this.host.closeOpenedForDownload(wc)
       if (unasked && !this.burst.allow(`${profileId}|${site}`)) {
         event.preventDefault()
         this.host.toast(`Blocked more downloads from ${site || 'this page'}`)

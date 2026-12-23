@@ -110,13 +110,9 @@ export class LittleWindow implements TabHost {
     this.win.close()
   }
 
-  get favicon(): string | undefined {
-    return this.tab?.favicon
-  }
-
   get url(): string {
-    // getURL() keeps the previous address until the next page arrives.
-    return this.wantedUrl ?? this.liveTab?.wc.getURL() ?? ''
+    // A tab keeps the previous address until the next page arrives.
+    return this.wantedUrl ?? this.liveTab?.address ?? ''
   }
 
   get liveTab(): LiveTab | undefined {
