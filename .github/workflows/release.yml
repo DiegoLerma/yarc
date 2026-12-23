@@ -198,6 +198,11 @@ jobs:
             platform: --linux
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    # GOOGLE_CLIENT_SECRET and the macOS certificate live in this environment (Settings >
+    # Environments, deployment branch main), so a workflow on another branch can't read them. A
+    # secret not yet moved there is still read from the repository's. Not for a pull request:
+    # GitHub refuses the environment to any ref but main, and its dry run uses neither.
+    environment: ${{ github.event_name != 'pull_request' && 'build-secrets' || '' }}
     permissions:
       contents: read
     defaults:

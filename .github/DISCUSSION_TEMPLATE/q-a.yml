@@ -1,0 +1,39 @@
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## ⚓ Ask in the harbour
+
+        Lost your bearings? Someone here has sailed this way before.
+
+        - The [FAQ](https://github.com/yenebeb/yarc#faq) covers install warnings, importing from Arc and where your data lives.
+        - When an answer gets you back on course, **mark it as the answer**: it lights the way for the next sailor.
+
+        > 🛟 If YARC itself does something wrong, send a [bug report](https://github.com/yenebeb/yarc/issues/new?template=bug.yml) instead.
+  - type: textarea
+    id: question
+    attributes:
+      label: ❓ What do you want to know?
+      description: Say where you're trying to get to, not only the step you're stuck on.
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: 🧭 What have you tried?
+  - type: input
+    id: version
+    attributes:
+      label: 🏷️ YARC version
+      description: "macOS: YARC menu → About YARC. Windows: sidebar menu → What's New."
+      placeholder: "0.2.10"
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 🖥️ Platform
+      options:
+        - macOS (Apple silicon)
+        - macOS (Intel)
+        - Windows
+        - Linux
