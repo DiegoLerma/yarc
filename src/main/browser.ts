@@ -1121,7 +1121,7 @@ export class Browser implements TabHost {
   }
 
   focusWhatIsShown(): void {
-    if (this.window.overlayWantsKeyboard) return this.window.overlay?.webContents.focus()
+    if (this.window.overlayWantsKeyboard || this.cur.peek?.tab.problem) return this.window.overlay?.webContents.focus()
     const tab = this.activeTab()
     if (tab && this.window.holds(tab.view)) return tab.wc.focus()
     const canvasId = this.space.activeItemId
@@ -1323,10 +1323,9 @@ export class Browser implements TabHost {
     this.cur.layout = { content: pageArea ?? layoutArea, views, splitId, devtools, sidePanel, debuggers }
     this.tabs.hidden.shown(views.map((view) => view.id))
     mainWindow.toasts?.place(pageArea ?? layoutArea)
-    if (this.cur.peek) mainWindow.setTop(this.cur.peek.tab.view, peekRects(content).card)
     this.dropAiNoticeLeftBehind()
     this.moveSearchAlong()
-    const mode = mainWindow.overlayMode.kind === 'peek' ? this.peekMode() : this.placed(mainWindow.overlayMode)
+    const mode = this.cur.peek ? this.placePeek(this.cur.peek) : this.placed(mainWindow.overlayMode)
     if (mode.kind !== 'none') mainWindow.setOverlay(mode, overlayRect(mode, this.frame(), !!this.cur.tabDrag))
     this.syncPrompts()
     this.syncMirrors()
@@ -1528,6 +1527,7 @@ export class Browser implements TabHost {
   }
 
   setOverlay(mode: OverlayMode, refocus = true): void {
+    if (mode.kind === 'find' && this.cur.peek) return this.findInPeek(true)
     const current = this.window.overlayMode
     if (mode.kind === 'tour') this.tour ??= startTour()
     else if (this.tour && mode.kind === 'none') mode = { kind: 'tour' }
@@ -1640,9 +1640,17 @@ export class Browser implements TabHost {
   openPeek(profileId: ID, url: string): void {
     this.dropPeek()
     this.cur.peek = new Peek(this, this.profiles.get(profileId), url)
-    this.window.setTop(this.cur.peek.tab.view, peekRects(this.peekArea()).card)
-    this.setOverlay(this.peekMode())
+    this.setOverlay(this.placePeek(this.cur.peek))
     this.cur.peek.tab.wc.focus()
+  }
+
+  findInPeek(finding: boolean): void {
+    const peek = this.cur.peek
+    if (!peek) return
+    peek.finding = finding
+    if (!finding) this.cur.search.stop()
+    this.setOverlay(this.placePeek(peek))
+    if (!finding) this.focusWhatIsShown()
   }
 
   closePeek(): void {
@@ -1677,13 +1685,26 @@ export class Browser implements TabHost {
     return unmoved ? mode : { ...mode, place }
   }
 
-  private peekMode(): OverlayMode {
-    return { kind: 'peek', card: peekRects(this.peekArea()).local }
+  private placePeek(peek: Peek): OverlayMode {
+    const { card, page, pageInWindow } = peekRects(this.peekArea(), peek.finding)
+    this.window.setTop(peek.tab.problem ? undefined : peek.tab.view, pageInWindow)
+    return { kind: 'peek', card, page, finding: peek.finding }
+  }
+
+  onPeekProblem(tab: LiveTab): void {
+    const window = this.wins.find((candidate) => candidate.peek?.tab === tab)
+    if (!window) return
+    this.inWin(window, () => {
+      const peek = window.peek!
+      this.setOverlay(this.placePeek(peek))
+      // Focusing a page brings its window to the front.
+      if (window.main.win.isFocused() && !peek.finding) this.focusWhatIsShown()
+    })
   }
 
   onPeekChanged(tab: LiveTab, change: { url?: string; navigated?: boolean }): void {
     if (change.navigated && change.url) this.recordHistory(tab, (history) => history.visit(change.url!, tab.wc.getTitle()))
-
+    this.winOf(tab).search.tabChanged(tab, change.navigated)
     this.emitSoon()
   }
 

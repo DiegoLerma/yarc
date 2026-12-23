@@ -8,7 +8,9 @@ import {
   captureNextMenu,
   chooseFromCapturedMenu,
   dispatch,
+  mod,
   openTab,
+  otherSite,
   overlayKind,
   pageWithUrl,
   restart,
@@ -75,6 +77,97 @@ test('Little Window opens a page in a small window of its own, which moves into 
   await dispatch({ type: 'activate', id: moved })
 
   expect((await state()).layout.views.map((view) => view.id)).toEqual([moved])
+})
+
+const pressInLittleWindow = (keyCode: string, modifiers: string[]) =>
+  app.evaluate((_electron, [key, held]) => (globalThis as any).arcBrowser.openLittles()[0].liveTab.wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: held }), [
+    keyCode,
+    modifiers
+  ] as const)
+
+const pageFillsLittleWindow = () =>
+  app.evaluate(() => {
+    const little = (globalThis as any).arcBrowser.openLittles()[0]
+    return little.win.contentView.children.includes(little.liveTab.view)
+  })
+
+test('a Little Window names the site it opens and shows that it is loading before the page arrives, and can already move it into the main window', async () => {
+  await dispatch({ type: 'littleArc', url: `${base}/never-loads` })
+
+  const bar = await littleToolbar()
+  await expect(bar.getByText('127.0.0.1')).toBeVisible()
+  await expect(bar.getByRole('progressbar', { name: 'Loading' })).toBeVisible()
+
+  await bar.getByTitle('Move this page into the main window').click()
+
+  await expect.poll(async () => (await space()).today[0]?.url).toBe(`${base}/never-loads`)
+})
+
+test('a page that can’t be reached says so in its Little Window, and Try Again shows it once the site is back', async () => {
+  await dispatch({ type: 'littleArc', url: `${base}/down-once` })
+  const problem = (await littleToolbar()).getByRole('alert')
+  await expect(problem.getByRole('heading')).toHaveText('Can’t reach 127.0.0.1')
+  expect(await pageFillsLittleWindow()).toBe(false)
+
+  await problem.getByRole('button', { name: 'Try Again' }).click()
+
+  await expect((await pageWithUrl('/down-once')).locator('h1')).toHaveText('down-once')
+  await expect(problem).toHaveCount(0)
+  expect(await pageFillsLittleWindow()).toBe(true)
+})
+
+test('in a Little Window, Find in Page and zoom work on its page', async () => {
+  await openTab('/in-the-main-window')
+  await openInLittleWindow('/in-the-little-window')
+  const bar = await littleToolbar()
+
+  await pressInLittleWindow('F', [mod])
+
+  const field = bar.getByPlaceholder('Find in page')
+  await expect(field).toBeFocused()
+  await field.fill('in-the-little-window')
+  await expect(bar.getByText('1/1')).toBeVisible()
+
+  await pressInLittleWindow('Escape', [])
+  await expect(field).toHaveCount(0)
+
+  await pressInLittleWindow('=', [mod])
+
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.openLittles()[0].liveTab.wc.getZoomLevel())).toBeGreaterThan(0)
+})
+
+test('the address of a Little Window can be typed over: an address opens there, and words are searched with the chosen search engine', async () => {
+  await dispatch({ type: 'settings', patch: { searchEngine: 'duckduckgo' } })
+  await openInLittleWindow('/one')
+  const bar = await littleToolbar()
+  const field = bar.getByRole('textbox', { name: 'Address' })
+
+  await pressInLittleWindow('L', [mod])
+
+  await expect(field).toHaveValue(`${base}/one`)
+  await field.fill(`${base}/two`)
+  await field.press('Enter')
+  await expect((await pageWithUrl('/two')).locator('h1')).toHaveText('two')
+  await expect(field).toHaveCount(0)
+
+  await bar.getByRole('button', { name: '127.0.0.1' }).click()
+  await field.fill(`${otherSite()}/never-loads`)
+  await field.press('Enter')
+  await expect(bar.getByRole('button', { name: 'localhost' }), 'the site on its way').toBeVisible()
+
+  await pressInLittleWindow('L', [mod])
+  await field.fill('harbour lights')
+  await field.press('Enter')
+
+  await expect.poll(async () => (await littles())[0].url).toBe('https://duckduckgo.com/?q=harbour%20lights')
+})
+
+test('a new Little Window opens the chosen search engine', async () => {
+  await dispatch({ type: 'settings', patch: { searchEngine: 'duckduckgo' } })
+
+  await dispatch({ type: 'littleArc' })
+
+  await expect((await littleToolbar()).getByText('duckduckgo.com', { exact: true })).toBeVisible()
 })
 
 const addProfile = (id: string, name: string) => app.evaluate((_electron, profile) => (globalThis as any).arcBrowser.state.profiles.push({ ...profile, favorites: [] }), { id, name })

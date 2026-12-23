@@ -103,8 +103,12 @@ export function promptAnchor(frame: WindowFrame, fullscreenPage: boolean): Promp
   return { arrow: false, x, y: content.y + 12 }
 }
 
-export function peekRects(content: Rect): { card: Rectangle; local: Rect } {
-  const margin = Math.round(Math.max(56, content.width * 0.08))
-  const local = { x: margin, y: 4, width: Math.max(100, content.width - 2 * margin), height: Math.max(100, content.height - 8) }
-  return { card: { ...local, x: content.x + local.x, y: content.y + local.y }, local }
+const PEEK_FIND_BAR = 44
+
+export function peekRects(area: Rect, finding: boolean): { card: Rect; page: Rect; pageInWindow: Rectangle } {
+  const margin = Math.round(Math.max(56, area.width * 0.08))
+  const card = { x: margin, y: 4, width: Math.max(100, area.width - 2 * margin), height: Math.max(100, area.height - 8) }
+  const findBar = finding ? PEEK_FIND_BAR : 0
+  const page = { ...card, y: card.y + findBar, height: card.height - findBar }
+  return { card, page, pageInWindow: { ...page, x: area.x + page.x, y: area.y + page.y } }
 }

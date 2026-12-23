@@ -22,7 +22,7 @@ export const CAPTION_H = mac ? 0 : 32
 /** The UI's --text (base.css). */
 export const captionSymbols = (dark: boolean): string => (dark ? '#f1eff6' : '#1d1b22')
 
-const LEAVES_KEYBOARD_WITH_PAGE = new Set<OverlayMode['kind']>(['none', 'sidebar', 'title-bar', 'notice', 'ai-notice', 'peek', 'split-drop', 'tour'])
+const LEAVES_KEYBOARD_WITH_PAGE = new Set<OverlayMode['kind']>(['none', 'sidebar', 'title-bar', 'notice', 'ai-notice', 'split-drop', 'tour'])
 
 export interface ViewSlot {
   view: View
@@ -265,7 +265,8 @@ export class MainWindow {
   }
 
   get overlayWantsKeyboard(): boolean {
-    return !LEAVES_KEYBOARD_WITH_PAGE.has(this.overlayMode.kind)
+    const mode = this.overlayMode
+    return mode.kind === 'peek' ? !!mode.finding : !LEAVES_KEYBOARD_WITH_PAGE.has(mode.kind)
   }
 
   setOverlay(mode: OverlayMode, rect: Rectangle | undefined): void {

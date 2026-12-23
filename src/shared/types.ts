@@ -449,8 +449,8 @@ export type OverlayMode =
   | { kind: 'adblock'; itemId: ID; anchor: Rect }
   | { kind: 'ai-hints'; itemId: ID; anchor: Rect }
   | { kind: 'switcher'; order: ID[]; index: number }
-  /** The overlay draws the dimmed backdrop and Peek's buttons beside `card`. */
-  | { kind: 'peek'; card: Rect }
+  /** The overlay draws the dimmed backdrop, the card behind the page and Peek's buttons beside it. */
+  | { kind: 'peek'; card: Rect; page: Rect; finding: boolean }
   | { kind: 'split-drop' }
   | { kind: 'tour' }
   /** The welcome on a new profile, over the whole window. */

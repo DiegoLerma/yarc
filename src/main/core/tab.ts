@@ -152,7 +152,7 @@ export class LiveTab {
     return this.wc.isDestroyed()
   }
 
-  private wantedUrl?: string
+  wantedUrl?: string
   private loadAttempts = 0
   private navSeq = 0
 

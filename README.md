@@ -190,7 +190,7 @@ Arc's shortcuts work. **Mod** is `⌘` on macOS and `Ctrl` on Windows. The full 
 | Capture part of the page to a canvas | `⌘⇧2` | `Ctrl+Shift+2` |
 | Open in Chrome | `⌘⌥O` | `Ctrl+Alt+O` |
 
-In a Little Window: `Mod+O` moves the page into the main window, `Mod+Shift+O` picks the space, `Mod+W` closes it. In Peek: `Esc` or `Mod+W` closes it, `Mod+O` opens the page as a tab. In Settings, the Library and other panels: `Esc` or `Mod+W` closes the panel.
+In a Little Window: `Mod+O` moves the page into the main window, `Mod+Shift+O` picks the space, `Mod+W` closes it; `Mod+L`, `Mod+F` and the reload, zoom, back and forward shortcuts work on its page. In Peek: `Esc` or `Mod+W` closes it, `Mod+O` opens the page as a tab. In Settings, the Library and other panels: `Esc` or `Mod+W` closes the panel.
 
 </details>
 

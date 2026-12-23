@@ -1,8 +1,10 @@
-import { useEffect, useState, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { LittleOp, LittleState } from '../../shared/ipc'
-import { arc, displayHost, isMac } from './api'
+import { arc, dispatch, displayHost, isMac } from './api'
+import { FindBar } from './FindBar'
 import { Icon } from './icons'
+import { ProblemCard, takeStep } from './PageProblems'
 import './styles.css'
 import './little.css'
 
@@ -13,6 +15,45 @@ function menuBelow(op: LittleOp) {
   }
 }
 
+function SiteName({ state }: { state?: LittleState }) {
+  return (
+    <>
+      <button className="little-profile" onClick={menuBelow('profileMenu')} title="Open this page with another profile">
+        <Icon name="profile" size={14} stroke={2} />
+        <span className="little-profile-name">{state?.profileName}</span>
+      </button>
+      <div className="little-host">
+        {state?.loading ? <span className="spinner" role="progressbar" aria-label="Loading" /> : null}
+        <button onClick={() => void arc.little('editAddress')} title={state?.url}>
+          {state ? displayHost(state.url) : ''}
+        </button>
+      </div>
+      <button className="icon-btn" onClick={() => void arc.little('copyUrl')} title={`Copy URL (${isMac ? '⇧⌘C' : 'Ctrl+Shift+C'})`}>
+        <Icon name="link" />
+      </button>
+    </>
+  )
+}
+
+function AddressField({ url }: { url: string }) {
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => input.current?.select(), [])
+  return (
+    <input
+      ref={input}
+      className="little-address"
+      aria-label="Address"
+      defaultValue={url}
+      placeholder="Search or Enter URL…"
+      spellCheck={false}
+      onKeyDown={(event) => {
+        const typed = event.currentTarget.value.trim()
+        if (event.key === 'Enter' && typed) dispatch({ type: 'open', url: typed })
+      }}
+    />
+  )
+}
+
 function App() {
   const [s, setS] = useState<LittleState>()
   useEffect(() => {
@@ -21,8 +62,10 @@ function App() {
     return off
   }, [])
   useEffect(() => {
-    if (s) document.documentElement.style.setProperty('--little-bar', s.barColor)
-  }, [s?.barColor])
+    if (!s) return
+    document.documentElement.style.setProperty('--little-bar', s.barColor)
+    document.documentElement.style.setProperty('--space', s.spaceColor)
+  }, [s?.barColor, s?.spaceColor])
   useEffect(() => {
     if (s?.title) document.title = s.title
   }, [s?.title])
@@ -30,16 +73,7 @@ function App() {
   return (
     <div className={isMac ? 'mac' : 'win'}>
       <div className="little-bar">
-        <div className="little-url" title={s?.url}>
-          <button className="little-profile" onClick={menuBelow('profileMenu')} title="Open this page with another profile">
-            <Icon name="profile" size={14} stroke={2} />
-            {s?.profileName}
-          </button>
-          <span className="little-host">{s ? displayHost(s.url) : ''}</span>
-          <button className="icon-btn" onClick={() => void arc.little('copyUrl')} title={`Copy URL (${isMac ? '⇧⌘C' : 'Ctrl+Shift+C'})`}>
-            <Icon name="link" />
-          </button>
-        </div>
+        <div className="little-url">{s?.field === 'find' ? <FindBar /> : s?.field === 'address' ? <AddressField url={s.url} /> : <SiteName state={s} />}</div>
         <div className="little-open">
           <button className="little-open-main" onClick={() => void arc.little('openInMain')} title="Move this page into the main window">
             <span className="dim">Open in</span> {s?.spaceName ?? 'YARC'}
@@ -52,6 +86,11 @@ function App() {
           ) : null}
         </div>
       </div>
+      {s?.problem ? (
+        <div className="little-page">
+          <ProblemCard problem={s.problem} canGoBack={s.canGoBack} loading={s.loading} onStep={takeStep('little', s.problem)} />
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -8,6 +8,7 @@ import { LiveTab, type OpenDisposition, type TabHost } from '../core/tab'
 
 export class Peek implements TabHost {
   readonly tab: LiveTab
+  finding = false
   private done = false
 
   constructor(
@@ -16,11 +17,15 @@ export class Peek implements TabHost {
     url: string
   ) {
     this.tab = new LiveTab(this, 'peek', profile.id, profile.session, url)
+    // Until the first page arrives, the overlay's spinner shows through.
+    this.tab.view.setBackgroundColor('#00000000')
+    this.tab.wc.once('did-navigate', () => this.tab.view.setBackgroundColor('#ffffff'))
     browser.extensions.addTab(this.tab, browser.window.win)
   }
 
   release(): LiveTab {
     this.done = true
+    if (this.finding) this.tab.wc.stopFindInPage('keepSelection')
     this.tab.host = this.browser
     return this.tab
   }
@@ -31,6 +36,7 @@ export class Peek implements TabHost {
   }
 
   onTabChanged = (tab: LiveTab, change: { url?: string; navigated?: boolean }) => this.browser.onPeekChanged(tab, change)
+  onTabProblem = (tab: LiveTab) => this.browser.onPeekProblem(tab)
   storeFavicon = (dataUrl: string) => this.browser.storeFavicon(dataUrl)
   onFoundInPage = (tab: LiveTab, result: Result) => this.browser.onFoundInPage(tab, result)
   onTabZoom = (tab: LiveTab, delta: 1 | -1) => this.browser.onTabZoom(tab, delta)

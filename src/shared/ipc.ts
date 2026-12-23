@@ -112,11 +112,8 @@ export interface FindEvent {
 export type LittleOp =
   | 'sync'
   | 'openInMain'
-  | 'close'
   | 'copyUrl'
-  | 'back'
-  | 'forward'
-  | 'reload'
+  | 'editAddress'
   | 'profileMenu'
   | 'spaceMenu'
 

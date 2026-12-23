@@ -5,9 +5,11 @@ import { createRoot } from 'react-dom/client'
 import { MAX_PANES, paneIds, placePane, previewRect, sideAt, type Side } from '../../shared/split'
 import { showsPeekingSidebar, TOP_BAR_HEIGHT } from '../../shared/sidebar-geometry'
 import { findItem, tabTitle } from '../../shared/tree'
-import type { AppState, ID, OverlayMode, Rect } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsLockedTitleBar, showsToolbar, useAppState, useOverlayMode, useSpaceTheme } from './api'
+import type { AppState, ID, LiveInfo, OverlayMode, Rect } from '../../shared/types'
+import { activeSpace, cx, dispatch, displayHost, isMac, showsLockedTitleBar, showsToolbar, useAppState, useOverlayMode, useSpaceTheme } from './api'
+import { FindBar } from './FindBar'
 import { Favicon, Icon } from './icons'
+import { ProblemCard, takeStep } from './PageProblems'
 import { CommandBar } from './panels/CommandBar'
 import { Sidebar } from './Sidebar'
 import { useSpaceMotion } from './space-motion'
@@ -182,7 +184,7 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
         </>
       )
     case 'peek':
-      return <PeekFrame card={mode.card} />
+      return <PeekFrame mode={mode} live={state.peek} />
     case 'split-drop':
       return <SplitDropZones state={state} overlayInWindow={state.layout.content} />
     case 'agent-note':
@@ -294,11 +296,21 @@ function SplitDropZones({ state, overlayInWindow }: { state: AppState; overlayIn
   )
 }
 
-function PeekFrame({ card }: { card: Rect }) {
+function PeekFrame({ mode: { card, page, finding }, live }: { mode: Extract<OverlayMode, { kind: 'peek' }>; live?: LiveInfo }) {
   const peek = (op: 'close' | 'expand' | 'split') => () => dispatch({ type: 'peek', op })
+  const { x, y, width, height } = card
   return (
     <>
       <div className="scrim" onMouseDown={peek('close')} />
+      <div className="peek-card" style={{ left: x, top: y, width, height }}>
+        {finding ? (
+          <div className="peek-find" style={{ height: page.y - y }}>
+            <FindBar />
+          </div>
+        ) : null}
+        {live && !live.url ? <span className="spinner" role="progressbar" aria-label="Loading" /> : null}
+      </div>
+      {live?.problem ? <ProblemCard problem={live.problem} rect={page} canGoBack={live.canGoBack} loading={live.loading} onStep={(step) => (step === 'close' ? peek('close')() : takeStep('peek', live.problem!)(step))} /> : null}
       <div className="peek-buttons" style={{ left: card.x + card.width, top: card.y, width: card.x }}>
         <button title="Close (Esc)" onClick={peek('close')}>
           <Icon name="x" />
@@ -311,62 +323,6 @@ function PeekFrame({ card }: { card: Rect }) {
         </button>
       </div>
     </>
-  )
-}
-
-function FindBar({ request }: { request: OverlayMode }) {
-  const [query, setQuery] = useState('')
-  const [count, setCount] = useState<{ active: number; matches: number }>()
-  const input = useRef<HTMLInputElement>(null)
-  const queryRef = useRef('')
-  queryRef.current = query
-
-  useEffect(() => {
-    input.current?.focus()
-    input.current?.select()
-  }, [request])
-
-  useEffect(() => {
-    return arc.onFind((found) => {
-      if (found.step) {
-        if (queryRef.current) dispatch({ type: 'find', query: queryRef.current, step: found.step })
-        input.current?.focus()
-      } else setCount(found.matches === undefined ? undefined : { active: found.active ?? 0, matches: found.matches })
-    })
-  }, [])
-
-  return (
-    <div className="findbar">
-      <Icon name="search" size={15} />
-      <input
-        ref={input}
-        value={query}
-        placeholder="Find in page"
-        spellCheck={false}
-        onChange={(event) => {
-          setQuery(event.target.value)
-          if (!event.target.value) setCount(undefined)
-          dispatch({ type: 'find', query: event.target.value })
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && query) dispatch({ type: 'find', query, step: event.shiftKey ? -1 : 1 })
-        }}
-      />
-      {count && query ? (
-        <span className="count">
-          {count.matches ? count.active : 0}/{count.matches}
-        </span>
-      ) : null}
-      <button className="icon-btn" title="Previous" onClick={() => query && dispatch({ type: 'find', query, step: -1 })}>
-        <Icon name="up" />
-      </button>
-      <button className="icon-btn" title="Next" onClick={() => query && dispatch({ type: 'find', query, step: 1 })}>
-        <Icon name="down" />
-      </button>
-      <button className="icon-btn" title="Close" onClick={() => dispatch({ type: 'stopFind' })}>
-        <Icon name="x" />
-      </button>
-    </div>
   )
 }
 

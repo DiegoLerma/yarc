@@ -228,6 +228,29 @@ select::picker(select) {
   animation: none;
 }
 
+.peek-card {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: var(--panel);
+}
+
+.peek-card .spinner {
+  width: 24px;
+  height: 24px;
+}
+
+.peek-find {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.peek-find .findbar {
+  border: 0;
+  background: none;
+}
+
 .peek-buttons {
   position: fixed;
   display: flex;
@@ -272,7 +295,7 @@ select::picker(select) {
 }
 
 .findbar {
-  position: fixed;
+  position: absolute;
   inset: 0;
   display: flex;
   align-items: center;

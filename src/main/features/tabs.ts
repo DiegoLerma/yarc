@@ -52,7 +52,7 @@ export class Tabs {
   }
 
   takeInAsTodayTab(tab: LiveTab, space: Space): ID {
-    const item: TabItem = { id: newId(), url: tab.wc.getURL(), title: tab.wc.getTitle(), favicon: tab.favicon, lastActive: Date.now() }
+    const item: TabItem = { id: newId(), url: tab.wc.getURL() || tab.wantedUrl || '', title: tab.wc.getTitle(), favicon: tab.favicon, lastActive: Date.now() }
     space.today.unshift(item)
     tab.itemId = item.id
     this.browser.live.set(item.id, tab)

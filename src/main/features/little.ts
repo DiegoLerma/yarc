@@ -7,16 +7,20 @@ import {
   type ContextMenuParams,
   type Event,
   type Input,
-  type Rectangle
+  type Rectangle,
+  type Result
 } from 'electron'
+import type { Action } from '../../shared/actions'
 import { IPC, type LittleAnchor, type LittleOp, type LittleState } from '../../shared/ipc'
-import { matches } from '../../shared/keymap'
+import { commandForInput, matches, type CommandId } from '../../shared/keymap'
 import type { ID, Space } from '../../shared/types'
-import { hostOf, withoutTracking } from '../../shared/url'
+import { hostOf, originOf, SEARCH_ENGINES, withoutTracking } from '../../shared/url'
 import type { Browser } from '../browser'
+import { COMMAND_ACTIONS } from './commands'
 import { littleBarColor, littleBounds, littleExpired } from './little-layout'
 import { buildContextMenu } from './menus'
-import { zoomPage } from './page-actions'
+import { runPageAction, zoomPage } from './page-actions'
+import { resolveInput } from './typed-address'
 import type { PermissionQueue } from '../core/permission-queue'
 import type { ProfileRuntime } from '../core/profiles'
 import { PromptView } from '../core/prompt-view'
@@ -29,6 +33,7 @@ const TRAFFIC_LIGHTS_END = isMac ? 83 : 8
 const URL_PILL_SITE_NAME_X = TRAFFIC_LIGHTS_END + 120
 const URL_PILL_BOTTOM = TOOLBAR_HEIGHT - 6
 const MAIN_WINDOW_TAB_RADIUS = 8
+const PAGE_COMMANDS = new Set<CommandId>(['back', 'forward', 'reload', 'hardReload', 'stop', 'zoomIn', 'zoomOut', 'zoomReset'])
 
 export class LittleWindow implements TabHost {
   readonly win: BrowserWindow
@@ -38,11 +43,12 @@ export class LittleWindow implements TabHost {
   private discarded = false
   private lastActive = Date.now()
   private prompt: PromptView
+  private field: LittleState['field']
 
   constructor(
     private browser: Browser,
     readonly profile: ProfileRuntime,
-    url = 'https://www.google.com/',
+    private wantedUrl: string | undefined = originOf(SEARCH_ENGINES[browser.state.settings.searchEngine].url),
     bounds?: Rectangle
   ) {
     const cursor = screen.getCursorScreenPoint()
@@ -61,7 +67,7 @@ export class LittleWindow implements TabHost {
     this.win.webContents.on('before-input-event', (e, input) => this.onTabInput(undefined, e, input))
     this.win.once('ready-to-show', () => this.win.show())
 
-    this.tab = new LiveTab(this, 'little', profile.id, profile.session, url)
+    this.tab = new LiveTab(this, 'little', profile.id, profile.session, wantedUrl)
     this.tab.view.setBorderRadius(0)
     this.browser.extensions.addTab(this.tab, this.win)
     this.win.contentView.addChildView(this.tab.view)
@@ -84,9 +90,9 @@ export class LittleWindow implements TabHost {
     this.win.on('blur', () => (this.lastActive = Date.now()))
     this.win.on('close', () => {
       if (this.released || this.discarded || !this.tab || this.tab.destroyed) return
-      const { url, title, favicon } = this.tab.info()
+      const { title, favicon } = this.tab.info()
       const idle = this.expired(Date.now(), this.browser.state.settings.littleCloseAfterHours)
-      this.browser.archiveLittle({ url, title, favicon }, this.targetSpace.id, idle)
+      this.browser.archiveLittle({ url: this.url, title, favicon }, this.targetSpace.id, idle)
     })
     this.win.on('closed', () => {
       if (!this.released) this.tab?.destroy()
@@ -109,8 +115,8 @@ export class LittleWindow implements TabHost {
   }
 
   get url(): string {
-    // '' once the page is gone: it can be destroyed while the window is still closing.
-    return this.tab && !this.tab.destroyed ? this.tab.wc.getURL() : ''
+    // getURL() keeps the previous address until the next page arrives.
+    return this.wantedUrl ?? this.liveTab?.wc.getURL() ?? ''
   }
 
   get liveTab(): LiveTab | undefined {
@@ -151,20 +157,25 @@ export class LittleWindow implements TabHost {
 
   private layout(): void {
     if (!this.tab || this.released) return
-    const [w, h] = this.win.getContentSize()
-    this.tab.view.setBounds({ x: 0, y: TOOLBAR_HEIGHT, width: w, height: h - TOOLBAR_HEIGHT })
+    const { width, height } = sizeOf(this.win)
+    this.tab.view.setBounds({ x: 0, y: TOOLBAR_HEIGHT, width, height: height - TOOLBAR_HEIGHT })
   }
 
   private push(): void {
     if (!this.tab || this.tab.destroyed || this.win.isDestroyed()) return
-    const { url, title, favicon, loading } = this.tab.info()
+    const { title, favicon, loading, problem, canGoBack } = this.tab.info()
+    const spaceColor = this.browser.store.activeSpace.color
     const spaces = this.browser.state.spaces.filter((s) => s.profileId === this.profile.id)
     const state: LittleState = {
-      url,
+      url: this.url,
       title,
       favicon,
       loading,
-      barColor: littleBarColor(this.browser.store.activeSpace.color),
+      problem,
+      canGoBack,
+      field: this.field,
+      barColor: littleBarColor(spaceColor),
+      spaceColor,
       profileName: this.browser.store.profile(this.profile.id)?.name ?? '',
       spaceName: this.targetSpace.name,
       moreSpaces: spaces.length > 1
@@ -175,6 +186,7 @@ export class LittleWindow implements TabHost {
   release(): LiveTab {
     const tab = this.tab!
     this.released = true
+    if (this.field === 'find') tab.wc.stopFindInPage('keepSelection')
     this.win.contentView.removeChildView(tab.view)
     tab.view.setBorderRadius(MAIN_WINDOW_TAB_RADIUS)
     this.tab = undefined
@@ -183,28 +195,62 @@ export class LittleWindow implements TabHost {
   }
 
   op(op: LittleOp, at?: LittleAnchor): void {
-    const wc = this.tab?.wc
     switch (op) {
       case 'sync':
         return this.push()
       case 'openInMain':
         return this.openInMain()
-      case 'close':
-        return this.win.close()
       case 'copyUrl':
-        if (wc) clipboard.writeText(withoutTracking(wc.getURL()))
-        return
-      case 'back':
-        return void (wc?.navigationHistory.canGoBack() && wc.navigationHistory.goBack())
-      case 'forward':
-        return void (wc?.navigationHistory.canGoForward() && wc.navigationHistory.goForward())
-      case 'reload':
-        return wc?.reload()
+        return void clipboard.writeText(withoutTracking(this.url))
+      case 'editAddress':
+        return this.showField('address')
       case 'profileMenu':
         return this.profileMenu(at)
       case 'spaceMenu':
         return this.spaceMenu(at)
     }
+  }
+
+  dispatch(action: Action): void {
+    const tab = this.liveTab
+    if (!tab) return
+    switch (action.type) {
+      case 'open': {
+        const url = resolveInput(action.url, this.browser.state.settings.searchEngine)
+        if (!url) return
+        this.wantedUrl = url
+        this.showField(undefined)
+        return void tab.load(url)
+      }
+      case 'openDespiteCertificate':
+        return tab.openDespiteCertificate(action.refusedCertificate)
+      case 'waitForPage':
+        return tab.waitForPage()
+      case 'close':
+        return this.win.close()
+      case 'zoom':
+        return void zoomPage(tab.wc, action.delta)
+      case 'stopFind':
+        return this.showField(undefined)
+      case 'back':
+      case 'forward':
+      case 'reload':
+      case 'stop':
+      case 'find':
+        return void runPageAction(tab, action)
+    }
+  }
+
+  private showField(field: LittleState['field']): void {
+    if (this.field === 'find' && field !== 'find') this.liveTab?.wc.stopFindInPage('keepSelection')
+    this.field = field
+    this.focusWhatIsShown()
+    this.push()
+  }
+
+  private focusWhatIsShown(): void {
+    const page = this.field || this.tab?.problem ? undefined : this.liveTab
+    ;(page?.wc ?? this.win.webContents).focus()
   }
 
   private profileMenu(at?: LittleAnchor): void {
@@ -228,7 +274,19 @@ export class LittleWindow implements TabHost {
     Menu.buildFromTemplate(items).popup({ window: this.win, x: at?.x, y: at?.y })
   }
 
-  onTabChanged = () => this.push()
+  onTabChanged(tab: LiveTab, change: { navigated?: boolean }): void {
+    if (change.navigated || (!tab.wc.isLoading() && tab.wc.getURL())) this.wantedUrl = undefined
+    this.push()
+  }
+
+  onTabProblem(tab: LiveTab): void {
+    if (this.win.isDestroyed()) return
+    if (tab.problem) this.win.contentView.removeChildView(tab.view)
+    else this.win.contentView.addChildView(tab.view, 0)
+    // Focusing a page brings its window to the front.
+    if (this.win.isFocused()) this.focusWhatIsShown()
+    this.push()
+  }
   storeFavicon = (dataUrl: string) => this.browser.storeFavicon(dataUrl)
   adoptOpenedPage = (opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string) =>
     this.browser.adoptOpenedPage(opener, options, disposition, url)
@@ -236,23 +294,44 @@ export class LittleWindow implements TabHost {
   siteDecisions = (profileId: string) => this.browser.siteDecisions(profileId)
   onSitePermissionsChanged = () => this.browser.onSitePermissionsChanged()
 
-  onTabInput(_tab: LiveTab | undefined, e: Event, input: Input): void {
-    if (input.type !== 'keyDown') return
-    const mod = isMac ? 'Cmd' : 'Ctrl'
-    const run = (op: LittleOp) => {
-      e.preventDefault()
-      this.op(op)
-    }
-    if (matches(input, `${mod}+W`)) return run('close')
-    if (matches(input, `${mod}+O`)) return run('openInMain')
-    if (matches(input, `${mod}+Shift+O`)) return run('spaceMenu')
-    if (matches(input, `${mod}+Shift+C`)) return run('copyUrl')
-    if (matches(input, `${mod}+R`)) return run('reload')
-    if (matches(input, isMac ? 'Cmd+BracketLeft' : 'Alt+Left')) return run('back')
-    if (matches(input, isMac ? 'Cmd+BracketRight' : 'Alt+Right')) return run('forward')
+  onTabInput(_tab: LiveTab | undefined, event: Event, input: Input): void {
+    const run = this.whatKeyDoes(input)
+    if (!run) return
+    event.preventDefault()
+    run()
   }
 
-  onTabFocus(): void {}
+  private whatKeyDoes(input: Input): (() => void) | undefined {
+    if (input.type !== 'keyDown') return undefined
+    const mod = isMac ? 'Cmd' : 'Ctrl'
+    if (input.key === 'Escape' && this.field) return () => this.showField(undefined)
+    if (matches(input, `${mod}+O`)) return () => this.op('openInMain')
+    if (matches(input, `${mod}+Shift+O`)) return () => this.op('spaceMenu')
+    const command = commandForInput(input, isMac, this.browser.shortcuts())
+    switch (command) {
+      case undefined:
+        return undefined
+      case 'closeTab':
+        return () => this.win.close()
+      case 'copyUrl':
+        return () => this.op('copyUrl')
+      case 'editUrl':
+        return () => this.op('editAddress')
+      case 'find':
+        return () => this.showField('find')
+      case 'findNext':
+      case 'findPrev':
+        return () => this.win.webContents.send(IPC.find, { step: command === 'findNext' ? 1 : -1 })
+      default:
+        return PAGE_COMMANDS.has(command) ? () => this.dispatch(COMMAND_ACTIONS[command]!) : undefined
+    }
+  }
+
+  onTabFocus(): void {
+    if (this.field !== 'address') return
+    this.field = undefined
+    this.push()
+  }
 
   onTabDestroyed(): void {
     if (!this.released && !this.win.isDestroyed()) this.win.close()
@@ -265,7 +344,9 @@ export class LittleWindow implements TabHost {
     else this.layout()
   }
 
-  onFoundInPage(): void {}
+  onFoundInPage(_tab: LiveTab, result: Result): void {
+    this.win.webContents.send(IPC.find, { matches: result.matches, active: result.activeMatchOrdinal })
+  }
 
   onTabZoom(tab: LiveTab, delta: 1 | -1): void {
     zoomPage(tab.wc, delta)

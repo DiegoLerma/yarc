@@ -1,3 +1,5 @@
+import type { PageProblem } from './page-problems'
+
 export interface HistoryRow {
   url: string
   title: string
@@ -20,7 +22,11 @@ export interface LittleState {
   title: string
   favicon?: string
   loading: boolean
+  problem?: PageProblem
+  canGoBack: boolean
+  field?: 'address' | 'find'
   barColor: string
+  spaceColor: string
   profileName: string
   /** The space "Open in" moves the page to. */
   spaceName: string

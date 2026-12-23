@@ -34,9 +34,10 @@ export function registerIpc(browsers: Iterable<Browser>): void {
     if (!canvas) throw new Error('canvas IPC from a view that isn’t a canvas page')
     return canvas
   }
+  const littleAsking = (event: Sent) => browserOf(event).openLittles().find((little) => little.win.webContents === event.sender)
   const historyOf = (browser: Browser) => browser.profiles.get(browser.space.profileId).history
 
-  handleUi(IPC.action, (event, action: Action) => browserOf(event).dispatch(action))
+  handleUi(IPC.action, (event, action: Action) => (littleAsking(event) ?? browserOf(event)).dispatch(action))
   handleUi(IPC.getState, (event) => browserOf(event).snapshotFor(event.sender))
   handleUi(IPC.getOverlay, (event) => browserOf(event).window.overlayMode)
   handleUi(IPC.search, (event, query: string) => timed('search', () => search(browserOf(event), String(query))))
@@ -68,9 +69,7 @@ export function registerIpc(browsers: Iterable<Browser>): void {
     const browser = browserOf(event)
     return browser.window.overlayMode.kind === 'agent-note' ? browser.agent?.pick(Number(x), Number(y)) : undefined
   })
-  handleUi(IPC.littleOp, (event, op: LittleOp, at?: LittleAnchor) => {
-    for (const little of browserOf(event).openLittles()) if (little.win.webContents === event.sender) return little.op(op, at)
-  })
+  handleUi(IPC.littleOp, (event, op: LittleOp, at?: LittleAnchor) => littleAsking(event)?.op(op, at))
   handleUi(IPC.floatOp, (event, op: FloatOp) => floatingPlayerOf(event.sender.id)?.op(op))
 
   handleUi(IPC.canvasLoad, (event) => {

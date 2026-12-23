@@ -25,7 +25,7 @@ import { bookmarksHtml } from './export-files'
 import { exportEverything } from './export-everything'
 import { FLOATING_DEMO_URL } from './floating-demo'
 import { buildAppMenu, buildCanvasMenu, buildFolderMenu, buildItemMenu, buildSidebarMenu, buildSpaceMenu, buildSplitMenu } from './menus'
-import { leavesPage, runPageAction, zoomPage } from './page-actions'
+import { runPageAction, zoomPage } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
 
 const isMac = process.platform === 'darwin'
@@ -33,7 +33,7 @@ const isMac = process.platform === 'darwin'
 /** Find on a canvas goes to its own page, which searches the board's texts. */
 const CANVAS_FIND_OPS = { find: 'open', findNext: 'next', findPrev: 'previous' } as const
 
-const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
+export const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
   newTab: { type: 'overlay', mode: { kind: 'command', target: 'tab' } },
   splitAdd: { type: 'overlay', mode: { kind: 'command', target: 'split' } },
   find: { type: 'overlay', mode: { kind: 'find' } },
@@ -257,9 +257,14 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
 
 const PANE_BAR_ACTIONS = new Set<Action['type']>(['back', 'forward', 'reload', 'stop', 'copyUrl', 'devtools', 'devtoolsPopOut'])
 
+function tabWithId(browser: Browser, id: ID): LiveTab | undefined {
+  const peeked = browser.cur.peek?.tab
+  return peeked?.itemId === id ? peeked : browser.live.get(id)
+}
+
 function tabFor(browser: Browser, action: Action): LiveTab | undefined {
   const id = PANE_BAR_ACTIONS.has(action.type) && 'id' in action ? action.id : undefined
-  return id ? browser.live.get(id) : browser.activeTab()
+  return id ? tabWithId(browser, id) : browser.activeTab()
 }
 
 /** Without a question it runs at once; with one, only on yes, and in the window that was asked. Done once what it ran is done. */
@@ -357,9 +362,9 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.emitSoon()
     }
     case 'openDespiteCertificate':
-      return browser.live.get(action.id)?.openDespiteCertificate(action.refusedCertificate)
+      return tabWithId(browser, action.id)?.openDespiteCertificate(action.refusedCertificate)
     case 'waitForPage':
-      return browser.live.get(action.id)?.waitForPage()
+      return tabWithId(browser, action.id)?.waitForPage()
     case 'media':
       return browser.media.card(action.id, action.op)
     case 'back':
@@ -370,10 +375,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'devtools': {
       if (!tab) return
       if (action.type === 'devtools' && browser.docksDevtools(tab)) return browser.devtools.toggle(tab)
-      if (tab.hung && leavesPage(tab.wc, action)) await tab.endHungPage()
-      const toast = runPageAction(tab.wc, action)
-      // Electron doesn't reload a page that came from a form. One that is gone loads again without the form.
-      if (action.type === 'reload' && tab.problem && !tab.problem.connectionLostAt && !tab.wc.isLoading()) void tab.load(tab.wc.getURL())
+      const toast = await runPageAction(tab, action)
       return toast ? browser.toast(toast) : undefined
     }
     case 'zoom':
@@ -518,7 +520,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return openTabInChrome(browser, action.id ? browser.live.get(action.id) : tab, action.id)
     case 'stopFind':
       tab?.wc.stopFindInPage('keepSelection')
-      return browser.setOverlay({ kind: 'none' })
+      return closePanel(browser)
     case 'downloadOpen':
       return browser.downloads.open(action.id, action.reveal, browser.window.win)
     case 'sharePick':
@@ -732,6 +734,7 @@ function dismissPanel(browser: Browser): void {
 function closePanel(browser: Browser): void {
   const current = browser.window.overlayMode
   if (current.kind === 'extensions' && current.overSidebar && !browser.state.settings.sidebarVisible) return backToPeekingSidebar(browser)
+  if (browser.cur.peek?.finding) return browser.findInPeek(false)
   browser.setOverlay({ kind: 'none' })
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { problemText, type PageProblem, type ProblemStep } from '../../shared/page-problems'
-import type { AppState, Rect } from '../../shared/types'
+import type { AppState, ID, Rect } from '../../shared/types'
 import { cx, dispatch } from './api'
 import './page-problems.css'
 
@@ -12,15 +12,17 @@ export function PageProblems({ state }: { state: AppState }) {
     const live = elsewhere ? undefined : state.live[id]
     const problem = live?.problem
     if (!problem) return null
-    const take = (step: ProblemStep) =>
-      dispatch(step === 'openDespiteCertificate' ? { type: step, id, refusedCertificate: problem.refusedCertificate! } : { type: step, id })
-    return <ProblemCard key={`problem-${id}`} problem={problem} rect={rect} underBar={!!bar} canGoBack={live.canGoBack} loading={live.loading} onStep={take} />
+    return <ProblemCard key={`problem-${id}`} problem={problem} rect={rect} underBar={!!bar} canGoBack={live.canGoBack} loading={live.loading} onStep={takeStep(id, problem)} />
   })
 }
 
+export const takeStep = (id: ID, problem: PageProblem) => (step: ProblemStep) =>
+  dispatch(step === 'openDespiteCertificate' ? { type: step, id, refusedCertificate: problem.refusedCertificate! } : { type: step, id })
+
 export interface ProblemCardProps {
   problem: PageProblem
-  rect: Rect
+  /** Without it the card fills what it is in. */
+  rect?: Rect
   /** Under a pane's bar, which has the round corners at the top. */
   underBar?: boolean
   canGoBack: boolean
@@ -46,7 +48,7 @@ export function ProblemCard({ problem, rect, underBar, canGoBack, loading, onSte
     }
   }, [connectionLostAt])
   return (
-    <section className={cx('page-problem', underBar && 'under-bar')} role="alert" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
+    <section className={cx('page-problem', underBar && 'under-bar')} role="alert" style={rect && { left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
       <h1>{title}</h1>
       <p>{advice}</p>
       <div className="page-problem-buttons">

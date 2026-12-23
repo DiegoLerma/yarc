@@ -1,4 +1,5 @@
 body.page-little {
+  --little-bar-height: 47px;
   background: var(--little-bar);
 }
 
@@ -13,7 +14,7 @@ body.page-little::before {
 }
 
 .little-bar {
-  height: 47px;
+  height: var(--little-bar-height);
   color: var(--on-dark);
   display: flex;
   align-items: center;
@@ -33,8 +34,18 @@ body.page-little::before {
   padding-right: calc(var(--caption-buttons) + var(--spacing-xs));
 }
 
-.little-bar button {
+.little-bar :is(button, input) {
   -webkit-app-region: no-drag;
+}
+
+.little-page {
+  position: fixed;
+  inset: var(--little-bar-height) 0 0;
+}
+
+.little-page .page-problem {
+  inset: 0;
+  border-radius: 0;
 }
 
 .little-url {
@@ -80,14 +91,63 @@ body.page-little::before {
 .little-host {
   position: absolute;
   inset: 0 110px;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.little-host button {
+  min-width: 0;
+  padding: var(--spacing-3xs) var(--spacing-xs);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  border-radius: var(--radius-xs);
   font-size: var(--type-md);
   font-weight: 500;
-  pointer-events: none;
+  pointer-events: auto;
+}
+
+.little-host button:hover {
+  background: var(--on-dark-hover);
+}
+
+.little-host .spinner {
+  --spinner: 14px;
+  width: var(--spinner);
+  height: var(--spinner);
+  margin: 0 0 0 calc(-1 * var(--spinner));
+  border-color: var(--on-dark-line);
+  border-top-color: var(--on-dark);
+}
+
+.little-address {
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--spacing-sm);
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: var(--type-md);
+}
+
+.little-address::placeholder,
+.little-url .findbar input::placeholder {
+  color: var(--on-dark-2);
+}
+
+.little-url .findbar {
+  border: 0;
+  background: none;
+}
+
+.little-url .findbar input {
+  font-size: var(--type-md);
+}
+
+.little-url .findbar .count {
+  color: var(--on-dark-2);
 }
 
 .little-url .icon-btn {
@@ -144,4 +204,26 @@ body.page-little::before {
   place-items: center;
   border-left: 1px solid var(--on-dark-line);
   color: var(--on-dark-2);
+}
+
+@media (max-width: 560px) {
+  .little-profile {
+    padding-right: var(--spacing-2xs);
+  }
+
+  .little-host {
+    position: static;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .little-host .spinner {
+    margin: 0;
+  }
+
+  .little-profile-name,
+  .little-open-main :is(.dim, kbd),
+  .little-url:has(input) + .little-open {
+    display: none;
+  }
 }

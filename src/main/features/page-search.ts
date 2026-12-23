@@ -17,7 +17,7 @@ export class PageSearch {
 
   find(tab: LiveTab, action: Extract<PageAction, { type: 'find' }>): void {
     if (tab !== this.tab) this.stop('clearSelection')
-    runPageAction(tab.wc, action)
+    void runPageAction(tab, action)
     this.tab = action.query ? tab : undefined
     this.query = action.query
     this.pageStillLoading = false
