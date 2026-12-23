@@ -74,13 +74,12 @@ export function WhatsNew({ releases, spotlights, boards, close }: { releases: Re
       }}
     >
       {card ? <SpotlightCard key={card.id} card={card} hasBoard={boards.includes(card.id)} /> : <ReleaseList releases={releases} title={cards.length ? 'Also in this update' : "What's New"} />}
-      <footer className="intro-footer">
+      <footer className="intro-footer turns-pages">
         {page > 0 ? (
           <button className="btn ghost" onClick={() => turn(page - 1)}>
             Back
           </button>
         ) : null}
-        <span className="spacer" />
         {pages > 1 ? (
           <span className="tour-dots" aria-label={`Page ${page + 1} of ${pages}`}>
             {Array.from({ length: pages }, (_, i) => (
@@ -88,7 +87,6 @@ export function WhatsNew({ releases, spotlights, boards, close }: { releases: Re
             ))}
           </span>
         ) : null}
-        <span className="spacer" />
         <button ref={primary} className="btn primary" onClick={last ? close : () => turn(page + 1)}>
           {last ? 'Continue' : 'Next'}
         </button>
@@ -99,7 +97,7 @@ export function WhatsNew({ releases, spotlights, boards, close }: { releases: Re
 
 function SpotlightCard({ card, hasBoard }: { card: Spotlight; hasBoard: boolean }) {
   return (
-    <>
+    <div className="spotlight-card">
       <SpotlightPicture id={card.id} />
       <div className="spotlight-text">
         <span className="eyebrow">New in YARC</span>
@@ -120,7 +118,7 @@ function SpotlightCard({ card, hasBoard }: { card: Spotlight; hasBoard: boolean 
           </div>
         ) : null}
       </div>
-    </>
+    </div>
   )
 }
 

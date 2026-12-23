@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { release } from 'node:os'
+import type { Rect } from '../../src/shared/types'
 import {
   activeTabId,
   app,
@@ -70,6 +71,28 @@ async function dragSidebarEdge(offsetX: number): Promise<void> {
   await ui.mouse.down()
   await ui.mouse.move(pointerX + offsetX, pointerY, { steps: 5 })
   await ui.mouse.up()
+}
+
+/** The buttons in sight that a click on their middle misses: another part of YARC's window, the page or the overlay is in front, or it is outside the window. */
+async function buttonsOutOfReach(): Promise<string[]> {
+  const inFront: { views: Rect[]; overlay?: Rect } = await app.evaluate(() => {
+    const { cur, window } = (globalThis as any).arcBrowser
+    return { views: cur.layout.views.map((view: { rect: Rect }) => view.rect), overlay: window.overlayMode.kind === 'none' ? undefined : window.overlay.getBounds() }
+  })
+  const missedIn = (page: Page, covers: Rect[]) =>
+    page.evaluate((covers) => {
+      const inSight = [...document.querySelectorAll('button')].filter((button) => button.checkVisibility({ opacityProperty: true }))
+      const missed = inSight.filter((button) => {
+        const box = button.getBoundingClientRect()
+        const [middleX, middleY] = [box.x + box.width / 2, box.y + box.height / 2]
+        const covered = covers.some(({ x, y, width, height }) => middleX >= x && middleX < x + width && middleY >= y && middleY < y + height)
+        return covered || !button.contains(document.elementFromPoint(middleX, middleY))
+      })
+      return missed.map((button) => button.title)
+    }, covers)
+  const { views, overlay: shownOverlay } = inFront
+  const missedInWindow = await missedIn(await sidebar(), shownOverlay ? [...views, shownOverlay] : views)
+  return shownOverlay ? [...missedInWindow, ...(await missedIn(await overlay(), []))] : missedInWindow
 }
 
 const sidebarShown = async () => (await state()).settings.sidebarVisible
@@ -188,6 +211,62 @@ test('on Windows and Linux, the address can move to the sidebar: the strip acros
   await moveAddressTo('toolbar')
   await expect.poll(async () => (await state()).layout.content.y, 'the strip is back').toBe(32)
   await expect.poll(async () => (await sidebar()).evaluate(() => (navigator as any).windowControlsOverlay?.visible), 'the native buttons are back').toBe(true)
+})
+
+test('every button in sight can be clicked, wherever the address, the sidebar and the title bar are, with the sidebar at its narrowest', async () => {
+  await openTab('/every-layout')
+  await moveWindowOffThePointer()
+  for (const addressPlace of process.platform === 'darwin' ? (['sidebar'] as const) : (['toolbar', 'sidebar'] as const)) {
+    const drawsTitleBar = process.platform !== 'darwin' && addressPlace === 'sidebar'
+    if (drawsTitleBar) await moveAddressTo('sidebar')
+    const ui = await sidebar()
+    for (const sidebarRight of [false, true]) {
+      for (const titleBarLocked of drawsTitleBar ? [true, false] : [false]) {
+        const layout = `address in the ${addressPlace}, sidebar on the ${sidebarRight ? 'right' : 'left'}, title bar ${titleBarLocked ? 'locked' : 'not locked'}`
+        await dispatch({ type: 'settings', patch: { sidebarRight, titleBarLocked, sidebarVisible: true, sidebarWidth: 200 } })
+        await expect(ui.locator('.sidebar')).toHaveCSS('width', '200px')
+        await expect(ui.locator('.sidebar.right')).toHaveCount(sidebarRight ? 1 : 0)
+        await expect(ui.locator('.title-bar.locked')).toHaveCount(titleBarLocked ? 1 : 0)
+        await expect.poll(buttonsOutOfReach, layout).toEqual([])
+
+        if (drawsTitleBar && !titleBarLocked) {
+          await ui.mouse.move(400, 300)
+          await ui.locator('.title-bar-edge').hover()
+          await expect.poll(overlayKind).toBe('title-bar')
+          await expect((await overlay()).getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+          await expect.poll(buttonsOutOfReach, `${layout}, but dropped down`).toEqual([])
+          await closeOverlay()
+        }
+
+        await revealHiddenSidebar()
+        await expect((await overlay()).locator('.sidebar.floating')).toBeVisible()
+        await expect((await overlay()).locator('.sidebar-right')).toHaveCount(sidebarRight ? 1 : 0)
+        await expect(ui.locator('.sidebar')).toHaveCount(0)
+        await expect.poll(buttonsOutOfReach, `${layout}, but peeking`).toEqual([])
+        await closeOverlay()
+      }
+    }
+    if (!drawsTitleBar) continue
+    await dispatch({ type: 'settings', patch: { sidebarRight: false, titleBarLocked: true, sidebarVisible: true, sidebarWidth: 480 } })
+    await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(520, 360))
+    await expect(ui.locator('.title-bar .close'), 'the widest sidebar in the smallest window leaves Close in sight').toBeInViewport({ ratio: 0.8 })
+  }
+})
+
+test('on Windows and Linux, a site’s question opens under the address in a sidebar on the right, which a locked title bar moves down', async () => {
+  test.skip(process.platform === 'darwin', 'Windows and Linux only: macOS has no title bar of YARC’s own')
+  await moveAddressTo('sidebar')
+  await dispatch({ type: 'settings', patch: { sidebarRight: true, titleBarLocked: true } })
+  const address = (await sidebar()).locator('.sidebar.right .urlbar')
+  await expect.poll(async () => (await address.boundingBox())?.y, 'the sidebar starts below the title bar').toBeGreaterThan(70)
+  await openTab('/asks-for-the-location')
+
+  await inActiveTab('navigator.geolocation.getCurrentPosition(() => {}, () => {})')
+
+  const box = (await address.boundingBox())!
+  const questionTop = () => app.evaluate(() => (globalThis as any).arcBrowser.window.prompt.view?.getBounds().y)
+  const arrowTipBelowTop = 10
+  await expect.poll(questionTop).toBe(box.y + box.height + 2 - arrowTipBelowTop)
 })
 
 test('on macOS, pages start just below the top of the window, with no Windows-style window buttons and no menu button, as the menu bar has the menus', async () => {
@@ -321,6 +400,35 @@ test("a favorite shows at the top of the sidebar and belongs to the space's prof
   expect((await space()).today.find((item) => item.id === tab)!.savedTitle, 'the untouched rename saved nothing').toBeUndefined()
 })
 
+test('in the smallest window many favorites scroll in a place of their own, so three rows of the list and the bottom bar stay, and a tile can still be moved or picked with its number', async () => {
+  const names = Array.from({ length: 14 }, (_unused, index) => `/favorite-${index}`)
+  for (const name of names) await dispatch({ type: 'addFavorite', id: await openTab(name) })
+  await openTab('/in-the-list')
+  if (process.platform !== 'darwin') await moveAddressTo('sidebar')
+  const ui = await sidebar()
+  const favorites = ui.locator('.favorites')
+  const listHeight = async () => (await ui.locator('.scroll').boundingBox())?.height
+  const scrolls = () => favorites.evaluate((grid) => grid.scrollHeight > grid.clientHeight)
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(1000, 700))
+  await expect.poll(scrolls, 'in a tall window every favorite shows').toBe(false)
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(520, 360))
+
+  await expect.poll(() => ui.evaluate(() => innerHeight)).toBeLessThanOrEqual(360)
+  await expect.poll(listHeight, 'three rows of 40 and the gaps between them').toBeGreaterThan(124)
+  await expect(ui.locator('.bottombar')).toBeInViewport({ ratio: 1 })
+  expect(await scrolls()).toBe(true)
+  const last = ui.locator('.favorite').last()
+  await last.scrollIntoViewIfNeeded()
+  await expect(last).toBeInViewport({ ratio: 1 })
+  await last.dragTo(ui.locator('.favorite').nth(12), { targetPosition: { x: 4, y: 10 } })
+  await expect.poll(async () => (await state()).profiles[0].favorites.slice(-2).map((favorite) => favorite.url.split('/').pop())).toEqual(['favorite-13', 'favorite-12'])
+
+  await expect(ui.locator('.favorite').first()).not.toBeInViewport()
+  await pressInActiveTab('1', [mod])
+  await expect(ui.locator('.favorite').first()).toBeInViewport({ ratio: 1 })
+})
+
 test('a peeking sidebar stays out while the pointer is near it, slides back once it moves over the page, and hides when the window loses focus', async () => {
   await openTab('/peek-away')
   await moveWindowOffThePointer()
@@ -401,7 +509,7 @@ test('a tab dragged inside the peeking sidebar drops in the sidebar, not on the 
   const droppedOnSidebar = await floating.evaluate(() => {
     const pageGlobals = window as any
     const rect = document.querySelector('.favorites')!.getBoundingClientRect()
-    const dropX = rect.right - 6
+    const dropX = rect.right - 10
     const dropY = rect.top + rect.height / 2
     const target = document.elementFromPoint(dropX, dropY)!
     for (const type of ['dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, clientX: dropX, clientY: dropY, dataTransfer: pageGlobals.transfer }))

@@ -69,6 +69,20 @@
   height: var(--top-bar-height);
   -webkit-app-region: drag;
   flex: none;
+  container-type: inline-size;
+}
+
+/* A narrow sidebar has no room beside the traffic lights for Start Page, and the narrowest none for Reload. */
+@container (width < 158px) {
+  .topbar .nav-buttons > :last-child {
+    display: none;
+  }
+}
+
+@container (width < 128px) {
+  .topbar .nav-buttons > :nth-child(3) {
+    display: none;
+  }
 }
 
 .topbar .spacer {
@@ -100,8 +114,9 @@
   padding-left: 0;
 }
 
-/* Windows, Linux: the sidebar starts below the toolbar, the strip Windows' own buttons sit in (CAPTION_H, window.ts). */
-.with-toolbar .sidebar:not(.floating) {
+/* Windows, Linux: the sidebar starts below the toolbar, the strip Windows' own buttons sit in (CAPTION_H, window.ts), and on the right below the locked title bar, whose buttons sit in the same corner. */
+.with-toolbar .sidebar:not(.floating),
+.with-title-bar .sidebar.right {
   top: var(--top-bar-height);
 }
 
@@ -115,7 +130,6 @@
 .title-bar-edge {
   position: absolute;
   top: 0;
-  right: 0;
   height: var(--sidebar-pad);
   -webkit-app-region: no-drag;
 }
@@ -123,7 +137,6 @@
 .title-bar-place {
   position: absolute;
   top: 0;
-  right: 0;
   height: var(--top-bar-height);
 }
 
@@ -144,6 +157,8 @@
 .title-bar {
   display: flex;
   align-items: stretch;
+  justify-content: flex-end;
+  overflow: hidden;
   height: 100%;
   background: var(--panel);
   border-bottom: 1px solid var(--line);

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { app, closeOverlay, openCommandBar, overlay, overlayKind, sidebar, useApp } from './app'
+import { app, closeOverlay, dispatch, openCommandBar, overlay, overlayKind, sidebar, useApp } from './app'
 
 useApp()
 
@@ -42,6 +42,34 @@ test('the command bar offers to check for updates, and once one is found, to dow
   await pill.hover()
   await ui.getByRole('button', { name: 'Hide until YARC restarts' }).click()
   await expect(pill).toHaveCount(0)
+})
+
+test('in the smallest window a What’s New card scrolls above its buttons, and its dots stay in the middle on every page', async () => {
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(520, 360))
+  await dispatch({ type: 'command', id: 'whatsNew' })
+  const news = await overlay()
+  const pages = news.locator('.tour-dots i')
+  await expect(pages.nth(1)).toBeVisible()
+  await expect.poll(() => news.evaluate(() => innerHeight)).toBeLessThanOrEqual(360)
+
+  for (let page = 0; page < (await pages.count()); page++) {
+    const next = news.locator('.whats-new footer .btn.primary')
+    await expect(next).toBeInViewport({ ratio: 1 })
+    await expect(news.locator('.whats-new h1')).toBeInViewport({ ratio: 1 })
+    const offCentre = () =>
+      news.evaluate(() => {
+        const [dots, card] = ['.tour-dots', '.whats-new'].map((name) => document.querySelector(name)!.getBoundingClientRect())
+        return Math.round(Math.abs(dots.x + dots.width / 2 - (card.x + card.width / 2)))
+      })
+    await expect.poll(offCentre).toBeLessThanOrEqual(1)
+    const lastLine = news.locator('.spotlight-text > :last-child, .release:last-child li:last-child, .intro-body > :last-child').last()
+    await lastLine.hover()
+    await news.mouse.wheel(0, 1000)
+    await expect.poll(async () => (await lastLine.boundingBox())!.y + (await lastLine.boundingBox())!.height, 'the end of the text comes out above the buttons').toBeLessThan((await next.boundingBox())!.y)
+    await next.click()
+  }
+
+  await expect.poll(overlayKind).toBe('none')
 })
 
 test('a found update shows in the app menu', async () => {

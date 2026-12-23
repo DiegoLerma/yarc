@@ -66,7 +66,7 @@ import { DockedDevtools } from './features/docked-devtools'
 import { dockedDevtoolsLayout } from '../shared/devtools-layout'
 import { dockedSidePanelLayout } from '../shared/side-panel-layout'
 import { commandBarPlace } from '../shared/command-bar-place'
-import { showsPeekingSidebar, TOP_BAR_HEIGHT } from '../shared/sidebar-geometry'
+import { showsPeekingSidebar, titleBarInsets, TOP_BAR_HEIGHT } from '../shared/sidebar-geometry'
 import { Peek, sameSite } from './features/peek'
 import { buildContextMenu } from './features/menus'
 import { Profiles, type ProfileRuntime } from './core/profiles'
@@ -110,6 +110,7 @@ const FAVICON_PRUNE_EVERY = 24 * 3600_000
 const SIDEBAR_REVEAL_GRACE_PX = 32
 const HIDE_ON_LEAVE_DELAY_MS = 300
 const TITLE_BAR_GRACE_PX = 16
+const FRAME_MS = 16
 
 class WindowSession {
   peek: Peek | undefined
@@ -189,6 +190,7 @@ export class Browser implements TabHost {
   private slowEmitTimer: NodeJS.Timeout | undefined
   private debuggerRelayoutTimer: NodeJS.Immediate | undefined
   private lastDebuggerVisibility: string | undefined
+  private otherWindowsTimer: NodeJS.Timeout | undefined
   private lastFaviconPrune = 0
   readonly littles = new Set<LittleWindow>()
 
@@ -1403,6 +1405,14 @@ export class Browser implements TabHost {
     }
   }
 
+  relayoutOtherWindowsSoon(): void {
+    const front = this.cur
+    this.otherWindowsTimer ??= setTimeout(() => {
+      this.otherWindowsTimer = undefined
+      for (const window of this.wins) if (window !== front && window.open) this.inWin(window, () => this.layout(true))
+    }, FRAME_MS)
+  }
+
   detachDebugger(itemId?: ID, profileId?: ID, extensionId?: string): void {
     if (itemId) {
       const tab = this.live.get(itemId)
@@ -1574,7 +1584,10 @@ export class Browser implements TabHost {
   private pointerNear(window: WindowSession, mode: OverlayMode): ((pointer: Point) => boolean) | undefined {
     const settings = this.state.settings
     const width = () => window.main.size().width
-    if (mode.kind === 'title-bar') return (pointer) => pointer.y <= TOP_BAR_HEIGHT + TITLE_BAR_GRACE_PX && pointer.x >= (window.main.overlay?.getBounds().x ?? 0) - TITLE_BAR_GRACE_PX
+    if (mode.kind === 'title-bar') {
+      const { left, right } = titleBarInsets(settings)
+      return ({ x, y }) => y <= TOP_BAR_HEIGHT + TITLE_BAR_GRACE_PX && x >= left - TITLE_BAR_GRACE_PX && x <= width() - right + TITLE_BAR_GRACE_PX
+    }
     if (!showsPeekingSidebar(mode) || window.tabDrag) return undefined
     const reach = settings.sidebarWidth + PAD + SIDEBAR_REVEAL_GRACE_PX
     return (pointer) => (settings.sidebarRight ? pointer.x >= width() - reach : pointer.x <= reach)

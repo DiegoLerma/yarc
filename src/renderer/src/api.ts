@@ -17,6 +17,7 @@ export const arc = window.arc
 export const isMac = arc.platform === 'darwin'
 /** Windows, Linux: the strip across the top with the address, unless the setting moved it to the sidebar. */
 export const showsToolbar = (state: AppState): boolean => !isMac && !state.settings.addressInSidebar
+export const showsLockedTitleBar = (state: AppState): boolean => !isMac && state.settings.addressInSidebar && state.settings.titleBarLocked
 document.documentElement.dataset.platform = arc.platform
 const applyReduceMotion = (on: boolean) => document.documentElement.toggleAttribute('data-reduce-motion', on)
 applyReduceMotion(arc.reduceMotion)

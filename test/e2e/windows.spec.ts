@@ -13,6 +13,7 @@ import {
   pageWithUrl,
   restart,
   scratchFolder,
+  selectInNewWindow,
   space,
   state,
   useApp,
@@ -160,16 +161,6 @@ const whereShown = (id: string) =>
     return browser.wins.map((appWindow: any) => (appWindow.main.isShown(view) ? 'live' : appWindow.layout.views.some((entry: any) => entry.id === tabId && entry.elsewhere) ? 'still' : 'none'))
   }, id)
 
-/** Opens a second main window and, once it is in front, selects the tab `id` in it: a window that comes to the front takes back the pages it shares. */
-async function selectInNewWindow(id: string): Promise<void> {
-  await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
-  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() === (globalThis as any).arcBrowser.wins[1].main.win)).toBe(true)
-  await app.evaluate((_electron, tabId) => {
-    const browser = (globalThis as any).arcBrowser
-    browser.inWin(browser.wins[1], () => browser.activate(tabId))
-  }, id)
-}
-
 /** The colour in the middle of the still the first window shows, once it has one, each channel rounded to eighths for the JPEG's noise. */
 const stillColourInFirstWindow = async (): Promise<number[] | undefined> =>
   (await pageOfWindow('index.html', 'main', 0)).evaluate(() => {
@@ -201,6 +192,20 @@ test('a tab selected in a new window moves there, the first window shows a still
 
   await expect.poll(() => whereShown(id)).toEqual(['live', 'none'])
   expect(await app.evaluate(() => (globalThis as any).arcBrowser.mirror.subs.size), 'no window is sent stills of it any more').toBe(0)
+})
+
+test('making the sidebar wider moves the page beside it in every window', async () => {
+  const inFirstWindow = await openTab('/beside-the-first-sidebar')
+  const inSecondWindow = await openTab('/beside-the-second-sidebar')
+  await dispatch({ type: 'activate', id: inFirstWindow })
+  await selectInNewWindow(inSecondWindow)
+  const pageStarts = () => app.evaluate((_electron, ids) => ids.map((id) => (globalThis as any).arcBrowser.live.get(id).view.getBounds().x), [inFirstWindow, inSecondWindow])
+  await expect.poll(pageStarts).toEqual([260, 260])
+
+  await dispatch({ type: 'settings', patch: { sidebarWidth: 420 } })
+
+  await expect.poll(pageStarts).toEqual([420, 420])
+  expect([await whereShown(inFirstWindow), await whereShown(inSecondWindow)]).toEqual([['live', 'none'], ['none', 'live']])
 })
 
 test('spaces, pinned tabs and favorites survive a restart', async () => {

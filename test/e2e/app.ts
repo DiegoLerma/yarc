@@ -315,6 +315,16 @@ export async function openTab(path: string): Promise<string> {
   return id
 }
 
+/** Opens a second main window and, once it is in front, selects the tab `id` in it: a window that comes to the front takes back the pages it shares. */
+export async function selectInNewWindow(id: string): Promise<void> {
+  await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() === (globalThis as any).arcBrowser.wins[1].main.win)).toBe(true)
+  await app.evaluate((_electron, tabId) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.inWin(browser.wins[1], () => browser.activate(tabId))
+  }, id)
+}
+
 /** Runs `code` in the main frame of the tab in front, from main, and gives its result. */
 export const inActiveTab = <T>(code: string): Promise<T> => app.evaluate((_electron, source) => (globalThis as any).arcBrowser.activeTab().wc.mainFrame.executeJavaScript(source), code)
 

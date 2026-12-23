@@ -6,7 +6,7 @@ import { MAX_PANES, paneIds, placePane, previewRect, sideAt, type Side } from '.
 import { TOP_BAR_HEIGHT } from '../../shared/sidebar-geometry'
 import { findItem, tabTitle } from '../../shared/tree'
 import type { AppState, ID, OverlayMode, Rect } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsToolbar, useAppState, useOverlayMode, useSpaceTheme } from './api'
+import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsLockedTitleBar, showsToolbar, useAppState, useOverlayMode, useSpaceTheme } from './api'
 import { Favicon, Icon } from './icons'
 import { CommandBar } from './panels/CommandBar'
 import { Sidebar } from './Sidebar'
@@ -58,7 +58,7 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
       return (
         <PeekingSidebar state={state}>
           {/* Zones first so the sidebar stays on top: only over the page does a drag make a split. */}
-          {state.tabDrag ? <SplitDropZones state={state} overlayInWindow={{ x: 0, y: showsToolbar(state) ? TOP_BAR_HEIGHT : 0 }} /> : null}
+          {state.tabDrag ? <SplitDropZones state={state} overlayInWindow={{ x: 0, y: showsToolbar(state) || showsLockedTitleBar(state) ? TOP_BAR_HEIGHT : 0 }} /> : null}
         </PeekingSidebar>
       )
     case 'title-bar':

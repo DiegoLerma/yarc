@@ -118,8 +118,21 @@
 }
 
 .intro.whats-new.spotlit {
-  width: min(520px, calc(100vw - 48px));
-  overflow: hidden;
+  --card-width: 520px;
+  width: min(var(--card-width), calc(100vw - 48px));
+}
+
+.spotlight-card {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+@media (height < 520px) {
+  .spotlight-card > .spotlight-picture {
+    zoom: 0.6;
+    grid-template-columns: var(--card-width);
+    justify-content: center;
+  }
 }
 
 .spotlight-text {
@@ -176,6 +189,21 @@
   align-items: center;
   gap: var(--spacing-sm);
   padding: var(--spacing-xl) var(--spacing-4xl) var(--spacing-3xl);
+}
+
+.intro-footer.turns-pages {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  justify-items: start;
+}
+
+.turns-pages .tour-dots {
+  grid-column: 2;
+}
+
+.turns-pages .primary {
+  grid-column: 3;
+  justify-self: end;
 }
 
 .intro-footer .spacer {

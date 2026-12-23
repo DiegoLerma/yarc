@@ -3,12 +3,12 @@ import { hasLandscape, themeForSpace } from '../../shared/sea'
 import { createRoot } from 'react-dom/client'
 import { devtoolsHeightWithin, devtoolsWidthWithin } from '../../shared/devtools-layout'
 import { sidePanelWidthWithin } from '../../shared/side-panel-layout'
-import { titleBarStart } from '../../shared/sidebar-geometry'
+import { titleBarInsets } from '../../shared/sidebar-geometry'
 import { dividers, dragBorder, SPLIT_GAP, type Divider } from '../../shared/split'
 import { findItem } from '../../shared/tree'
 import type { SwipeHint } from '../../shared/ipc'
 import type { AppState, Rect, SidePanelLayout } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsToolbar, useAppState, useSpaceTheme } from './api'
+import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsLockedTitleBar, showsToolbar, useAppState, useSpaceTheme } from './api'
 import { DebuggerBars, partitionOf } from './ExtensionBar'
 import { Icon } from './icons'
 import { GalleryImage, usePhotoCleanup } from './sea/Gallery'
@@ -55,7 +55,7 @@ function App() {
   const toolbar = showsToolbar(state)
 
   return (
-    <div className={cx(isMac ? 'mac' : 'win', toolbar && 'with-toolbar', hidden && 'sidebar-hidden', s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%' }}>
+    <div className={cx(isMac ? 'mac' : 'win', toolbar && 'with-toolbar', showsLockedTitleBar(state) && 'with-title-bar', hidden && 'sidebar-hidden', s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%' }}>
       {space.background === 'gallery' ? (
         <GalleryImage choice={space.gallery} day={sea.galleryDay} />
       ) : (
@@ -75,11 +75,11 @@ function App() {
       ) : null}
       {!isMac && !toolbar && !fullscreenPage ? (
         s.titleBarLocked ? (
-          <div className="title-bar-place" style={{ left: titleBarStart(s, state.layout.content) }}>
+          <div className="title-bar-place" style={titleBarInsets(s)}>
             <TitleBar state={state} />
           </div>
         ) : state.fullscreen ? null : (
-          <div className="title-bar-edge" style={{ left: titleBarStart(s, state.layout.content) }} onMouseEnter={() => dispatch({ type: 'showTitleBar' })} />
+          <div className="title-bar-edge" style={titleBarInsets(s)} onMouseEnter={() => dispatch({ type: 'showTitleBar' })} />
         )
       ) : null}
       <ContentDecor state={state} />

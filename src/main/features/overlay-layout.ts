@@ -1,6 +1,6 @@
 import type { Point, Rectangle } from 'electron'
 import { AI_NOTICE } from '../../shared/ai-sites'
-import { FLOATING_SIDEBAR_INSET, SIDEBAR_GAP, SIDEBAR_PAD, TOP_BAR_HEIGHT, URL_FIELD_HEIGHT, titleBarStart } from '../../shared/sidebar-geometry'
+import { FLOATING_SIDEBAR_INSET, SIDEBAR_GAP, SIDEBAR_PAD, TOP_BAR_HEIGHT, URL_FIELD_HEIGHT, titleBarInsets } from '../../shared/sidebar-geometry'
 import type { OverlayMode, Rect, Settings } from '../../shared/types'
 import { PROMPT_WIDTH, type PromptAnchor } from '../core/prompt-view'
 import { PAD, TRAFFIC_LIGHTS, TRAFFIC_LIGHTS_WIDTH } from '../core/window'
@@ -9,7 +9,7 @@ export interface WindowFrame {
   size: { width: number; height: number }
   content: Rect
   peekArea: Rect
-  settings: Pick<Settings, 'sidebarVisible' | 'sidebarWidth' | 'sidebarRight'>
+  settings: Pick<Settings, 'sidebarVisible' | 'sidebarWidth' | 'sidebarRight' | 'titleBarLocked'>
   sidebarRevealed: boolean
   /** The toolbar's strip, which holds the address. */
   captionHeight: number
@@ -33,8 +33,8 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
     case 'sidebar':
       return tabDrag ? { x: 0, y: frame.topBarHeight, width, height: height - frame.topBarHeight } : peekingSidebarStrip(frame)
     case 'title-bar': {
-      const start = titleBarStart(settings, content)
-      return { x: start, y: 0, width: width - start, height: TOP_BAR_HEIGHT }
+      const { left, right } = titleBarInsets(settings)
+      return { x: left, y: 0, width: width - left - right, height: TOP_BAR_HEIGHT }
     }
     case 'extensions':
       return mode.overSidebar ? peekingSidebarStrip(frame) : whole
@@ -92,7 +92,8 @@ export function promptAnchor(frame: WindowFrame, fullscreenPage: boolean): Promp
   if ((settings.sidebarVisible || sidebarRevealed) && !fullscreenPage) {
     const inset = sidebarRevealed ? FLOATING_SIDEBAR_INSET : 0
     const fieldRight = settings.sidebarRight ? frame.size.width - 10 : inset + settings.sidebarWidth - 6
-    const fieldBottom = inset + (sidebarRevealed ? frame.topBarHeight : 0) + SIDEBAR_PAD + TOP_BAR_HEIGHT + SIDEBAR_GAP + URL_FIELD_HEIGHT
+    const sidebarTop = sidebarRevealed || settings.sidebarRight ? frame.topBarHeight : 0
+    const fieldBottom = inset + sidebarTop + SIDEBAR_PAD + TOP_BAR_HEIGHT + SIDEBAR_GAP + URL_FIELD_HEIGHT
     return { arrow: true, x: fieldRight - 22, y: fieldBottom + 2 }
   }
   const x = settings.sidebarRight ? content.x + content.width - PROMPT_WIDTH - 12 : content.x + 12

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { app, base, dispatch, inActiveTab, mod, openTab, overlayKind, sidebar, space, state, useApp } from './app'
+import { app, base, dispatch, inActiveTab, mod, openTab, overlayKind, selectInNewWindow, sidebar, space, state, useApp } from './app'
 
 useApp()
 
@@ -234,17 +234,27 @@ test('a second window that selects the tab takes its Developer Tools, and the fi
   const id = await openTab('/devtools-two-windows')
   await dockDevtools(id)
 
-  await app.evaluate(() => (globalThis as any).arcBrowser.openNewWindow())
-  // A window that comes to the front takes back the pages it shares, so select the tab once the new one is in front.
-  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() === (globalThis as any).arcBrowser.wins[1].main.win)).toBe(true)
-
-  await app.evaluate((_electron, tabId) => {
-    const browser = (globalThis as any).arcBrowser
-    browser.inWin(browser.wins[1], () => browser.activate(tabId))
-  }, id)
+  await selectInNewWindow(id)
 
   const barsPerWindow = () => app.evaluate(() => (globalThis as any).arcBrowser.wins.map((appWindow: any) => (appWindow.layout.devtools ?? []).length))
   await expect.poll(barsPerWindow).toEqual([0, 1])
+})
+
+test('resizing or moving Developer Tools in one window does the same in the other', async () => {
+  const inFirstWindow = await openTab('/devtools-first-window')
+  const inSecondWindow = await openTab('/devtools-second-window')
+  await dockDevtools(inSecondWindow)
+  await dispatch({ type: 'activate', id: inFirstWindow })
+  await dockDevtools(inFirstWindow)
+  await selectInNewWindow(inSecondWindow)
+  const bars = (): Promise<{ width: number }[]> => app.evaluate(() => (globalThis as any).arcBrowser.wins.map((appWindow: any) => appWindow.layout.devtools?.[0]?.bar))
+  await expect.poll(async () => (await bars()).every(Boolean), 'each window has its own docked').toBe(true)
+
+  await dispatch({ type: 'settings', patch: { devtoolsWidth: 300 } })
+  await expect.poll(async () => (await bars()).map(({ width }) => width)).toEqual([300, 300])
+
+  await dispatch({ type: 'settings', patch: { devtoolsBottom: true } })
+  await expect.poll(async () => (await bars()).map(({ width }) => width > 300)).toEqual([true, true])
 })
 
 test('Developer Tools docked under a short top pane stay inside it, so the pane below keeps working buttons', async () => {

@@ -743,6 +743,8 @@ function setAiHintsEverywhere(browser: Browser, on: boolean): void {
   browser.emitAll()
 }
 
+const MOVES_PAGES = ['sidebarRight', 'sidebarWidth', 'titleBarLocked', 'sidePanelWidth', 'devtoolsBottom', 'devtoolsWidth', 'devtoolsHeight'] as const
+
 function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settings' }>['patch']): void {
   const clean = validSettingsPatch(browser.state.settings, patch, isMac)
   Object.assign(browser.state.settings, clean)
@@ -756,9 +758,7 @@ function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settin
   if (patch.agentControl !== undefined || patch.agentPort !== undefined) void browser.agent?.sync()
   if (patch.syncSpaces !== undefined) browser.historySync?.spacesSwitched()
   if (patch.titleBarLocked && browser.window.overlayMode.kind === 'title-bar') browser.setOverlay({ kind: 'none' }, false)
-  if (patch.sidebarRight !== undefined || patch.titleBarLocked !== undefined || patch.sidePanelWidth !== undefined) {
-    for (const other of browser.wins) if (other !== browser.cur) browser.inWin(other, () => browser.layout())
-  }
+  if (MOVES_PAGES.some((name) => patch[name] !== undefined)) browser.relayoutOtherWindowsSoon()
   browser.relayout()
   if (patch.addressInSidebar !== undefined) browser.reopenWindows()
 }

@@ -1,5 +1,6 @@
 .scroll {
-  flex: 1;
+  --three-rows: 126px;
+  flex: 1 1 var(--three-rows);
   overflow-y: auto;
   overflow-x: hidden;
   margin: 0 calc(-1 * var(--spacing-2xs));
@@ -9,19 +10,27 @@
   gap: var(--spacing-3xs);
 }
 
-.scroll::-webkit-scrollbar {
+.scroll::-webkit-scrollbar,
+.favorites::-webkit-scrollbar {
   width: 0;
 }
 
 .favorites {
+  --tile-height: 48px;
+  --gives-way-before-the-list: 1000;
+  flex: 0 var(--gives-way-before-the-list) auto;
+  min-height: calc(var(--spacing-2xs) + var(--tile-height) + var(--spacing-sm));
+  overflow-y: auto;
+  overflow-x: hidden;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
   gap: var(--spacing-sm);
-  margin: var(--spacing-2xs) 0 var(--spacing-sm);
+  margin: 0 calc(-1 * var(--spacing-2xs));
+  padding: var(--spacing-2xs) var(--spacing-2xs) var(--spacing-sm);
 }
 
 .favorite {
-  height: 48px;
+  height: var(--tile-height);
   border-radius: var(--radius-lg);
   background: var(--tile);
   display: grid;

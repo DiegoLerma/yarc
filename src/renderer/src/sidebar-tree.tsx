@@ -1,4 +1,4 @@
-import { memo, type MouseEvent } from 'react'
+import { memo, useEffect, useRef, type MouseEvent } from 'react'
 import type { EditRequest } from '../../shared/ipc'
 import { MAX_PANES, paneIds, splitRows } from '../../shared/split'
 import { spaceItems } from '../../shared/tree'
@@ -60,8 +60,13 @@ export const FavoriteTile = memo(function FavoriteTile({
   setHint: (hint: DropHint | undefined) => void
   onDrop: OnDrop
 }) {
+  const tile = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (active) tile.current?.scrollIntoView({ block: 'nearest', container: 'nearest' })
+  }, [active])
   return (
     <div
+      ref={tile}
       className={cx('favorite', active && 'active', live && 'live', dropPos && 'drop-into')}
       title={liveTabTitle(item, live?.title)}
       draggable
