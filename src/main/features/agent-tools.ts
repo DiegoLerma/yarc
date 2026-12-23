@@ -396,6 +396,7 @@ export class AgentTools {
       }
       await sleep(Math.min(500, Math.max(0, until - Date.now())))
     }
+    this.still(id, false, page, live, scope)
     if (wantedRole && wantedText) return text(`${role} matching “${wanted}” didn’t appear within the time.`)
     if (wantedRole) return text(`No ${role} appeared within the time.`)
     return text(wantedText ? `“${wanted}” didn’t appear within the time.` : page.isLoading() ? 'Still loading.' : 'Loaded.')

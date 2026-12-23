@@ -32,7 +32,9 @@ export class AgentApprovals {
   private readonly installingCount = new Map<WebContents, number>()
   private readonly cleanups = new Map<WebContents, Set<() => void>>()
   private typed = new WeakSet<WebContents>()
-  private releaseOnNavigate = new WeakSet<WebContents>()
+  private readonly pendingRelease = new Set<WebContents>()
+  private readonly releaseTimers = new Map<WebContents, ReturnType<typeof setTimeout>>()
+  private retryTimer: ReturnType<typeof setTimeout> | undefined
   private appLoading = new WeakSet<WebContents>()
   private readonly loadsTracked = new WeakSet<WebContents>()
   /** A question about a page's request names the app that acted there last, not the one that first did. */
@@ -92,26 +94,69 @@ export class AgentApprovals {
     const remove = this.listen(page, 'did-navigate', () => {
       this.typed.delete(page)
       remove()
-      if (this.releaseOnNavigate.has(page)) this.releasePage(page)
+      if (this.pendingRelease.has(page)) this.releasePage(page)
     })
+  }
+
+  private clearPendingRelease(page: WebContents): void {
+    this.pendingRelease.delete(page)
+    const timer = this.releaseTimers.get(page)
+    if (timer) {
+      clearTimeout(timer)
+      this.releaseTimers.delete(page)
+    }
+  }
+
+  private retryPendingReleases(): void {
+    for (const page of [...this.pendingRelease]) this.releasePage(page)
   }
 
   /** Releases one tab's guard once this bucket no longer needs to protect it (e.g. when a tab moves to another space, or after idle handoff). */
   releasePage(page: WebContents): void {
-    if (this.shared.pageOwners.get(page) !== this || (this.installingCount.get(page) ?? 0) > 0 || this.asking.length > 0) return
-    if (this.typed.has(page) || this.appLoading.has(page)) {
-      this.releaseOnNavigate.add(page)
+    if (this.shared.pageOwners.get(page) !== this) {
+      this.clearPendingRelease(page)
       return
     }
+    if (page.isDestroyed()) {
+      this.clearPendingRelease(page)
+      this.guarded.delete(page)
+      this.lastInput.delete(page)
+      this.shared.pageOwners.delete(page)
+      return
+    }
+    if ((this.installingCount.get(page) ?? 0) > 0 || this.asking.length > 0 || this.typed.has(page) || this.appLoading.has(page)) {
+      this.pendingRelease.add(page)
+      return
+    }
+    const echoRemaining = NAVIGATION_ECHO_MS - this.sinceInput(page)
+    if (echoRemaining > 0) {
+      this.pendingRelease.add(page)
+      const existing = this.releaseTimers.get(page)
+      if (existing) clearTimeout(existing)
+      const timer = setTimeout(() => {
+        this.releaseTimers.delete(page)
+        this.releasePage(page)
+      }, echoRemaining)
+      timer.unref()
+      this.releaseTimers.set(page, timer)
+      return
+    }
+    this.clearPendingRelease(page)
     unguard(page)
     this.guarded.delete(page)
     this.lastInput.delete(page)
-    this.releaseOnNavigate.delete(page)
     this.shared.pageOwners.delete(page)
   }
 
   reset(): void {
     this.session++
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = undefined
+    }
+    for (const timer of this.releaseTimers.values()) clearTimeout(timer)
+    this.releaseTimers.clear()
+    this.pendingRelease.clear()
     for (const pending of this.asking.splice(0)) {
       clearTimeout(pending.timer)
       pending.resolve(false)
@@ -120,7 +165,6 @@ export class AgentApprovals {
     this.visited.clear()
     this.lastInput = new WeakMap()
     this.typed = new WeakSet()
-    this.releaseOnNavigate = new WeakSet()
     this.appLoading = new WeakSet()
     for (const page of this.guarded) {
       if (this.shared.pageOwners.get(page) === this && !this.installingCount.has(page)) {
@@ -146,6 +190,13 @@ export class AgentApprovals {
     if (answer === 'site' && approval.site) this.grants.sites.add(approval.site)
     if (answer === 'everything') this.grants.everythingUntil = Date.now() + EVERYTHING_FOR_MS
     resolve(answer !== 'deny')
+    if (!this.asking.length && this.pendingRelease.size && !this.retryTimer) {
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = undefined
+        if (!this.disposed && !this.asking.length) this.retryPendingReleases()
+      }, 0)
+      this.retryTimer.unref()
+    }
     this.changed()
     return true
   }
@@ -179,7 +230,11 @@ export class AgentApprovals {
       if (this.shared.pageOwners.get(page) && this.shared.pageOwners.get(page) !== this) return false
     }
     this.lastApp.set(page, client)
-    if (this.owns(page)) return true
+    if (this.owns(page)) {
+      this.clearPendingRelease(page)
+      return true
+    }
+    this.clearPendingRelease(page)
     this.shared.pageOwners.set(page, this)
     this.installingCount.set(page, (this.installingCount.get(page) ?? 0) + 1)
     const session = this.session
@@ -211,6 +266,9 @@ export class AgentApprovals {
     if (!watching && this.shared.pageOwners.get(page) === this && !this.installingCount.has(page) && !this.guarded.has(page)) {
       this.shared.pageOwners.delete(page)
     }
+    if (!this.installingCount.has(page) && this.pendingRelease.has(page)) {
+      this.releasePage(page)
+    }
     return watching && session === this.session && this.owns(page)
   }
 
@@ -222,7 +280,7 @@ export class AgentApprovals {
     })
     this.listen(page, 'did-stop-loading', () => {
       this.appLoading.delete(page)
-      if (this.releaseOnNavigate.has(page) && !this.typed.has(page)) this.releasePage(page)
+      if (this.pendingRelease.has(page)) this.releasePage(page)
     })
   }
 
@@ -234,6 +292,7 @@ export class AgentApprovals {
       list = new Set()
       this.cleanups.set(page, list)
       const onDestroy = () => {
+        this.clearPendingRelease(page)
         this.guarded.delete(page)
         if (this.shared.pageOwners.get(page) === this) this.shared.pageOwners.delete(page)
         this.dropListeners(page)

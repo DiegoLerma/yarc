@@ -340,9 +340,22 @@ test('typed tabs stay locked across debugger detach, external resets keep space 
   expect((await popupClick).isError).not.toBe(true)
   await expect.poll(async () => (await state()).spaces.find((candidate) => candidate.id === spaceA.id)?.today.some((tab) => tab.url.endsWith('/popup-ok'))).toBe(true)
 
-  // Moving an idle tab out of Space A releases Space A's guard so Space B can act in it immediately.
+  // Moving a tab during Space A's echo window keeps Space A's guard active, while moving an idle guarded tab releases it immediately.
   await dispatch({ type: 'moveToSpace', id: tabA, spaceId: spaceB.id })
-  expect((await sessionB.call('click', { tab_id: tabA, ref: touchRef })).isError).not.toBe(true)
+  const busyAfterMove = await sessionB.call('click', { tab_id: tabA, ref: touchRef })
+  expect(busyAfterMove.isError).toBe(true)
+  expect(busyAfterMove.content[0].text).toMatch(/another ai session/i)
+
+  await dispatch({ type: 'switchSpace', id: spaceA.id })
+  const idleTab = await openTab('/idle-move')
+  const idlePage = await pageWithUrl('/idle-move')
+  await idlePage.evaluate(() => {
+    document.body.innerHTML = '<button>Touch</button>'
+  })
+  const idleTouchRef = refOf(await sessionA.text('read_page', { tab_id: idleTab }), 'button', 'Touch')
+  expect((await sessionA.call('scroll', { tab_id: idleTab, direction: 'down' })).isError).not.toBe(true)
+  await dispatch({ type: 'moveToSpace', id: idleTab, spaceId: spaceB.id })
+  expect((await sessionB.call('click', { tab_id: idleTab, ref: idleTouchRef })).isError).not.toBe(true)
 })
 
 test('Tell notes go only to external apps, deleting a space closes only its session, and Stop closes every session', async () => {
