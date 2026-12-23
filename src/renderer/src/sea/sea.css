@@ -18,17 +18,12 @@
 .sea-sky {
   container-type: size;
 
-  /* The Dippers reach 239px left and 46px above Polaris at full size. */
   --dipper-unit: min(1px, 100cqw / 300, 100cqh / 400);
 }
 
 .sidebar-right :is(.sea-sky, .sea-reflection) {
   left: 0;
   right: var(--sidebar);
-}
-
-.sea[data-light] ~ .toolbar {
-  --text-2: var(--text);
 }
 
 .sea-reflection {
@@ -105,7 +100,7 @@
 
 .sea-sun {
   background: var(--sun-fill);
-  box-shadow: var(--sea-sun-halo) var(--light);
+  box-shadow: var(--sea-sun-halo) color-mix(in srgb, var(--light) 50%, transparent);
 }
 
 .sea[data-light] .sea-disc {

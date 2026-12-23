@@ -428,9 +428,14 @@ test('Sea keeps the reflection under the sun with the sidebar on either side and
   const sky = await sea.evaluate((box) => getComputedStyle(box).backgroundImage)
   await dispatch({ type: 'updateSpace', id, color: '#337755', color2: '#ffbb88' })
   await expect(wave).not.toHaveCSS('stop-color', water)
+  await expect(sea.locator('.sea-wave stop').nth(1)).toHaveCSS('stop-color', 'rgb(51, 119, 85)')
   await expect(sea).not.toHaveCSS('background-image', sky)
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.focus())
+  await expect(sea.locator('.sea-wave').first()).toHaveCSS('animation-play-state', 'running')
   await dispatch({ type: 'settings', patch: { reduceMotion: true } })
   await expect(sea.locator('.sea-wave').first()).toHaveCSS('animation-play-state', 'paused')
+  await openTab('/reading')
+  await expect.poll(() => sea.locator('.sea-sky').evaluate((box) => box.clientWidth === window.innerWidth)).toBe(true)
 })
 
 test('both Dippers fit in a narrow night sky with the sidebar on either side', async () => {

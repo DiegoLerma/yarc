@@ -8,7 +8,7 @@ import './sea.css'
 const Harbour = lazy(() => import('./Harbour'))
 
 export function SpaceLandscape({ space, sea, moving, home, sidebar }: { space: Space; sea: ReturnType<typeof useSeaNow>; moving: boolean; home?: Rect; sidebar: number }) {
-  if (space.background === 'sea') return <Sea view={sea.view} moving={moving} water={space.color} sky={space.color2} sidebar={sidebar} />
+  if (space.background === 'sea') return <Sea view={sea.view} moving={moving} water={space.color} sky={space.color2} sidebar={home ? sidebar : 0} />
   if (space.background !== 'harbour') return null
   return (
     <Suspense fallback={null}>
@@ -18,7 +18,6 @@ export function SpaceLandscape({ space, sea, moving, home, sidebar }: { space: S
 }
 
 const percent = (value: number) => `${value}%`
-// How far down each wave the next one starts, as a fraction of its own height.
 const fadeDepth = [0.24, 0.41, 0.57, 1]
 
 interface SeaProps {

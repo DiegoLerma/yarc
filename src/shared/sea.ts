@@ -110,7 +110,6 @@ export function seaAt(hours: number, day: SunDay): SeaView {
   const mixed = (key: keyof (typeof LOOKS)[SeaTime]) => LOOKS[from][key] + (LOOKS[to][key] - LOOKS[from][key]) * blend
   const { sunIsUp, crossed } = skyPosition(hours, day)
   const lift = Math.sin(Math.PI * crossed)
-  // Keep the middle of the sky clear for search. Dim the reflection as its source changes sides.
   const distance = Math.min(crossed, 1 - crossed)
   const rise = Math.min(1, distance * 6)
   const clearOfSearch = rise * rise * (3 - 2 * rise)
