@@ -1,11 +1,13 @@
+import { galleryIsDark } from './gallery.ts'
 import { dayOf, type SunDay } from './sun.ts'
 import type { Space } from './types'
 
 export type SeaTime = 'night' | 'dawn' | 'sunrise' | 'day' | 'sunset' | 'dusk'
 
-export const hasLandscape = (background: Space['background']) => background === 'sea' || background === 'harbour'
+export const hasLandscape = (background: Space['background']) => background === 'sea' || background === 'harbour' || background === 'gallery'
 
-export function appearanceOf(space: Pick<Space, 'appearance' | 'background'>, seaIsDark: boolean): Space['appearance'] {
+export function appearanceOf(space: Pick<Space, 'appearance' | 'background' | 'gallery'>, seaIsDark: boolean, galleryDay?: number): Space['appearance'] {
+  if (space.background === 'gallery') return galleryIsDark(space.gallery, galleryDay) ? 'dark' : 'light'
   if (!hasLandscape(space.background)) return space.appearance
   return seaIsDark ? 'dark' : 'light'
 }
@@ -66,7 +68,7 @@ export type SeaView = {
   | { from: SeaTime; to: SeaTime; light: { source: 'sun' | 'moon'; intensity: number } }
 )
 
-/** The welcome's three fixed seas. */
+/** Fixed views of Sea for illustrations. */
 export function stillSea(time: StillTime): SeaView {
   const disc = STILL_DISCS[time]
   return { from: time, to: time, blend: 0, ...LOOKS[time], ...(time === 'night' ? { moon: disc } : { sun: disc }), constellations: false }

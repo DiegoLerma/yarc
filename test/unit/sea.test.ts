@@ -91,7 +91,7 @@ test('a space on the sea is dark from sunset to sunrise, whatever its own appear
   assert.equal(appearanceOf({ appearance: 'dark' }, false), 'dark')
 })
 
-test("the welcome's seas stay as they were: one moon at night, one sun at dawn and sunrise, no constellations", () => {
+test("the still seas show one moon at night, one sun at dawn and sunrise, and no constellations", () => {
   assert.deepEqual(stillSea('night').moon, { centerX: 81.4, centerY: 16, size: 64 })
   assert.equal(stillSea('night').sun, undefined)
   assert.deepEqual(stillSea('sunrise').sun, { centerX: 50, centerY: 55, size: 200 })

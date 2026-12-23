@@ -19,6 +19,14 @@ export interface Spotlight {
 /** Newest first. */
 export const SPOTLIGHTS: Spotlight[] = [
   {
+    id: 'gallery',
+    title: 'A coast for each space',
+    text:
+      'Choose Gallery in Edit Space to keep a favourite coast or wake up to a different one each morning. ' +
+      'You can also choose a photo of your own. It stays on this computer.',
+    actions: [{ label: 'Edit Space', command: 'editSpace' }]
+  },
+  {
     id: 'sea-clock',
     title: 'The Sea keeps the time',
     text:
@@ -58,7 +66,7 @@ export const SPOTLIGHTS: Spotlight[] = [
     title: 'The Sea, and a start page',
     text:
       'Give a space the Sea as its background: slow waves under a frosted sidebar. When no tab is open, a start page waits there ' +
-      'with a search field and a few things worth knowing; hide those for good if you only want the search. New installs start on the Sea.',
+      'with a search field. Open Explore YARC for tips or dismiss it to keep just the search field.',
     actions: [{ label: 'Edit Space', command: 'editSpace' }]
   },
   {

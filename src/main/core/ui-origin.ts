@@ -29,6 +29,7 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff'
@@ -109,6 +110,7 @@ export function servePractice(ses: Session): void {
     const url = new URL(req.url)
     if (url.host !== 'practice') return notFound()
     if (url.pathname === '/') return fileResponse(join(root, 'practice.html'))
+    if (/^\/harbour\/[a-z0-9-]+\.svg$/.test(url.pathname)) return fileResponse(join(root, url.pathname))
     const file = normalize(join(root, decodeURIComponent(url.pathname)))
     return file.startsWith(assets) ? fileResponse(file) : notFound()
   })

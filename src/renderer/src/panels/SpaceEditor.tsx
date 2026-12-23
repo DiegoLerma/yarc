@@ -1,4 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import Harbour from '../sea/Harbour'
+import { GalleryImage, removePhoto, savePhoto } from '../sea/Gallery'
+import { GalleryPicker, preparePhoto } from './GalleryPicker'
+import type { GalleryChoice } from '../../../shared/gallery'
+import { Sea } from '../sea/Sea'
+import { seaAt } from '../../../shared/sea'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AGENT_LEVELS } from '../../../shared/agent'
 import { clockText, dayOf, FIXED_DAY, zoneOfThisComputer } from '../../../shared/sun'
 import { placeOfZone } from '../../../shared/zone-places'
@@ -27,7 +33,8 @@ type Background = NonNullable<Space['background']> | ''
 const BACKGROUNDS: { value: Background; label: string }[] = [
   { value: '', label: 'Colour' },
   { value: 'sea', label: 'Sea' },
-  { value: 'harbour', label: 'Harbour' }
+  { value: 'harbour', label: 'Harbour' },
+  { value: 'gallery', label: 'Gallery' }
 ]
 
 const APPEARANCES: { value: Appearance; label: string }[] = [
@@ -36,7 +43,7 @@ const APPEARANCES: { value: Appearance; label: string }[] = [
   { value: 'dark', label: 'Dark' }
 ]
 
-export function SpaceEditor({ state, close, spaceId }: { state: AppState; close: () => void; spaceId?: string }) {
+export function SpaceEditor({ state, close, spaceId, day }: { day: number; state: AppState; close: () => void; spaceId?: string }) {
   const space = spaceId ? state.spaces.find((s) => s.id === spaceId) : undefined
   const isNew = !space
   const used = new Set(state.spaces.map((s) => s.color))
@@ -55,9 +62,37 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
   const [agentAccess, setAgentAccess] = useState<AgentAccess | '' | undefined>()
   const shownAgentAccess = agentAccess ?? space?.agentAccess ?? ''
 
+  const [gallery, setGallery] = useState<GalleryChoice | undefined>(space?.background === 'gallery' ? space.gallery : 'seto')
+  const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const photo = useRef<Blob | undefined>(undefined)
+  const mounted = useRef(true)
+  const preview = gallery && typeof gallery === 'object' && gallery.local?.startsWith('blob:') ? gallery.local : undefined
+  const missing = useCallback(() => setError('Couldn’t load this image. Choose another or a coast.'), [])
+
+  useEffect(() => () => { mounted.current = false }, [])
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
   useEffect(() => {
-    if (HEX.test(color)) dispatch({ type: 'previewSpaceColors', spaceId: space?.id, color, color2: HEX.test(color2) ? color2 : undefined })
-  }, [color, color2])
+    if (HEX.test(color)) dispatch({
+      type: 'previewSpaceColors', spaceId: space?.id, color, color2: HEX.test(color2) ? color2 : undefined,
+      background, gallery: background === 'gallery' ? gallery : undefined
+    })
+  }, [color, color2, background, gallery])
+
+  const pickPhoto = async (file: File) => {
+    setBusy(true)
+    setError(undefined)
+    try {
+      const { blob, dark } = await preparePhoto(file)
+      if (!mounted.current) return
+      photo.current = blob
+      setGallery({ local: URL.createObjectURL(blob), dark })
+    } catch {
+      setError('Couldn’t open this image. Choose a JPG, PNG or WebP up to 25 MB and 32 megapixels.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const fallbackName = `Space ${state.spaces.length + 1}`
   const usersOf = (id: string) => state.spaces.filter((s) => s.id !== space?.id && s.profileId === id)
@@ -70,14 +105,27 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
     })
   ]
 
-  const submit = (e?: FormEvent) => {
-    e?.preventDefault()
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (busy) return
+    let choice = background === 'gallery' ? gallery : undefined
+    if (typeof choice === 'object' && preview && photo.current) {
+      setBusy(true)
+      try {
+        choice = { local: await savePhoto(photo.current), dark: choice.dark }
+        if (!mounted.current) return await removePhoto(choice.local)
+      } catch {
+        setBusy(false)
+        setError('Couldn’t save this image. Try again or pick a coast.')
+        return
+      }
+    }
     const n = name.trim() || space?.name || fallbackName
     const c = HEX.test(color) ? color : (space?.color ?? SPACE_COLORS[0])
     const c2 = HEX.test(color2) ? color2 : ''
     if (followsSun !== followedSunAtOpen) dispatch({ type: 'settings', patch: { seaFollowsSun: followsSun } })
     if (space) {
-      dispatch({ type: 'updateSpace', id: space.id, name: n, emoji, color: c, color2: c2, appearance, background, profileId: profileChanged ? profileId : undefined, agentAccess })
+      dispatch({ type: 'updateSpace', id: space.id, name: n, emoji, color: c, color2: c2, appearance, background, gallery: choice, profileId: profileChanged ? profileId : undefined, agentAccess })
     } else {
       dispatch({
         type: 'createSpace',
@@ -87,6 +135,7 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
         color2: c2 || undefined,
         appearance: appearance || undefined,
         background: background || undefined,
+        gallery: choice,
         profileId: profileId === 'new' ? 'new' : profileId,
         profileName: profileId === 'new' ? profileName.trim() || n : undefined
       })
@@ -156,15 +205,29 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
 
           <div className="field">
             <span>Background</span>
-            <div className="segmented compact" role="radiogroup" aria-label="Background">
+            <div className="background-picks" role="radiogroup" aria-label="Background">
               {BACKGROUNDS.map(({ value, label }) => (
-                <button type="button" role="radio" aria-checked={background === value} key={label} className={cx(background === value && 'on')} onClick={() => setBackground(value)}>
-                  {label}
+                <button type="button" role="radio" aria-checked={background === value} key={label} className={cx(background === value && 'on')} onClick={() => setBackground(value)} disabled={busy}>
+                  <span className="landscape-pick" aria-hidden="true">
+                    {value === 'sea' && <Sea view={seaAt(14.6, FIXED_DAY)} moving={false} water={color} sky={color2 || undefined} />}
+                    {value === 'harbour' && <Harbour clock={{ hours: 20.67, day: FIXED_DAY }} localDay={1} moving={false} sidebar={0} home={{ x: 0, y: 0, width: 800, height: 500 }} />}
+                    {value === 'gallery' && <GalleryImage choice={gallery} day={day} small onMissing={missing} />}
+                    {!value && <span className="colour-sample" />}
+                  </span>
+                  <span className="landscape-pick-title">{label}{background === value && <Icon name="check" size={14} stroke={2.5} />}</span>
                 </button>
               ))}
             </div>
           </div>
 
+          {background === 'gallery' && (
+            <GalleryPicker value={gallery ?? 'seto'} day={day} busy={busy} error={error} canPick={!state.incognito} onFile={pickPhoto}
+              onChange={(choice) => {
+                setError(undefined)
+                photo.current = undefined
+                setGallery(choice)
+              }} />
+          )}
           {background === 'sea' ? (
             <>
               <div className="field">
@@ -187,7 +250,7 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
                 )}
               </div>
             </>
-          ) : background === 'harbour' ? (
+          ) : background === 'harbour' || background === 'gallery' ? (
             <div className="field">
               <span>Accent</span>
               <ColorRow label="Accent" value={color} onChange={setColor} />
@@ -214,7 +277,7 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
             </div>
           )}
 
-          {background ? (
+          {background !== 'gallery' && (background ? (
             <div className="field">
               <span>Sunrise and sunset</span>
               <label className="sun-row">
@@ -237,7 +300,7 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
                 ))}
               </div>
             </div>
-          )}
+          ))}
 
           {space && state.settings.agentControl && (
             <div className="field">
@@ -279,21 +342,20 @@ export function SpaceEditor({ state, close, spaceId }: { state: AppState; close:
               Open tabs in this space will reload with the other profile's logins and cookies, and the favorites row will change.
             </p>
           )}
-
-          <div className="actions">
-            {space && (
-              <button type="button" className="btn danger" onClick={remove} disabled={state.spaces.length <= 1} title={state.spaces.length <= 1 ? 'You need at least one space' : undefined}>
-                Delete space…
-              </button>
-            )}
-            <span className="spacer" />
-            <button type="button" className="btn" onClick={close}>
-              Cancel
+        </div>
+        <div className="actions">
+          {space && (
+            <button type="button" className="btn danger" onClick={remove} disabled={state.spaces.length <= 1} title={state.spaces.length <= 1 ? 'You need at least one space' : undefined}>
+              Delete space…
             </button>
-            <button type="submit" className="btn primary">
-              {isNew ? 'Create space' : 'Save'}
-            </button>
-          </div>
+          )}
+          <span className="spacer" />
+          <button type="button" className="btn" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" disabled={busy} className="btn primary">
+            {isNew ? 'Create space' : 'Save'}
+          </button>
         </div>
       </form>
     </div>

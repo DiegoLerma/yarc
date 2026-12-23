@@ -2396,7 +2396,7 @@
 
 .sea-pic-start {
   position: absolute;
-  inset: 18% 8% auto 4%;
+  inset: 35% 8% 5% 4%;
   display: flex;
   flex-direction: column;
   gap: 1em;
@@ -2420,25 +2420,22 @@
   height: 1.2em;
 }
 
-.sea-pic-heading {
-  margin-top: 0.4em;
-  font-weight: 600;
-  color: var(--sea-ink);
-}
-
-.sea-pic-cards {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+.sea-pic-explore {
+  margin-top: auto;
+  align-self: flex-end;
+  display: flex;
+  align-items: center;
   gap: 0.6em;
+  padding: 0.5em 0.8em;
+  border-radius: var(--radius-pill);
+  color: var(--glass-ink);
+  background: var(--glass-solid);
+  font-size: 0.9em;
 }
 
-.sea-pic-cards b {
-  min-height: 4em;
-  padding: 0.8em;
-  border-radius: 0.8em;
-  background: var(--panel);
-  box-shadow: 0 0.4em 1.2em rgb(20 10 40 / 0.14);
-  font-size: 0.9em;
+.sea-pic-explore svg {
+  width: 1.2em;
+  height: 1.2em;
 }
 
 .sea-pic-story {
@@ -2894,4 +2891,30 @@
   .sea-clock-scene figure {
     font-size: 15px;
   }
+}
+
+.gallery-strip {
+  display: flex;
+  width: 92%;
+  gap: 1.5%;
+}
+
+.gallery-strip figure {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+  text-align: center;
+  font-weight: 600;
+  font-size: clamp(10px, 2.5cqw, 16px);
+  color: var(--text);
+}
+
+.gallery-strip img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  margin-bottom: 10px;
+  border-radius: 1.8cqw;
+  box-shadow: 0 8px 16px rgb(20 10 40 / 0.16);
 }

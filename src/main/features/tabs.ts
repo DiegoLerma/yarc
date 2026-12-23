@@ -59,11 +59,11 @@ export class Tabs {
     return item.id
   }
 
-  newTab(url: string, opts: { activate?: boolean; spaceId?: ID; openerId?: ID } = {}): TabItem {
+  newTab(url: string, opts: { title?: string; activate?: boolean; spaceId?: ID; openerId?: ID } = {}): TabItem {
     const openerFound = !opts.spaceId && opts.openerId ? findItem(this.browser.state, opts.openerId) : undefined
     const openerSpaceId = openerFound && openerFound.loc.kind !== 'favorite' ? openerFound.loc.spaceId : undefined
     const space = (opts.spaceId && this.browser.store.space(opts.spaceId)) || (openerSpaceId && this.browser.store.space(openerSpaceId)) || this.browser.space
-    const item: TabItem = { id: newId(), url, title: url, lastActive: Date.now() }
+    const item: TabItem = { id: newId(), url, title: opts.title ?? url, lastActive: Date.now() }
     space.today.splice(todayInsertIndex(space, opts.openerId), 0, item)
     if (opts.activate !== false) this.browser.activate(item.id)
     else this.browser.changed()
@@ -110,9 +110,7 @@ export class Tabs {
     const split = splitOf(space.splits, id)
     const partner = split && paneIds(split.root).find((paneId) => paneId !== id)
     const wasActive = space.activeItemId === id
-    space.splits = removeFromSplits(space.splits, id)
-    this.browser.dropLive(id)
-    this.mru = this.mru.filter((recent) => recent !== id)
+    this.detach(space, id)
     if (loc.kind === 'today') {
       loc.list.splice(loc.index, 1)
       this.archiveClosed(found.item, space.id)
@@ -316,7 +314,6 @@ export class Tabs {
   togglePin(id: ID): void {
     const found = findItem(this.browser.state, id)
     if (!found) return
-    this.browser.tourEvent('togglePin')
     const item = found.item
     const space = found.loc.kind === 'favorite' ? this.browser.space : this.browser.store.space(found.loc.spaceId)!
     found.loc.list.splice(found.loc.index, 1)
@@ -329,6 +326,8 @@ export class Tabs {
       delete unpinned.savedUrl
       space.today.unshift(unpinned)
     }
+    // The next tour step can insert a tab at the front of Today, invalidating the index above.
+    this.browser.tourEvent('togglePin')
     this.browser.changed()
   }
 
@@ -409,10 +408,17 @@ export class Tabs {
     if (found.loc.kind === 'pinned') target.pinned.push({ ...item, kind: 'tab' })
     else target.today.unshift(item)
     if (from.profileId !== target.profileId) this.browser.dropLive(id)
+    else this.browser.agent?.releaseSpaceTab(from.id, id)
     if (from.activeItemId === id) {
       from.activeItemId = undefined
       this.browser.activate(id)
     } else this.browser.relayout()
+  }
+
+  detach(space: Space, id: ID): void {
+    this.browser.dropLive(id)
+    space.splits = removeFromSplits(space.splits, id)
+    this.mru = this.mru.filter((recent) => recent !== id)
   }
 
   /** For tabs already taken out of the sidebar. */
@@ -420,9 +426,7 @@ export class Tabs {
     const wasActive = space.activeItemId
     for (const node of walkPinned(nodes)) {
       if (node.kind !== 'tab') continue
-      this.browser.dropLive(node.id)
-      space.splits = removeFromSplits(space.splits, node.id)
-      this.mru = this.mru.filter((recent) => recent !== node.id)
+      this.detach(space, node.id)
       if (space.activeItemId === node.id) space.activeItemId = this.nextActiveAfter(space, node.id)
     }
     if (space.activeItemId !== wasActive && space.activeItemId) return this.browser.activate(space.activeItemId)

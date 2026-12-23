@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { applySidebar, mergeMaps, settleSavedUrls, sidebarValues, stampChanges, type SidebarMap } from '../../src/main/sync/sidebar-map.ts'
-import { foldLinkedSpaces, hasOwnSidebar, linkProfiles, spaceLinking } from '../../src/main/sync/space-link.ts'
+import { foldLinkedSpaces, freshInstallLinks, hasOwnSidebar, linkProfiles, spaceLinking } from '../../src/main/sync/space-link.ts'
 import { FIRST_SPACE } from '../../src/shared/colors.ts'
 import type { PersistedState, PinnedFolder, PinnedNode, PinnedTab, Settings, Space } from '../../src/shared/types.ts'
 
@@ -383,4 +383,105 @@ test('Reduce motion syncs from another computer and ignores non-boolean values',
   const clean = computer([space('work', 'Work')])
   applySidebar(clean, invalid, true, newId)
   assert.equal(clean.settings.reduceMotion, false)
+})
+
+test('Gallery syncs the chosen coast and daily shuffle but keeps a personal picture on its computer', () => {
+  const one = computer([space('work', 'Work')])
+  const two = structuredClone(one)
+  const synced = pass(one, {}, [], 'one', 1)
+  one.spaces[0].background = 'gallery'
+  one.spaces[0].gallery = 'amalfi'
+  const fixed = pass(one, synced, [], 'one', 2)
+  const received = pass(two, synced, [fixed], 'two', 3)
+  assert.equal(two.spaces[0].gallery, 'amalfi')
+  one.spaces[0].gallery = 'daily'
+  const daily = pass(one, fixed, [], 'one', 4)
+  const shuffled = pass(two, received, [daily], 'two', 5)
+  assert.equal(two.spaces[0].gallery, 'daily')
+
+  const photo = { local: 'private-photo', dark: true }
+  one.spaces[0].gallery = photo
+  const local = pass(one, daily, [], 'one', 6)
+  assert.ok(!JSON.stringify(local).includes(photo.local))
+  assert.deepEqual(one.spaces[0].gallery, photo)
+  const fallback = pass(two, shuffled, [local], 'two', 7)
+  assert.equal(two.spaces[0].gallery, 'daily')
+  assert.deepEqual(local, daily)
+  two.spaces[0].name = 'Renamed'
+  const renamed = pass(two, fallback, [], 'two', 8)
+  pass(one, local, [renamed], 'one', 9)
+  assert.equal(one.spaces[0].name, 'Renamed')
+  assert.deepEqual(one.spaces[0].gallery, photo)
+})
+
+test('renaming a space on a client without Gallery keeps the chosen coast or shuffle here', () => {
+  const entry = (value: unknown) => ({ time: 5, device: 'older', value })
+  const map: SidebarMap = {
+    'profile/aaaaaaaaaaaaaaaa1111': entry({ name: 'Default' }),
+    spaces: entry(['work']),
+    'space/work': entry({ name: 'Renamed', color: '#123456', background: 'gallery', profile: 'aaaaaaaaaaaaaaaa1111' })
+  }
+  for (const gallery of ['daily', 'vik'] as const) {
+    const here = computer([{ ...space('work', 'Work'), background: 'gallery', gallery }])
+    applySidebar(here, map, true, newId)
+    assert.equal(here.spaces[0].name, 'Renamed')
+    assert.equal(here.spaces[0].gallery, gallery)
+  }
+})
+
+test('an older client rewriting space records cannot reset the coast for a third computer', () => {
+  const one = computer([{ ...space('work', 'Work'), background: 'gallery', gallery: 'amalfi' }])
+  const shared = pass(one, {}, [], 'one', 1)
+  // Older versions only know the background. They preserve settings they do not recognise.
+  const old = { ...shared, 'space/work': { time: 2, device: 'old', value: {
+    name: 'Renamed', emoji: null, color: '#123456', color2: null, appearance: null,
+    background: 'gallery', profile: 'aaaaaaaaaaaaaaaa1111'
+  } } }
+  const stable = pass(one, shared, [old], 'one', 3)
+  assert.deepEqual(stable, old)
+  const third = computer([space('work', 'Work')])
+  assert.deepEqual(join(third, stable, 'third', 4), stable)
+  assert.equal(third.spaces[0].gallery, 'amalfi')
+  assert.deepEqual(pass(third, stable, [], 'third', 5), stable)
+  third.spaces[0].background = 'sea'
+  const changed = pass(third, stable, [], 'third', 6)
+  assert.equal(changed['setting/gallery/work'].value, null)
+  pass(one, stable, [changed], 'one', 7)
+  assert.equal(one.spaces[0].gallery, undefined)
+})
+
+test('linking Personal spaces with different IDs keeps each computer’s own picture', () => {
+  const personal = (id: string) => computer([{
+    ...space(id, FIRST_SPACE.name), ...FIRST_SPACE, background: 'gallery', gallery: { local: 'photo-' + id, dark: false }
+  }])
+  const laptop = personal('laptop')
+  const desktop = personal('desktop')
+  const synced = pass(laptop, {}, [], 'laptop', 1)
+  const links = freshInstallLinks(desktop, synced)
+  linkProfiles(desktop, synced, links)
+  applySidebar(desktop, synced, true, newId)
+  foldLinkedSpaces(desktop, links)
+  assert.equal(desktop.spaces.length, 1)
+  assert.equal(desktop.spaces[0].id, 'laptop')
+  assert.deepEqual(desktop.spaces[0].gallery, { local: 'photo-desktop', dark: false })
+  const merged = pass(desktop, synced, [], 'desktop', 2)
+  assert.ok(!JSON.stringify(merged).includes('photo-'))
+  assert.deepEqual(merged, synced)
+})
+
+test('a local photo never replaces a synced coast, even if the other computer changes coasts', () => {
+  const one = computer([{ ...space('work', 'Work'), background: 'gallery', gallery: 'nordland' }])
+  const two = structuredClone(one)
+  const start = pass(one, {}, [], 'one', 1)
+  const photo = { local: 'private', dark: false }
+  one.spaces[0].gallery = photo
+  const local = pass(one, start, [], 'one', 2)
+  assert.deepEqual(local, start)
+  const remote = pass(two, start, [local], 'two', 3)
+  assert.equal(two.spaces[0].gallery, 'nordland')
+  two.spaces[0].gallery = 'vik'
+  const changed = pass(two, remote, [], 'two', 4)
+  const merged = pass(one, local, [changed], 'one', 5)
+  assert.deepEqual(one.spaces[0].gallery, photo)
+  assert.equal(merged['setting/gallery/work'].value, 'vik')
 })

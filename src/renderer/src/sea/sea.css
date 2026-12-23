@@ -58,11 +58,6 @@
   opacity: var(--power);
 }
 
-[data-sea-dark] {
-  --sea-ink: var(--sea-light-text-2);
-  --sea-ink-strong: var(--sea-light-text);
-}
-
 .sea-star {
   --star-size: 2px;
 

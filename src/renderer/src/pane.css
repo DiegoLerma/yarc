@@ -95,6 +95,32 @@
   opacity: 1;
 }
 
+.pane-bar:has(> .pane-nav) {
+  container-type: inline-size;
+}
+
+@container (width < 220px) {
+  .pane-host {
+    display: none;
+  }
+
+  .pane-nav {
+    gap: 0;
+  }
+}
+
+@container (width < 144px) {
+  .pane-bar .icon-btn {
+    width: var(--spacing-3xl);
+  }
+}
+
+@container (width < 104px) {
+  .pane-nav {
+    display: none;
+  }
+}
+
 .devtools-resize {
   position: absolute;
   cursor: col-resize;

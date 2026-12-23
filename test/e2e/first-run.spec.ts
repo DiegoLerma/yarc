@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, dispatch, overlay, overlayKind, pageWithUrl, sidebar, state, useApp, userData } from './app'
+import { app, base, dispatch, overlay, overlayKind, pageWithUrl, sidebar, space, state, useApp, userData } from './app'
 
 useApp({ YARC_STARTUP_SCREENS: '1' })
 
@@ -30,9 +30,17 @@ const practiceTab = async () => {
   return practice
 }
 
-test('a new install is welcomed on the sea and can bring its Arc spaces aboard', async () => {
+test('a new install opens on the harbour at night and can bring its Arc spaces aboard by sunrise', async () => {
   const welcomed = await welcome()
   await expect(welcomed.locator('.hello h1')).toHaveText('Hello.')
+  const captain = welcomed.locator('.harbour-captain')
+  await expect(captain).toHaveAttribute('data-pose', 'rest')
+  await expect.poll(() => captain.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await expect(welcomed.locator('.harbour-moon')).toBeVisible()
+  await expect(welcomed.locator('.harbour-polaris')).toBeVisible()
+  await expect(welcomed.locator('.harbour-boat[data-underway="false"]')).toHaveCount(3)
+  await expect(welcomed.locator('.harbour-details')).not.toHaveAttribute('data-moving')
+  expect((await state()).seaMoving).toBe(false)
   const arc = join(userData, 'fake-arc')
   mkdirSync(arc)
   writeFileSync(join(arc, 'StorableSidebar.json'), readFileSync('docs/fixtures/StorableSidebar.sample.json'))
@@ -42,14 +50,24 @@ test('a new install is welcomed on the sea and can bring its Arc spaces aboard',
   ])
   const spacesBefore = (await state()).spaces.map((space) => space.id)
 
-  await welcomed.getByRole('button', { name: "Let's Go" }).click()
+  await expect(welcomed.getByRole('button', { name: "Let's Go" })).toBeFocused()
+  await welcomed.keyboard.press('Enter')
   await expect(welcomed.locator('.changing-ships h1')).toHaveText('Changing ships?')
+  await expect(captain).toBeVisible()
   await expect(welcomed.locator('.import-card-head p')).toContainText('Arc')
   await welcomed.getByRole('button', { name: 'Bring 1 Aboard' }).click()
 
   await expect(welcomed.locator('.all-aboard h1')).toHaveText('All aboard.')
+  await expect(welcomed.locator('.harbour-sun')).toBeVisible()
+  await expect(captain).toHaveAttribute('data-pose', 'watch')
+  await expect(welcomed.locator('.harbour-wake').first()).toBeVisible()
   await expect(welcomed.locator('.all-aboard .lead')).toContainText(/^1 space.* came over from Arc\.$/)
   await expect(welcomed.locator('.left-behind')).toBeVisible()
+  const how = welcomed.locator('.left-behind summary')
+  await how.press('Enter')
+  await expect(welcomed.locator('.left-behind details p')).toBeVisible()
+  await how.press('Enter')
+  await expect(welcomed.locator('.left-behind details p')).toBeHidden()
   await expect(welcomed.locator('.default-row')).toContainText('opens your links')
   // On a new install the import takes the place of the untouched first space.
   expect((await state()).spaces.filter((space) => !spacesBefore.includes(space.id)).map((space) => space.name)).toEqual(['Work'])
@@ -61,6 +79,7 @@ test('starting fresh says so and leaves out what Arc keeps, and skipping the tou
   await findBrowsers([])
   await welcomed.getByRole('button', { name: "Let's Go" }).click()
   await expect(welcomed.locator('.import-card-note')).toContainText('No other browser found')
+  await expect(welcomed.locator('.import-card button')).toHaveCount(1)
 
   await welcomed.getByRole('button', { name: 'Start Fresh' }).click()
 
@@ -72,6 +91,7 @@ test('starting fresh says so and leaves out what Arc keeps, and skipping the tou
   await expect.poll(overlayKind).toBe('none')
   await expect((await sidebar()).locator('.sidebar')).toBeVisible()
   await expect((await sidebar()).locator('.sidebar.waiting')).toHaveCount(0)
+  await expect((await sidebar()).locator('.harbour-captain')).toBeVisible()
 })
 
 test('with Reduce Motion on, Show Me Around starts the tour on a practice tab that ticks off a step done out of order, while the card stays on its step until Skip this one', async () => {
@@ -104,7 +124,8 @@ test('the practice tab shows the keys for every step as soon as it opens', async
 
   const practice = await practiceTab()
 
-  await expect(practice.locator('.practice-card kbd')).toHaveCount(5)
+  await expect(practice.locator('.practice-drag')).toHaveText('Drag a tab')
+  await expect(practice.locator('.practice-card kbd')).toHaveCount(4)
   for (const keys of await practice.locator('.practice-card kbd').all()) await expect(keys).not.toBeEmpty()
 })
 
@@ -114,6 +135,83 @@ test('the practice tab shows the keys again after it reloads', async () => {
 
   await practice.reload()
 
-  await expect(practice.locator('.practice-card kbd')).toHaveCount(5)
+  await expect(practice.locator('.practice-drag')).toHaveText('Drag a tab')
+  await expect(practice.locator('.practice-card kbd')).toHaveCount(4)
   for (const keys of await practice.locator('.practice-card kbd').all()) await expect(keys).not.toBeEmpty()
+})
+
+test('the guide and each step fit above the bottom edge of the smallest window', async () => {
+  await startTour()
+  const practice = await practiceTab()
+  const guide = await overlay()
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(520, 360))
+  await expect.poll(() => practice.evaluate(() => window.innerHeight)).toBeLessThanOrEqual(360)
+  for (const title of ['Hide the sidebar', 'The command bar', 'Pin what you keep', 'Split view', 'Little Window']) {
+    await expect(guide.locator('.tour-float h2')).toHaveText(title)
+    await expect.poll(() => guide.locator('.tour-float p').evaluate((text) => text.scrollHeight <= text.clientHeight)).toBe(true)
+    await expect(practice.locator('li[aria-current]')).toBeInViewport({ ratio: 1 })
+    await guide.getByRole('button', { name: 'Skip this one' }).click()
+  }
+})
+
+test('pinning the practice tab leaves a distinct second tab for the next step', async () => {
+  await startTour()
+  const practice = await practiceTab()
+  await dispatch({ type: 'command', id: 'toggleSidebar' })
+  await dispatch({ type: 'command', id: 'toggleSidebar' })
+  await dispatch({ type: 'command', id: 'newTab' })
+  await dispatch({ type: 'overlay', mode: { kind: 'none' } })
+  await dispatch({ type: 'command', id: 'togglePin' })
+
+  await expect(practice.locator('[aria-current]')).toContainText('Put two tabs side by side')
+  const current = await space()
+  expect(current.pinned).toMatchObject([{ id: current.activeItemId, url: 'yarc://practice/' }])
+  expect(current.today).toMatchObject([{ title: 'Second tab', url: 'yarc://practice/?second' }])
+  expect(current.today[0].id).not.toBe(current.activeItemId)
+
+  await dispatch({ type: 'splitWith', id: current.today[0].id })
+  await expect(practice.locator('.practice-progress')).toContainText('4 of 5')
+  await dispatch({ type: 'command', id: 'littleArc' })
+  await expect(practice.locator('.practice-progress')).toContainText('5 of 5')
+  await (await overlay()).getByRole('button', { name: 'Start Browsing' }).click()
+  await expect((await sidebar()).locator('.start-search')).toBeVisible()
+  expect(await space()).toMatchObject({ today: [], pinned: [], splits: [] })
+})
+
+test('Enter cannot skip the import while YARC is looking for browsers', async () => {
+  const page = await welcome()
+  await findBrowsers([])
+  await app.evaluate(() => { (globalThis as any).arcBrowser.imports.found = undefined })
+  await dispatch({ type: 'overlay', mode: { kind: 'onboarding', screen: 'import' } })
+  const fresh = page.getByRole('button', { name: 'Start Fresh' })
+  await expect(fresh).toBeDisabled()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Looking for other browsers…')).toBeVisible()
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.imports.found = []
+    browser.emitSoon()
+  })
+  await expect(fresh).toBeEnabled()
+})
+
+test('Start Browsing leaves a reused practice tab alone', async () => {
+  await startTour()
+  await practiceTab()
+  const id = (await space()).activeItemId
+  await dispatch({ type: 'endTour' })
+  await app.evaluate(() => (globalThis as any).arcBrowser.practice.start())
+  await dispatch({ type: 'endTour', browse: true })
+  expect((await space()).today).toMatchObject([{ id }])
+})
+
+test('Start Browsing keeps a practice tab used for another page', async () => {
+  await startTour()
+  const page = await practiceTab()
+  const url = `${base}/reading`
+  await page.goto(url)
+  await expect.poll(async () => (await space()).today[0]?.url).toBe(url)
+  await dispatch({ type: 'endTour', browse: true })
+  const after = await space()
+  expect(after.today).toMatchObject([{ id: after.activeItemId, url }])
 })

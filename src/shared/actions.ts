@@ -55,11 +55,11 @@ export type Action =
   | { type: 'switchSpace'; id: ID }
   | { type: 'clickSpaceIcon'; id: ID }
   | { type: 'switchSpaceRelative'; delta: 1 | -1 }
-  | { type: 'createSpace'; name: string; emoji?: string; color: string; color2?: string; appearance?: Space['appearance']; background?: Space['background']; profileId?: ID | 'new'; profileName?: string }
+  | { type: 'createSpace'; name: string; emoji?: string; color: string; color2?: string; appearance?: Space['appearance']; background?: Space['background']; gallery?: Space['gallery']; profileId?: ID | 'new'; profileName?: string }
   /** `color2: ''` goes back to one color, `appearance: ''` to following YARC's own. */
-  | { type: 'updateSpace'; id: ID; name?: string; emoji?: string; color?: string; color2?: string; appearance?: Space['appearance'] | ''; background?: Space['background'] | ''; profileId?: ID; agentAccess?: Space['agentAccess'] | '' }
+  | { type: 'updateSpace'; id: ID; name?: string; emoji?: string; color?: string; color2?: string; appearance?: Space['appearance'] | ''; background?: Space['background'] | ''; gallery?: Space['gallery']; profileId?: ID; agentAccess?: Space['agentAccess'] | '' }
   /** Shown until the space editor closes; saved only by `updateSpace`/`createSpace`. No `spaceId` = the space being created. */
-  | { type: 'previewSpaceColors'; spaceId?: ID; color: string; color2?: string }
+  | { type: 'previewSpaceColors'; spaceId?: ID; background?: Space['background'] | ''; gallery?: Space['gallery']; color: string; color2?: string }
   /** `ask`: first asks on the window, and does nothing on Cancel; the same for the two below. */
   | { type: 'deleteSpace'; id: ID; ask?: boolean }
   | { type: 'renameProfile'; id: ID; name: string }
@@ -84,10 +84,10 @@ export type Action =
   | { type: 'lockTitleBar' }
   | { type: 'windowButton'; button: 'minimize' | 'maximize' | 'close' }
   | { type: 'overlay'; mode: OverlayMode }
-  /** After the welcome's waves sank. `tour`: Show Me Around. */
+  /** After the welcome leaves the window. `tour`: Show Me Around. */
   | { type: 'finishOnboarding'; tour: boolean }
-  | { type: 'endTour' }
-  /** On the practice tab; `step`: the card to start on (See it → on the start surface). */
+  | { type: 'endTour'; browse?: boolean }
+  /** On the practice tab; `step`: the card to start on (Try Split View in Explore YARC). */
   | { type: 'startTour'; step?: TourStep }
   /** The tour card's Skip this one and Back. */
   | { type: 'moveTourCard'; to: 'next' | 'back' }

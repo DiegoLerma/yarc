@@ -464,7 +464,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'overlay':
       return action.mode.kind === 'none' ? closePanel(browser) : browser.setOverlay(action.mode)
     case 'previewSpaceColors':
-      browser.colorPreview = { window: browser.cur, spaceId: action.spaceId, color: action.color, color2: action.color2 || undefined }
+      browser.colorPreview = { window: browser.cur, spaceId: action.spaceId, background: action.background, gallery: action.gallery, color: action.color, color2: action.color2 || undefined }
       return browser.emitSoon()
     case 'finishOnboarding':
       return finishOnboarding(browser, action.tour)
@@ -473,8 +473,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'moveTourCard':
       return browser.practice.move(action.to)
     case 'endTour':
-      browser.tour = undefined
-      return browser.setOverlay({ kind: 'none' })
+      return browser.practice.end(action.browse)
     case 'settings':
       if (action.patch.aiHints !== undefined) setAiHintsEverywhere(browser, action.patch.aiHints)
       return changeSettings(browser, action.patch)

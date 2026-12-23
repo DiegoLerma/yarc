@@ -45,15 +45,15 @@ function App() {
   const { mode, opened } = useOverlayMode()
   const space = state ? activeSpace(state) : undefined
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
-  const appearanceOfRevealedSidebarOnly = showsPeekingSidebar(mode) && space ? appearanceOf(space, sea.dark) : undefined
+  const appearanceOfRevealedSidebarOnly = showsPeekingSidebar(mode) && space ? appearanceOf(space, sea.dark, sea.galleryDay) : undefined
   useSpaceTheme(space, appearanceOfRevealedSidebarOnly)
 
   if (!state || mode.kind === 'none') return null
   const freshOnEachOpen = `${mode.kind}-${opened}`
-  return <Suspense fallback={null}>{renderOverlay(state, mode, freshOnEachOpen)}</Suspense>
+  return <Suspense fallback={null}>{renderOverlay(state, mode, freshOnEachOpen, sea.galleryDay)}</Suspense>
 }
 
-function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none' }>, freshOnEachOpen: string) {
+function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none' }>, freshOnEachOpen: string, galleryDay: number) {
   switch (mode.kind) {
     case 'sidebar':
       return (
@@ -109,7 +109,7 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
       return (
         <>
           <div className="scrim" onMouseDown={close} />
-          <SpaceEditor key={`${freshOnEachOpen}-${mode.spaceId}`} state={state} close={close} spaceId={mode.spaceId} />
+          <SpaceEditor day={galleryDay} key={`${freshOnEachOpen}-${mode.spaceId}`} state={state} close={close} spaceId={mode.spaceId} />
         </>
       )
     case 'live-folder':

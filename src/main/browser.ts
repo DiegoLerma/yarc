@@ -44,6 +44,7 @@ import { layoutPanes, PANE_BAR, paneIds, splitOf, SPLIT_GAP, todayInsertIndex } 
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
 import { addressAfterNavigation, hostOf, originOf } from '../shared/url'
+import { galleryDay } from '../shared/gallery'
 import { appearanceOf, seaNow, STILL_HOUR } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
@@ -171,7 +172,7 @@ export class Browser implements TabHost {
   readonly media = new Media(this)
   private readonly swipe = new PageSwipe((page) => this.swipeTarget(page))
   /** The space editor's unsaved colors; no `spaceId` is a new space, shown on its window's current one. */
-  colorPreview: { window: WindowSession; spaceId?: ID; color: string; color2?: string } | undefined
+  colorPreview: { window: WindowSession; spaceId?: ID; background?: Space['background'] | ''; gallery?: Space['gallery']; color: string; color2?: string } | undefined
   private mirror = new Mirror((wc, still) => this.sendStill(wc, still))
   recordingShortcut = false
   readonly downloads = new DownloadList({
@@ -725,18 +726,21 @@ export class Browser implements TabHost {
     this.onBattery = powerMonitor.isOnBatteryPower()
 
     let wasDark = this.seaIsDark()
+    let lastDay = galleryDay()
     setInterval(() => {
       // Electron does not report both power events on every platform.
       updatePower(powerMonitor.isOnBatteryPower())
-      if (this.seaIsDark() === wasDark) return
-      wasDark = !wasDark
+      const dark = this.seaIsDark()
+      const day = galleryDay()
+      if (dark === wasDark && lastDay === day) return
+      wasDark = dark
+      lastDay = day
       for (const window of this.wins) this.inWin(window, () => window.main.setAppearance(this.appearance()))
     }, SEA_CHECK_EVERY).unref()
   }
 
   private seaShows(window: WindowSession, mode = window.main.overlayMode): boolean {
-    const startSurface = window.layout.views.length === 0
-    return startSurface || mode.kind === 'onboarding'
+    return window.layout.views.length === 0 && mode.kind !== 'onboarding'
   }
 
   private bendsPanel(window: WindowSession, mode: OverlayMode): BendsPanel | undefined {
@@ -770,6 +774,8 @@ export class Browser implements TabHost {
     const pauseHarbour = space?.background === 'harbour' && ((this.main ?? this).onBattery || covered)
     return {
       ...windowState,
+      // Previewing a coast must never remove a saved photo.
+      galleryPhotos: this.incognito ? undefined : this.state.spaces.flatMap(({ gallery }) => gallery && typeof gallery === 'object' ? [gallery.local] : []),
       live,
       downloads: this.downloads.items,
       extensions: this.extensionList,
@@ -806,7 +812,8 @@ export class Browser implements TabHost {
     const preview = this.colorPreview
     const id = preview && (preview.spaceId ?? (preview.window === window ? state.activeSpaceId : undefined))
     if (!id) return state
-    return { ...state, spaces: state.spaces.map((space) => (space.id === id ? { ...space, color: preview.color, color2: preview.color2 } : space)) }
+    const backdrop = preview.background === undefined || preview.window !== window ? {} : { background: preview.background || undefined, gallery: preview.gallery }
+    return { ...state, spaces: state.spaces.map((space) => (space.id === id ? { ...space, color: preview.color, color2: preview.color2, ...backdrop } : space)) }
   }
 
   emit(): void {
