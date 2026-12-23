@@ -27,6 +27,12 @@ export function liveTabTitle(item: TabItem, liveTitle?: string): string {
   return tabTitle(item, liveTitle) || displayHost(item.url)
 }
 
+export function tabTooltip(item: TabItem, live: LiveInfo | undefined): string {
+  const title = liveTabTitle(item, live?.title)
+  const address = live?.url || item.url
+  return title === address ? address : `${title}\n${address}`
+}
+
 export function hasDragItem(event: DragEvent): boolean {
   return Array.from(event.dataTransfer.types).includes(DRAG_TYPE)
 }
@@ -123,6 +129,18 @@ export function RenameInput({ initial, onDone }: { initial: string; onDone: (val
   )
 }
 
+export function TabRename({ item, title, setEdit }: { item: TabItem; title: string; setEdit: (edit: EditRequest | undefined) => void }) {
+  return (
+    <RenameInput
+      initial={title}
+      onDone={(newTitle) => {
+        setEdit(undefined)
+        if (newTitle !== undefined) dispatch({ type: 'rename', id: item.id, title: newTitle })
+      }}
+    />
+  )
+}
+
 export const TabRow = memo(function TabRow({
   item,
   live,
@@ -201,7 +219,7 @@ export const TabRow = memo(function TabRow({
       onAuxClick={(event) => event.button === 1 && dispatch({ type: 'close', id: item.id })}
       onDoubleClick={() => setEdit({ kind: 'rename', id: item.id })}
       onContextMenu={openMenu({ type: 'itemMenu', id: item.id })}
-      title={live?.url ?? item.url}
+      title={tabTooltip(item, live)}
     >
       <span className={cx('favicon-wrap', away && 'away')}>
         <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
@@ -232,13 +250,7 @@ export const TabRow = memo(function TabRow({
         ) : null}
       </span>
       {editing ? (
-        <RenameInput
-          initial={title}
-          onDone={(newTitle) => {
-            setEdit(undefined)
-            if (newTitle !== undefined) dispatch({ type: 'rename', id: item.id, title: newTitle })
-          }}
-        />
+        <TabRename item={item} title={title} setEdit={setEdit} />
       ) : (
         <span className="title">
           {away ? <span className="slash">/</span> : null}

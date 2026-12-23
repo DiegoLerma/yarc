@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
 import { locationName, type HistorySyncStatus } from '../../shared/sync'
+import { findCanvas } from '../../shared/tree'
 import { SIDEBAR_WIDTH, type AppState, type ID, type FeatureBoard, type UpdateStatus } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, isMac, motionReduced, openMenu, showsToolbar, withShortcut } from './api'
 import { Icon } from './icons'
@@ -24,14 +25,29 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const [dragId, setDragId] = useState<ID>()
   const swipe = useRef({ distance: 0, at: 0 })
   const newTabRow = useRef<HTMLDivElement>(null)
+  const tabList = useRef<HTMLDivElement>(null)
+  const listedSpace = useRef<ID>(undefined)
 
   useEffect(() => arc.onEdit(setEdit), [])
   useEffect(() => {
     if (state.newTabOpen) newTabRow.current?.scrollIntoView({ block: 'nearest', behavior: motionReduced() ? 'instant' : 'smooth' })
   }, [state.newTabOpen])
+  useLayoutEffect(() => {
+    const row = tabList.current?.querySelector('.row.active:not(.newtab)')
+    const sameList = listedSpace.current === space.id
+    listedSpace.current = space.id
+    if (!row || dragging || row.matches(':hover')) return
+    row.scrollIntoView({ block: 'nearest', container: 'nearest', behavior: sameList && !motionReduced() ? 'smooth' : 'instant' })
+  }, [space.id, space.activeItemId])
+  useEffect(() => {
+    const newCanvasOnItsWay = edit?.kind === 'renameCanvas' && !findCanvas(state, edit.id)
+    if (edit && !newCanvasOnItsWay && !tabList.current?.querySelector('.rename')) setEdit(undefined)
+  })
 
   const dragTab = dragId ? findTab(state, space, dragId) : undefined
-  const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab }
+  const audible = Object.keys(state.live).filter((id) => state.live[id]?.audible)
+  const shownInClosedFolders = new Set([space.activeItemId, edit?.id, ...audible])
+  const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab, shownInClosedFolders }
   const favorites = profile?.favorites ?? []
   const right = state.settings.sidebarRight && !floating
 
@@ -129,7 +145,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         </div>
       ) : null}
 
-      <div className="scroll" onDragOverCapture={(event) => hasDragSpace(event) && event.stopPropagation()}>
+      <div ref={tabList} className="scroll" onDragOverCapture={(event) => hasDragSpace(event) && event.stopPropagation()}>
         <div className="space-name" onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}>
           {space.emoji ? <span>{space.emoji}</span> : null}
           {space.name}

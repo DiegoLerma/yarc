@@ -2,6 +2,13 @@
 import { useState, type ReactNode } from 'react'
 import { displayHost, faviconFor } from './api'
 
+const openFolder = (
+  <>
+    <path d="M5 19a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v2" fill="none" />
+    <path d="M5 19l1.7-6.5A2 2 0 0 1 8.6 11h11.6a1.3 1.3 0 0 1 1.26 1.6l-1.3 4.9A2 2 0 0 1 18.2 19z" />
+  </>
+)
+
 const paths: Record<string, ReactNode> = {
   sidebar: (
     <>
@@ -51,6 +58,13 @@ const paths: Record<string, ReactNode> = {
     <>
       <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
       <path d="M6.5 13.5h2.5l1.5-3 2 5 1.5-2h3.5" />
+    </>
+  ),
+  folderOpen: openFolder,
+  liveFolderOpen: (
+    <>
+      {openFolder}
+      <path d="M9 15.5h1.5l1-1.8 1.4 3 1-1.2h2" fill="none" />
     </>
   ),
   canvas: (

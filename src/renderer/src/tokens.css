@@ -68,6 +68,7 @@
   --vibrant-2: color-mix(in srgb, var(--space-2) 62%, transparent);
   --white: #fff;
   --black: #000;
+  --folder: var(--space-strong);
   --spacing-4xs: 1px;
   --spacing-3xs: 2px;
   --spacing-2xs: 4px;
@@ -241,6 +242,7 @@
   --tile: rgb(255 255 255 / 0.07);
   --vibrant-1: color-mix(in srgb, color-mix(in oklab, var(--space) 32%, #17161b) 84%, transparent);
   --vibrant-2: color-mix(in srgb, color-mix(in oklab, var(--space-2) 24%, #131217) 88%, transparent);
+  --folder: oklch(from var(--accent) max(l, 0.7) c h);
 }
 
 :root[data-scene='sea'] {

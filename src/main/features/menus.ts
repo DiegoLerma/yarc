@@ -281,9 +281,9 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
   if (space.splits.some((sp) => paneIds(sp.root).includes(id))) items.push({ label: 'Remove from Split View', click: d({ type: 'unsplit', id }) })
   items.push(
     { label: 'Duplicate', click: d({ type: 'duplicate', id }) },
-    { label: 'Copy URL', click: () => clipboard.writeText(url) },
-    { label: 'Rename…', click: () => requestEdit(browser, { kind: 'rename', id }) }
+    { label: 'Copy URL', click: () => clipboard.writeText(url) }
   )
+  if (loc.kind !== 'favorite') items.push({ label: 'Rename…', click: () => requestEdit(browser, { kind: 'rename', id }) })
   if (loc.kind !== 'favorite' && state.spaces.length > 1) {
     items.push({
       label: 'Move to Space',

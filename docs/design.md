@@ -25,6 +25,7 @@ Tokens are CSS custom properties in `src/renderer/src/tokens.css`: light on `:ro
 | `--accent` | space 85% with black | space 70% with white |
 | `--on-accent` | text on `--accent`, from `--text-on()`: near-black once a fill's oklch lightness reaches 0.58, where it gives more contrast than white; white below. Use `--text-on()` for text on any other fill, a hovered one included | same |
 | `--space-strong` | space with oklch lightness × 0.67 | same |
+| `--folder` | `--space-strong` | `--accent`, with an oklch lightness of at least 0.7 so a very dark colour stays visible |
 | `--text` | `#1d1b22` | `#f1eff6` |
 | `--text-2` / `--text-3` | text at 74% / 66% | text at 78% / 68% |
 | `--panel` | scene sky 4% into `#fdfdfe` | scene sky 20% into `#1b1b23` |
@@ -175,7 +176,7 @@ With Reduce Motion on, every page stops animating except the loading spinner, th
 
 ## Icons
 
-80 line icons as inline paths in `src/renderer/src/icons.tsx`: 24 unit grid, `currentColor`, round caps and joins, drawn at 16px with a 1.8 stroke by default (`more` has 3.2, so its dots weigh the same as its neighbours' lines). Only media is filled: `play`, `pause` and the small window in `pip`. A site without a favicon gets its first letter on a 16px `--accent` tile.
+86 line icons as inline paths in `src/renderer/src/icons.tsx`: 24 unit grid, `currentColor`, round caps and joins, drawn at 16px with a 1.8 stroke by default (`more` has 3.2, so its dots weigh the same as its neighbours' lines). Only media is filled: `play`, `pause` and the small window in `pip`. A site without a favicon gets its first letter on a 16px `--accent` tile.
 
 One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands for spaces, `cloud` for sync, `reload` only reloads: a page, or an unpacked extension from its folder (a 20px round button on its icon's corner in Settings → Extensions). The exception on purpose is `minus`, which also closes a pinned tab, because that only unloads it. Two icons that replace each other (`shield` and `shieldCheck`, `lock` and `unlock`) share their outline.
 
@@ -198,6 +199,14 @@ The icons at the bottom of the sidebar (`space-icons.tsx`), 28 square like an ic
 
 - **More than fit.** The row scrolls sideways without a scrollbar, also with an upright wheel, and fades over 24px on a side that has more. The current space is scrolled into view, clear of the fade. A row that scrolls keeps the swipe to itself; one that fits leaves it to switching spaces.
 - **Moving a space.** Drag its icon: its place stays, dimmed to `--disabled-opacity`, and a 2px `--accent` line stands in the gap it would drop in, with none where dropping changes nothing. Move Left and Move Right in its menu do the same.
+
+## The sidebar's list
+
+- **It shows where you are.** Switching to a tab scrolls its row into view (at once with Reduce Motion, and when the space changes), clear of the fade. It stays put for a row under the pointer and while you drag.
+- **Soft edges.** The list fades over 20px at its top or bottom, only on a side where there is more.
+- **Folders.** An open folder has an open icon (`folderOpen`, `liveFolderOpen`). A closed one still shows the tab you are on and any that plays sound, one step in, also from a folder inside it. An open, empty one says “Empty. Drag tabs here.” in `--text-3`.
+- **Titles** end in an ellipsis, never a fade. The tooltip gives the whole title and, on a second line, the address.
+- **Renaming** happens in the row. In a split the other halves shrink to their icons meanwhile. A favorite shows no name, so its menu has no Rename….
 
 ## The Library
 

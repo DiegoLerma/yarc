@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, type MouseEvent } from 'react'
 import type { EditRequest } from '../../shared/ipc'
 import { MAX_PANES, paneIds, splitRows } from '../../shared/split'
-import { spaceItems } from '../../shared/tree'
+import { spaceItems, walkPinned } from '../../shared/tree'
 import type { AppState, ID, LiveInfo, PinnedCanvas, PinnedNode, Space, TabItem } from '../../shared/types'
 import { cx, dispatch, openMenu } from './api'
 import { Favicon, Icon } from './icons'
@@ -15,7 +15,9 @@ import {
   rowDropPos,
   SplitPreview,
   startDrag,
+  TabRename,
   TabRow,
+  tabTooltip,
   useRowDrop,
   type DropHint,
   type OnDrop,
@@ -33,6 +35,7 @@ export interface Ctx {
   setHint: (hint: DropHint | undefined) => void
   dragging: boolean
   dragTab: TabItem | undefined
+  shownInClosedFolders: Set<ID | undefined>
 }
 
 function itemTitle(state: AppState, item: TabItem): string {
@@ -68,7 +71,7 @@ export const FavoriteTile = memo(function FavoriteTile({
     <div
       ref={tile}
       className={cx('favorite', active && 'active', live && 'live', dropPos && 'drop-into')}
-      title={liveTabTitle(item, live?.title)}
+      title={tabTooltip(item, live)}
       draggable
       onDragStart={(event) => startDrag(event, item.id)}
       onDragOver={(event) => {
@@ -90,11 +93,25 @@ export const FavoriteTile = memo(function FavoriteTile({
   )
 })
 
-export function PinnedList({ nodes, ctx, onDrop, folderId }: { nodes: PinnedNode[]; ctx: Ctx; onDrop: OnDrop; folderId?: ID }) {
-  return <SidebarList list={nodes} ctx={ctx} section="pinned" folderId={folderId} onDrop={onDrop} />
+export function PinnedList({ nodes, ctx, onDrop, folderId, closed }: { nodes: PinnedNode[]; ctx: Ctx; onDrop: OnDrop; folderId?: ID; closed?: boolean }) {
+  return <SidebarList list={nodes} ctx={ctx} section="pinned" folderId={folderId} closed={closed} onDrop={onDrop} />
 }
 
-export function SidebarList({ list, ctx, section, folderId, onDrop }: { list: (PinnedNode | TabItem)[]; ctx: Ctx; section: 'pinned' | 'today'; folderId?: ID; onDrop: OnDrop }) {
+export function SidebarList({
+  list,
+  ctx,
+  section,
+  folderId,
+  closed,
+  onDrop
+}: {
+  list: (PinnedNode | TabItem)[]
+  ctx: Ctx
+  section: 'pinned' | 'today'
+  folderId?: ID
+  closed?: boolean
+  onDrop: OnDrop
+}) {
   const { state, space, edit, setEdit, hint, setHint, dragTab } = ctx
   const { rows, hidden } = splitRows(space.splits, list)
   const activeId = space.activeItemId
@@ -109,10 +126,14 @@ export function SidebarList({ list, ctx, section, folderId, onDrop }: { list: (P
   return (
     <>
       {list.map((node, index) => {
-        if ('kind' in node && node.kind === 'folder') return <FolderRow key={node.id} node={node} ctx={ctx} index={index} parentId={folderId} onDrop={onDrop} />
+        const ids = rows.get(node.id)
+        if ('kind' in node && node.kind === 'folder') {
+          if (closed) return <PinnedList key={node.id} nodes={node.children} ctx={ctx} folderId={node.id} closed onDrop={onDrop} />
+          return <FolderRow key={node.id} node={node} ctx={ctx} index={index} parentId={folderId} onDrop={onDrop} />
+        }
+        if (closed && !(ids ?? [node.id]).some((id) => ctx.shownInClosedFolders.has(id))) return null
         if ('kind' in node && node.kind === 'canvas') return <CanvasRow key={node.id} node={node} ctx={ctx} index={index} folderId={folderId} onDrop={onDrop} />
         if (hidden.has(node.id)) return null
-        const ids = rows.get(node.id)
         if (!ids) {
           const dropPos = rowDropPos(hint, node.id)
           const splitting = (dropPos === 'split-left' || dropPos === 'split-right') && !!dragTab
@@ -161,7 +182,7 @@ function SplitRow({
   after: number
   onDrop: OnDrop
 }) {
-  const { state, space, hint, setHint, dragTab } = ctx
+  const { state, space, edit, setEdit, hint, setHint, dragTab } = ctx
   const items = ids.map((id) => findTab(state, space, id)).filter((item): item is TabItem => !!item)
   const key = ids[0]
   const rowHint = hint && 'id' in hint && hint.id === key ? hint : undefined
@@ -201,20 +222,22 @@ function SplitRow({
     >
       {items.map((item, itemIndex) => {
         const live = state.live[item.id]
+        const editing = edit?.kind === 'rename' && edit.id === item.id
         return (
           <span key={item.id} className="half-wrap">
             {itemIndex > 0 ? <span className="split-divider" /> : null}
             <span
               className={cx('half', space.activeItemId === item.id && 'focused', !live && 'unloaded')}
-              draggable
-              title={live?.url ?? item.url}
+              draggable={!editing}
+              title={tabTooltip(item, live)}
               onDragStart={(event) => startDrag(event, item.id)}
-              onClick={() => dispatch({ type: 'activate', id: item.id })}
+              onClick={(event) => event.detail <= 1 && dispatch({ type: 'activate', id: item.id })}
+              onDoubleClick={() => setEdit({ kind: 'rename', id: item.id })}
               onAuxClick={(event) => event.button === 1 && dispatch({ type: 'close', id: item.id })}
               onContextMenu={openMenu({ type: 'itemMenu', id: item.id })}
             >
               <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
-              <span className="title">{itemTitle(state, item)}</span>
+              {editing ? <TabRename item={item} title={itemTitle(state, item)} setEdit={setEdit} /> : <span className="title">{itemTitle(state, item)}</span>}
             </span>
           </span>
         )
@@ -230,6 +253,7 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
   const pos = rowDropPos(ctx.hint, node.id)
   const { onDragOver, cls } = useRowDrop(node.id, pos, ctx.setHint, 'into')
   const editing = ctx.edit?.kind === 'renameFolder' && ctx.edit.id === node.id
+  const showsRows = node.open || [...walkPinned(node.children)].some((child) => ctx.shownInClosedFolders.has(child.id))
   return (
     <>
       <div
@@ -240,11 +264,12 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
         onDrop={(event) =>
           onDrop(event, pos === 'into' ? { section: 'pinned', folderId: node.id, index: node.children.length } : { section: 'pinned', folderId: parentId, index: pos === 'after' ? index + 1 : index })
         }
-        onClick={() => dispatch({ type: 'toggleFolder', id: node.id })}
+        onClick={(event) => event.detail <= 1 && dispatch({ type: 'toggleFolder', id: node.id })}
         onDoubleClick={() => ctx.setEdit({ kind: 'renameFolder', id: node.id })}
         onContextMenu={openMenu({ type: 'folderMenu', id: node.id })}
+        title={node.name}
       >
-        <Icon name={node.live ? 'liveFolder' : 'folder'} size={16} />
+        <Icon name={node.live ? (node.open ? 'liveFolderOpen' : 'liveFolder') : node.open ? 'folderOpen' : 'folder'} />
         {editing ? (
           <RenameInput
             initial={node.name}
@@ -257,11 +282,24 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
           <span className="title">{node.name}</span>
         )}
       </div>
-      {node.open && (node.children.length > 0 || node.live) ? (
+      {showsRows ? (
         <div className="children">
-          <PinnedList nodes={node.children} ctx={ctx} onDrop={onDrop} folderId={node.id} />
-          {node.live && (node.liveError || !node.children.length) ? (
-            <div className={cx('live-note', node.liveError && 'error')} onClick={() => dispatch({ type: 'refreshLiveFolder', id: node.id })} title="Refresh">
+          <PinnedList nodes={node.children} ctx={ctx} onDrop={onDrop} folderId={node.id} closed={!node.open} />
+          {node.open && !node.live && !node.children.length ? (
+            <div
+              className="folder-note"
+              onDragOver={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                if (pos !== 'into') ctx.setHint({ id: node.id, pos: 'into' })
+              }}
+              onDrop={(event) => onDrop(event, { section: 'pinned', folderId: node.id, index: 0 })}
+            >
+              Empty. Drag tabs here.
+            </div>
+          ) : null}
+          {node.open && node.live && (node.liveError || !node.children.length) ? (
+            <div className={cx('folder-note', node.liveError && 'error')} onClick={() => dispatch({ type: 'refreshLiveFolder', id: node.id })} title="Refresh">
               {node.liveError ?? 'Nothing here right now'}
             </div>
           ) : null}
@@ -289,6 +327,7 @@ function CanvasRow({ node, ctx, index, folderId, onDrop }: { node: PinnedCanvas;
       }}
       onDoubleClick={() => ctx.setEdit({ kind: 'renameCanvas', id: node.id })}
       onContextMenu={openMenu({ type: 'canvasMenu', id: node.id })}
+      title={node.name}
     >
       <span className="favicon-wrap">
         <Icon name="canvas" size={16} />
