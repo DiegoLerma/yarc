@@ -6,6 +6,7 @@ import { sidePanelWidthWithin } from '../../shared/side-panel-layout'
 import { titleBarInsets } from '../../shared/sidebar-geometry'
 import { dividers, dragBorder, SPLIT_GAP, type Divider } from '../../shared/split'
 import { findItem } from '../../shared/tree'
+import { windowTitle } from '../../shared/window-title'
 import type { SwipeHint } from '../../shared/ipc'
 import type { AppState, Rect, SidePanelLayout } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsLockedTitleBar, showsToolbar, useAppState, useSpaceTheme } from './api'
@@ -45,6 +46,8 @@ function App() {
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
   usePhotoCleanup(state?.galleryPhotos)
   useSpaceTheme(space && themeForSpace(space, sea.dark, sea.galleryDay))
+  const title = state && space ? windowTitle(state, space) : document.title
+  useEffect(() => void (document.title = title), [title])
   if (!state || !space) return null
   const s = state.settings
   const hidden = !s.sidebarVisible

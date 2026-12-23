@@ -273,3 +273,18 @@ test('on macOS, a Little Window can move its page into a new main window after t
   await expect.poll(async () => (await space()).today.some((tab) => tab.url.endsWith('/little-closed'))).toBe(true)
   await expect.poll(windowCount).toBe(1)
 })
+
+test('windows are told apart by the page each one shows, and an incognito one keeps its page to itself', async () => {
+  const titles = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle()).sort())
+  const suffix = process.platform === 'darwin' ? '' : ' – YARC'
+  const spaceName = (await space()).name
+  await openTab('/first-page')
+  await expect.poll(titles).toEqual([`Page first-page${suffix}`])
+
+  await dispatch({ type: 'command', id: 'newWindow' })
+  await expect.poll(titles).toEqual([`Page first-page${suffix}`, `${spaceName}${suffix}`].sort())
+
+  await app.evaluate((_electron, url) => void (globalThis as any).arcBrowser.openIncognito(url), `${base}/secret-page`)
+  await pageWithUrl('/secret-page')
+  await expect.poll(titles).toEqual([`Page first-page${suffix}`, `${spaceName}${suffix}`, 'YARC Incognito'].sort())
+})
