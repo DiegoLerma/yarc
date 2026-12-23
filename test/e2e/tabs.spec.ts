@@ -1259,3 +1259,22 @@ test('pinching a page zooms it in, also after going to another site', async () =
   await pinchOut()
   await expect.poll(() => inActiveTab<number>('visualViewport.scale')).toBeGreaterThan(1.5)
 })
+
+test('a page that keeps opening messages can be told to stop from its second one on', async () => {
+  await openTab('/shouting')
+  const page = await pageWithUrl('/shouting')
+  // Without a listener Playwright closes the messages itself.
+  page.on('dialog', () => {})
+  await app.evaluate(({ dialog }) => {
+    const shown: string[] = []
+    ;(globalThis as any).shownMessages = shown
+    dialog.showMessageBox = (async (_window: unknown, options: Electron.MessageBoxOptions) => {
+      shown.push(options.message)
+      return { response: 0, checkboxChecked: options.checkboxLabel === 'Don’t let this page show more messages' }
+    }) as typeof dialog.showMessageBox
+  })
+
+  await page.evaluate(() => ['first', 'second', 'third', 'fourth'].forEach((message) => alert(message)))
+
+  expect(await app.evaluate(() => (globalThis as any).shownMessages)).toEqual(['first', 'second'])
+})

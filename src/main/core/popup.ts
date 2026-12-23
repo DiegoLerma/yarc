@@ -33,6 +33,9 @@ export interface PopupWiringOptions {
   onSitePermissionsChanged?: () => void
 }
 
+/** From a page's second alert() or confirm() on, its box can stop the ones after it: each holds up the whole window. */
+export const STOPPABLE_MESSAGES = { safeDialogs: true, safeDialogsMessage: 'Don’t let this page show more messages' }
+
 export function popupOptions(session: Session, extra?: BrowserWindowConstructorOptions): BrowserWindowConstructorOptions {
   return {
     autoHideMenuBar: true,
@@ -44,7 +47,8 @@ export function popupOptions(session: Session, extra?: BrowserWindowConstructorO
       session,
       sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      ...STOPPABLE_MESSAGES
     }
   }
 }

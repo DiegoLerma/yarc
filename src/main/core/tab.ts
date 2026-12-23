@@ -21,7 +21,7 @@ import { createExternalGestureTracker, isMainFrameExternalNav, openExternalLink 
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { consumeExternalDebuggerInputEvent } from './page-devtools'
 import { perf } from './perf'
-import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
+import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, STOPPABLE_MESSAGES, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
 import type { SiteDecisions } from './site-permissions'
 import { googleSignInAgent, userAgentFor, yarcAgent } from './useragent'
 import { DARK_WINDOW_BG } from './window'
@@ -82,7 +82,7 @@ export function adoptedTabView(options: BrowserWindowConstructorOptions): WebCon
 
 export function createTabView(session: Session): WebContentsView {
   const view = new WebContentsView({
-    webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, scrollBounce: true }
+    webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, scrollBounce: true, ...STOPPABLE_MESSAGES }
   })
   // Chromium paints the view's background color before first commit, which flashes white in dark mode.
   if (nativeTheme.shouldUseDarkColors) {
