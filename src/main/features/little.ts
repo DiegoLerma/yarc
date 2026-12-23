@@ -64,7 +64,7 @@ export class LittleWindow implements TabHost {
       show: false
     })
     this.win.setMenuBarVisibility(false)
-    this.win.webContents.on('before-input-event', (e, input) => this.onTabInput(undefined, e, input))
+    this.win.webContents.on('before-input-event', (event, input) => input.key !== 'Escape' && this.onTabInput(undefined, event, input))
     this.win.once('ready-to-show', () => this.win.show())
 
     this.tab = new LiveTab(this, 'little', profile.id, profile.session, wantedUrl)

@@ -95,4 +95,6 @@ function App() {
   )
 }
 
+window.addEventListener('keydown', (event) => event.key === 'Escape' && dispatch({ type: 'stopFind' }))
+
 createRoot(document.getElementById('root')!).render(<App />)

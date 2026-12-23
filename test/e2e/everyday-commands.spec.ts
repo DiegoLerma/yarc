@@ -9,7 +9,9 @@ import {
   capturedMenuLabels,
   captureNextMenu,
   chooseFromCapturedMenu,
+  compose,
   dispatch,
+  finishComposing,
   inActiveTab,
   mod,
   openCommandBar,
@@ -150,6 +152,23 @@ test('Save Page As saves the page, and Rename Tab opens the tab’s name for typ
 
   await expect((await sidebar()).locator('.row.active .title')).toHaveText('Quarterly report')
   expect(await activeTabId()).toBe(id)
+})
+
+test('the Enter that accepts a word written with an input method leaves a tab’s name open for the next word', async () => {
+  await openTab('/one')
+  await dispatch({ type: 'command', id: 'renameTab' })
+  const ui = await sidebar()
+  const name = ui.locator('input.rename')
+  await expect(name).toBeFocused()
+
+  await compose(ui, '日本')
+  await name.press('Enter')
+  await compose(ui, '日本語')
+  await finishComposing(ui, '日本語')
+
+  await expect(name).toHaveValue('日本語')
+  await name.press('Enter')
+  await expect(ui.locator('.row.active .title')).toHaveText('日本語')
 })
 
 test('Mute / Unmute Tab mutes the tab, and again lets it sound', async () => {

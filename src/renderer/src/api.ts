@@ -25,6 +25,8 @@ arc.onReduceMotion(applyReduceMotion)
 const systemReducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 export const motionReduced = (): boolean => document.documentElement.hasAttribute('data-reduce-motion') || systemReducedMotion.matches
 for (const [name, pixels] of Object.entries(SIDEBAR_CSS_LENGTHS)) document.documentElement.style.setProperty(name, `${pixels}px`)
+// Chromium also gives the page the keys an input method uses, such as the Enter that accepts a word.
+window.addEventListener('keydown', (event) => event.isComposing && event.stopImmediatePropagation(), true)
 export const dispatch = (a: Action) => void arc.dispatch(a)
 type SidebarMenu = { type: 'itemMenu' | 'folderMenu' | 'canvasMenu' | 'spaceMenu'; id: ID } | { type: 'sidebarMenu' }
 export const openMenu = (menu: SidebarMenu) => (event: { preventDefault(): void; clientX: number; clientY: number }) => {

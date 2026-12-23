@@ -479,4 +479,12 @@ export const pressInFocusedView = (keyCode: string, modifiers: string[] = []) =>
     focused.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers: held as any })
     return true
   }, [keyCode, modifiers] as const)
+
+export async function compose(page: Page, text: string): Promise<void> {
+  const devTools = await page.context().newCDPSession(page)
+  await devTools.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+}
+
+export const finishComposing = (page: Page, text: string) => page.keyboard.insertText(text)
+
 export const mod = process.platform === 'darwin' ? 'meta' : 'control'

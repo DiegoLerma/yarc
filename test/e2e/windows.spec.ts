@@ -7,6 +7,7 @@ import {
   base,
   captureNextMenu,
   chooseFromCapturedMenu,
+  compose,
   dispatch,
   mod,
   openTab,
@@ -85,6 +86,9 @@ const pressInLittleWindow = (keyCode: string, modifiers: string[]) =>
     modifiers
   ] as const)
 
+const pressInLittleToolbar = (keyCode: string) =>
+  app.evaluate((_electron, key) => (globalThis as any).arcBrowser.openLittles()[0].win.webContents.sendInputEvent({ type: 'keyDown', keyCode: key }), keyCode)
+
 const pageFillsLittleWindow = () =>
   app.evaluate(() => {
     const little = (globalThis as any).arcBrowser.openLittles()[0]
@@ -160,6 +164,23 @@ test('the address of a Little Window can be typed over: an address opens there, 
   await field.press('Enter')
 
   await expect.poll(async () => (await littles())[0].url).toBe('https://duckduckgo.com/?q=harbour%20lights')
+})
+
+test('in the address of a Little Window, Escape belongs to the word being written with an input method, and after it leaves the address', async () => {
+  await openInLittleWindow('/one')
+  const bar = await littleToolbar()
+  const field = bar.getByRole('textbox', { name: 'Address' })
+  await pressInLittleWindow('L', [mod])
+  await expect(field).toBeFocused()
+
+  await compose(bar, '日本')
+  await pressInLittleToolbar('Escape')
+  await compose(bar, '日本語')
+
+  await expect(field).toHaveValue('日本語')
+  await compose(bar, '')
+  await pressInLittleToolbar('Escape')
+  await expect(field).toHaveCount(0)
 })
 
 test('a new Little Window opens the chosen search engine', async () => {

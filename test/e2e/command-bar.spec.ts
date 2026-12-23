@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  activeTabId, app, base, closeOverlay, dispatch, mod, openCommandBar, openTab, overlay, overlayKind, pageWithUrl, pressInActiveTab, pressInFocusedView, restart, scratchFolder, sidebar, space, state, useApp
+  activeTabId, app, base, closeOverlay, compose, dispatch, finishComposing, mod, openCommandBar, openTab, overlay, overlayKind, pageWithUrl, pressInActiveTab, pressInFocusedView, restart, scratchFolder, sidebar, space, state, useApp
 } from './app'
 
 useApp()
@@ -171,6 +171,57 @@ test('the command bar completes the address of a site you have open as you type,
   expect(await input.evaluate((field: HTMLInputElement) => field.selectionStart), 'the completed part is selected').toBe('127.0.0'.length)
   await input.press('Backspace')
   await expect(input).toHaveValue('127.0.0')
+})
+
+test('a word written with an input method stays as it is written, the Enter that accepts it opens nothing, and the next one does', async () => {
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.profiles.get(browser.space.profileId).history.visit('https://exa.example/', 'Exa')
+  })
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+  for (const letters of ['ex', 'exa']) {
+    await compose(bar, letters)
+    await expect(bar.locator('.result.sel .t'), `the rows for ${letters}`).toHaveText('Exa')
+  }
+
+  await pressInOverlay('Enter')
+  await compose(bar, 'exam')
+
+  await expect(input).toHaveValue('exam')
+  await finishComposing(bar, 'exa')
+  await expect(input, 'the finished word is completed').toHaveValue('exa.example')
+  expect((await space()).today).toEqual([])
+  await pressInOverlay('Enter')
+  await expect.poll(async () => (await space()).today.map((tab) => tab.url)).toEqual(['https://exa.example/'])
+})
+
+const ignoreTheComputersOwnPointer = () => app.evaluate(() => (globalThis as any).arcBrowser.window.win.setIgnoreMouseEvents(true))
+
+test('a pointer that lies still where the rows appear selects nothing, and moving it selects the row under it', async () => {
+  await ignoreTheComputersOwnPointer()
+  for (const path of ['/one', '/two', '/three', '/four']) await openTab(path)
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+  const selected = bar.locator('.result.sel .t')
+  const { x, y } = (await bar.locator('.result', { hasText: 'Page one' }).boundingBox())!
+  const moveWithoutMovement = () => bar.mouse.move(x + 20, y + 20)
+
+  await moveWithoutMovement()
+  await input.press('ArrowDown')
+  await expect(selected).toHaveText('Page two')
+
+  await bar.mouse.move(x + 21, y + 20)
+  await expect(selected).toHaveText('Page one')
+
+  await input.fill('nothing like it')
+  await expect(bar.locator('.result')).toHaveCount(1)
+  await moveWithoutMovement()
+  await input.fill('page')
+  await expect(bar.locator('.result:hover')).toHaveCount(1)
+  await moveWithoutMovement()
+  await input.press('ArrowDown')
+  await expect(bar.locator('.result').nth(1)).toHaveClass(/sel/)
 })
 
 test('a site name then Tab searches that site, and Backspace in the empty search leaves it and puts back the site name', async () => {

@@ -12,6 +12,7 @@ import { moveToArea, useFocusAreas } from './focus-areas'
 import { Favicon, Icon } from './icons'
 import { ProblemCard, takeStep } from './PageProblems'
 import { CommandBar } from './panels/CommandBar'
+import { usePointerMoved } from './pointer-moved'
 import { Sidebar } from './Sidebar'
 import { spokenTab } from './sidebar-tab-row'
 import { useSpaceMotion } from './space-motion'
@@ -60,7 +61,7 @@ class PanelBoundary extends Component<{ panel: OverlayMode['kind']; children: Re
 function useEscapeDismissesPanel() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || document.querySelector(':popover-open, select:open')) return
+      if (event.key !== 'Escape' || document.querySelector(':popover-open, select:open')) return
       event.preventDefault()
       dispatch({ type: 'dismissPanel' })
     }
@@ -332,13 +333,7 @@ function PeekFrame({ mode: { card, page, finding }, live }: { mode: Extract<Over
 function Switcher({ state, order, index }: { state: AppState; order: string[]; index: number }) {
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => list.current?.focus(), [])
-  const pointerAt = useRef('')
-  // Chromium also sends a move for a pointer that lies still where the switcher opens.
-  const pointerMoved = (x: number, y: number) => {
-    const before = pointerAt.current
-    pointerAt.current = `${x},${y}`
-    return before !== '' && before !== pointerAt.current
-  }
+  const pointerMoved = usePointerMoved()
   const openTab = (id: string) => {
     close()
     dispatch({ type: 'activate', id })
@@ -360,7 +355,7 @@ function Switcher({ state, order, index }: { state: AppState; order: string[]; i
               role="option"
               aria-selected={position === index}
               {...spokenTab(item, live)}
-              onMouseMove={(event) => pointerMoved(event.clientX, event.clientY) && position !== index && dispatch({ type: 'highlightInSwitcher', index: position })}
+              onMouseMove={() => pointerMoved() && position !== index && dispatch({ type: 'highlightInSwitcher', index: position })}
               onMouseDown={() => openTab(id)}
             >
               <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />

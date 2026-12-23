@@ -6,6 +6,7 @@ import { matchSiteSearch, siteSearchUrl, type SiteSearch } from '../../../shared
 import type { AppState, OverlayMode, SearchResult, SettingsSection } from '../../../shared/types'
 import { arc, cx, dispatch, displayHost, shortcutLabel } from '../api'
 import { Favicon, Icon, type IconName } from '../icons'
+import { usePointerMoved } from '../pointer-moved'
 import './command-bar.css'
 
 const PLACEHOLDER = { tab: 'Search or Enter URL…', split: 'Open in split view…', current: 'Edit URL or search…' }
@@ -31,13 +32,14 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
   const [sel, setSel] = useState(0)
   const [suffix, setSuffix] = useState('')
   const [site, setSite] = useState<{ site: SiteSearch; backspaceRestores: string }>()
-  const typing = useRef(false)
+  const [completing, setCompleting] = useState(false)
   const pickedLowerRow = useRef(false)
   const submitToken = useRef(0)
   const input = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const target = mode.target ?? 'tab'
   const listId = useId()
+  const pointerMoved = usePointerMoved()
   const rowId = (index: number) => `${listId}-${index}`
 
   useEffect(
@@ -78,13 +80,13 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
   const tabSite = site ? undefined : matchSiteSearch(query)
 
   useEffect(() => {
-    if (!typing.current || !query || site) return setSuffix('')
+    if (!completing || !query || site) return setSuffix('')
     if (local?.query !== query) return
     const top = results[0]
     if (!top?.url || !/^https?:/i.test(top.url)) return setSuffix('')
     const shown = completionText(top.url)
     setSuffix(shown.toLowerCase().startsWith(query.toLowerCase()) ? shown.slice(query.length) : '')
-  }, [results, query, site, local])
+  }, [results, query, site, local, completing])
 
   useLayoutEffect(() => {
     if (suffix) input.current?.setSelectionRange(query.length, query.length + suffix.length)
@@ -163,19 +165,22 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
           spellCheck={false}
           onChange={(event) => {
             const value = event.target.value
-            typing.current = (event.nativeEvent as InputEvent).inputType?.startsWith('insert') ?? false
+            const { inputType, isComposing } = event.nativeEvent as InputEvent
+            const typed = !isComposing && inputType?.startsWith('insert')
             const shown = query + suffix
-            const typedThroughCompletion = typing.current && suffix && shown.toLowerCase().startsWith(value.toLowerCase())
+            const typedThroughCompletion = typed && suffix && shown.toLowerCase().startsWith(value.toLowerCase())
             submitToken.current += 1
             setSel(0)
+            setCompleting(typed)
             setSuffix(typedThroughCompletion ? shown.slice(value.length) : '')
             setQuery(value)
           }}
+          onCompositionEnd={(event) => setCompleting(event.data !== '')}
           onKeyDown={(event) => {
             if (event.key === 'Tab' && !event.shiftKey && tabSite) {
               event.preventDefault()
               submitToken.current += 1
-              typing.current = false
+              setCompleting(false)
               setSite({ site: tabSite, backspaceRestores: query })
               setQuery('')
               setSuffix('')
@@ -188,13 +193,13 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
             } else if (event.key === 'Backspace' && site && !query) {
               event.preventDefault()
               submitToken.current += 1
-              typing.current = false
+              setCompleting(false)
               setQuery(site.backspaceRestores)
               setSite(undefined)
               setSel(0)
             } else if (suffix && (event.key === 'ArrowRight' || event.key === 'End')) {
               submitToken.current += 1
-              typing.current = false
+              setCompleting(false)
               setQuery(query + suffix)
               setSuffix('')
               setSel(0)
@@ -239,7 +244,15 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
                   </button>
                 </header>
               ) : null}
-              <ResultRow id={rowId(index)} result={result} selected={index === sel} activeSpaceId={state.activeSpaceId} opensBeside={target === 'split'} onHover={() => setSel(index)} onClick={(event) => run(result, event.shiftKey)} />
+              <ResultRow
+                id={rowId(index)}
+                result={result}
+                selected={index === sel}
+                activeSpaceId={state.activeSpaceId}
+                opensBeside={target === 'split'}
+                onHover={() => pointerMoved() && setSel(index)}
+                onClick={(event) => run(result, event.shiftKey)}
+              />
             </Fragment>
           ))}
         </div>
