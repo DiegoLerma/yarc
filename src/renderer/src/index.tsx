@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { hasLandscape, themeForSpace } from '../../shared/sea'
 import { createRoot } from 'react-dom/client'
 import { devtoolsHeightWithin, devtoolsWidthWithin } from '../../shared/devtools-layout'
@@ -17,12 +17,13 @@ import { SpaceLandscape } from './sea/Sea'
 import { useSeaNow } from './sea/useSeaNow'
 import { Sidebar } from './Sidebar'
 import { TitleBar } from './title-bar'
-import { PageProblems } from './PageProblems'
 import { StartSurface } from './StartSurface'
 import { Toolbar } from './toolbar'
 import './styles.css'
 
 if (isMac) document.body.classList.add('vibrant')
+
+const PageProblems = lazy(() => import('./PageProblems').then((problemsModule) => ({ default: problemsModule.PageProblems })))
 
 /** In the sidebar, outside a text field: there the key undoes typing. */
 function useUndoKey(): void {
@@ -148,7 +149,7 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
   const item = findItem(state, view.id)?.item
   const url = live?.url || item?.url || ''
   const { bar } = view
-  const color = live?.barColor
+  const color = live?.problem ? undefined : live?.barColor
   const focus = () => {
     if (!active) dispatch({ type: 'activate', id: view.id })
   }
@@ -157,7 +158,7 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
       {/* Shows in the page's rounded corners, so bar and page read as one card. */}
       <div className="pane-card" style={{ left: bar.x, top: bar.y, width: bar.width, height: view.rect.y + view.rect.height - bar.y, background: color }} />
       <div
-        className={cx('pane-bar', active && 'active', isDarkRgb(color) && 'dark')}
+        className={cx('pane-bar', active && 'active', !color && 'plain', isDarkRgb(color) && 'dark')}
         style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height, background: color }}
         onMouseDown={focus}
       >
@@ -233,11 +234,10 @@ function ContentDecor({ state }: { state: AppState }) {
   const stills = useStills()
 
   if (views.length === 0) return <StartSurface state={state} rect={content} />
-  const blanks = (
-    <>
-      <PageBlanks state={state} />
+  const problems = (
+    <Suspense>
       <PageProblems state={state} />
-    </>
+    </Suspense>
   )
   const elsewhere = views
     .filter((v) => v.elsewhere)
@@ -256,7 +256,8 @@ function ContentDecor({ state }: { state: AppState }) {
   if (!split || views.length < 2)
     return (
       <>
-        {blanks}
+        <PageBlanks state={state} />
+        {problems}
         {elsewhere}
       </>
     )
@@ -266,10 +267,11 @@ function ContentDecor({ state }: { state: AppState }) {
 
   return (
     <>
-      {blanks}
+      <PageBlanks state={state} />
       {panes.map((v) => (
         <PaneBar key={`bar-${v.id}`} state={state} view={v} active={v === active} />
       ))}
+      {problems}
       {elsewhere}
       {active ? (
         <div

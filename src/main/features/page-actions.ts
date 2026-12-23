@@ -11,6 +11,10 @@ export function zoomPage(wc: WebContents, delta: 1 | -1 | 0): string {
   return `Zoom ${percent}%`
 }
 
+export function leavesPage(wc: WebContents, { type }: PageAction): boolean {
+  return type === 'reload' || (type === 'back' && wc.navigationHistory.canGoBack()) || (type === 'forward' && wc.navigationHistory.canGoForward())
+}
+
 export function runPageAction(wc: WebContents, a: PageAction): string | undefined {
   switch (a.type) {
     case 'back':

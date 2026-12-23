@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { problemOfFailedLoad, problemText } from '../../src/shared/page-problems.ts'
+import { emptyAnswerProblem, problemOfFailedLoad, problemText, type PageProblem } from '../../src/shared/page-problems.ts'
+
+const buttonsOn = (problem: PageProblem, canGoBack?: boolean) => problemText(problem, canGoBack).buttons.map((button) => button.label)
 
 const shownFor = (errorCode: number, chromiumsName: string, url = 'https://www.example.com/news') => {
   const problem = problemOfFailedLoad(errorCode, chromiumsName, url)
@@ -9,7 +11,7 @@ const shownFor = (errorCode: number, chromiumsName: string, url = 'https://www.e
 
 describe('what a tab says when its page doesn’t show', () => {
   test('a site whose name leads nowhere: check the address', () => {
-    assert.deepEqual(shownFor(-105, 'ERR_NAME_NOT_RESOLVED'), { title: 'Can’t find example.com', advice: 'Check the address for a typo.', action: 'Try Again', code: 'ERR_NAME_NOT_RESOLVED' })
+    assert.deepEqual(shownFor(-105, 'ERR_NAME_NOT_RESOLVED'), { title: 'Can’t find example.com', advice: 'Check the address for a typo.', buttons: [{ label: 'Try Again', step: 'reload' }], code: 'ERR_NAME_NOT_RESOLVED' })
   })
 
   test('an address that can’t be an address reads the same, without a site to name', () => {
@@ -30,9 +32,35 @@ describe('what a tab says when its page doesn’t show', () => {
       assert.equal(shownFor(errorCode, name)?.title, 'example.com isn’t safe to open')
   })
 
-  test('only a bad certificate offers to open the page anyway', () => {
-    assert.equal(shownFor(-202, 'ERR_CERT_AUTHORITY_INVALID')?.openAnyway, 'Open Anyway')
-    assert.equal(shownFor(-102, 'ERR_CONNECTION_REFUSED')?.openAnyway, undefined)
+  test('a page fails for want of a connection only when the connection was gone, not when the site was', () => {
+    for (const errorCode of [-106, -21, -331]) assert.ok(problemOfFailedLoad(errorCode, '', 'https://example.com')?.connectionLostAt)
+    for (const errorCode of [-102, -105, -202]) assert.equal(problemOfFailedLoad(errorCode, '', 'https://example.com')?.connectionLostAt, undefined)
+  })
+
+  test('a name that doesn’t resolve right after the connection is back is still the connection’s fault, another site’s name isn’t', () => {
+    const offline = problemOfFailedLoad(-106, '', 'https://example.com/news')
+    assert.ok(problemOfFailedLoad(-105, '', 'https://example.com/news', offline)?.connectionLostAt)
+    assert.equal(problemOfFailedLoad(-105, '', 'https://exmaple.com', offline)?.connectionLostAt, undefined)
+    assert.equal(problemOfFailedLoad(-102, '', 'https://example.com/news', offline)?.connectionLostAt, undefined)
+  })
+
+  test('a site with a bad certificate leads with the way out: back, or closing a tab with nothing to go back to', () => {
+    const refused: PageProblem = { kind: 'certificate', host: 'example.com', refusedCertificate: 'example.com|1234' }
+    assert.deepEqual(buttonsOn(refused, true), ['Go Back', 'Open Anyway'])
+    assert.deepEqual(buttonsOn(refused, false), ['Close Tab', 'Open Anyway'])
+    assert.deepEqual(buttonsOn({ ...refused, refusedCertificate: undefined }, true), ['Go Back'])
+  })
+
+  test('an error without a page says whether the page or the site is the problem, with the site’s own code', () => {
+    const shown = (status: number) => {
+      const problem = emptyAnswerProblem(status, 'https://example.com/old')
+      return [problemText(problem).title, problem.code]
+    }
+    assert.deepEqual(shown(404), ['This page isn’t there', 'HTTP 404'])
+    assert.deepEqual(shown(410), ['This page isn’t there', 'HTTP 410'])
+    assert.deepEqual(shown(403), ['The site didn’t send this page', 'HTTP 403'])
+    assert.deepEqual(shown(500), ['The site has a problem', 'HTTP 500'])
+    assert.deepEqual(shown(503), ['The site has a problem', 'HTTP 503'])
   })
 
   test('a site that keeps redirecting says so', () => {
@@ -44,10 +72,16 @@ describe('what a tab says when its page doesn’t show', () => {
   })
 
   test('a failure YARC has no words for still says the page didn’t load, with Chromium’s name for it', () => {
-    assert.deepEqual(shownFor(-999, 'ERR_SOMETHING_NEW'), { title: 'This page didn’t load', advice: 'Try again in a moment.', action: 'Try Again', code: 'ERR_SOMETHING_NEW' })
+    assert.deepEqual(shownFor(-999, 'ERR_SOMETHING_NEW'), { title: 'This page didn’t load', advice: 'Try again in a moment.', buttons: [{ label: 'Try Again', step: 'reload' }], code: 'ERR_SOMETHING_NEW' })
   })
 
   test('a page that crashed offers to reload it', () => {
-    assert.deepEqual(problemText({ kind: 'crashed', host: 'example.com' }), { title: 'This page stopped working', advice: 'Reload it to start again.', action: 'Reload' })
+    assert.deepEqual(problemText({ kind: 'crashed', host: 'example.com' }), { title: 'This page stopped working', advice: 'Reload it to start again.', buttons: [{ label: 'Reload', step: 'reload' }] })
+  })
+
+  test('a page that doesn’t respond is named by its site and can be reloaded or waited for', () => {
+    assert.equal(problemText({ kind: 'unresponsive', host: 'taskly.test' }).title, 'taskly.test isn’t responding')
+    assert.equal(problemText({ kind: 'unresponsive', host: '' }).title, 'This page isn’t responding')
+    assert.deepEqual(buttonsOn({ kind: 'unresponsive', host: 'taskly.test' }), ['Reload', 'Wait'])
   })
 })

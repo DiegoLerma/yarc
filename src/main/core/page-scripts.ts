@@ -104,6 +104,10 @@ export const pauseMedia = (wc: WebContents) => run<boolean>(wc, control('m.pause
 export const skipMedia = (wc: WebContents, seconds: number) =>
   run<boolean>(wc, control(`m.currentTime = Math.max(0, Math.min(m.duration || Infinity, m.currentTime + (${Number(seconds) || 0})))`))
 
+/** Whether the site answered with no page at all. Not the size alone: a service worker's answer has none. */
+export const sentNothing = (wc: WebContents): Promise<boolean> =>
+  wc.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: "performance.getEntriesByType('navigation')[0]?.decodedBodySize === 0 && !document.body?.hasChildNodes()" }])
+
 export const selectedText = (wc: WebContents): Promise<string> => wc.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: 'getSelection().toString()' }])
 
 export interface PageViewport {

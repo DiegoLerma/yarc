@@ -13,13 +13,14 @@ import {
 } from 'electron'
 import type { Shortcuts } from '../../shared/keymap'
 import type { ID, LiveInfo } from '../../shared/types'
-import { problemOfFailedLoad, type PageProblem } from '../../shared/page-problems'
+import { emptyAnswerProblem, problemOfFailedLoad, type PageProblem } from '../../shared/page-problems'
 import { directChromeWebStoreUrl, hostOf, originOf } from '../../shared/url'
 import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateOf } from './certificate-exceptions'
 import { wireChromeWebStoreTab } from './chrome-web-store'
 import { createExternalGestureTracker, isMainFrameExternalNav, openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { consumeExternalDebuggerInputEvent } from './page-devtools'
+import { sentNothing } from './page-scripts'
 import { perf } from './perf'
 import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, STOPPABLE_MESSAGES, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
 import type { SiteDecisions } from './site-permissions'
@@ -103,8 +104,9 @@ export class LiveTab {
   /** Kept separately: a view drops its webContents reference once the page is destroyed. */
   readonly wc: WebContents
   fullscreen = false
-  crashed = false
   problem?: PageProblem
+  /** Chromium says it doesn't respond, also after Wait put its card away. */
+  hung = false
   playing = false
   private lastClick = 0
   private lastActivation = 0
@@ -138,7 +140,7 @@ export class LiveTab {
   }
 
   captureSnapshot(): SleepingSnapshot | undefined {
-    if (this.destroyed || this.crashed || this.problem) return undefined
+    if (this.destroyed || this.problem) return undefined
     const entries = this.wc.navigationHistory.getAllEntries()
     const index = this.wc.navigationHistory.getActiveIndex()
     const current = index >= 0 && index < entries.length ? entries[index] : undefined
@@ -159,6 +161,7 @@ export class LiveTab {
     this.restoring = false
     if (targetUrl !== this.restoredUrl) this.restoredUrl = undefined
     this.wantedUrl = targetUrl
+    if (this.hung) await this.endHungPage()
     try {
       const ua = this.session.getUserAgent()
       const signInAgent = googleSignInAgent(targetUrl, ua)
@@ -243,6 +246,28 @@ export class LiveTab {
 
   openDespiteCertificate(shownOnCard: string): void {
     if (this.problem?.refusedCertificate === shownOnCard && acceptRefusedCertificate(this.wc, shownOnCard)) this.wc.reload()
+  }
+
+  /** A page that doesn't respond holds up every navigation, so its process ends before one. */
+  async endHungPage(): Promise<void> {
+    this.hung = false
+    const processId = this.wc.getOSProcessId()
+    if (!processId) return
+    const ended = new Promise<void>((resolve) => this.wc.once('render-process-gone', () => resolve()))
+    // forcefullyCrashRenderer() leaves some pages running on Linux.
+    process.kill(processId, 'SIGKILL')
+    await ended
+  }
+
+  /** Until Chromium says again that the page doesn't respond. */
+  waitForPage(): void {
+    if (this.problem?.kind === 'unresponsive') this.setProblem(undefined)
+  }
+
+  private async explainEmptyAnswer(status: number, url: string): Promise<void> {
+    const navigation = this.navSeq
+    const isEmpty = await sentNothing(this.wc).catch(() => false)
+    if (isEmpty && this.navSeq === navigation) this.setProblem(emptyAnswerProblem(status, url))
   }
 
   get neverLoaded(): boolean {
@@ -354,17 +379,18 @@ export class LiveTab {
       this.host.onTabChanged(this, {})
       if (this.sampledFor !== undefined) this.sampleBarColor(true)
     })
-    wc.on('did-navigate', (_e, url) => {
+    wc.on('did-navigate', (_e, url, status) => {
       this.goingTo = undefined
-      this.crashed = false
+      this.hung = false
       this.setProblem(undefined)
+      if (status >= 400) void this.explainEmptyAnswer(status, url)
       const restored = this.restoredUrl !== undefined && url === this.restoredUrl
       this.restoredUrl = undefined
       this.host.onTabChanged(this, { url, navigated: true, restored })
     })
     wc.on('did-fail-load', (_e, errorCode, errorDescription, url, isMainFrame) => {
       if (this.restoring && url === this.wantedUrl) return
-      const problem = isMainFrame ? problemOfFailedLoad(errorCode, errorDescription, url) : undefined
+      const problem = isMainFrame ? problemOfFailedLoad(errorCode, errorDescription, url, this.problem) : undefined
       if (problem) this.setProblem(problem.kind === 'certificate' ? { ...problem, refusedCertificate: refusedCertificateOf(wc) } : problem)
     })
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
@@ -401,8 +427,16 @@ export class LiveTab {
     wc.on('render-process-gone', (_e, details) => {
       if (details.reason === 'clean-exit') return
       console.warn('[tab] renderer gone', details.reason)
-      this.crashed = true
+      this.hung = false
       this.setProblem({ kind: 'crashed', host: hostOf(wc.getURL()) })
+    })
+    wc.on('unresponsive', () => {
+      this.hung = true
+      this.setProblem({ kind: 'unresponsive', host: hostOf(wc.getURL()) })
+    })
+    wc.on('responsive', () => {
+      this.hung = false
+      this.waitForPage()
     })
     const externalGestures = createExternalGestureTracker()
     const externalGestureId = externalGestures.current

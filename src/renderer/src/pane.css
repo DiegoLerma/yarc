@@ -131,6 +131,7 @@
   cursor: row-resize;
 }
 
+.pane-bar.plain,
 .devtools-bar,
 .side-panel-bar {
   --pane-text: var(--text-2);

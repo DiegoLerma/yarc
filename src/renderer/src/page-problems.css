@@ -14,6 +14,10 @@
   -webkit-app-region: no-drag;
 }
 
+.page-problem.under-bar {
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+
 .page-problem h1 {
   margin: 0;
   font-family: var(--font-display);
@@ -26,7 +30,15 @@
   max-width: 420px;
   font-size: var(--type-xl);
   line-height: 1.45;
+  text-wrap: balance;
   color: var(--text-2);
+}
+
+.page-problem-buttons {
+  display: flex;
+  flex-flow: row-reverse wrap;
+  justify-content: center;
+  gap: var(--spacing-sm);
 }
 
 .page-problem small {

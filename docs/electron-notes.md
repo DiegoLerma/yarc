@@ -1160,6 +1160,20 @@ both microphones and speakers and allows `HTMLMediaElement.prototype.setSinkId()
 
 ---
 
+## 14. A page that hangs **[tested 2026-12-23, Windows 11, Electron 45.8.2]**
+
+Chromium's `unresponsive` comes about 15 seconds after input the page doesn't answer, only while the page
+is on screen, and never while a debugger is attached to it (DevTools, Playwright, an AI app's control).
+`responsive` follows when the page recovers, also when its view has been taken off the window since.
+
+A hanging page holds up its own tab: `reload()`, `goBack()` and `loadURL()` start and never arrive. So
+YARC ends its process first (`endHungPage` in `src/main/core/tab.ts`) and waits for
+`render-process-gone`: a navigation in the same tick finds a disposed frame, on which
+electron-chrome-extensions' `webNavigation` throws. After that the same webContents loads as usual, with
+its history. `reload()` does nothing on a page that came from a form, so it never sends one twice.
+
+---
+
 ## Summary of choices
 
 | Topic | Choice |

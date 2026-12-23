@@ -221,7 +221,9 @@ The Library (Archive, History, Downloads, Spaces, Bends) is built on the Setting
 
 ## A page that didn't load
 
-When a page fails (offline, no such site, can't reach it, an unsafe certificate, a redirect loop, a crash) the window's UI draws a card exactly where the page is (`PageProblems.tsx`, `page-problems.css`): `--panel`, the page's 8px corners, everything centred. A title that names the site in `--font-display` at `--type-4xl` / 700, one sentence of advice in `--type-xl` `--text-2`, one primary button (Try Again, or Reload after a crash, off while it retries), and the error code under it in `--type-xs` `--text-3`. The words are `problemText` in `src/shared/page-problems.ts`.
+When a page fails (offline, no such site, can't reach it, an unsafe certificate, a redirect loop, an error the site sent without a page, a crash, a page that hangs) the window's UI draws a card exactly where the page is (`ProblemCard` in `PageProblems.tsx`, `page-problems.css`): `--panel`, the page's 8px corners (square at the top under a split pane's bar), everything centred. A title that names the site in `--font-display` at `--type-4xl` / 700, a sentence or two of advice in `--type-xl` `--text-2`, one primary button (Try Again; Reload after a crash or a hang; Go Back or Close Tab for an unsafe certificate), at its left the riskier or lesser choice if there is one (Open Anyway, Wait), and the error code under them in `--type-xs` `--text-3`. The buttons are off while the page loads again. The words and buttons are `problemText` in `src/shared/page-problems.ts`.
+
+A card that isn't needed any more goes by itself: a page that was hanging comes back when it responds, and one that failed because the connection was gone loads when it returns, or when its tab is next selected.
 
 ## AI hints
 

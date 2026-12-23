@@ -101,6 +101,8 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
       res.setHeader('content-disposition', `attachment; filename="${req.url!.slice(1)}"`)
       return res.end(offered)
     }
+    const emptyAnswer = /^\/empty-(\d+)$/.exec(req.url ?? '')
+    if (emptyAnswer) return void res.writeHead(Number(emptyAnswer[1])).end()
     if (req.url === '/favicon.png') {
       res.setHeader('content-type', 'image/png')
       return res.end(TINY_PNG)
@@ -110,6 +112,7 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
       return res.end('quarterly numbers')
     }
     res.setHeader('content-type', 'text/html')
+    if (req.url === '/own-404') res.statusCode = 404
     if (req.url?.startsWith('/tall-')) {
       const name = req.url.slice(1)
       return res.end(`<!doctype html><title>Page ${name}</title><body style="height:4000px"><h1>${name}</h1><a id="next" href="/tall-next">next</a><div style="margin-top:2400px">bottom</div></body>`)

@@ -1211,7 +1211,7 @@ export class Browser implements TabHost {
           fullscreen: true
         })
       }
-      this.show(elsewhere ? [] : [{ view: fullscreen.view, rect: fullRect }])
+      this.show(elsewhere || fullscreen.problem ? [] : [{ view: fullscreen.view, rect: fullRect }])
       views.push({ id: fullscreen.itemId, rect: fullRect, ...(elsewhere ? { elsewhere: true } : {}) })
     } else {
       const activeTab = active ? this.live.get(active) : undefined
@@ -1739,12 +1739,6 @@ export class Browser implements TabHost {
     // Its view is off screen while the problem lasts, so the window is found by the pane it keeps for the tab.
     const holding = this.wins.filter((window) => window.open && window.layout.views.some((pane) => pane.id === tab.itemId && !pane.elsewhere))
     for (const window of holding.length ? holding : [this.winOf(tab)]) this.inWin(window, () => this.relayout())
-  }
-
-  /** A page whose process died starts over in a new one. */
-  reviveCrashed(tab: LiveTab): void {
-    this.dropLive(tab.itemId)
-    this.relayout()
   }
 
   storeFavicon(dataUrl: string): string {

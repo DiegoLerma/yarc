@@ -1,31 +1,62 @@
-import { problemText, type PageProblem } from '../../shared/page-problems'
+import { useEffect, useRef } from 'react'
+import { problemText, type PageProblem, type ProblemStep } from '../../shared/page-problems'
 import type { AppState, Rect } from '../../shared/types'
-import { dispatch } from './api'
+import { cx, dispatch } from './api'
 import './page-problems.css'
 
+const TRIES_ONCE_ONLINE = 3
+const TRY_AGAIN_MS = 1500
+
 export function PageProblems({ state }: { state: AppState }) {
-  return state.layout.views.map((view) => {
-    const live = view.elsewhere ? undefined : state.live[view.id]
-    return live?.problem ? <ProblemCard key={`problem-${view.id}`} id={view.id} rect={view.rect} problem={live.problem} retrying={live.loading} /> : null
+  return state.layout.views.map(({ id, rect, bar, elsewhere }) => {
+    const live = elsewhere ? undefined : state.live[id]
+    const problem = live?.problem
+    if (!problem) return null
+    const take = (step: ProblemStep) =>
+      dispatch(step === 'openDespiteCertificate' ? { type: step, id, refusedCertificate: problem.refusedCertificate! } : { type: step, id })
+    return <ProblemCard key={`problem-${id}`} problem={problem} rect={rect} underBar={!!bar} canGoBack={live.canGoBack} loading={live.loading} onStep={take} />
   })
 }
 
-function ProblemCard({ id, rect, problem, retrying }: { id: string; rect: Rect; problem: PageProblem; retrying: boolean }) {
-  const { title, advice, action, openAnyway } = problemText(problem)
-  const { refusedCertificate } = problem
+export interface ProblemCardProps {
+  problem: PageProblem
+  rect: Rect
+  /** Under a pane's bar, which has the round corners at the top. */
+  underBar?: boolean
+  canGoBack: boolean
+  loading: boolean
+  onStep(step: ProblemStep): void
+}
+
+export function ProblemCard({ problem, rect, underBar, canGoBack, loading, onStep }: ProblemCardProps) {
+  const { title, advice, buttons } = problemText(problem, canGoBack)
+  const { kind, code, connectionLostAt } = problem
+  // A page can hang before it has finished loading.
+  const waiting = loading && kind !== 'unresponsive'
+  const tries = useRef(0)
+  useEffect(() => {
+    if (!connectionLostAt) return
+    // Never sends a form again: Electron leaves a page that came from one as it is.
+    const reload = () => onStep('reload')
+    const nextTry = navigator.onLine && tries.current < TRIES_ONCE_ONLINE ? setTimeout(reload, TRY_AGAIN_MS * tries.current++) : undefined
+    window.addEventListener('online', reload)
+    return () => {
+      clearTimeout(nextTry)
+      window.removeEventListener('online', reload)
+    }
+  }, [connectionLostAt])
   return (
-    <section className="page-problem" role="alert" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
+    <section className={cx('page-problem', underBar && 'under-bar')} role="alert" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
       <h1>{title}</h1>
       <p>{advice}</p>
-      <button type="button" className="btn primary" disabled={retrying} onClick={() => dispatch({ type: 'reload', id })}>
-        {action}
-      </button>
-      {openAnyway && refusedCertificate ? (
-        <button type="button" className="btn" disabled={retrying} onClick={() => dispatch({ type: 'openDespiteCertificate', id, refusedCertificate })}>
-          {openAnyway}
-        </button>
-      ) : null}
-      {problem.code ? <small>{problem.code}</small> : null}
+      <div className="page-problem-buttons">
+        {buttons.map(({ label, step }, index) => (
+          <button key={step} type="button" className={cx('btn', index === 0 && 'primary')} disabled={waiting} onClick={() => onStep(step)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {code ? <small>{code}</small> : null}
     </section>
   )
 }

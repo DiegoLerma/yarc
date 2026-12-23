@@ -24,7 +24,7 @@ import { bookmarksHtml } from './export-files'
 import { exportEverything } from './export-everything'
 import { FLOATING_DEMO_URL } from './floating-demo'
 import { buildAppMenu, buildCanvasMenu, buildFolderMenu, buildItemMenu, buildSidebarMenu, buildSpaceMenu, buildSplitMenu } from './menus'
-import { runPageAction, zoomPage } from './page-actions'
+import { leavesPage, runPageAction, zoomPage } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
 
 const isMac = process.platform === 'darwin'
@@ -350,6 +350,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     }
     case 'openDespiteCertificate':
       return browser.live.get(action.id)?.openDespiteCertificate(action.refusedCertificate)
+    case 'waitForPage':
+      return browser.live.get(action.id)?.waitForPage()
     case 'media':
       return browser.media.card(action.id, action.op)
     case 'back':
@@ -361,8 +363,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'find': {
       if (!tab) return
       if (action.type === 'devtools' && browser.docksDevtools(tab)) return browser.devtools.toggle(tab)
-      if (action.type === 'reload' && tab.crashed) return browser.reviveCrashed(tab)
+      if (tab.hung && leavesPage(tab.wc, action)) await tab.endHungPage()
       const toast = runPageAction(tab.wc, action)
+      // Electron doesn't reload a page that came from a form. One that is gone loads again without the form.
+      if (action.type === 'reload' && tab.problem && !tab.problem.connectionLostAt && !tab.wc.isLoading()) void tab.load(tab.wc.getURL())
       return toast ? browser.toast(toast) : undefined
     }
     case 'zoom':

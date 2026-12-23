@@ -38,6 +38,8 @@ export type Action =
   | { type: 'reload'; hard?: boolean; id?: ID }
   | { type: 'stop'; id?: ID }
   | { type: 'openDespiteCertificate'; id: ID; refusedCertificate: string }
+  /** Puts the card of a page that doesn't respond away, until it stops responding again. */
+  | { type: 'waitForPage'; id: ID }
   | { type: 'copyUrl'; markdown?: boolean; id?: ID }
   | { type: 'zoom'; delta: 1 | -1 | 0 }
   | { type: 'devtools'; id?: ID }
