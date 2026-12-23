@@ -1,5 +1,5 @@
 // What every shortcut, command and UI action does.
-import { app, dialog, nativeTheme, type BrowserWindow, type Event, type Input } from 'electron'
+import { app, dialog, nativeTheme, type BrowserWindow, type Event, type Input, type Menu, type Point } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -25,6 +25,7 @@ import { finishOnboarding, importForWelcome } from './onboarding'
 import { bookmarksHtml } from './export-files'
 import { exportEverything } from './export-everything'
 import { FLOATING_DEMO_URL } from './floating-demo'
+import { focusArea, focusPage } from './focus-areas'
 import {
   buildAppMenu,
   buildCanvasMenu,
@@ -262,7 +263,11 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       if (!browser.state.settings.sidebarVisible) return browser.toast('Show the sidebar to rename a tab')
       return requestEdit(browser, { kind: 'rename', id: space.activeItemId! })
     case 'focusPage':
-      return void tab?.wc.focus()
+      return focusPage(browser)
+    case 'focusNextArea':
+      return focusArea(browser, 1)
+    case 'focusPreviousArea':
+      return focusArea(browser, -1)
     case 'setDefaultBrowser':
       return browser.makeDefaultBrowser()
     case 'checkForUpdates':
@@ -516,6 +521,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       browser.cur.sidebarReveal = action.show
       return browser.setOverlay(action.show ? { kind: 'sidebar' } : { kind: 'none' }, false)
     }
+    case 'focusPastUi':
+      return focusArea(browser, action.step, true)
     case 'showTitleBar':
       if (!browser.window.ownButtons || browser.state.settings.titleBarLocked || !browser.pageInFront() || browser.window.win.isFullScreen()) return
       return browser.setOverlay({ kind: 'title-bar' }, false)
@@ -686,11 +693,11 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.setOverlay({ kind: 'extensions', profileId: action.profileId, hiddenPins: action.hiddenPins, anchor: action.anchor, overSidebar })
     }
     case 'itemMenu':
-      return buildItemMenu(browser, action.id)?.popup({ window: browser.window.win })
+      return popUpFromSidebar(browser, buildItemMenu(browser, action.id), action)
     case 'folderMenu':
-      return buildFolderMenu(browser, action.id)?.popup({ window: browser.window.win })
+      return popUpFromSidebar(browser, buildFolderMenu(browser, action.id), action)
     case 'canvasMenu':
-      return buildCanvasMenu(browser, action.id)?.popup({ window: browser.window.win })
+      return popUpFromSidebar(browser, buildCanvasMenu(browser, action.id), action)
     case 'appMenu': {
       const origin = browser.sidebarOrigin(browser.window.win) ?? { x: 0, y: 0 }
       return buildAppMenu(browser).popup({ window: browser.window.win, x: Math.round(Number(action.x) + origin.x), y: Math.round(Number(action.y) + origin.y) })
@@ -727,9 +734,9 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       if (action.type === 'clickSpaceIcon' && action.id !== browser.state.activeSpaceId) {
         return browser.spaces.switchSpace(action.id)
       }
-      return buildSpaceMenu(browser, action.id)?.popup({ window: browser.window.win })
+      return popUpFromSidebar(browser, buildSpaceMenu(browser, action.id), action)
     case 'sidebarMenu':
-      return buildSidebarMenu(browser).popup({ window: browser.window.win })
+      return popUpFromSidebar(browser, buildSidebarMenu(browser), action)
     case 'extensionsStore':
       browser.setOverlay({ kind: 'none' }, false)
       browser.tabs.newTab('https://chromewebstore.google.com/category/extensions')
@@ -774,6 +781,11 @@ async function toastWhenLoaded(browser: Browser, window: Browser['cur'], loading
 }
 
 const puzzleButtonInSidebar = (browser: Browser): boolean => isMac || browser.state.settings.addressInSidebar
+
+function popUpFromSidebar(browser: Browser, menu: Menu | undefined, at: Point): void {
+  const origin = browser.window.sidebarOrigin()
+  menu?.popup({ window: browser.window.win, x: Math.round(Number(at.x) + origin.x), y: Math.round(Number(at.y) + origin.y) })
+}
 
 function dismissPanel(browser: Browser): void {
   const mode = browser.window.overlayMode

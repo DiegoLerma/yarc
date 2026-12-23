@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { AppState, DownloadItemInfo } from '../../../shared/types'
 import { arc, cx, dispatch, displayHost } from '../api'
 import { Favicon, Icon, type IconName } from '../icons'
+import { Dialog } from './Dialog'
 import { Empty, ListHead, Pane, Rows, SearchField } from './library-controls'
 import { Bends } from './LibraryBends'
 import { History } from './LibraryHistory'
@@ -40,7 +41,7 @@ export function Library({ state, close, initialTab }: { state: AppState; close: 
     arrowed.current = false
   }, [tab])
   return (
-    <div className="panel sheet settings library">
+    <Dialog className="panel sheet settings library" aria-label="Library">
       <nav className="set-nav" role="tablist" aria-orientation="vertical" aria-label="Library" onKeyDown={onNavKey}>
         <div className="set-nav-title">Library</div>
         {TABS.map((entry) => (
@@ -68,7 +69,7 @@ export function Library({ state, close, initialTab }: { state: AppState; close: 
         {tab === 'spaces' && <Spaces state={state} close={close} />}
         {tab === 'bends' && <Bends state={state} close={close} />}
       </section>
-    </div>
+    </Dialog>
   )
 }
 

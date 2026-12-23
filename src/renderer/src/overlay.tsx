@@ -8,10 +8,12 @@ import { findItem, tabTitle } from '../../shared/tree'
 import type { AppState, ID, LiveInfo, OverlayMode, Rect } from '../../shared/types'
 import { activeSpace, cx, dispatch, displayHost, isMac, showsLockedTitleBar, showsToolbar, useAppState, useOverlayMode, useSpaceTheme } from './api'
 import { FindBar } from './FindBar'
+import { moveToArea, useFocusAreas } from './focus-areas'
 import { Favicon, Icon } from './icons'
 import { ProblemCard, takeStep } from './PageProblems'
 import { CommandBar } from './panels/CommandBar'
 import { Sidebar } from './Sidebar'
+import { spokenTab } from './sidebar-tab-row'
 import { useSpaceMotion } from './space-motion'
 import { TitleBar } from './title-bar'
 import './styles.css'
@@ -71,6 +73,7 @@ function App() {
   useEscapeDismissesPanel()
   const state = useAppState()
   const { mode, opened } = useOverlayMode()
+  useFocusAreas()
   const space = state ? activeSpace(state) : undefined
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
   useSpaceMotion(state)
@@ -89,7 +92,7 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
   switch (mode.kind) {
     case 'sidebar':
       return (
-        <PeekingSidebar state={state}>
+        <PeekingSidebar state={state} focus={mode.focus}>
           {/* Zones first so the sidebar stays on top: only over the page does a drag make a split. */}
           {state.tabDrag ? <SplitDropZones state={state} overlayInWindow={{ x: 0, y: showsToolbar(state) || showsLockedTitleBar(state) ? TOP_BAR_HEIGHT : 0 }} /> : null}
         </PeekingSidebar>
@@ -327,6 +330,8 @@ function PeekFrame({ mode: { card, page, finding }, live }: { mode: Extract<Over
 }
 
 function Switcher({ state, order, index }: { state: AppState; order: string[]; index: number }) {
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => list.current?.focus(), [])
   const pointerAt = useRef('')
   // Chromium also sends a move for a pointer that lies still where the switcher opens.
   const pointerMoved = (x: number, y: number) => {
@@ -341,7 +346,7 @@ function Switcher({ state, order, index }: { state: AppState; order: string[]; i
   return (
     <>
       <div className="scrim" style={{ background: 'transparent' }} />
-      <div className="panel switcher">
+      <div ref={list} className="panel switcher" role="listbox" tabIndex={-1} aria-label="Recent Tabs" aria-activedescendant={`switch-${order[index]}`}>
         {order.map((id, position) => {
           const item = findItem(state, id)?.item
           if (!item) return null
@@ -350,7 +355,11 @@ function Switcher({ state, order, index }: { state: AppState; order: string[]; i
             // macOS makes a click with Ctrl held a right click, which never sends onClick.
             <div
               key={id}
+              id={`switch-${id}`}
               className={cx('switch-card', position === index && 'sel')}
+              role="option"
+              aria-selected={position === index}
+              {...spokenTab(item, live)}
               onMouseMove={(event) => pointerMoved(event.clientX, event.clientY) && position !== index && dispatch({ type: 'highlightInSwitcher', index: position })}
               onMouseDown={() => openTab(id)}
             >
@@ -365,7 +374,10 @@ function Switcher({ state, order, index }: { state: AppState; order: string[]; i
 }
 
 // The same element with or without the list over it: React rebuilds what's under a changed one, replaying the slide-in and losing the tab list's scroll.
-function PeekingSidebar({ state, children, above }: { state: AppState; children?: ReactNode; above?: ReactNode }) {
+function PeekingSidebar({ state, focus, children, above }: { state: AppState; focus?: 1 | -1; children?: ReactNode; above?: ReactNode }) {
+  useEffect(() => {
+    if (focus) moveToArea(focus, true)
+  }, [focus])
   return (
     <div className={cx(isMac ? 'mac' : 'win', state.fullscreen && 'fullscreen', state.settings.sidebarRight && 'sidebar-right')} style={{ height: '100%' }}>
       {children}

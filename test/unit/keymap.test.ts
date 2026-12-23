@@ -101,6 +101,15 @@ test('numbered spaces and tabs and the tab switcher are fixed; others can change
   assert.equal(canRemap('newSpace'), true)
 })
 
+test('F6 and Shift+F6 walk through the window’s areas on every platform, and can be changed', () => {
+  for (const platform of [mac, windows]) {
+    assert.equal(commandForInput(press('F6'), platform), 'focusNextArea')
+    assert.equal(commandForInput(press('F6', { shift: true }), platform), 'focusPreviousArea')
+  }
+  assert.equal(canRemap('focusNextArea'), true)
+  assert.equal(canRemap('focusPreviousArea'), true)
+})
+
 test('keys the system keeps, and keys that would catch typing, are refused', () => {
   assert.match(whyNot('Cmd+Q', mac)!, /Quit/)
   assert.match(whyNot('Cmd+C', mac)!, /Copy/)

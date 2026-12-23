@@ -14,6 +14,7 @@ import {
   RenameInput,
   rowDropPos,
   SplitPreview,
+  spokenTab,
   startDrag,
   TabRename,
   TabRow,
@@ -71,6 +72,10 @@ export const FavoriteTile = memo(function FavoriteTile({
     <div
       ref={tile}
       className={cx('favorite', active && 'active', live && 'live', dropPos && 'drop-into')}
+      role="tab"
+      tabIndex={-1}
+      aria-selected={active}
+      {...spokenTab(item, live)}
       title={tabTooltip(item, live)}
       draggable
       onDragStart={(event) => startDrag(event, item.id)}
@@ -229,6 +234,10 @@ function SplitRow({
             {itemIndex > 0 ? <span className="split-divider" /> : null}
             <span
               className={cx('half', space.activeItemId === item.id && 'focused', !live && 'unloaded')}
+              role="treeitem"
+              tabIndex={-1}
+              aria-selected={space.activeItemId === item.id}
+              {...spokenTab(item, live, true)}
               draggable={!editing}
               title={tabTooltip(item, live)}
               onDragStart={(event) => startDrag(event, item.id)}
@@ -259,6 +268,9 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
     <>
       <div
         className={cx('row folder', node.open && 'open', cls)}
+        role="treeitem"
+        tabIndex={-1}
+        aria-expanded={node.open}
         draggable={!editing}
         onDragStart={(event) => startDrag(event, node.id, 'folder')}
         onDragOver={onDragOver}
@@ -284,7 +296,7 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
         )}
       </div>
       {showsRows ? (
-        <div className="children">
+        <div className="children" role="group">
           <PinnedList nodes={node.children} ctx={ctx} onDrop={onDrop} folderId={node.id} closed={!node.open} />
           {node.open && !node.live && !node.children.length ? (
             <div
@@ -300,7 +312,7 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
             </div>
           ) : null}
           {node.open && node.live && (node.liveError || !node.children.length) ? (
-            <div className={cx('folder-note', node.liveError && 'error')} onClick={() => dispatch({ type: 'refreshLiveFolder', id: node.id })} title="Refresh">
+            <div className={cx('folder-note', node.liveError && 'error')} role="treeitem" tabIndex={-1} onClick={() => dispatch({ type: 'refreshLiveFolder', id: node.id })} title="Refresh">
               {node.liveError ?? 'Nothing here right now'}
             </div>
           ) : null}
@@ -318,6 +330,9 @@ function CanvasRow({ node, ctx, index, folderId, onDrop }: { node: PinnedCanvas;
   return (
     <div
       className={cx('row canvas', active && 'active', cls)}
+      role="treeitem"
+      tabIndex={-1}
+      aria-selected={active}
       draggable={!editing}
       onDragStart={(event) => startDrag(event, node.id, 'canvas')}
       onDragOver={onDragOver}

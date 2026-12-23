@@ -27,6 +27,17 @@ export function liveTabTitle(item: TabItem, liveTitle?: string): string {
   return tabTitle(item, liveTitle) || displayHost(item.url)
 }
 
+export function spokenTab(item: TabItem, live: LiveInfo | undefined, inSplit = false) {
+  const marks = [
+    live?.loading && 'loading',
+    live?.muted ? 'muted' : live?.audible && 'playing sound',
+    inSplit && 'in Split View',
+    live?.agent && 'an AI app is reading it',
+    live?.aiListed && 'listed as written by AI'
+  ]
+  return { 'aria-label': [liveTabTitle(item, live?.title), ...marks].filter(Boolean).join(', '), 'aria-description': displayHost(live?.url ?? item.url) }
+}
+
 export function tabTooltip(item: TabItem, live: LiveInfo | undefined): string {
   const title = liveTabTitle(item, live?.title)
   const address = live?.address ?? item.url
@@ -118,6 +129,7 @@ export function RenameInput({ initial, onDone }: { initial: string; onDone: (val
     <input
       ref={ref}
       className="rename"
+      aria-label="Name"
       defaultValue={initial}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
@@ -186,6 +198,7 @@ export const TabRow = memo(function TabRow({
     status = (
       <button
         className="icon-btn audio"
+        tabIndex={-1}
         onClick={(event) => {
           event.stopPropagation()
           dispatch({ type: 'mute', id: item.id })
@@ -199,6 +212,10 @@ export const TabRow = memo(function TabRow({
   return (
     <div
       className={cx('row', active && 'active', inSplit && 'in-split', !live && 'unloaded', cls)}
+      role="treeitem"
+      tabIndex={-1}
+      aria-selected={active}
+      {...spokenTab(item, live, inSplit)}
       draggable={!editing}
       onDragStart={(event) => startDrag(event, item.id)}
       onDragOver={onDragOver}
@@ -228,6 +245,7 @@ export const TabRow = memo(function TabRow({
         {live?.aiListed ? (
           <button
             className="ai-badge"
+            tabIndex={-1}
             title="Listed as written by AI"
             onClick={(event) => {
               event.stopPropagation()
@@ -241,6 +259,7 @@ export const TabRow = memo(function TabRow({
         {away ? (
           <button
             className="reset"
+            tabIndex={-1}
             title="Back to Pinned URL"
             onClick={(event) => {
               event.stopPropagation()
@@ -270,6 +289,7 @@ export const TabRow = memo(function TabRow({
       ) : null}
       <button
         className="icon-btn close"
+        tabIndex={-1}
         title={section === 'today' ? closeHint : 'Close (keep in sidebar)'}
         onClick={(event) => {
           event.stopPropagation()

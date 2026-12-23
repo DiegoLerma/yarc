@@ -49,6 +49,7 @@ export const IPC = {
   prompt: 'arc:prompt',
   promptOp: 'arc:prompt-op',
   focus: 'arc:focus',
+  focusArea: 'arc:focus-area',
   blur: 'arc:blur',
   float: 'arc:float',
   floatOp: 'arc:float-op',
@@ -164,6 +165,12 @@ export interface ToastMessage {
   ms?: number
 }
 
+/** F6 (1) or Shift+F6 (-1), for the UI that has the keyboard. `entering`: it just got it, so from its first or last area. */
+export interface FocusAreaMove {
+  step: 1 | -1
+  entering: boolean
+}
+
 /** A page being swiped `offset` points away from its `rect` (window points); at `progress` 1 letting go goes. */
 export interface SwipeHint {
   rect: Rect
@@ -214,6 +221,7 @@ export interface ArcApi {
   prompt(op: PromptOp): Promise<void>
   /** Gives this view the keyboard; a page may have it, even after a click here. */
   focus(): Promise<void>
+  onFocusArea(cb: (move: FocusAreaMove) => void): () => void
   /** Lost the keyboard to another view; the document isn't told and its focused element gets no blur. */
   onBlur(cb: () => void): () => void
   onFloat(cb: (s: FloatState) => void): () => void

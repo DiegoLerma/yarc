@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 
 import type { AppState, LiveInfo, Rect } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, withShortcut } from './api'
 import { ExtensionBar } from './ExtensionBar'
+import { escapeToPage } from './focus-areas'
 import { Icon } from './icons'
 import { findTab } from './sidebar-tree'
 
@@ -30,7 +31,7 @@ export function Toolbar({ state }: { state: AppState }) {
   const navOverPage = pinnedLeft && end - content.x >= NAV_WIDTH + ADDRESS_GAP + ADDRESS_MIN_WIDTH
   const start = navEnd + ADDRESS_GAP
   return (
-    <div className="toolbar" style={sidebarColumn(state)}>
+    <div className="toolbar" role="region" aria-label="Toolbar" style={sidebarColumn(state)} onKeyDown={escapeToPage}>
       <div className="toolbar-lead" style={pinnedLeft ? { width: content.x } : undefined}>
         <MenuButton />
         <SidebarToggle />
@@ -153,7 +154,9 @@ export function AddressField({ state, style }: { state: AppState; style?: React.
   return (
     <div className="urlbar" style={style} onClick={() => void arc.dispatch(state.peek ? { type: 'overlay', mode: { kind: 'command', target: 'tab', initial: url, editCurrent: true } } : { type: 'command', id: 'editUrl' })} title={live?.unverified ? `Not secure: ${url}` : url}>
       <Icon name={!url ? 'search' : live?.unverified ? 'unlock' : live?.url.startsWith('https:') ? 'lock' : 'globe'} size={13} />
-      <span className={cx('host', !url && 'placeholder')}>{url ? displayHost(url) : 'Search or Enter URL…'}</span>
+      <button className={cx('host', !url && 'placeholder')} aria-label={url ? `Address: ${displayHost(url)}${live?.unverified ? ', not secure' : ''}` : undefined}>
+        {url ? displayHost(url) : 'Search or Enter URL…'}
+      </button>
       {live && state.adblockOn && /^https?:/.test(live.url) ? (
         <button
           className={cx('icon-btn shield', !live.shielded && 'off')}

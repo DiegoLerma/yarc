@@ -1,5 +1,6 @@
 import Harbour from '../sea/Harbour'
 import { GalleryImage, removePhoto, savePhoto } from '../sea/Gallery'
+import { Dialog } from './Dialog'
 import { GalleryPicker, preparePhoto } from './GalleryPicker'
 import type { GalleryChoice } from '../../../shared/gallery'
 import { Sea } from '../sea/Sea'
@@ -156,7 +157,7 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
   }
 
   return (
-    <div className="panel sheet space-editor">
+    <Dialog className="panel sheet space-editor" aria-label={isNew ? 'New Space' : 'Edit Space'}>
       <form className="contents" onSubmit={submit}>
         <header>
           <span className="preview-chip">{emoji ? <span>{emoji}</span> : <span className="dot" />}</span>
@@ -337,7 +338,7 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
           </button>
         </div>
       </form>
-    </div>
+    </Dialog>
   )
 }
 

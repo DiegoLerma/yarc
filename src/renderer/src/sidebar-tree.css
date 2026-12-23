@@ -129,6 +129,7 @@
   font-size: var(--type-lg);
   position: relative;
   flex: none;
+  text-align: start;
 }
 
 .row:hover {

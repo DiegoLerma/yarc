@@ -3,6 +3,7 @@ import logo from '../../../../build/icon.svg'
 import { spotlight, type Spotlight } from '../../../shared/spotlights'
 import type { ReleaseNotes, UpdateStatus } from '../../../shared/types'
 import { cx, dispatch } from '../api'
+import { Dialog } from './Dialog'
 import './panels.css'
 import './intro.css'
 import { SpotlightPicture } from './spotlight-pictures'
@@ -12,7 +13,7 @@ export function UpdateReady({ update, close }: { update: UpdateStatus; close: ()
   const releases = update.notes ?? []
   const count = Math.max(1, releases.length)
   return (
-    <div className="panel intro whats-new update-ready" onMouseDown={(e) => e.stopPropagation()}>
+    <Dialog className="panel intro whats-new update-ready" aria-label="Restart to Update" onMouseDown={(e) => e.stopPropagation()}>
       <div className="intro-hero compact">
         <img className="logo" src={logo} alt="" />
         <h1>{count > 1 ? `${count} updates are ready` : 'An update is ready'}</h1>
@@ -49,7 +50,7 @@ export function UpdateReady({ update, close }: { update: UpdateStatus; close: ()
           Restart to Update
         </button>
       </footer>
-    </div>
+    </Dialog>
   )
 }
 
@@ -67,6 +68,8 @@ export function WhatsNew({ releases, spotlights, boards, close }: { releases: Re
   return (
     <div
       className={cx('panel intro whats-new', card && 'spotlit')}
+      role="dialog"
+      aria-label="What’s New"
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight') turn(page + 1)

@@ -12,6 +12,7 @@ import type { SwipeHint } from '../../shared/ipc'
 import type { AppState, Rect, SidePanelLayout, Space } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, pressedKeys, showsLockedTitleBar, showsToolbar, useAppState, useSpaceTheme, withShortcut } from './api'
 import { DebuggerBars, partitionOf } from './ExtensionBar'
+import { useFocusAreas } from './focus-areas'
 import { Icon } from './icons'
 import { GalleryImage, usePhotoCleanup } from './sea/Gallery'
 import { SceneFade, SpaceLandscape } from './sea/Sea'
@@ -50,6 +51,7 @@ function sceneId({ id, background }: Space): string | undefined {
 function App() {
   const state = useAppState()
   useUndoKey()
+  useFocusAreas()
   const space = state ? activeSpace(state) : undefined
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
   usePhotoCleanup(state?.galleryPhotos)

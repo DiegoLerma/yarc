@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { commandBarRows } from '../../../shared/command-bar-rows'
 import { WORTH_KNOWING } from '../../../shared/get-started'
 import type { CommandId } from '../../../shared/keymap'
@@ -37,6 +37,8 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
   const input = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const target = mode.target ?? 'tab'
+  const listId = useId()
+  const rowId = (index: number) => `${listId}-${index}`
 
   useEffect(
     () => () => {
@@ -136,6 +138,8 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
   return (
     <div
       className={cx('panel command', mode.place && 'placed')}
+      role="dialog"
+      aria-label="Command Bar"
       style={mode.place ? ({ left: mode.place.x, top: mode.place.y, width: mode.place.width, '--bar-top': `${mode.place.y}px` } as CSSProperties) : undefined}
       onMouseDown={(event) => event.stopPropagation()}
     >
@@ -151,6 +155,11 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
           ref={input}
           value={query + suffix}
           placeholder={placeholder}
+          role="combobox"
+          aria-expanded={results.length > 0}
+          aria-controls={listId}
+          aria-autocomplete="both"
+          aria-activedescendant={results[sel] && rowId(sel)}
           spellCheck={false}
           onChange={(event) => {
             const value = event.target.value
@@ -219,18 +228,18 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
         {target === 'split' ? <span className="target">Split View</span> : null}
       </div>
       {results.length > 0 ? (
-        <div className="results" ref={listRef}>
+        <div className="results" ref={listRef} id={listId} role="listbox" aria-label="Results">
           {results.map((result, index) => (
             <Fragment key={result.id}>
               {result.section && result.section !== results[index - 1]?.section ? (
                 <header className="get-started">
-                  <h2 className="section">{result.section}</h2>
+                  <h2 className="section" role="presentation">{result.section}</h2>
                   <button type="button" title="Hide these first steps for good" onClick={hideGetStarted}>
                     Hide
                   </button>
                 </header>
               ) : null}
-              <ResultRow result={result} selected={index === sel} activeSpaceId={state.activeSpaceId} opensBeside={target === 'split'} onHover={() => setSel(index)} onClick={(event) => run(result, event.shiftKey)} />
+              <ResultRow id={rowId(index)} result={result} selected={index === sel} activeSpaceId={state.activeSpaceId} opensBeside={target === 'split'} onHover={() => setSel(index)} onClick={(event) => run(result, event.shiftKey)} />
             </Fragment>
           ))}
         </div>
@@ -267,6 +276,7 @@ function hintFor(result: SearchResult, activeSpaceId: string) {
 }
 
 function ResultRow({
+  id,
   result,
   selected,
   activeSpaceId,
@@ -274,6 +284,7 @@ function ResultRow({
   onHover,
   onClick
 }: {
+  id: string
   result: SearchResult
   selected: boolean
   activeSpaceId: string
@@ -286,7 +297,15 @@ function ResultRow({
   const hint = isTab && opensBeside ? 'Open Beside' : hintFor(result, activeSpaceId)
   const subtitle = isTab ? '' : result.kind === 'history' && result.url ? `— ${displayHost(result.url)}` : result.subtitle
   return (
-    <div className={cx('result', selected && 'sel')} onMouseMove={selected ? undefined : onHover} onMouseDown={(event) => event.preventDefault()} onClick={onClick}>
+    <div
+      id={id}
+      className={cx('result', selected && 'sel')}
+      role="option"
+      aria-selected={selected}
+      onMouseMove={selected ? undefined : onHover}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onClick}
+    >
       <span className="ico">{icon ? <Icon name={icon} /> : <Favicon url={result.url ?? ''} favicon={result.favicon} />}</span>
       <span className="text">
         <span className="t">{result.title}</span>

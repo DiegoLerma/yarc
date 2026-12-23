@@ -5,6 +5,7 @@ import type { AppState, LiveSource } from '../../../shared/types'
 import { activeSpace, dispatch } from '../api'
 import { Icon } from '../icons'
 import { Choice, type Option } from './Choice'
+import { Dialog } from './Dialog'
 import './panels.css'
 import './editors.css'
 
@@ -53,7 +54,7 @@ export function LiveFolderEditor({ state, close, folderId }: { state: AppState; 
   }
 
   return (
-    <div className="panel sheet live-folder-editor">
+    <Dialog className="panel sheet live-folder-editor" aria-label={folder ? 'Edit Live Folder' : 'New Live Folder'}>
       <form className="contents" onSubmit={submit}>
         <header>
           <Icon name="liveFolder" />
@@ -125,6 +126,6 @@ export function LiveFolderEditor({ state, close, folderId }: { state: AppState; 
           </div>
         </div>
       </form>
-    </div>
+    </Dialog>
   )
 }

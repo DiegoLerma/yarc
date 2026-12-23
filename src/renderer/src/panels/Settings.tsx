@@ -9,6 +9,7 @@ import { SIDEBAR_WIDTH, type AppState, type OverlayMode, type Profile, type Sear
 import { SEARCH_ENGINES } from '../../../shared/url'
 import { activeSpace, cx, dispatch, isShortcut } from '../api'
 import { Icon } from '../icons'
+import { Dialog } from './Dialog'
 import { Group, HoursSelect, patch, Row, rowText, Select, ToggleRow, type HoursOption } from './settings-controls'
 import { AgentSettings } from './AgentSettings'
 import { Choice } from './Choice'
@@ -138,7 +139,7 @@ export function Settings({ state, mode, close }: { state: AppState; mode: Extrac
   }
   const title = query ? `${found.length} ${found.length === 1 ? 'setting' : 'settings'}` : SETTINGS_SECTIONS.find((entry) => entry.id === section)!.label
   return (
-    <div className="panel sheet settings" role="dialog" aria-modal="true" aria-label="Settings">
+    <Dialog className="panel sheet settings" aria-label="Settings">
       <nav className="set-nav" aria-label="Settings sections">
         <div className="set-nav-title">Settings</div>
         <SettingsSearchField field={searchField} query={query} onChange={search} found={found} selected={selected} select={setSelected} open={openFound} />
@@ -184,7 +185,7 @@ export function Settings({ state, mode, close }: { state: AppState; mode: Extrac
           {openSection === 'about' && <About version={state.appVersion} iconSrc={activeLogo} />}
         </div>
       </section>
-    </div>
+    </Dialog>
   )
 }
 

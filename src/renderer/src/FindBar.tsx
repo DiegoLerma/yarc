@@ -42,10 +42,13 @@ export function FindBar({ request }: { request?: OverlayMode }) {
         }}
       />
       {count && query ? (
-        <span className="count">
+        <span className="count" aria-hidden="true">
           {count.matches ? count.active : 0}/{count.matches}
         </span>
       ) : null}
+      <span className="only-spoken" role="status">
+        {count && query ? (count.matches ? `${count.active} of ${count.matches}` : 'No matches') : ''}
+      </span>
       <button className="icon-btn" title="Previous" onClick={() => query && dispatch({ type: 'find', query, step: -1 })}>
         <Icon name="up" />
       </button>

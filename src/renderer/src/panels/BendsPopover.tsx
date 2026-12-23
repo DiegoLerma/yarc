@@ -3,6 +3,7 @@ import type { AppState, Rect } from '../../../shared/types'
 import { dispatch } from '../api'
 import { Icon, type IconName } from '../icons'
 import { holdToSeeOriginal } from './bend-controls'
+import { Dialog } from './Dialog'
 import { needsAttention } from './LibraryBends'
 import './bends.css'
 
@@ -27,7 +28,7 @@ export function BendsPopover({ state, anchor, close }: { state: AppState; anchor
   return (
     <>
       <div className="scrim clear" onMouseDown={close} />
-      <div className="bends-popover" role="dialog" aria-label="Bends on this site" style={{ left, top, width: WIDTH, maxHeight: window.innerHeight - top - EDGE }}>
+      <Dialog className="bends-popover" aria-label="Bends on this site" style={{ left, top, width: WIDTH, maxHeight: window.innerHeight - top - EDGE }}>
         <div className="bends-title">{rows.length ? `Bends on ${page?.site}` : `No Bends on ${page?.site || 'this page'} yet`}</div>
         {rows.map((row) => (
           <div key={row.id} className="bends-item" data-bend={row.id}>
@@ -70,7 +71,7 @@ export function BendsPopover({ state, anchor, close }: { state: AppState; anchor
           <Icon name="archive" />
           <span>All Bends…</span>
         </button>
-      </div>
+      </Dialog>
     </>
   )
 }

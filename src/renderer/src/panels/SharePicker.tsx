@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import type { OverlayMode } from '../../../shared/types'
 import { cx, dispatch } from '../api'
+import { Dialog } from './Dialog'
 import './share.css'
 
 type Mode = Extract<OverlayMode, { kind: 'share-picker' }>
@@ -21,7 +22,7 @@ export function SharePicker({ mode }: { mode: Mode }) {
   }
 
   return (
-    <div className="panel share-picker" role="dialog" aria-label={`Choose what to share with ${mode.site}`} onMouseDown={(e) => e.stopPropagation()}>
+    <Dialog className="panel share-picker" aria-label={`Choose what to share with ${mode.site}`} onMouseDown={(e) => e.stopPropagation()}>
       <header>
         <h2>Choose what to share with {mode.site}</h2>
         <div className="share-tabs" role="tablist">
@@ -65,6 +66,6 @@ export function SharePicker({ mode }: { mode: Mode }) {
           Share
         </button>
       </footer>
-    </div>
+    </Dialog>
   )
 }

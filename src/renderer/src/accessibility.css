@@ -1,0 +1,66 @@
+.only-spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.sidebar :is([role='treeitem'], [role='tab']):focus-visible,
+.urlbar:has(.host:focus-visible) {
+  outline: 2px solid color-mix(in oklab, var(--accent) 60%, transparent);
+  outline-offset: -2px;
+}
+
+.urlbar .host:focus-visible,
+:is([role='dialog'], [role='listbox']):focus {
+  outline: none;
+}
+
+/* Windows' high contrast takes away the fills and shadows that say what is on or selected. */
+@media (forced-colors: active) {
+  #root :is([aria-selected='true'], [aria-checked='true'], [aria-pressed='true']) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    outline-color: HighlightText;
+  }
+
+  #root :is([aria-selected='true'], [aria-checked='true'], [aria-pressed='true']) :not(.landscape-pick, .landscape-pick *) {
+    background: none;
+    color: inherit;
+  }
+
+  /* Their own colours are what they show. */
+  #root :is(.color-row .sw, .emoji-grid .on, .set-range) {
+    forced-color-adjust: none;
+  }
+
+  #root .space-dot .dot {
+    background: ButtonText;
+  }
+
+  #root .space-dot.active .dot {
+    background: HighlightText;
+  }
+
+  #root :is(.switch, .bend-switch) {
+    outline: 1px solid ButtonText;
+  }
+
+  #root :is(.switch, .bend-switch):focus-visible {
+    outline-width: 3px;
+  }
+
+  #root :is(.switch, .bend-switch)::before {
+    background: ButtonText;
+  }
+
+  #root :is(.switch, .bend-switch):checked {
+    background: Highlight;
+  }
+
+  #root :is(.switch, .bend-switch):checked::before {
+    background: HighlightText;
+  }
+}

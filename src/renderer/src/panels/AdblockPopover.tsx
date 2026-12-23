@@ -18,7 +18,7 @@ export function AdblockPopover({ state, itemId, anchor, close }: { state: AppSta
   }
 
   return (
-    <Popover anchor={anchor} width={WIDTH} sidebarRight={state.settings.sidebarRight} close={close}>
+    <Popover label={`Ad blocking on ${site}`} anchor={anchor} width={WIDTH} sidebarRight={state.settings.sidebarRight} close={close}>
       <div className="popover-title">{live.shielded ? `${live.blocked} blocked on ${site}` : `Ads allowed on ${site}`}</div>
       {live.shielded && hosts.length === 0 ? <div className="adblock-empty">Nothing blocked on this page yet.</div> : null}
       {live.shielded

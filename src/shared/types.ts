@@ -449,7 +449,8 @@ export type OverlayMode =
   /** No `folderId` = a new one. */
   | { kind: 'live-folder'; folderId?: ID }
   | { kind: 'clear-data' }
-  | { kind: 'sidebar' }
+  /** `focus`: F6 (1) or Shift+F6 (-1) brought it out, for the keyboard. */
+  | { kind: 'sidebar'; focus?: 1 | -1 }
   /** For `Settings.addressInSidebar`: a title bar that drops down over the top of the page, to drag the window, with minimize, maximize and close. */
   | { kind: 'title-bar' }
   /** `anchor`: the puzzle button, in the overlay's coordinates. `overSidebar`: opened from the peeking sidebar, which stays out under it. */

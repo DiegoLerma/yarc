@@ -5,6 +5,7 @@ import type { AppState } from '../../../shared/types'
 import { activeSpace, dispatch } from '../api'
 import { Icon } from '../icons'
 import { ScriptScan, SpaceChoiceRow } from './bend-controls'
+import { Dialog } from './Dialog'
 import './panels.css'
 import './bends.css'
 
@@ -30,7 +31,7 @@ export function BendReview({ state }: { state: AppState }) {
   const toggle = (part: Shown) => () => setShown(shown === part ? undefined : part)
   const scriptLines = lineCount(review.script)
   return (
-    <div className="panel sheet bend-sheet narrow" role="dialog" aria-label="Add this Bend?">
+    <Dialog className="panel sheet bend-sheet narrow" aria-label="Add this Bend?">
       <header>
         <span className="spacer">Add this Bend?</span>
         <button className="icon-btn" title="Cancel" onClick={() => answer(false)}>
@@ -123,6 +124,6 @@ export function BendReview({ state }: { state: AppState }) {
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   )
 }

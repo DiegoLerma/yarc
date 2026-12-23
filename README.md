@@ -173,6 +173,7 @@ Arc's shortcuts work. **Mod** is `⌘` on macOS and `Ctrl` on Windows. The full 
 | Next / previous space | `⌘⌥→` / `⌘⌥←` | `Ctrl+Alt+→` / `Ctrl+Alt+←` |
 | Switch to space 1–9 | `⌃1–9` | `Alt+1–9` |
 | Go to sidebar item 1–8 (9 = last) | `⌘1–9` | `Ctrl+1–9` |
+| Next / previous area: page, sidebar, address | `F6` / `⇧F6` | `F6` / `Shift+F6` |
 | Add split view | `⌃⇧=` | `Ctrl+Shift+=` |
 | Close split view | `⌃⇧-` | `Ctrl+Shift+-` |
 | Find in page / next / previous | `⌘F` / `⌘G` / `⌘⇧G` | `Ctrl+F` / `F3` / `Shift+F3` |
@@ -195,6 +196,8 @@ Arc's shortcuts work. **Mod** is `⌘` on macOS and `Ctrl` on Windows. The full 
 | Open in Chrome | `⌘⌥O` | `Ctrl+Alt+O` |
 
 In a Little Window: `Mod+O` moves the page into the main window, `Mod+Shift+O` picks the space, `Mod+W` closes it; `Mod+L`, `Mod+F` and the reload, zoom, back and forward shortcuts work on its page. In Peek: `Esc` or `Mod+W` closes it, `Mod+O` opens the page as a tab. In Settings, the Library and other panels: `Esc` or `Mod+W` closes the panel.
+
+In the sidebar, after `F6`: the arrow keys move between tabs, `←` and `→` close and open a folder, `Enter` opens, `F2` renames, `Shift+F10` (or the menu key) opens the menu, `Tab` goes to the next part and `Esc` back to the page.
 
 </details>
 

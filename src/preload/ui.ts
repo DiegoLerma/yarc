@@ -39,6 +39,7 @@ const api: ArcApi = {
   onPrompt: (cb) => listen(IPC.prompt, cb),
   prompt: (op) => ipcRenderer.invoke(IPC.promptOp, op),
   focus: () => ipcRenderer.invoke(IPC.focus),
+  onFocusArea: (cb) => listen(IPC.focusArea, cb),
   onBlur: (cb) => listen(IPC.blur, cb),
   onFloat: (cb) => listen(IPC.float, cb),
   float: (op) => ipcRenderer.invoke(IPC.floatOp, op),

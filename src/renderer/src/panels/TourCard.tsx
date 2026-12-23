@@ -54,7 +54,7 @@ export function TourCard({ state, close }: { state: AppState; close: () => void 
   const complete = tourComplete(progress)
   const card = complete ? ALL_DONE : cardFor(progress.current, state)
   return (
-    <div className="panel tour-float" aria-live="polite" onKeyDown={(event) => event.key === 'Escape' && close()}>
+    <div className="panel tour-float" role="dialog" aria-label={card.title} aria-live="polite" onKeyDown={(event) => event.key === 'Escape' && close()}>
       <div className="tour-float-head">
         <h2>{card.title}</h2>
         <span className="tour-dots" aria-label={`${progress.done.length} of ${TOUR_STEPS.length} done`}>

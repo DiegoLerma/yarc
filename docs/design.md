@@ -187,13 +187,20 @@ One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands fo
 - Hover: `--hover`. On a panel `--hover` and `--field` are the text's colour at 7% and 4%: the sidebar's white doesn't show there.
 - Current row, tile or tab: `--active` plus `--active-shadow`.
 - Disabled: `--disabled-opacity` (40%).
-- Focused field: `--accent` border. Focused button, link, row or switch: a 2px outline in `--ring` (`--space-strong` in light, `--accent` in dark), inside rows and buttons, 2px outside a switch.
+- Focused field: `--accent` border. Focused button, link, row or switch: a 2px outline in `--ring` (`--space-strong` in light, `--accent` in dark), inside rows and buttons, 2px outside a switch. Tabs, tiles and space icons in the sidebar have the same ring, only when the keyboard is on them: a click leaves the keyboard with the page.
 - Drop target: 2px `--accent` line or outline.
 - Selected row in a list you type into (the command bar, Capture's Send to…): `--space-strong` with white text.
 - Picking one of a few (History's devices, the share picker's Entire Screen and Window): a row of pills; the chosen one is the space's colour at 22%, `--text` / 600.
 - A choice of one option (segments, pills, tiles, swatches, the icon grid) is `Choice` in `panels/Choice.tsx`, whatever its look: one Tab stop on the chosen option, the arrow keys move and choose (Up and Down go a row in a grid), Home and End jump.
 - A list to choose from is a `select` with a chevron `Icon` right after it; `styles.css` then hides the platform's own arrow.
 - Popover title: `--type-sm` / 600 in `--text-2`.
+- High contrast (`forced-colors`): what is current, picked or on is filled with the system's `Highlight`. `src/renderer/src/accessibility.css` does it from `aria-selected`, `aria-checked` and `aria-pressed`, so a new control gets it with its state.
+
+## Without a mouse or a screen
+
+- The sidebar's tab lists are trees (`RovingGroup` with `role="tree"`): a screen reader hands a tree the arrow keys, and says a folder's level and whether it is open. Favorites and space icons, flat rows of tiles, are tab lists. Each is one Tab stop.
+- A row's name is `spokenTab()`: its title and what its marks mean (muted, in Split View). A new mark on a row gets its words there.
+- A panel or popover is a `Dialog` (`panels/Dialog.tsx`) with an `aria-label`.
 
 ## Searching Settings
 

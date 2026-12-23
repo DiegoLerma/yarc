@@ -58,7 +58,7 @@ export type Action =
   | { type: 'saveLiveFolder'; id?: ID; name: string; source: LiveSource }
   | { type: 'refreshLiveFolder'; id: ID }
   | { type: 'switchSpace'; id: ID }
-  | { type: 'clickSpaceIcon'; id: ID }
+  | { type: 'clickSpaceIcon'; id: ID; x: number; y: number }
   | { type: 'switchSpaceRelative'; delta: 1 | -1 }
   /** `index`: its place in the row of spaces once it has moved. */
   | { type: 'moveSpace'; id: ID; index: number }
@@ -87,6 +87,8 @@ export type Action =
   | { type: 'tabDrag'; id?: ID }
   | { type: 'toggleSidebar' }
   | { type: 'sidebarReveal'; show: boolean }
+  /** F6 (1) or Shift+F6 (-1) past the last of the UI's own areas. */
+  | { type: 'focusPastUi'; step: 1 | -1 }
   | { type: 'showTitleBar' }
   | { type: 'lockTitleBar' }
   | { type: 'windowButton'; button: 'minimize' | 'maximize' | 'close' }
@@ -147,10 +149,12 @@ export type Action =
   /** What this computer is called in the other computers' history. */
   | { type: 'syncDeviceName'; name: string }
   | { type: 'syncOff' }
-  | { type: 'itemMenu'; id: ID }
-  | { type: 'folderMenu'; id: ID }
-  | { type: 'spaceMenu'; id: ID }
-  | { type: 'sidebarMenu' }
+  /** The sidebar's menus: `x` and `y` are in the view that shows it. */
+  | { type: 'itemMenu'; id: ID; x: number; y: number }
+  | { type: 'folderMenu'; id: ID; x: number; y: number }
+  | { type: 'spaceMenu'; id: ID; x: number; y: number }
+  | { type: 'canvasMenu'; id: ID; x: number; y: number }
+  | { type: 'sidebarMenu'; x: number; y: number }
   /** In window coordinates. */
   | { type: 'appMenu'; x: number; y: number }
   | { type: 'extensionsStore' }
@@ -180,7 +184,6 @@ export type Action =
   /** `anchor`: the puzzle button, in the coordinates of the view that sent it. */
   | { type: 'extensionsPopover'; profileId: ID; anchor: Rect; hiddenPins: string[] }
   | { type: 'renameCanvas'; id: ID; name: string }
-  | { type: 'canvasMenu'; id: ID }
   | { type: 'hideWhatsNew' }
   | { type: 'hideGetStarted' }
   | { type: 'agentNewToken' }

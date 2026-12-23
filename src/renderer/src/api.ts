@@ -5,7 +5,7 @@ import { SIDEBAR_CSS_LENGTHS } from '../../shared/sidebar-geometry'
 import type { SpaceTheme } from '../../shared/sea'
 import { bindingLabel, commandForInput, pressed, type CommandId, type Shortcuts } from '../../shared/keymap'
 import { reconcileState, type IncomingAppState } from '../../shared/state-sync'
-import type { AppState, OverlayMode, Space } from '../../shared/types'
+import type { AppState, ID, OverlayMode, Space } from '../../shared/types'
 
 declare global {
   interface Window {
@@ -26,9 +26,10 @@ const systemReducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 export const motionReduced = (): boolean => document.documentElement.hasAttribute('data-reduce-motion') || systemReducedMotion.matches
 for (const [name, pixels] of Object.entries(SIDEBAR_CSS_LENGTHS)) document.documentElement.style.setProperty(name, `${pixels}px`)
 export const dispatch = (a: Action) => void arc.dispatch(a)
-export const openMenu = (action: Action) => (event: { preventDefault(): void }) => {
+type SidebarMenu = { type: 'itemMenu' | 'folderMenu' | 'canvasMenu' | 'spaceMenu'; id: ID } | { type: 'sidebarMenu' }
+export const openMenu = (menu: SidebarMenu) => (event: { preventDefault(): void; clientX: number; clientY: number }) => {
   event.preventDefault()
-  dispatch(action)
+  dispatch({ ...menu, x: event.clientX, y: event.clientY })
 }
 
 export const pressedKeys = (event: KeyboardEvent) =>

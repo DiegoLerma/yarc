@@ -24,7 +24,7 @@ export function ExtensionsPopover({ state, profileId, hiddenPins, anchor, close 
   }
 
   return (
-    <Popover anchor={anchor} width={WIDTH} sidebarRight={state.settings.sidebarRight} close={close}>
+    <Popover label="Extensions" anchor={anchor} width={WIDTH} sidebarRight={state.settings.sidebarRight} close={close}>
       <div className="popover-title">Extensions</div>
       {installed.length ? (
         installed.map((extension) => {

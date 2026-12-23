@@ -5,8 +5,10 @@ import { locationName, type HistorySyncStatus } from '../../shared/sync'
 import { findCanvas } from '../../shared/tree'
 import { SIDEBAR_WIDTH, type AppState, type ID, type FeatureBoard, type UpdateStatus } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, isMac, motionReduced, openMenu, showsToolbar, withShortcut } from './api'
+import { escapeToPage } from './focus-areas'
 import { Icon } from './icons'
 import { MediaCards } from './media-cards'
+import { RovingGroup } from './roving-group'
 import { useSpaceSwipe } from './space-motion'
 import { AddressField, MenuButton, NavButtons, SidebarToggle } from './toolbar'
 import { FavoriteTile, findTab, hasDragItem, hasDragTab, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
@@ -20,7 +22,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const [dragging, setDragging] = useState(false)
   const [dragId, setDragId] = useState<ID>()
   const switchSpaceOnSwipe = useSpaceSwipe(state)
-  const newTabRow = useRef<HTMLDivElement>(null)
+  const newTabRow = useRef<HTMLButtonElement>(null)
   const tabList = useRef<HTMLDivElement>(null)
   const listedSpace = useRef<ID>(undefined)
 
@@ -60,10 +62,13 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   return (
     <div
       className={cx('sidebar', floating && 'floating', right && 'right', !floating && state.sidebarEntrance)}
+      role="navigation"
+      aria-label="Sidebar"
+      onKeyDown={escapeToPage}
       style={{ width: state.settings.sidebarWidth, [right ? 'right' : 'left']: 0 }}
       onWheel={switchSpaceOnSwipe}
       onContextMenu={(event) => {
-        if (!event.defaultPrevented) dispatch({ type: 'sidebarMenu' })
+        if (!event.defaultPrevented) openMenu({ type: 'sidebarMenu' })(event)
       }}
       onDragStart={(event) => {
         if (!hasDragItem(event)) return
@@ -90,7 +95,9 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       )}
 
       {favorites.length > 0 ? (
-        <div
+        <RovingGroup
+          role="tablist"
+          aria-label="Favorites"
           className="favorites"
           onDragOver={(event) => {
             if (hasDragTab(event)) event.preventDefault()
@@ -111,7 +118,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
               onDrop={onDrop}
             />
           ))}
-        </div>
+        </RovingGroup>
       ) : dragging && dragTab ? (
         <div
           className={cx('favorites-drop', hint && 'section' in hint && hint.section === 'favorites' && 'drop-into')}
@@ -134,7 +141,9 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
           {space.name}
         </div>
 
-        <div
+        <RovingGroup
+          role="tree"
+          aria-label="Pinned Tabs"
           onDragOver={(event) => {
             if (space.pinned.length === 0) {
               event.preventDefault()
@@ -147,7 +156,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
             <div className={cx('row empty-hint', hint && 'section' in hint && hint.section === 'pinned' && 'drop-into')}>Drop here to pin</div>
           ) : null}
           <PinnedList nodes={space.pinned} ctx={ctx} onDrop={onDrop} />
-        </div>
+        </RovingGroup>
 
         <div className="divider">
           <hr />
@@ -168,18 +177,20 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
           ) : null}
         </div>
 
-        <div ref={newTabRow} className={cx('row newtab', state.newTabOpen && 'active')} onClick={() => dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })}>
+        <button ref={newTabRow} className={cx('row newtab', state.newTabOpen && 'active')} onClick={() => dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })}>
           <Icon name="plus" size={15} />
           <span className="title">New Tab</span>
-        </div>
+        </button>
 
-        <div
+        <RovingGroup
+          role="tree"
+          aria-label="Today"
           style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minHeight: 40 }}
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => onDrop(event, { section: 'today', index: space.today.length })}
         >
           <SidebarList list={space.today} ctx={ctx} section="today" onDrop={onDrop} />
-        </div>
+        </RovingGroup>
       </div>
 
       <MediaCards state={state} />

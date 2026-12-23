@@ -241,7 +241,7 @@ test('a tab goes into a new folder from its menu, with the folder’s name ready
   const ui = await sidebar()
   const moveToFolder = async (tab: string, folder: string) => {
     await captureNextMenu('tabMenu')
-    await dispatch({ type: 'itemMenu', id: tab })
+    await dispatch({ type: 'itemMenu', id: tab, x: 0, y: 0 })
     await capturedMenuLabels('tabMenu')
     await app.evaluate((_electron, wanted) => {
       const { submenu } = (globalThis as any).tabMenu.items.find((item: Electron.MenuItem) => item.label === 'Move to Folder')
@@ -265,7 +265,7 @@ test('a tab goes into a new folder from its menu, with the folder’s name ready
 test('New Folder in the sidebar’s menu makes one with its name selected, and Escape keeps that name', async () => {
   const ui = await sidebar()
   await captureNextMenu('sidebarMenu')
-  await dispatch({ type: 'sidebarMenu' })
+  await dispatch({ type: 'sidebarMenu', x: 0, y: 0 })
   await capturedMenuLabels('sidebarMenu')
 
   await chooseFromCapturedMenu('sidebarMenu', 'New Folder')

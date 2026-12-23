@@ -56,6 +56,7 @@ import { DownloadList, runningDownloadNames, stopDownloads } from './core/downlo
 import { FaviconCache } from './core/favicon-cache'
 import { Extensions } from './net/extensions'
 import { ImportScan } from './importers'
+import { sidebarLostKeyboard } from './features/focus-areas'
 import { LittleWindow } from './features/little'
 import { SidebarUndo } from './features/sidebar-undo'
 import { LiveFolders } from './features/live-folders'
@@ -1640,7 +1641,7 @@ export class Browser implements TabHost {
         clearTimeout(window.hideOnLeave)
         window.hideOnLeave = undefined
       } else {
-        window.hideOnLeave ??= setTimeout(() => this.inWin(window, () => this.setOverlay({ kind: 'none' }, false)), HIDE_ON_LEAVE_DELAY_MS)
+        window.hideOnLeave ??= setTimeout(() => this.inWin(window, () => this.setOverlay({ kind: 'none' }, !!window.main.overlay?.webContents.isFocused())), HIDE_ON_LEAVE_DELAY_MS)
       }
     })
   }
@@ -1652,7 +1653,8 @@ export class Browser implements TabHost {
       const { left, right } = titleBarInsets(settings)
       return ({ x, y }) => y <= TOP_BAR_HEIGHT + TITLE_BAR_GRACE_PX && x >= left - TITLE_BAR_GRACE_PX && x <= width() - right + TITLE_BAR_GRACE_PX
     }
-    if (!showsPeekingSidebar(mode) || window.tabDrag) return undefined
+    const outForKeyboard = mode.kind === 'sidebar' && !!mode.focus
+    if (!showsPeekingSidebar(mode) || window.tabDrag || outForKeyboard) return undefined
     const reach = settings.sidebarWidth + PAD + SIDEBAR_REVEAL_GRACE_PX
     return (pointer) => (settings.sidebarRight ? pointer.x >= width() - reach : pointer.x <= reach)
   }
@@ -2098,6 +2100,7 @@ export class Browser implements TabHost {
       if (!wc.isDestroyed()) wc.send(IPC.blur)
       if (!window.open) return
       const mode = window.main.overlayMode
+      if (mode.kind === 'sidebar') return void setTimeout(() => this.inWin(window, () => sidebarLostKeyboard(this)), 50)
       if (mode.kind !== 'command' && mode.kind !== 'switcher') return
       // Windows blurs the overlay whenever a page finishes loading: hand the keyboard back; only leaving the window closes these panels.
       setTimeout(() => {

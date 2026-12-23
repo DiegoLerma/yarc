@@ -63,6 +63,8 @@ export type CommandId =
   | 'exportEverything'
   | 'extensions'
   | 'focusPage'
+  | 'focusNextArea'
+  | 'focusPreviousArea'
   | 'setDefaultBrowser'
   | 'checkForUpdates'
   | 'installUpdate'
@@ -162,6 +164,8 @@ export const BINDINGS: Binding[] = [
   { id: 'exportEverything', title: 'Export Everything', mac: [], other: [], palette: true },
   { id: 'extensions', title: 'Get Extensions (Chrome Web Store)', mac: [], other: [], palette: true },
   { id: 'focusPage', title: 'Focus Page', mac: [], other: [] },
+  { id: 'focusNextArea', title: 'Focus Next Area', ...both('F6') },
+  { id: 'focusPreviousArea', title: 'Focus Previous Area', ...both('Shift+F6') },
   { id: 'setDefaultBrowser', title: 'Make YARC the Default Browser', mac: [], other: [], palette: true },
   { id: 'checkForUpdates', title: 'Check for Updates…', mac: [], other: [], palette: true },
   // Listed only while an update is waiting, under the title Updater.actionTitle() gives it.

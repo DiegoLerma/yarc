@@ -16,7 +16,7 @@ export function AiHintsPopover({ state, itemId, anchor, close }: { state: AppSta
   }
 
   return (
-    <Popover anchor={anchor} width={WIDTH} sidebarRight={state.settings.sidebarRight} close={close}>
+    <Popover label="Listed as written by AI" anchor={anchor} width={WIDTH} sidebarRight={state.settings.sidebarRight} close={close}>
       <div className="popover-title">Listed as written by AI</div>
       <p className="popover-text">This page is on a list of AI content farms: sites whose articles are written by generative AI.</p>
       <div className="adblock-host">

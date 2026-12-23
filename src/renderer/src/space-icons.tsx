@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type DragEvent, type WheelEvent } fr
 import type { ID } from '../../shared/types'
 import { cx, dispatch, motionReduced, openMenu } from './api'
 import { Icon } from './icons'
+import { RovingGroup } from './roving-group'
 import { readDrag, type Ctx } from './sidebar-tree'
 
 const DRAG_SPACE_TYPE = 'application/x-arc-space'
@@ -56,7 +57,9 @@ export function SpaceIcons({ ctx }: { ctx: Ctx }) {
   }
 
   return (
-    <div
+    <RovingGroup
+      role="tablist"
+      aria-label="Spaces"
       className="spaces"
       onWheel={scrollSideways}
       onDragOver={showDropLine}
@@ -73,6 +76,10 @@ export function SpaceIcons({ ctx }: { ctx: Ctx }) {
             ref={current ? currentIcon : undefined}
             className={cx('space-dot', current && 'active', over && 'drop-into', space.id === lifted && 'lifted', dropGap === index && 'drop-before', lineAfter && 'drop-after')}
             title={space.name}
+            role="tab"
+            tabIndex={-1}
+            aria-selected={current}
+            aria-label={space.name}
             draggable
             onDragStart={(event) => {
               event.dataTransfer.setData(DRAG_SPACE_TYPE, space.id)
@@ -84,7 +91,7 @@ export function SpaceIcons({ ctx }: { ctx: Ctx }) {
               setLifted(undefined)
               setDropGap(undefined)
             }}
-            onClick={(event) => event.detail <= 1 && dispatch({ type: 'clickSpaceIcon', id: space.id })}
+            onClick={(event) => event.detail <= 1 && dispatch({ type: 'clickSpaceIcon', id: space.id, x: event.clientX, y: event.clientY })}
             onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}
             onDragOver={(event) => {
               if (hasDragSpace(event)) return
@@ -108,6 +115,6 @@ export function SpaceIcons({ ctx }: { ctx: Ctx }) {
           </button>
         )
       })}
-    </div>
+    </RovingGroup>
   )
 }
