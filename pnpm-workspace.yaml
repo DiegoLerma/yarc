@@ -24,4 +24,5 @@ patchedDependencies:
   # Action clicks emit browser-action-clicked on real user clicks so chrome.sidePanel openPanelOnActionClick can toggle the side panel.
   electron-chrome-extensions: patches/electron-chrome-extensions.patch
   # Scope "Chrome" -> appName branding to the item's main action buttons so it never rewrites "Install Chrome" or unrelated spans.
+  # Only the store's own origin gets its API.
   electron-chrome-web-store: patches/electron-chrome-web-store.patch

@@ -1,5 +1,5 @@
 diff --git a/dist/chrome-web-store.preload.js b/dist/chrome-web-store.preload.js
-index 94fb2b4c5d240bc80aba0d8e72b526b12684daf9..bdc1ce5896a16283e35616fc6ad4bae948b62815 100644
+index 94fb2b4..f32238c 100644
 --- a/dist/chrome-web-store.preload.js
 +++ b/dist/chrome-web-store.preload.js
 @@ -57,19 +57,49 @@
@@ -61,3 +61,38 @@ index 94fb2b4c5d240bc80aba0d8e72b526b12684daf9..bdc1ce5896a16283e35616fc6ad4bae9
    }
    function getUAProductVersion(userAgent, product) {
      const regex = new RegExp(`${product}/([\\d.]+)`);
+@@ -292,7 +322,7 @@
+       window.navigation.addEventListener("navigate", maybeUpdateBranding);
+     }
+   }
+-  if (location.href.startsWith("https://chromewebstore.google.com")) {
++  if (location.origin === "https://chromewebstore.google.com") {
+     log("Injecting Chrome Web Store API");
+     setupChromeWebStoreApi();
+   }
+diff --git a/dist/cjs/browser/index.js b/dist/cjs/browser/index.js
+index 4580b78..444df64 100644
+--- a/dist/cjs/browser/index.js
++++ b/dist/cjs/browser/index.js
+@@ -1275,7 +1275,7 @@ function registerWebStoreApi(webStoreState) {
+       import_electron3.ipcMain.handle(channel, async function handleWebStoreIpc(event, ...args) {
+         d3("received %s", channel);
+         const senderOrigin = event.senderFrame?.origin;
+-        if (!senderOrigin || !senderOrigin.startsWith(WEBSTORE_URL)) {
++        if (senderOrigin !== WEBSTORE_URL) {
+           d3("ignoring webstore request from %s", senderOrigin);
+           return;
+         }
+diff --git a/dist/esm/browser/index.mjs b/dist/esm/browser/index.mjs
+index 85ba0e0..f4d4e76 100644
+--- a/dist/esm/browser/index.mjs
++++ b/dist/esm/browser/index.mjs
+@@ -552,7 +552,7 @@ function registerWebStoreApi(webStoreState) {
+       ipcMain.handle(channel, async function handleWebStoreIpc(event, ...args) {
+         d3("received %s", channel);
+         const senderOrigin = event.senderFrame?.origin;
+-        if (!senderOrigin || !senderOrigin.startsWith(WEBSTORE_URL)) {
++        if (senderOrigin !== WEBSTORE_URL) {
+           d3("ignoring webstore request from %s", senderOrigin);
+           return;
+         }

@@ -947,6 +947,7 @@ async function mockChromeWebStore(html = MOCK_WEB_STORE_HTML): Promise<string> {
       if (host === 'chromewebstore.google.com') {
         return new Response(pageHtml, { headers: { 'content-type': 'text/html; charset=utf-8' } })
       }
+      if (host === 'chromewebstore.google.com.another.example') return new Response('<title>Another site</title>', { headers: { 'content-type': 'text/html' } })
       if (host === 'search.example') {
         return Response.redirect('https://chromewebstore-google-com.translate.goog/detail/claude/redir?_x_tr_sl=en&_x_tr_tl=es', 302)
       }
@@ -1010,4 +1011,15 @@ test('Chrome Web Store renames only the item action button and leaves Install Ch
   await expect(storePage.getByRole('button', { name: `Add to ${appName}` })).toBeVisible()
   await expect(storePage.getByText('Chrome Web Store')).toBeVisible()
   await expect(storePage.locator('#install-chrome')).toHaveText('Install Chrome')
+})
+
+test('the Chrome Web Store can install extensions and other sites cannot', async () => {
+  await mockChromeWebStore()
+  const installs = (page: Page) => page.evaluate(() => typeof (globalThis as any).electronWebstore)
+
+  await openTab('https://chromewebstore.google.com/detail/claude/abc')
+  expect(await installs(await pageWithUrl('https://chromewebstore.google.com/detail/claude/abc'))).toBe('object')
+
+  await openTab('https://chromewebstore.google.com.another.example/')
+  expect(await installs(await pageWithUrl('another.example'))).toBe('undefined')
 })
