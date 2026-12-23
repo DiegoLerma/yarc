@@ -1130,6 +1130,29 @@ So every webContents gets `setWebRTCIPHandlingPolicy('default_public_interface_o
 route's public address from STUN, as in Chrome. Two computers on one network without a STUN or TURN
 server may no longer find each other directly.
 
+---
+
+## 13. Media device labels stay hidden before permission **[tested 2026-12-21 & 2026-12-22, Linux, Electron 45.8.2]**
+
+Electron's `setPermissionCheckHandler` only returns `GRANTED` or `DENIED` (`electron_permission_manager.cc`
+never returns `PermissionStatus::ASK`), so `media` returns `true` for undecided sites to keep sites like
+Google Meet from reading `navigator.permissions.query({ name: 'camera' | 'microphone' })` as permanently
+blocked. Returning `true` unconditionally also satisfied Chromium's device-enumeration checks, exposing
+every camera, microphone and speaker name and device ID via `navigator.mediaDevices.enumerateDevices()`
+without permission; auto-granting `speaker-selection` leaked audio outputs separately.
+
+In Electron 45's C++ layer, `permissions.query` passes `embeddingOrigin` without `securityOrigin`, whereas
+`CheckMediaAccessPermission` (`enumerateDevices`) always passes `securityOrigin` (`web_contents_permission_helper.cc`).
+Denying undecided `media` checks when `details.securityOrigin !== undefined` and removing `speaker-selection`
+from `AUTO_GRANT` (`src/main/core/profiles.ts`) hides all device labels and IDs until granted—matching
+Chrome, Brave and Helium—while `permissions.query` still reports `granted` for Meet and Teams (a
+deliberate trade-off of Electron's boolean check API: sites that trust `granted` without calling
+`getUserMedia` first see unnamed devices until they request access). `navigator.mediaDevices.selectAudioOutput`
+is `undefined` in Electron 45.8.2 / Chromium 156; once microphone access is granted, Chromium exposes
+both microphones and speakers and allows `HTMLMediaElement.prototype.setSinkId()`, matching Chrome.
+
+---
+
 ## Summary of choices
 
 | Topic | Choice |
