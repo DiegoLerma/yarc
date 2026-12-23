@@ -22,6 +22,30 @@
   initial-value: transparent;
 }
 
+@property --tint-middle {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
+@property --glow-top {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
+@property --glow-bottom {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
+@property --frame-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 160deg;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -55,19 +79,22 @@ body,
   background-color: color-mix(in oklab, var(--text) 32%, transparent);
 }
 
-body.page-index {
+body.page-index,
+.sidebar.floating {
+  isolation: isolate;
   --tint: var(--bg);
   --tint-2: var(--bg-2);
-
-  background: linear-gradient(160deg, var(--tint) 0%, var(--tint-2) 100%);
-  isolation: isolate;
+  --tint-middle: color-mix(in oklab, var(--tint), var(--tint-2));
+  background-image:
+    radial-gradient(ellipse 130% 42% at 14% 0%, var(--glow-top), transparent 72%),
+    radial-gradient(ellipse 125% 44% at 88% 100%, var(--glow-bottom), transparent 72%),
+    linear-gradient(var(--frame-angle), var(--tint), var(--tint-middle), var(--tint-2));
 }
 
 body.page-index.vibrant {
+  --frame-angle: 170deg;
   --tint: var(--vibrant-1);
   --tint-2: var(--vibrant-2);
-
-  background: linear-gradient(170deg, var(--tint) 0%, var(--tint-2) 100%);
 }
 
 body.page-index::before,

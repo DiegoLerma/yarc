@@ -78,7 +78,7 @@ function App() {
   const space = state ? activeSpace(state) : undefined
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
   useSpaceMotion(state)
-  useSpaceTheme(space && themeForSpace(space, sea.dark, sea.galleryDay))
+  useSpaceTheme(state && space && themeForSpace(space, state.settings.theme, sea.galleryDay))
 
   if (!state || mode.kind === 'none') return null
   const freshOnEachOpen = `${mode.kind}-${opened}`

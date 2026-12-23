@@ -209,7 +209,7 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
                 <>
                   <span className="landscape-pick" aria-hidden="true">
                     {value === 'sea' && <Sea view={seaAt(14.6, FIXED_DAY)} moving={false} water={color} sky={color2 || undefined} />}
-                    {value === 'harbour' && <Harbour clock={{ hours: 20.67, day: FIXED_DAY }} localDay={1} moving={false} sidebar={0} home={{ x: 0, y: 0, width: 800, height: 500 }} />}
+                    {value === 'harbour' && <Harbour clock={{ hours: 20.67, day: FIXED_DAY }} localDay={1} moving={false} home={{ x: 0, y: 0, width: 800, height: 500 }} />}
                     {value === 'gallery' && <GalleryImage choice={gallery} day={day} small onMissing={missing} />}
                     {!value && <span className="colour-sample" />}
                   </span>

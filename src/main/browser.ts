@@ -45,8 +45,7 @@ import { layoutPanes, PANE_BAR, paneIds, splitOf, SPLIT_GAP, todayInsertIndex } 
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
 import { addressAfterNavigation, hostOf, originOf } from '../shared/url'
-import { galleryDay } from '../shared/gallery'
-import { appearanceOf, seaNow, STILL_HOUR, themeForSpace } from '../shared/sea'
+import { appearanceOf, STILL_HOUR, themeForSpace } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
 import { AiHints } from './features/ai-hints'
@@ -725,14 +724,6 @@ export class Browser implements TabHost {
     return Date.now() < this.sidebarArrivesUntil ? 'arriving' : undefined
   }
 
-  private seaIsDark(): boolean {
-    return seaNow(this.state.settings.seaFollowsSun, this.seaHour).dark
-  }
-
-  private appearance(): Space['appearance'] {
-    return appearanceOf(this.space, this.seaIsDark())
-  }
-
   private followTheSea(): void {
     const updatePower = (onBattery: boolean) => {
       if (this.onBattery === onBattery) return
@@ -744,18 +735,8 @@ export class Browser implements TabHost {
     powerMonitor.on('resume', () => updatePower(powerMonitor.isOnBatteryPower()))
     this.onBattery = powerMonitor.isOnBatteryPower()
 
-    let wasDark = this.seaIsDark()
-    let lastDay = galleryDay()
-    setInterval(() => {
-      // Electron does not report both power events on every platform.
-      updatePower(powerMonitor.isOnBatteryPower())
-      const dark = this.seaIsDark()
-      const day = galleryDay()
-      if (dark === wasDark && lastDay === day) return
-      wasDark = dark
-      lastDay = day
-      for (const window of this.wins) this.inWin(window, () => window.main.setAppearance(this.appearance()))
-    }, SEA_CHECK_EVERY).unref()
+    // Electron does not report both power events on every platform.
+    setInterval(() => updatePower(powerMonitor.isOnBatteryPower()), SEA_CHECK_EVERY).unref()
   }
 
   private seaShows(window: WindowSession, mode = window.main.overlayMode): boolean {
@@ -909,7 +890,7 @@ export class Browser implements TabHost {
     const win = this.window?.win
     if (!win || win.isDestroyed()) return
     this.window.toasts ??= new ToastView(win, this.windowInput(window), (press) => this.resumeIn(window, () => this.toastPressed(press)), () => this.returnKeyboard(window))
-    this.window.toasts.show({ text, theme: themeForSpace(this.space, this.seaIsDark()), ...extras }, window.layout.content)
+    this.window.toasts.show({ text, theme: themeForSpace(this.space, this.state.settings.theme), ...extras }, window.layout.content)
   }
 
   /** In a card over the current window, in its space's colours; no without a window to ask in. */
@@ -921,7 +902,7 @@ export class Browser implements TabHost {
       waitingChanged: () => this.resumeIn(window, () => this.syncPrompts()),
       failed: () => this.resumeIn(window, () => this.toast('YARC couldn’t ask its question, so nothing was changed. Try again.'))
     })
-    return window.main.questions.ask({ ...question, theme: themeForSpace(this.space, this.seaIsDark()) })
+    return window.main.questions.ask({ ...question, theme: themeForSpace(this.space, this.state.settings.theme) })
   }
 
   /** Asks first when downloads would stop, in the window in front; a yes stops them. */
@@ -1215,7 +1196,7 @@ export class Browser implements TabHost {
     const laidOut = stopwatch('layout')
     let content = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen, settings.titleBarLocked)
     this.syncTrafficLights()
-    mainWindow.setAppearance(this.appearance())
+    mainWindow.setAppearance(appearanceOf(this.space, settings.theme))
     const views: AppState['layout']['views'] = []
     let splitId: ID | undefined
     const devtools: NonNullable<AppState['layout']['devtools']> = []

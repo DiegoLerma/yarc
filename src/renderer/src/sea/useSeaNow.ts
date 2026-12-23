@@ -4,7 +4,7 @@ import { seaNow } from '../../../shared/sea'
 
 const MINUTE_MS = 60_000
 
-/** The sea of this minute, and whether text on it has to be light. Every sea on screen turns on the minute, so two never differ. */
+/** The sea of this minute. Every sea on screen turns on the minute, so two never differ. */
 export function useSeaNow(followsSun: boolean, fixedHour?: number) {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {

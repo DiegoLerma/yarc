@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { appearanceOf, HORIZON, seaAt, seaNow, stillSea } from '../../src/shared/sea.ts'
+import { appearanceOf, HORIZON, seaAt, stillSea } from '../../src/shared/sea.ts'
 import { clockText, dayOf, FIXED_DAY, sunDay } from '../../src/shared/sun.ts'
 import { placeOfZone } from '../../src/shared/zone-places.ts'
 
@@ -83,12 +83,17 @@ test('the reflection fades at both horizons and stays bright across midnight', (
   assert.equal(intensity(23 + 59 / 60), 1)
 })
 
-test('a space on the sea is dark from sunset to sunrise, whatever its own appearance; another space keeps its own', () => {
-  const at = (hour: number) => seaNow(false, hour).dark
-  assert.deepEqual([at(6.9), at(7), at(18.9), at(19)], [true, false, false, true])
-  assert.equal(appearanceOf({ background: 'sea', appearance: 'light' }, true), 'dark')
-  assert.equal(appearanceOf({ background: 'sea', appearance: 'dark' }, false), 'light')
-  assert.equal(appearanceOf({ appearance: 'dark' }, false), 'dark')
+test('only Colour spaces override the browser theme, even after switching backgrounds', () => {
+  for (const appearance of ['dark', 'light'] as const) {
+    const theme = appearance === 'dark' ? 'light' : 'dark'
+    assert.equal(appearanceOf({ appearance }, theme), appearance)
+    assert.equal(appearanceOf({}, theme), theme)
+    for (const background of ['sea', 'harbour', 'gallery'] as const) {
+      assert.equal(appearanceOf({ appearance, background }, theme), theme)
+      assert.equal(appearanceOf({ appearance, background }, 'system'), undefined)
+    }
+  }
+  assert.equal(appearanceOf({}, 'system'), undefined)
 })
 
 test("the still seas show one moon at night, one sun at dawn and sunrise, and no constellations", () => {

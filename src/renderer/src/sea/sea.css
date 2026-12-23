@@ -10,20 +10,10 @@
   pointer-events: none;
 }
 
-.sea-sky,
-.sea-reflection {
-  left: var(--sidebar);
-}
-
 .sea-sky {
   container-type: size;
 
   --dipper-unit: min(1px, 100cqw / 300, 100cqh / 400);
-}
-
-.sidebar-right :is(.sea-sky, .sea-reflection) {
-  left: 0;
-  right: var(--sidebar);
 }
 
 .sea-reflection {

@@ -6,7 +6,6 @@
   flex-direction: column;
   padding: var(--sidebar-pad) var(--spacing-xs) var(--sidebar-pad) var(--spacing-md);
   gap: var(--sidebar-gap);
-  background: linear-gradient(var(--tint), var(--tint-2));
 }
 
 .sidebar.right {
@@ -24,18 +23,20 @@
 }
 
 .sidebar.floating {
-  isolation: isolate;
   left: var(--floating-sidebar-inset) !important;
   top: var(--floating-sidebar-inset);
   bottom: var(--floating-sidebar-inset);
   border-radius: var(--radius-xl);
   overflow-x: clip;
-  --tint: var(--bg);
-  --tint-2: var(--bg-2);
-  background: linear-gradient(160deg, var(--tint) 0%, var(--tint-2) 100%), var(--panel);
+  background-color: var(--panel);
   box-shadow: var(--shadow-lg);
   padding-left: var(--spacing-sm);
   animation: slide-in var(--duration-slide) var(--ease);
+}
+
+.sidebar.floating::before {
+  position: absolute;
+  border-radius: inherit;
 }
 
 .sidebar.waiting {

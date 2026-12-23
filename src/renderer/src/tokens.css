@@ -133,7 +133,11 @@
   --sea-light-text: #f4f3f8;
   --sea-light-text-2: #d4d1e6;
   --sea-frost: rgb(240 237 252 / 0.72);
-  --sea-frost-night: rgb(22 19 48 / 0.72);
+  --landscape-top: rgb(124 108 242 / 0.2);
+  --landscape-bottom: rgb(43 143 179 / 0.18);
+  --landscape-start: #f5f4f8;
+  --landscape-middle: #f1f0f5;
+  --landscape-end: #ecebf2;
   --sea-horizon: #fde3d6;
   --sea-deep: #0b0920;
   --sea-moon-glow: rgb(255 190 50 / 0.25);
@@ -215,6 +219,11 @@
 }
 
 :root[data-appearance='dark'] {
+  --landscape-top: rgb(124 108 242 / 0.26);
+  --landscape-bottom: transparent;
+  --landscape-start: #16161d;
+  --landscape-middle: #14141a;
+  --landscape-end: #131313;
   --bg: color-mix(in oklab, var(--space) 22%, #1b1a20);
   --bg-2: color-mix(in oklab, var(--space-2) 34%, #16151a);
   --text: #f1eff6;
@@ -278,6 +287,14 @@
 :root[data-scene='luz'] {
   --scene-sky: #1f4f8c;
   --scene-horizon: #2f7f8f;
+}
+
+:root[data-appearance='light'][data-scene='luz'] {
+  --scene-sky: #547fb5;
+}
+
+:root[data-appearance='dark'][data-scene='nordland'] {
+  --scene-sky: #498aa7;
 }
 
 :root[data-appearance='dark'][data-scene='sea'] {

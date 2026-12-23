@@ -1,15 +1,15 @@
-import { galleryIsDark, galleryPicture } from './gallery.ts'
+import { galleryPicture } from './gallery.ts'
 import { dayOf, type SunDay } from './sun.ts'
-import type { Space } from './types'
+import type { Settings, Space } from './types'
 
 export type SeaTime = 'night' | 'dawn' | 'sunrise' | 'day' | 'sunset' | 'dusk'
 
 export const hasLandscape = (background: Space['background']) => background === 'sea' || background === 'harbour' || background === 'gallery'
 
-export function appearanceOf(space: Pick<Space, 'appearance' | 'background' | 'gallery'>, seaIsDark: boolean, galleryDay?: number): Space['appearance'] {
-  if (space.background === 'gallery') return galleryIsDark(space.gallery, galleryDay) ? 'dark' : 'light'
-  if (!hasLandscape(space.background)) return space.appearance
-  return seaIsDark ? 'dark' : 'light'
+// Only Colour exposes a per-space appearance. Keep its override for when the user switches back.
+export function appearanceOf(space: Pick<Space, 'appearance' | 'background'>, theme: Settings['theme']): Space['appearance'] {
+  if (space.appearance && !hasLandscape(space.background)) return space.appearance
+  return theme === 'system' ? undefined : theme
 }
 
 function sceneShown(space: Pick<Space, 'background' | 'gallery'>, galleryDay?: number) {
@@ -18,8 +18,8 @@ function sceneShown(space: Pick<Space, 'background' | 'gallery'>, galleryDay?: n
   return typeof picture === 'string' ? picture : 'photo'
 }
 
-export function themeForSpace(space: Pick<Space, 'color' | 'color2' | 'appearance' | 'background' | 'gallery'>, seaIsDark: boolean, galleryDay?: number) {
-  return { color: space.color, color2: space.color2, appearance: appearanceOf(space, seaIsDark, galleryDay), scene: sceneShown(space, galleryDay) }
+export function themeForSpace(space: Pick<Space, 'color' | 'color2' | 'appearance' | 'background' | 'gallery'>, theme: Settings['theme'], galleryDay?: number) {
+  return { color: space.color, color2: space.color2, appearance: appearanceOf(space, theme), scene: sceneShown(space, galleryDay) }
 }
 
 export type SpaceTheme = ReturnType<typeof themeForSpace>
@@ -149,7 +149,7 @@ const hoursOnTheClock = (date: Date) => date.getHours() + date.getMinutes() / 60
 export function seaNow(followsSun: boolean, fixedHour?: number, now = new Date()) {
   const day = dayOf(now, followsSun)
   const hours = fixedHour ?? hoursOnTheClock(now)
-  return { view: seaAt(hours, day), dark: hours < day.sunrise || hours >= day.sunset, clock: { hours, day } }
+  return { view: seaAt(hours, day), clock: { hours, day } }
 }
 
 /** Tests, previews and recordings draw the sea just after a fixed day's sunrise. */

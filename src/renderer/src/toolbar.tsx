@@ -31,7 +31,7 @@ export function Toolbar({ state }: { state: AppState }) {
   const navOverPage = pinnedLeft && end - content.x >= NAV_WIDTH + ADDRESS_GAP + ADDRESS_MIN_WIDTH
   const start = navEnd + ADDRESS_GAP
   return (
-    <div className="toolbar" role="region" aria-label="Toolbar" style={sidebarColumn(state)} onKeyDown={escapeToPage}>
+    <div className="toolbar" role="region" aria-label="Toolbar" onKeyDown={escapeToPage}>
       <div className="toolbar-lead" style={pinnedLeft ? { width: content.x } : undefined}>
         <MenuButton />
         <SidebarToggle />
@@ -50,15 +50,6 @@ function addressPlace(content: Rect, start: number, end: number): CSSProperties 
   if (centredWidth >= ADDRESS_MIN_WIDTH) return { left: pageCentre, width: centredWidth }
   const width = Math.min(ADDRESS_MAX_WIDTH, end - start)
   return { left: start + width / 2, width }
-}
-
-/** Where the pinned sidebar is, so a sea space's frost covers its column from the top of the window (styles.css). */
-function sidebarColumn(state: AppState): CSSProperties | undefined {
-  const { sidebarVisible, sidebarRight } = state.settings
-  const { content } = state.layout
-  if (!sidebarVisible) return undefined
-  const [start, end] = sidebarRight ? [`${content.x + content.width}px`, '100%'] : ['0px', `${content.x}px`]
-  return { '--sidebar-column-start': start, '--sidebar-column-end': end } as CSSProperties
 }
 
 export function SidebarToggle() {

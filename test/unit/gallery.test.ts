@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fitsPhotoBudget } from '../../src/shared/photo-size.ts'
 import { COASTS, dailyCoast, galleryDay, galleryPicture, sharedChoice } from '../../src/shared/gallery.ts'
-import { appearanceOf, themeForSpace } from '../../src/shared/sea.ts'
+import { themeForSpace } from '../../src/shared/sea.ts'
 
 test('a new coast arrives at six local time, including across midnight and the end of a year', () => {
   const yesterday = galleryDay(new Date(2026, 11, 31, 23, 59))
@@ -27,20 +27,22 @@ test('daily shuffle visits every coast once in a round and never repeats across 
 
 test('panels take the colours of the picture that shows, and of the space when it is a personal photo', () => {
   const space = { color: '#7c6cf2', background: 'gallery' } as const
-  assert.equal(themeForSpace({ ...space, gallery: 'amalfi' }, true).scene, 'amalfi')
-  assert.equal(themeForSpace({ ...space, gallery: 'daily' }, false, 4000).scene, dailyCoast(4000))
-  assert.equal(themeForSpace({ ...space, gallery: { local: 'mine', dark: true } }, false).scene, 'photo')
-  assert.equal(themeForSpace({ color: '#7c6cf2' }, true).scene, undefined)
+  assert.equal(themeForSpace({ ...space, gallery: 'amalfi' }, 'dark').scene, 'amalfi')
+  assert.equal(themeForSpace({ ...space, gallery: 'daily' }, 'light', 4000).scene, dailyCoast(4000))
+  assert.equal(themeForSpace({ ...space, gallery: { local: 'mine', dark: true } }, 'light').scene, 'photo')
+  assert.equal(themeForSpace({ color: '#7c6cf2' }, 'dark').scene, undefined)
 })
 
-test('the controls follow the chosen picture even when the sun is down', () => {
-  const space = { background: 'gallery' } as const
-  assert.equal(appearanceOf({ ...space, gallery: 'luz' }, false), 'dark')
-  assert.equal(appearanceOf({ ...space, gallery: 'nordland' }, true), 'light')
-  assert.equal(appearanceOf({ ...space, gallery: { local: 'photo', dark: true } }, false), 'dark')
+test('the daily coast changes without changing the browser appearance', () => {
+  const space = { color: '#7c6cf2', background: 'gallery', gallery: 'daily' } as const
   for (let day = 1; day <= 10; day++) {
-    assert.equal(appearanceOf({ ...space, gallery: 'daily' }, false, day), dailyCoast(day) === 'luz' ? 'dark' : 'light')
+    const theme = themeForSpace(space, 'dark', day)
+    assert.equal(theme.appearance, 'dark')
+    assert.equal(theme.scene, dailyCoast(day))
   }
+})
+
+test('a local photo or an unknown coast is never shared', () => {
   assert.equal(sharedChoice('unknown'), undefined)
   assert.equal(sharedChoice({ local: 'photo', dark: false }), undefined)
   assert.equal(galleryPicture(undefined), 'seto')

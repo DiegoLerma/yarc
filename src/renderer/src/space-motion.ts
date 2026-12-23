@@ -9,8 +9,6 @@ const SWIPE_DISTANCE = 120
 const SWIPE_PAUSE_MS = 250
 const MOMENTUM_GAP_MS = 100
 const RESISTANCE_AT_THE_ENDS = 3
-/** Their frost comes and goes with the list, so its text never waits for the scene to be readable. */
-const FROSTED = '.toolbar, .sidebar:not(.floating)'
 
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name)
 
@@ -35,10 +33,12 @@ function slideBack(list: HTMLElement, from: { opacity: string; translate: string
   easeFrom(list, from, '--duration-slide')
 }
 
+const FRAME_PROPERTIES = ['--frame-angle', '--glow-top', '--glow-bottom', '--tint', '--tint-middle', '--tint-2']
+
 function coloursOnScreen() {
-  return Array.from(document.querySelectorAll(`.page-index, .sidebar.floating, ${FROSTED}`), (element) => {
+  return Array.from(document.querySelectorAll('.page-index, .sidebar.floating'), (element) => {
     const style = getComputedStyle(element)
-    return { element, colours: { '--tint': style.getPropertyValue('--tint'), '--tint-2': style.getPropertyValue('--tint-2') } }
+    return { element, colours: Object.fromEntries(FRAME_PROPERTIES.map((name) => [name, style.getPropertyValue(name)])) }
   })
 }
 
@@ -55,7 +55,7 @@ export function useSpaceMotion(state: AppState | undefined): void {
   useLayoutEffect(() => {
     shown.current = space && { space, position }
     if (!switching) return
-    for (const { element, colours: from } of colours) easeFrom(element, from, element.matches(FROSTED) ? '--duration-slide' : '--duration-space')
+    for (const { element, colours: from } of colours) easeFrom(element, from, '--duration-space')
     if (list) for (const changed of listsThatChange(before.space, space)) slideBack(changed, placeAway(away, Math.sign(position - before.position)))
   })
 }

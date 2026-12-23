@@ -30,7 +30,7 @@ function Practice() {
     <>
       {scene && (
         <div className="practice-harbour" style={{ left: scene.x, top: scene.y, width: scene.width, height: scene.height }}>
-          <Harbour clock={sea.clock} localDay={sea.localDay} moving={false} sidebar={0} home={{ ...scene, x: 0, y: 0 }} />
+          <Harbour clock={sea.clock} localDay={sea.localDay} moving={false} home={{ ...scene, x: 0, y: 0 }} />
         </div>
       )}
       <main className="practice" style={{ bottom: view?.guideInset }}>

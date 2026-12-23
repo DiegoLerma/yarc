@@ -9,11 +9,6 @@
   background: var(--sea-deep);
 }
 
-body.sea-space .scenes[data-background='gallery'] ~ .toolbar {
-  --text-2: var(--text);
-  --tint: var(--sea-frost);
-}
-
 .scenes[data-background='gallery'] ~ .start-surface .start-search {
   box-shadow: var(--shadow-lg), 0 0 0 1px var(--on-dark-line);
 }

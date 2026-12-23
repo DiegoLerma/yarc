@@ -1,4 +1,5 @@
 .harbour,
+.harbour-scene,
 .harbour-layer,
 .harbour-details,
 .harbour::after {
@@ -11,22 +12,7 @@
 }
 
 .harbour {
-  display: flex;
   background: var(--sea-day-sky-1);
-}
-
-.sidebar-right .harbour {
-  flex-direction: row-reverse;
-}
-
-.harbour-scene,
-.harbour-sidebar {
-  position: relative;
-  overflow: hidden;
-}
-
-.harbour-scene {
-  flex: 1;
 }
 
 .harbour-details {
@@ -145,9 +131,4 @@
 
 .harbour::after {
   content: '';
-  background: linear-gradient(color-mix(in srgb, var(--sea-frost) 56%, transparent), transparent 10%);
-}
-
-.scenes[data-background='harbour'] ~ .toolbar {
-  --text-2: var(--text);
 }

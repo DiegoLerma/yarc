@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import type { Action } from '../../shared/actions'
 import type { ArcApi } from '../../shared/ipc'
 import { SIDEBAR_CSS_LENGTHS } from '../../shared/sidebar-geometry'
@@ -91,16 +91,16 @@ applyAppearance()
 systemDark.addEventListener('change', applyAppearance)
 
 export function useSpaceTheme(theme: SpaceTheme | undefined): void {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!theme?.color) return
     document.documentElement.style.setProperty('--space', theme.color)
     document.documentElement.style.setProperty('--space-2', theme.color2 ?? theme.color)
   }, [theme?.color, theme?.color2])
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.scene = theme?.scene ?? ''
     document.body.classList.toggle('sea-space', Boolean(theme?.scene))
   }, [theme?.scene])
-  useEffect(() => {
+  useLayoutEffect(() => {
     spaceAppearance = theme?.appearance
     applyAppearance()
   }, [theme?.appearance])

@@ -464,6 +464,31 @@ test('a peeking sidebar stays out while the pointer is near it, slides back once
   expect((await state()).sidebarReveal).toBe(false)
 })
 
+test('the revealed sidebar uses the same dark landscape gradient as the frame over a web page', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'harbour' })
+  await openTab('/reading')
+  await moveWindowOffThePointer()
+  const ui = await sidebar()
+  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await expect(ui.locator('body')).toHaveClass(/\bsea-space\b/)
+  const frame = await ui.locator('body').evaluate((body) => getComputedStyle(body).backgroundImage)
+  await revealHiddenSidebar()
+  const floating = await overlay()
+  await expect(floating.locator('.sidebar.floating')).toBeVisible()
+  await expect(floating.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await expect(floating.locator('.sidebar.floating')).toHaveCSS('background-image', frame)
+  await expect(floating.locator('.sidebar.floating')).toHaveCSS('transform', 'none')
+  const edgeOpacity = () => app.evaluate(async () => {
+    const view = (globalThis as any).arcBrowser.window.overlay
+    const { width, height } = view.getBounds()
+    const strip = await view.webContents.capturePage({ x: width - 4, y: Math.floor(height / 2), width: 4, height: 4 })
+    const pixels: Buffer = strip.toBitmap()
+    return Math.max(...pixels.filter((_, index) => index % 4 === 3))
+  })
+  await expect.poll(edgeOpacity, 'the gap beside the floating sidebar leaves the page untouched').toBe(0)
+})
+
 test('with the sidebar on the right, the peeking sidebar stays on the right while a tab is dragged from it', async () => {
   await openTab('/right-drag')
   await dispatch({ type: 'settings', patch: { sidebarRight: true } })

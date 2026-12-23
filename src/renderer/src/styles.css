@@ -6,25 +6,23 @@
 @import './pane.css';
 @import './accessibility.css';
 
-body.page-index.sea-space::before {
-  display: none;
+body.page-index.sea-space,
+body.sea-space .sidebar.floating {
+  --frame-angle: 175deg;
+  --glow-top: var(--landscape-top);
+  --glow-bottom: var(--landscape-bottom);
+  --tint: var(--landscape-start);
+  --tint-middle: var(--landscape-middle);
+  --tint-2: var(--landscape-end);
 }
 
-:root[data-appearance='dark'] body.sea-space {
-  --sea-frost: var(--sea-frost-night);
+body.page-index.sea-space::before,
+body.sea-space .sidebar.floating::before {
+  opacity: 0.08;
 }
 
-body.sea-space .sidebar {
-  --tint: var(--sea-frost);
-  --tint-2: var(--sea-frost);
-}
-
-.toolbar {
-  background: linear-gradient(to right, var(--tint) var(--sidebar-column-start, 0), var(--tint-2) var(--sidebar-column-start, 0) var(--sidebar-column-end, 0), var(--tint) var(--sidebar-column-end, 0));
-}
-
-body.sea-space .toolbar {
-  --tint-2: var(--sea-frost);
+body.sea-space .sidebar.floating {
+  box-shadow: none;
 }
 
 .scenes,
@@ -32,6 +30,11 @@ body.sea-space .toolbar {
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+
+.scenes {
+  overflow: hidden;
+  border-radius: var(--radius-md);
 }
 
 .scene {
