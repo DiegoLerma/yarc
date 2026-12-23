@@ -98,6 +98,7 @@ Download from the **[Releases page](https://github.com/yenebeb/yarc/releases/lat
 YARC isn't signed by Apple or Microsoft yet, so the first launch needs one extra click:
 
 - **macOS:** drag YARC to Applications and open it once. Then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+- **macOS, with Homebrew:** `brew install --cask yenebeb/yarc/yarc` installs the same app; the first launch still needs **Open Anyway**.
 - **Windows:** when SmartScreen says *"Windows protected your PC"*, click **More info → Run anyway**. No admin rights needed.
 - **Linux:** `chmod +x` the AppImage and run it. On Ubuntu 24.04+ you may need to allow unprivileged user namespaces for Chromium's sandbox.
 - **Debian, Ubuntu (22.04+), Mint:** add YARC's apt repository once, and it updates with the rest of your system: `sudo curl -fLo /etc/apt/sources.list.d/yarc.sources https://github.com/yenebeb/yarc/releases/latest/download/yarc.sources && sudo apt update && sudo apt install yarc`.
