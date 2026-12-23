@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useMemo, useReducer, useRef, type CSSProperties, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useReducer, useRef, type CSSProperties, type ReactNode } from 'react'
 import type { Rect, Space } from '../../../shared/types'
 import { cx } from '../api'
 import type { useSeaNow } from './useSeaNow'
@@ -23,17 +23,24 @@ export function SceneFade({ id, background, children }: { id: string | undefined
   const scenes = useRef<Scene<ReactNode>[]>(id ? [{ id, picture: children, state: 'instant' }] : [])
   const [, redraw] = useReducer((drawn: number) => drawn + 1, 0)
   scenes.current = showScene(scenes.current, id, children, background && background !== 'sea' ? 'loading' : undefined)
+  const shown = scenes.current.find((scene) => scene.id === id)
+  const element = useRef<HTMLDivElement>(null)
+  const showOnceLoaded = () => {
+    const images = [...(element.current?.querySelectorAll('img') ?? [])]
+    if (shown?.state !== 'loading' || !images.length || !images.every((image) => image.complete)) return
+    shown.state = undefined
+    redraw()
+  }
+  // The last image still loading can also be taken out of the picture, and then no load event comes.
+  useEffect(showOnceLoaded)
   return (
     <div className="scenes" data-background={background}>
       {scenes.current.map((scene) => (
         <div
           key={scene.id}
+          ref={scene === shown ? element : undefined}
           className={cx('scene', scene.state)}
-          onLoadCapture={({ currentTarget }) => {
-            if (scene.state !== 'loading' || ![...currentTarget.querySelectorAll('img')].every((image) => image.complete)) return
-            scene.state = undefined
-            redraw()
-          }}
+          onLoadCapture={showOnceLoaded}
           onTransitionEnd={() => {
             scenes.current = endFade(scenes.current, scene)
             redraw()
