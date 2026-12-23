@@ -7,6 +7,8 @@ import { cx, dispatch, openMenu } from './api'
 import { Favicon, Icon } from './icons'
 import {
   DROP_CLASS,
+  hasDragItem,
+  hasDragTab,
   liveTabTitle,
   readDrag,
   RenameInput,
@@ -20,7 +22,7 @@ import {
   type RowDrop
 } from './sidebar-tab-row'
 
-export { readDrag, type DropHint }
+export { hasDragItem, hasDragTab, readDrag, type DropHint }
 
 export interface Ctx {
   state: AppState
@@ -65,12 +67,15 @@ export const FavoriteTile = memo(function FavoriteTile({
       draggable
       onDragStart={(event) => startDrag(event, item.id)}
       onDragOver={(event) => {
+        if (!hasDragTab(event)) return
         event.preventDefault()
         event.stopPropagation()
         const rect = event.currentTarget.getBoundingClientRect()
         setHint({ id: item.id, pos: event.clientX < rect.left + rect.width / 2 ? 'before' : 'after' })
       }}
-      onDrop={(event) => onDrop(event, { section: 'favorites', index: dropPos === 'after' ? index + 1 : index })}
+      onDrop={(event) => {
+        if (hasDragTab(event)) onDrop(event, { section: 'favorites', index: dropPos === 'after' ? index + 1 : index })
+      }}
       onClick={() => dispatch({ type: 'activate', id: item.id })}
       onAuxClick={(event) => event.button === 1 && dispatch({ type: 'close', id: item.id })}
       onContextMenu={openMenu({ type: 'itemMenu', id: item.id })}
@@ -225,7 +230,7 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
       <div
         className={cx('row folder', node.open && 'open', cls)}
         draggable={!editing}
-        onDragStart={(event) => startDrag(event, node.id)}
+        onDragStart={(event) => startDrag(event, node.id, 'folder')}
         onDragOver={onDragOver}
         onDrop={(event) =>
           onDrop(event, pos === 'into' ? { section: 'pinned', folderId: node.id, index: node.children.length } : { section: 'pinned', folderId: parentId, index: pos === 'after' ? index + 1 : index })
@@ -270,7 +275,7 @@ function CanvasRow({ node, ctx, index, folderId, onDrop }: { node: PinnedCanvas;
     <div
       className={cx('row canvas', active && 'active', cls)}
       draggable={!editing}
-      onDragStart={(event) => startDrag(event, node.id)}
+      onDragStart={(event) => startDrag(event, node.id, 'canvas')}
       onDragOver={onDragOver}
       onDrop={(event) => onDrop(event, { section: 'pinned', folderId, index: pos === 'after' ? index + 1 : index })}
       onClick={(event: MouseEvent) => {

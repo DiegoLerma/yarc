@@ -63,6 +63,19 @@ const floatingPlayer = () =>
     return player ? { onTop: player.isAlwaysOnTop(), resizable: player.isResizable() } : null
   })
 
+test('a page can’t read this computer’s network addresses through WebRTC', async () => {
+  await openTab('/webrtc-addresses')
+  const addresses = await inActiveTab<string[]>(`new Promise((resolve) => {
+    const connection = new RTCPeerConnection()
+    const found = []
+    connection.createDataChannel('probe')
+    connection.onicecandidate = (event) => (event.candidate ? found.push(event.candidate.address) : resolve(found))
+    void connection.createOffer().then((offer) => connection.setLocalDescription(offer))
+  })`)
+  expect(addresses.filter((address) => address && !address.endsWith('.local'))).toEqual([])
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.activeTab().wc.getWebRTCIPHandlingPolicy())).toBe('default_public_interface_only')
+})
+
 test('a playing video floats above other windows when you leave its tab, and goes back into its page, still playing, when you return', async () => {
   const video = await playingVideo()
 

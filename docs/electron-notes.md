@@ -1047,6 +1047,32 @@ APIs Electron 45 already provides, checked by calling them, not by `typeof` (`te
 `chrome.privacy.services.*` (present, but `get()` returns nothing). Electron still logs
 *"Permission 'privacy' is unknown"* and the same for the library's permissions (contextMenus,
 notifications, webNavigationâ€¦); the APIs work regardless. `chrome.identity` doesn't exist.
+Neither do `chrome.gcm` and `chrome.instanceID` (push messages through Google's service, which only Chrome
+has, as Edge says of itself): an extension with the `gcm` permission gets the answers Chromium gives without
+that service (`src/preload/extension-apis.ts`), as in Brave with Google's push off. Superhuman's extension
+(2026-12-17) subscribes at the top of its service worker; with `chrome.gcm` missing the rest of it never ran
+and Superhuman's page stopped at *"Superhuman Mail failed to load"*. With *"Instance ID is currently disabled."*
+it takes its no-push path, the one it takes in Edge. `gcm.register` answers *"Server error occurred."*,
+`gcm.unregister` *"Function was called with invalid parameters."* and `gcm.send` the message's id: what Chromium
+itself answers since it turned the three off for every extension (`kExtensionGcmMakeRegisterNoOp` and
+`kExtensionGcmMakeSendNoOp` in `gcm_api.cc`, 2026-11-30; Firebase retired that server API in 2019).
+
+Extensions' origin-private file system (`navigator.storage.getDirectory()`) threw `SecurityError` in every
+extension context, service worker, offscreen document and their workers alike, while web pages had it
+**[tested 2026-12-17, Electron 45]**: Electron only allows it for the schemes in
+`GetAdditionalAllowedSchemesForFileSystem`, which are the standard ones registered through
+`protocol.registerSchemesAsPrivileged`, and `chrome-extension:` isn't one unless it is listed there
+(`src/main/core/ui-origin.ts`). Superhuman runs its mail database (SQLite over this file system) in a worker of
+its offscreen document; without it the page stopped at *"Superhuman Mail needs to connect to the internet"*,
+its message for a background that couldn't start.
+The same registration also makes `chrome-extension:` web-safe (`RegisterWebSafeScheme`, where Chrome uses the
+isolated variant), so what keeps web pages out of an extension's files is the extension URL loader and navigation
+throttle, which only serve `web_accessible_resources`; `test/e2e/extension-apis.spec.ts` checks it. Drop the entry
+once Electron lists the extension scheme for the file system itself.
+It changes no extension's origin, since Electron already made `chrome-extension:` standard in every process
+(`ElectronContentClient::AddAdditionalSchemes`), so what an extension saved before keeps working
+**[tested 2026-12-20, Electron 45]**: on one profile started without the entry and then with it, `localStorage`,
+IndexedDB, Cache Storage and `chrome.storage.local` kept their values; extension pages have no cookies either way.
 
 Gaps seen in the extensions' logs, none of which stopped them: `contextMenus.update` and
 `extension.isAllowedFileSchemeAccess` aren't implemented by the library, `downloads.search` fails, and
@@ -1090,6 +1116,19 @@ A Windows path over 260 characters fails an install with *"Could not load icon â
 plus an extension's deepest file must stay under it (a test profile in a deep temp folder hit it).
 
 ---
+
+## 12. WebRTC hides this computer's addresses **[tested 2026-12-21, Linux, Electron 45.8.2]**
+
+With Electron's default policy, any page that opens an `RTCPeerConnection` (no permission, no ICE
+server) gets a host candidate for every network interface: on the test machine 31 private IPv4
+addresses (Wi-Fi, Docker and VPN bridges) and the public IPv6 address. Chrome and Brave give the same
+page one random `<uuid>.local` name instead: they hide local addresses behind mDNS, which lives in
+Chrome's own layer, so `--enable-features=WebRtcHideLocalIpsWithMdns` changes nothing in Electron.
+
+So every webContents gets `setWebRTCIPHandlingPolicy('default_public_interface_only')`
+(`src/main/index.ts`): the page sees no local address, and a call still connects through the default
+route's public address from STUN, as in Chrome. Two computers on one network without a STUN or TURN
+server may no longer find each other directly.
 
 ## Summary of choices
 

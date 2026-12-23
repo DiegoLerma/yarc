@@ -67,6 +67,7 @@ const LOAD_RETRIES = 3
 const LOAD_RETRY_MS = 1500
 const PAINT_DELAY_MS = 200
 const SLOW_LOAD_MS = 30_000
+const PINCH_ZOOM_MAX = 5
 /** Chromium's net error for an address that can't be one: trying again won't change it. */
 const INVALID_URL = -300
 /** Chromium's net::ERR_ABORTED when the user stops or navigates away during a load. */
@@ -322,6 +323,8 @@ export class LiveTab {
 
   private wire(): void {
     const wc = this.wc
+    // Electron turns pinch zoom off for every page.
+    void wc.setVisualZoomLevelLimits(1, PINCH_ZOOM_MAX)
     wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
     wireChromeWebStoreTab(wc, this.session, (url) => void this.load(url))
     wc.on('page-title-updated', (_e, title) => this.host.onTabChanged(this, { title }))
