@@ -1,5 +1,5 @@
 // What every shortcut, command and UI action does.
-import { app, dialog, nativeTheme, type BrowserWindow, type Event, type Input, type Menu, type Point } from 'electron'
+import { app, dialog, type BrowserWindow, type Event, type Input, type Menu, type Point } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -853,7 +853,7 @@ function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settin
   // Every window shares the list, and only the main settings say whether it is kept up to date.
   if (!browser.main) browser.aiHints.sync(browser.state.settings.aiHints)
   if (patch.aiHints !== undefined) browser.dropAiNoticesSwitchedOff()
-  if (patch.theme) nativeTheme.themeSource = patch.theme
+  if (clean.theme !== undefined) browser.syncTheme()
   if (patch.shortcuts) installAppMenu(browser.main ?? browser)
   if (patch.autoUpdate !== undefined) browser.updater.sync()
   if (clean.reduceMotion !== undefined || clean.appIcon !== undefined) browser.syncAppearance(clean)

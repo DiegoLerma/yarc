@@ -270,7 +270,7 @@ export class Browser implements TabHost {
     this.adblock.sync(this.state.settings)
     void this.adblock.load()
     this.aiHints.sync(this.state.settings.aiHints)
-    nativeTheme.themeSource = this.store.state.settings.theme
+    this.syncTheme()
     setUiReduceMotion(this.store.state.settings.reduceMotion)
     setAppIcon(this.store.state.settings.appIcon)
     this.ownBends = new Bends(this)
@@ -871,6 +871,16 @@ export class Browser implements TabHost {
   /** The main controller and every incognito window's: each has its own copy of the settings. */
   everyController(): Browser[] {
     return [...Browser.all]
+  }
+
+  syncTheme(): void {
+    const { theme } = this.state.settings
+    nativeTheme.themeSource = theme
+    for (const window of this.wins) {
+      if (!window.open) continue
+      const space = window === this.cur ? this.space : this.store.space(spaceOf(this.state, window.view))
+      if (space) window.main.setAppearance(appearanceOf(space, theme))
+    }
   }
 
   syncAppearance({ reduceMotion, appIcon }: Partial<AppState['settings']>): void {

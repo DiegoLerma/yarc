@@ -2,7 +2,6 @@ import type { Action } from '../../shared/actions'
 import { cleanLiveSource, liveFolderName } from '../../shared/live-folders'
 import { findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceCanvases, spaceItems } from '../../shared/tree'
 import type { ID, LiveSource, Space } from '../../shared/types'
-import { nativeTheme } from 'electron'
 import type { Browser } from '../browser'
 import { newId, SPACE_COLORS } from '../core/store'
 import { applyView } from './window-state'
@@ -101,7 +100,7 @@ export class Spaces {
     if (browser.cur) applyView(state, browser.cur.view)
     browser.adblock.sync(state.settings)
     browser.aiHints.sync(state.settings.aiHints)
-    nativeTheme.themeSource = state.settings.theme
+    browser.syncTheme()
     browser.syncAppearance(state.settings)
     browser.relayout()
   }

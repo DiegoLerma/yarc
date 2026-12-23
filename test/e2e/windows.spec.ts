@@ -330,6 +330,29 @@ test('a tab selected in a new window moves there, the first window shows a still
   expect(await app.evaluate(() => (globalThis as any).arcBrowser.mirror.subs.size), 'no window is sent stills of it any more').toBe(0)
 })
 
+test('changing the theme updates the window buttons in the background and keeps a Colour space’s own appearance', async () => {
+  test.skip(process.platform === 'darwin', 'macOS draws its own traffic lights')
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  const personal = await space()
+  await dispatch({ type: 'updateSpace', id: personal.id, background: '' })
+  await selectInNewWindow(await openTab('/reading'))
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#1d4ed8', appearance: 'dark', profileId: personal.profileId })
+  const darkCaptions = () => app.evaluate(() => (globalThis as any).arcBrowser.wins.map((window: any) => window.main.captionDark))
+  await expect.poll(darkCaptions).toEqual([true, true])
+
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
+
+  await expect((await pageOfWindow('index.html', 'main', 0)).locator('html')).toHaveAttribute('data-appearance', 'light')
+  await expect.poll(darkCaptions).toEqual([false, true])
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  await expect.poll(darkCaptions).toEqual([true, true])
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.wins[0].main.win.focus())
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() === (globalThis as any).arcBrowser.wins[0].main.win)).toBe(true)
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
+  await expect.poll(darkCaptions).toEqual([false, true])
+})
+
 test('making the sidebar wider moves the page beside it in every window', async () => {
   const inFirstWindow = await openTab('/beside-the-first-sidebar')
   const inSecondWindow = await openTab('/beside-the-second-sidebar')
