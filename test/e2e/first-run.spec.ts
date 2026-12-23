@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { app, base, dispatch, overlay, overlayKind, pageWithUrl, sidebar, space, state, useApp, userData } from './app'
 
 useApp({ YARC_STARTUP_SCREENS: '1' })
@@ -73,6 +74,35 @@ test('a new install opens on the harbour at night and can bring its Arc spaces a
   // On a new install the import takes the place of the untouched first space.
   expect((await state()).spaces.filter((space) => !spacesBefore.includes(space.id)).map((space) => space.name)).toEqual(['Work'])
   expect((await state()).getStartedUsed).toContain('importArc')
+})
+
+test('the welcome says only what really came over, and how to get the history it couldn’t read', async () => {
+  const welcomed = await welcome()
+  const chrome = join(userData, 'fake-chrome')
+  mkdirSync(chrome)
+  writeFileSync(join(chrome, 'Bookmarks'), JSON.stringify({ roots: { bookmark_bar: { children: [{ type: 'url', name: 'Docs', url: `${base}/docs` }] } } }))
+  writeFileSync(join(chrome, 'History'), 'not a database')
+  const edge = join(userData, 'fake-edge')
+  mkdirSync(edge)
+  const history = new DatabaseSync(join(edge, 'History'))
+  history.exec('CREATE TABLE urls (id INTEGER, url TEXT, title TEXT); CREATE TABLE visits (url INTEGER, visit_time INTEGER, transition INTEGER)')
+  history.exec(`INSERT INTO urls VALUES (1, '${base}/visited', 'Visited'); INSERT INTO visits VALUES (1, 13400000000000000, 0)`)
+  history.close()
+  await findBrowsers([
+    { id: 'arc:gone', browser: 'Arc', name: '', detail: '1 space', ticked: true, source: 'arc', path: join(userData, 'no-arc'), profile: 'Default' },
+    { id: 'chromium:fake', browser: 'Chrome', name: '', detail: 'Bookmarks and history', ticked: true, source: 'chromium', path: chrome, profile: 'Default' },
+    { id: 'chromium:edge', browser: 'Edge', name: '', detail: 'Bookmarks and history', ticked: true, source: 'chromium', path: edge, profile: 'Default' }
+  ])
+  await welcomed.getByRole('button', { name: "Let's Go" }).click()
+
+  await welcomed.getByRole('button', { name: 'Bring 3 Aboard' }).click()
+
+  await expect(welcomed.locator('.all-aboard .lead')).toHaveText('2 spaces, 1 pinned tab and your history came over from Chrome and Edge.')
+  await expect(welcomed.locator('.all-aboard .onboarding-small')).toHaveText([
+    'Arc couldn’t be imported. Quit Arc, then try again in Settings › Import & Export.',
+    'Chrome’s history couldn’t be read. Quit Chrome, then import it again in Settings › Import & Export.'
+  ])
+  await expect(welcomed.locator('.left-behind')).toHaveCount(0)
 })
 
 test('starting fresh says so and leaves out what Arc keeps, and skipping the tour leaves the sidebar in place', async () => {

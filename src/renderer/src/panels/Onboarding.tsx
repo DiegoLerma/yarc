@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { arcLine, bringLabel, importedLine, ONBOARDING_SCREENS, type OnboardingScreen } from '../../../shared/onboarding'
+import { arcLine, bringLabel, importedLine, importProblemLines, ONBOARDING_SCREENS, type OnboardingScreen } from '../../../shared/onboarding'
 import { FIXED_DAY } from '../../../shared/sun'
 import type { AppState, ImportChoice } from '../../../shared/types'
 import { cx, dispatch, isMac } from '../api'
@@ -132,7 +132,7 @@ function AllAboard({ state, leave }: { state: AppState; leave: (tour: boolean) =
     <main className="onboarding-screen all-aboard">
       <h1>All aboard.</h1>
       <p className="lead">{importedLine(state.lastImport)}</p>
-      {state.lastImport?.failure ? <p className="onboarding-small">{state.lastImport.failure}</p> : null}
+      {state.lastImport ? importProblemLines(state.lastImport).map((line) => <p key={line} className="onboarding-small">{line}</p>) : null}
       <div className="onboarding-card all-aboard-cards">
         {state.lastImport?.arc ? <StillInArc /> : null}
         <DefaultBrowserRow state={state} />

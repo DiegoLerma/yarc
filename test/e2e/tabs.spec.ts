@@ -152,6 +152,94 @@ test('closing a Today tab archives it, and it can be reopened', async () => {
   await expect.poll(async () => (await space()).today[0]?.url).toBe(`${base}/left`)
 })
 
+const archivedPaths = () => app.evaluate((_electron, site) => (globalThis as any).arcBrowser.state.archive.map((tab: { url: string }) => tab.url.replace(site, '')), base)
+const todayPaths = async () => (await space()).today.map((tab) => tab.url.replace(base, ''))
+
+test('a reopened tab can still go back to the pages before it, and is no longer in the archive', async () => {
+  const id = await openTab('/first')
+  await (await pageWithUrl('/first')).locator('#same').click()
+  await expect.poll(async () => (await state()).live[id]).toMatchObject({ url: `${base}/next-first`, loading: false })
+  await dispatch({ type: 'close', id })
+  expect(await archivedPaths()).toEqual(['/next-first'])
+
+  await dispatch({ type: 'reopenClosed' })
+
+  await expect((await pageWithUrl('/next-first')).locator('h1')).toHaveText('next-first')
+  expect(await archivedPaths()).toEqual([])
+  await dispatch({ type: 'back' })
+  await expect((await pageWithUrl('/first')).locator('h1')).toHaveText('first')
+})
+
+test('after a restart the last tab closed by hand can be reopened, not one YARC archived by itself, and with none left it says so', async () => {
+  const closedByHand = await openTab('/closed-by-hand')
+  const forgotten = await openTab('/forgotten')
+  await openTab('/in-front')
+  await dispatch({ type: 'close', id: closedByHand })
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.space.today.find((tab: { id: string }) => tab.id === id).lastActive = 0
+    browser.tabs.autoArchive()
+  }, forgotten)
+  expect(await archivedPaths()).toEqual(['/forgotten', '/closed-by-hand'])
+  await restart()
+
+  await dispatch({ type: 'reopenClosed' })
+
+  expect(await todayPaths()).toEqual(['/closed-by-hand', '/in-front'])
+  await expect((await pageWithUrl('/closed-by-hand')).locator('h1')).toHaveText('closed-by-hand')
+  expect(await archivedPaths()).toEqual(['/forgotten'])
+
+  await dispatch({ type: 'reopenClosed' })
+
+  await expect((await toasts()).locator('.toast')).toHaveText('No closed tab to reopen')
+  expect(await todayPaths()).toEqual(['/closed-by-hand', '/in-front'])
+})
+
+test('a tab restored from the archive isn’t reopened a second time', async () => {
+  const id = await openTab('/restored')
+  await dispatch({ type: 'close', id })
+  await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } })
+
+  await (await overlay()).locator('.lib-row', { hasText: 'Page restored' }).click()
+
+  await expect.poll(todayPaths).toEqual(['/restored'])
+  await dispatch({ type: 'reopenClosed' })
+  await expect((await toasts()).locator('.toast')).toHaveText('No closed tab to reopen')
+  expect(await todayPaths()).toEqual(['/restored'])
+})
+
+test('a cleared archive leaves no closed tab to reopen', async () => {
+  const id = await openTab('/cleared')
+  await dispatch({ type: 'close', id })
+  await dispatch({ type: 'archiveClear' })
+
+  await dispatch({ type: 'reopenClosed' })
+
+  await expect((await toasts()).locator('.toast')).toHaveText('No closed tab to reopen')
+  expect(await todayPaths()).toEqual([])
+})
+
+test('a tab closed in an incognito window is reopened there, never in a normal window', async () => {
+  await app.evaluate((_electron, url) => void ((globalThis as any).incognito = (globalThis as any).arcBrowser.openIncognito(url)), `${base}/secret`)
+  const secret = await pageWithUrl('/secret')
+  await secret.locator('#same').click()
+  await expect((await pageWithUrl('/next-secret')).locator('h1')).toHaveText('next-secret')
+  const incognitoPaths = () => app.evaluate((_electron, site) => (globalThis as any).incognito.space.today.map((tab: { url: string }) => tab.url.replace(site, '')), base)
+  await app.evaluate(() => {
+    const { incognito } = globalThis as any
+    incognito.dispatch({ type: 'close', id: incognito.space.activeItemId })
+  })
+  expect(await incognitoPaths()).toEqual([])
+
+  await dispatch({ type: 'reopenClosed' })
+  await expect((await toasts()).locator('.toast')).toHaveText('No closed tab to reopen')
+  expect(await todayPaths()).toEqual([])
+
+  await app.evaluate(() => (globalThis as any).incognito.dispatch({ type: 'reopenClosed' }))
+  expect(await incognitoPaths()).toEqual(['/next-secret'])
+  await expect.poll(() => app.evaluate(() => (globalThis as any).incognito.activeTab().wc.navigationHistory.canGoBack())).toBe(true)
+})
+
 test('find in page counts the matches and steps through them, forward and back, starting over after the last', async () => {
   await openTab('/findpage')
   await dispatch({ type: 'overlay', mode: { kind: 'find' } })

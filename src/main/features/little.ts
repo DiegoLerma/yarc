@@ -85,7 +85,8 @@ export class LittleWindow implements TabHost {
     this.win.on('close', () => {
       if (this.released || this.discarded || !this.tab || this.tab.destroyed) return
       const { url, title, favicon } = this.tab.info()
-      this.browser.archiveLittle({ url, title, favicon }, this.targetSpace.id)
+      const idle = this.expired(Date.now(), this.browser.state.settings.littleCloseAfterHours)
+      this.browser.archiveLittle({ url, title, favicon }, this.targetSpace.id, idle)
     })
     this.win.on('closed', () => {
       if (!this.released) this.tab?.destroy()

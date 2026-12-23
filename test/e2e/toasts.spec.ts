@@ -148,6 +148,19 @@ test('a toast stays while the pointer is over it, and goes once the pointer leav
   await expect(cards(page)).toHaveCount(0)
 })
 
+test('a toast with a button stays longer than one without, so there is time to press it', async () => {
+  const page = await firstToastOnAStoppedClock('Copied')
+  await app.evaluate(() => (globalThis as any).arcBrowser.toast('Folder deleted', { press: { kind: 'undo', step: 1 } }))
+  await expect(cards(page)).toHaveCount(2)
+
+  await app.context().clock.runFor(TOAST_MS)
+  await expect(cards(page).getByRole('button', { name: 'Undo' })).toBeVisible()
+  await expect(cards(page)).toHaveCount(1)
+
+  await app.context().clock.runFor(TOAST_MS * 2)
+  await expect(cards(page)).toHaveCount(0)
+})
+
 test('closing one toast while the pointer is over another keeps that one', async () => {
   const page = await firstToastOnAStoppedClock('Close me')
   await toast('Keep me')

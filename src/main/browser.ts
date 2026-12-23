@@ -1015,6 +1015,14 @@ export class Browser implements TabHost {
     return snapshot.url === item.url && snapshot.profileId === profileId ? snapshot : undefined
   }
 
+  pageSnapshot(id: ID): SleepingSnapshot | undefined {
+    return this.live.get(id)?.captureSnapshot() ?? this.sleeping.get(id)
+  }
+
+  wakeFrom(id: ID, snapshot: SleepingSnapshot): void {
+    this.sleeping.set(id, snapshot)
+  }
+
   forgetSleep(id: ID): void {
     this.sleeping.delete(id)
   }
@@ -1933,8 +1941,9 @@ export class Browser implements TabHost {
     return known(this.state.littleArc.profileByHost[hostOf(url ?? '')]) ?? known(this.state.settings.littleArcProfileId) ?? this.space.profileId
   }
 
-  archiveLittle(page: Pick<TabItem, 'url' | 'title' | 'favicon'>, spaceId: ID): void {
-    this.tabs.archiveClosed(page, spaceId)
+  archiveLittle(page: Pick<TabItem, 'url' | 'title' | 'favicon'>, spaceId: ID, idle: boolean): void {
+    if (idle) this.tabs.archive(page, spaceId)
+    else this.tabs.archiveClosed(page, spaceId)
     this.changed()
     // Little Windows close after the state was written for quitting.
     if (this.quitting) runEvery([() => this.store.flush()])

@@ -1,7 +1,7 @@
 import { markGetStartedUsed } from '../../shared/get-started'
 import { walkPinned } from '../../shared/tree'
 import type { Browser } from '../browser'
-import { importChoices } from '../importers'
+import { importChoices, type ImportOutcome } from '../importers'
 
 const SIDEBAR_ARRIVES_MS = 1000
 
@@ -18,17 +18,20 @@ export async function importForWelcome(browser: Browser, ids: string[]): Promise
   const window = browser.cur
   const chosen = browser.imports.chosen(ids)
   const before = sidebarIds(browser)
-  const summary = await importChoices(browser, chosen)
+  const outcomes = await importChoices(browser, chosen)
   browser.historySync?.profilesChanged()
   const after = sidebarIds(browser)
   const counts = { spaces: newSince(before.spaces, after.spaces), pinnedTabs: newSince(before.pinnedTabs, after.pinnedTabs), bends: newSince(before.bends, after.bends) }
-  const broughtSomething = counts.spaces + counts.pinnedTabs + counts.bends > 0
-  const arc = broughtSomething && chosen.some((choice) => choice.browser === 'Arc')
+  const browsersWhere = (matches: (outcome: ImportOutcome) => boolean | undefined) => [...new Set(outcomes.filter(matches).map((outcome) => outcome.browser))]
+  const browsers = browsersWhere((outcome) => !outcome.failed)
+  const arc = browsers.includes('Arc')
   browser.lastImport = {
     ...counts,
-    browsers: broughtSomething ? [...new Set(chosen.map((choice) => choice.browser))] : [],
+    history: outcomes.some((outcome) => outcome.visits),
+    browsers,
     arc,
-    failure: summary.includes('Import failed') ? summary : undefined
+    failedBrowsers: browsersWhere((outcome) => outcome.failed),
+    browsersWithUnreadHistory: browsersWhere((outcome) => outcome.historyUnread)
   }
   if (arc) markGetStartedUsed(browser.state, 'importArc')
   browser.changed()

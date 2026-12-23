@@ -118,6 +118,7 @@ export interface ArchivedTab {
   favicon?: string
   spaceId: ID
   archivedAt: number
+  closedByHand?: boolean
 }
 
 export type SearchEngine = 'google' | 'duckduckgo' | 'bing' | 'kagi' | 'brave'

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { app, base, dispatch, mod, openTab, pressInActiveTab, space, toasts, useApp } from './app'
+import { app, base, dispatch, mod, openTab, pageWithUrl, pressInActiveTab, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -93,4 +93,17 @@ test('a tab closed with Ctrl/Cmd+W comes back with Undo', async () => {
   await dispatch({ type: 'command', id: 'undoSidebar' })
 
   expect(await todayUrls()).toEqual(['/two', '/one'])
+})
+
+test('a closed tab brought back with Undo can still go back to the page before it', async () => {
+  const id = await openTab('/first')
+  await (await pageWithUrl('/first')).locator('#same').click()
+  await expect.poll(async () => (await state()).live[id]).toMatchObject({ url: `${base}/next-first`, loading: false })
+  await dispatch({ type: 'close', id })
+
+  await dispatch({ type: 'command', id: 'undoSidebar' })
+  await expect((await pageWithUrl('/next-first')).locator('h1')).toHaveText('next-first')
+  await dispatch({ type: 'back' })
+
+  await expect((await pageWithUrl('/first')).locator('h1')).toHaveText('first')
 })

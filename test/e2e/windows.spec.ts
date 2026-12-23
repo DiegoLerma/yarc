@@ -115,6 +115,28 @@ function launchSecondInstance(arg: string, cwd = process.cwd()): void {
   child.unref()
 }
 
+test('a Little Window closed by hand can be reopened as a tab, but not one YARC closed for being left alone', async () => {
+  await openInLittleWindow('/read-and-closed')
+  await app.evaluate(() => (globalThis as any).arcBrowser.openLittles()[0].win.close())
+  await expect.poll(littles).toEqual([])
+  await openInLittleWindow('/left-alone')
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    const [little] = browser.openLittles()
+    // Which window has the focus is up to the operating system.
+    little.win.isFocused = () => false
+    little.lastActive = 0
+    browser.closeIdleLittles()
+  })
+  await expect.poll(littles).toEqual([])
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.state.archive.length)).toBe(2)
+
+  await dispatch({ type: 'reopenClosed' })
+  await dispatch({ type: 'reopenClosed' })
+
+  expect((await space()).today.map((tab) => tab.url)).toEqual([`${base}/read-and-closed`])
+})
+
 test('links and .html files from other apps open in Little Windows, also a file named relative to the other app’s folder, accents and all', async () => {
   launchSecondInstance(`${base}/from-slack`)
 

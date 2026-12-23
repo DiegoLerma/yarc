@@ -283,7 +283,7 @@ function sayClearToday(browser: Browser, step: number | undefined): void {
   if (step !== undefined) {
     if (kept === 0) return browser.toast('Today cleared', { key: 'clearToday', press: { kind: 'undo', step } })
     const message = kept === 1 ? 'Kept 1 tab in use · Clear again to close it' : `Kept ${kept} tabs in use · Clear again to close all`
-    return browser.toast(message, { key: 'clearToday', ms: CLEAR_ARMED_TOAST_MS, press: { kind: 'undo', step } })
+    return browser.toast(message, { key: 'clearToday', press: { kind: 'undo', step } })
   }
   if (!browser.tabs.isClearArmed(browser.state, browser.cur)) return
   const message = kept === 1 ? 'This tab is in use · Clear again to close it' : `All ${kept} tabs are in use · Clear again to close all`
@@ -552,10 +552,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'syncOff':
       return (browser.main ?? browser).historySync?.turnOff()
     case 'archiveClear':
-      return afterYes(browser, action.ask ? CLEARING_THE_ARCHIVE : undefined, () => {
-        browser.state.archive = []
-        browser.changed()
-      })
+      return afterYes(browser, action.ask ? CLEARING_THE_ARCHIVE : undefined, () => browser.tabs.clearArchive())
     case 'import': {
       if (!action.keepOverlay) browser.setOverlay({ kind: 'none' }, false)
       const window = browser.cur
@@ -573,7 +570,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'importChoices': {
       if (browser.window.overlayMode.kind === 'onboarding') return importForWelcome(browser, action.ids)
       const window = browser.cur
-      const summary = await importChoices(browser, browser.imports.chosen(action.ids))
+      const outcomes = await importChoices(browser, browser.imports.chosen(action.ids))
+      const summary = outcomes.map((outcome) => outcome.summary).join('. ')
       if (summary) browser.resumeIn(window, () => browser.toast(summary))
       browser.historySync?.profilesChanged()
       return

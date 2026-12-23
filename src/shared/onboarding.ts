@@ -7,12 +7,13 @@ export interface ImportSummary {
   spaces: number
   pinnedTabs: number
   bends: number
+  history: boolean
   /** The browsers it came from, in the order they were listed. */
   browsers: string[]
   /** Arc was among them, so the screen lists what Arc keeps. */
   arc: boolean
-  /** What the importers said when one of them failed. */
-  failure?: string
+  failedBrowsers: string[]
+  browsersWithUnreadHistory: string[]
 }
 
 export function bringLabel(ticked: number): string {
@@ -32,11 +33,19 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 const listed = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`)
 
 export function importedLine(summary: ImportSummary | undefined): string {
-  if (!summary?.browsers.length) return 'A fresh start. Your first space is ready.'
-  const counted = [
-    ...(summary.spaces ? [plural(summary.spaces, 'space')] : []),
-    ...(summary.pinnedTabs ? [plural(summary.pinnedTabs, 'pinned tab')] : []),
-    ...(summary.bends ? [plural(summary.bends, 'Bend')] : [])
+  const cameOver = [
+    ...(summary?.spaces ? [plural(summary.spaces, 'space')] : []),
+    ...(summary?.pinnedTabs ? [plural(summary.pinnedTabs, 'pinned tab')] : []),
+    ...(summary?.bends ? [plural(summary.bends, 'Bend')] : []),
+    ...(summary?.history ? ['your history'] : [])
   ]
-  return `${listed([...counted, 'your history'])} came over from ${listed(summary.browsers)}.`
+  if (!summary || !cameOver.length) return 'A fresh start. Your first space is ready.'
+  return `${listed(cameOver)} came over from ${listed(summary.browsers)}.`
+}
+
+export function importProblemLines(summary: ImportSummary): string[] {
+  return [
+    ...summary.failedBrowsers.map((browser) => `${browser} couldn’t be imported. Quit ${browser}, then try again in Settings › Import & Export.`),
+    ...summary.browsersWithUnreadHistory.map((browser) => `${browser}’s history couldn’t be read. Quit ${browser}, then import it again in Settings › Import & Export.`)
+  ]
 }

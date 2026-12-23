@@ -23,6 +23,17 @@ export type ImportSource = 'arc' | 'zen' | 'chrome' | 'bookmarks'
 // A test run never reads Arc's real Boosts.
 export const boostsDir = (): string | undefined => (process.env.YARC_TEST ? (process.env.YARC_ARC_BOOSTS ?? '') : undefined)
 
+interface Imported {
+  summary: string
+  visits?: number
+  historyUnread?: boolean
+}
+
+export interface ImportOutcome extends Imported {
+  browser: string
+  failed?: boolean
+}
+
 export interface FoundChoice extends ImportChoice {
   source: 'arc' | 'arc-boosts' | 'zen' | 'chromium'
   path: string
@@ -32,8 +43,8 @@ export interface FoundChoice extends ImportChoice {
 
 export async function runImport(browser: Browser, source: ImportSource, path?: string): Promise<string | undefined> {
   try {
-    if (source === 'arc') return await importArc(browser, path)
-    if (source === 'zen') return await importZen(browser, path)
+    if (source === 'arc') return (await importArc(browser, path))?.summary
+    if (source === 'zen') return (await importZen(browser, path))?.summary
     if (source === 'bookmarks') return await importBookmarksFile(browser, path)
     return await importChromium(browser, path)
   } catch (err) {
@@ -106,26 +117,31 @@ async function findArcChoices(): Promise<FoundChoice[]> {
   }
 }
 
-/** One summary per browser; a failed one doesn't stop the rest. */
-export async function importChoices(browser: Browser, chosen: FoundChoice[]): Promise<string> {
+async function importBoosts(browser: Browser): Promise<Imported | undefined> {
+  const summary = await browser.bends.boosts.bringAll(browser)
+  return summary ? { summary } : undefined
+}
+
+/** One outcome per import; a failed one doesn't stop the rest. */
+export async function importChoices(browser: Browser, chosen: FoundChoice[]): Promise<ImportOutcome[]> {
   const arc = chosen.filter((choice) => choice.source === 'arc')
-  const jobs = [
-    ...(arc.length ? [() => importArc(browser, arc[0].path, new Set(arc.map((choice) => choice.profile)))] : []),
-    ...(chosen.some((choice) => choice.source === 'arc-boosts') ? [() => browser.bends.boosts.bringAll(browser)] : []),
-    ...chosen.filter((choice) => choice.source === 'zen').map((choice) => () => importZen(browser, choice.path)),
-    ...chosen.filter((choice) => choice.source === 'chromium').map((choice) => () => importChromiumSpace(browser, choice))
+  const jobs: { from: string; run: () => Promise<Imported | undefined> }[] = [
+    ...(arc.length ? [{ from: 'Arc', run: () => importArc(browser, arc[0].path, new Set(arc.map((choice) => choice.profile))) }] : []),
+    ...(chosen.some((choice) => choice.source === 'arc-boosts') ? [{ from: 'Arc', run: () => importBoosts(browser) }] : []),
+    ...chosen.filter((choice) => choice.source === 'zen').map((choice) => ({ from: choice.browser, run: () => importZen(browser, choice.path) })),
+    ...chosen.filter((choice) => choice.source === 'chromium').map((choice) => ({ from: choice.browser, run: () => importChromiumSpace(browser, choice) }))
   ]
-  const summaries: string[] = []
-  for (const job of jobs) {
+  const outcomes: ImportOutcome[] = []
+  for (const { from, run } of jobs) {
     try {
-      const summary = await job()
-      if (summary) summaries.push(summary)
+      const imported = await run()
+      if (imported) outcomes.push({ ...imported, browser: from })
     } catch (err) {
       console.error('[import]', err)
-      summaries.push(`Import failed: ${(err as Error).message}`)
+      outcomes.push({ summary: `Import failed: ${(err as Error).message}`, browser: from, failed: true })
     }
   }
-  return summaries.join('. ')
+  return outcomes
 }
 
 function parentWindow(browser: Browser): BrowserWindow | undefined {
@@ -327,7 +343,7 @@ function settle(browser: Browser, added: AddedSpaces, active?: string): void {
 }
 
 /** `profiles`: only the spaces of these Arc profile folders. */
-async function importArc(browser: Browser, path?: string, profiles?: Set<string>): Promise<string | undefined> {
+async function importArc(browser: Browser, path?: string, profiles?: Set<string>): Promise<Imported | undefined> {
   const src = await chooseArcSource(browser, path)
   if (!src) return undefined
 
@@ -401,7 +417,7 @@ async function importArc(browser: Browser, path?: string, profiles?: Set<string>
   let summary = `Imported ${list(parts)} from Arc`
   if (!profiles) void browser.bends.boosts.offer(browser)
   if (failed.length) summary += ` (couldn't read history of ${list(failed)}; quit Arc and import again)`
-  return summary
+  return { summary, visits, historyUnread: failed.length > 0 }
 }
 
 async function chooseZenProfile(browser: Browser, path?: string): Promise<ZenProfile | undefined> {
@@ -425,7 +441,7 @@ async function chooseZenProfile(browser: Browser, path?: string): Promise<ZenPro
   return picked ? resolveZenProfile(picked) : undefined
 }
 
-async function importZen(browser: Browser, path?: string): Promise<string | undefined> {
+async function importZen(browser: Browser, path?: string): Promise<Imported | undefined> {
   const profile = await chooseZenProfile(browser, path)
   if (!profile) return undefined
 
@@ -463,7 +479,7 @@ async function importZen(browser: Browser, path?: string): Promise<string | unde
   if (!historyFailed) parts.push(plural(visits, 'history entry', 'history entries'))
   let summary = `Imported ${list(parts)} from Zen`
   if (historyFailed) summary += " (couldn't read its history; quit Zen and import again)"
-  return summary
+  return { summary, visits, historyUnread: historyFailed }
 }
 
 interface ChromiumCandidate {
@@ -522,7 +538,7 @@ async function importChromium(browser: Browser, path?: string): Promise<string |
   return `Imported ${list([plural(visits, 'history entry', 'history entries'), plural(bookmarkCount, 'bookmark')])} from ${chosen.browserName}`
 }
 
-async function importChromiumSpace(browser: Browser, c: FoundChoice): Promise<string> {
+async function importChromiumSpace(browser: Browser, c: FoundChoice): Promise<Imported> {
   const name = c.name || c.browser
   const label = c.name ? `${c.browser} · ${c.name}` : c.browser
   const bookmarks = readBookmarks(c.path)
@@ -537,9 +553,9 @@ async function importChromiumSpace(browser: Browser, c: FoundChoice): Promise<st
     visits = browser.profiles.get(added.spaces[0].profileId).history.import(await readHistory(c.path))
   } catch (err) {
     console.warn(`[import] ${c.browser} history`, err)
-    return `Imported ${plural(bookmarkCount, 'bookmark')} from ${label}; couldn't read its history (quit ${c.browser} and import again)`
+    return { summary: `Imported ${plural(bookmarkCount, 'bookmark')} from ${label}; couldn't read its history (quit ${c.browser} and import again)`, historyUnread: true }
   }
-  return `Imported ${list([plural(visits, 'history entry', 'history entries'), plural(bookmarkCount, 'bookmark')])} from ${label}`
+  return { summary: `Imported ${list([plural(visits, 'history entry', 'history entries'), plural(bookmarkCount, 'bookmark')])} from ${label}`, visits }
 }
 
 /** YARC's own export comes back as its spaces; a file from another browser as one folder in the current space. */

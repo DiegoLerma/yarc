@@ -96,6 +96,10 @@
   color: var(--sea-light-text-2);
 }
 
+.all-aboard .onboarding-small {
+  margin: 0;
+}
+
 .onboarding-go button {
   box-shadow: var(--welcome-button-shadow);
   height: 48px;

@@ -13,6 +13,15 @@ import type { SpaceTheme } from './sea'
 export type { HistoryDevice, HistoryRow, LittleState } from './ipc-types'
 
 export const TOAST_MS = 2200
+const TOAST_WITH_BUTTON_MS = 6000
+const LONGEST_TOAST_MS = 8000
+const CHARACTERS_READ_AT_A_GLANCE = 30
+const READING_MS_PER_CHARACTER = 60
+
+export function toastMs(text: string, hasButton: boolean): number {
+  const readingMs = TOAST_MS + Math.max(0, text.length - CHARACTERS_READ_AT_A_GLANCE) * READING_MS_PER_CHARACTER
+  return Math.min(LONGEST_TOAST_MS, Math.max(readingMs, hasButton ? TOAST_WITH_BUTTON_MS : 0))
+}
 
 export const IPC = {
   state: 'arc:state',
@@ -153,7 +162,7 @@ export interface ToastMessage {
   theme: SpaceTheme
   key?: string
   press?: ToastPress
-  /** How long it stays before fading; unset uses TOAST_MS. */
+  /** How long it stays before fading; unset, as long as it takes to read (`toastMs`). */
   ms?: number
 }
 
