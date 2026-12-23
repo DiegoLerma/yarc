@@ -26,11 +26,7 @@ const AUTO_GRANT = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerL
 const PROMPT = new Set(['media', 'geolocation', 'notifications', 'midi', 'midiSysex', 'clipboard-read', 'idle-detection', 'hid', 'serial', 'usb', 'window-management'])
 const MEDIA_VETO_MS = 60 * 60_000
 
-/**
- * Reported "granted" to permissions.query until blocked: Electron's check can't say "ask", and Meet reads "denied" as
- * blocked and never requests. Device enumeration (CheckMediaAccessPermission) passes securityOrigin and stays denied
- * until granted so camera, microphone and speaker names stay hidden (docs/electron-notes.md).
- */
+/** Electron's check can't say "ask", and Meet never requests on "denied"; only permissions.query omits securityOrigin. */
 const ASK_ON_REQUEST = new Set(['media'])
 
 function crossOrigin(url: string, embedding: string | undefined): boolean {

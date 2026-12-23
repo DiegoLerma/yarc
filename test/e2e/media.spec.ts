@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { app, base, dispatch, inActiveTab, openTab, restart, sidebar, state, useApp } from './app'
+import { app, base, dispatch, inActiveTab, openTab, pageWithUrl, restart, sidebar, state, useApp } from './app'
 
 useApp()
 
@@ -24,29 +24,40 @@ type ListedDevice = { kind: string; label: string; deviceId: string }
 const listedDevices = () =>
   inActiveTab<ListedDevice[]>(`navigator.mediaDevices.enumerateDevices().then((devices) => devices.map(({ kind, label, deviceId }) => ({ kind, label, deviceId })))`)
 
+async function allowMedia(page: Awaited<ReturnType<typeof pageWithUrl>>, constraints: { audio?: true; video?: true }): Promise<void> {
+  const request = page.evaluate(
+    (requested) =>
+      navigator.mediaDevices.getUserMedia(requested).then((stream) => {
+        stream.getTracks().forEach((track) => track.stop())
+        return true
+      }),
+    constraints
+  )
+  const prompt = (await pageWithUrl('prompt.html')).getByRole('alertdialog')
+  const allow = prompt.getByRole('button', { name: 'Allow', exact: true })
+  await expect(allow).toBeEnabled()
+  await allow.click()
+  await expect(prompt).toBeHidden()
+  expect(await request).toBe(true)
+}
+
 test('camera, microphone and speaker names stay hidden until the site is granted access, while Meet still sees camera and microphone askable', async () => {
   await restart({}, ['--use-fake-device-for-media-stream'])
   await openTab('/media-devices')
+  const page = await pageWithUrl('/media-devices')
 
   expect(await cameraAndMicrophone()).toEqual(['granted', 'granted'])
   const before = await listedDevices()
   expect(before.length).toBeGreaterThan(0)
   expect(before.filter((device) => device.label || device.deviceId)).toEqual([])
 
-  // Allowing the microphone reveals microphones and speakers, while camera names stay hidden.
-  await app.evaluate((_electron, origin) => {
-    const browser = (globalThis as any).arcBrowser
-    browser.profiles.decisions(browser.space.profileId).set(origin, 'media:audio', 'allow')
-  }, base)
+  await allowMedia(page, { audio: true })
   const afterAudio = await listedDevices()
   expect(afterAudio.some((device) => device.kind === 'audioinput' && device.label.length > 0 && device.deviceId.length > 0)).toBe(true)
   expect(afterAudio.some((device) => device.kind === 'audiooutput' && device.label.length > 0 && device.deviceId.length > 0)).toBe(true)
   expect(afterAudio.filter((device) => device.kind === 'videoinput' && (device.label || device.deviceId))).toEqual([])
 
-  await app.evaluate((_electron, origin) => {
-    const browser = (globalThis as any).arcBrowser
-    browser.profiles.decisions(browser.space.profileId).set(origin, 'media:video', 'allow')
-  }, base)
+  await allowMedia(page, { video: true })
   const afterVideo = await listedDevices()
   expect(afterVideo.some((device) => device.kind === 'videoinput' && device.label.length > 0 && device.deviceId.length > 0)).toBe(true)
 })
