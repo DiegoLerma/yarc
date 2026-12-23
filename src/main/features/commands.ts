@@ -464,7 +464,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'overlay':
       return action.mode.kind === 'none' ? closePanel(browser) : browser.setOverlay(action.mode)
     case 'previewSpaceColors':
-      browser.colorPreview = { window: browser.cur, spaceId: action.spaceId, color: action.color, color2: action.color2 || undefined }
+      browser.colorPreview = { window: browser.cur, spaceId: action.spaceId, background: action.background, gallery: action.gallery, color: action.color, color2: action.color2 || undefined }
       return browser.emitSoon()
     case 'finishOnboarding':
       return finishOnboarding(browser, action.tour)

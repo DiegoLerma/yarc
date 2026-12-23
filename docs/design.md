@@ -131,6 +131,13 @@ An animated sea behind the start page and any space whose background is Sea (`sr
 - **Frost.** On a Sea or Harbour space the sidebar sits on `--sea-frost`, white-lilac at 72%: about as light as a colour background, with no `backdrop-filter`; at night it is `--sea-frost-night`, the night blue at 72%. The revealed sidebar puts the frost over `--panel`, since a page is under it.
 - **The start surface** (`StartSurface.tsx`) shows the search field in the command bar’s exact position when no tab is open. It draws its own sea only on a Colour background. Explore YARC sits in the bottom right. It opens tips and links on request and closes on Escape or a click outside. The × hides the invitation across restarts (`Settings.startSurfaceHidden`).
 
+## Gallery backgrounds
+
+- **Gallery.** Gallery joins Colour, Sea and Harbour in Edit Space. The five coasts and their thumbnails ship in `src/renderer/public/gallery/`. Pick one to keep it or turn on Shuffle daily. Each round visits every coast once, changing at 06:00 local time with the existing minute clock. The controls follow the light in the picture. Picking a coast stops the shuffle. Cancel restores the previous background.
+- **Artwork and licence.** Diego Lerma generated Seto (Japan), Nordland (Norway), Amalfi (Italy), Vík (Iceland) and Luz (Mexico) specifically for YARC with OpenAI ImageGen. The five illustrations and their thumbnails are offered under the same licence as YARC, GPL-3.0-or-later. This does not apply to personal photos.
+- **Personal pictures.** Outside incognito, choose a JPEG, PNG or WebP up to 25 MB and 32 megapixels. Save writes a WebP copy (at most 3840 pixels along the longer edge) to the UI origin’s private storage. Moving the original is fine. Space sync carries the built-in coast or shuffle choice. A personal picture and its local key stay on this device. Choosing a local photo leaves the other computer’s coast or shuffle intact. A new Gallery with neither defaults to Japan. Saving a replacement or deleting a space removes its copy once no space uses it. When a space still has a local photo, startup removes unused copies older than a day. An empty profile may be recovering from a damaged state file, so it leaves photos alone.
+- **Space editor.** Landscape previews show the actual artwork. The solid outline marks a fixed coast and the dashed one marks today's coast.
+
 ## The welcome
 
 A new profile opens on the full-window Harbour (`panels/Onboarding.tsx`, `onboarding.css`). Three stills use the same local artwork as the start page. The light changes as you advance, without a running clock. Three dots track your progress.

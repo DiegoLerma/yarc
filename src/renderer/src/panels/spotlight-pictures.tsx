@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import logo from '../../../../build/icon.svg'
 import { arc } from '../api'
 import { Icon, type IconName } from '../icons'
+import { GalleryDaily, GalleryLocal, GalleryPicture, GallerySetup } from './spotlight-gallery'
 import { SeaClockPicture, SeaPicture, SeaStartPage, SeaStill, SeaTurnItOn } from './spotlight-sea'
 import { AiApps, AiAppsConnect, AiAppsInCharge, AiAppsReads } from './spotlight-agent'
 import './spotlights.css'
@@ -564,6 +565,10 @@ function ExtensionSidePanel() {
 }
 
 const PICTURES: Record<string, () => ReactNode> = {
+  gallery: GalleryPicture,
+  'gallery-setup': GallerySetup,
+  'gallery-daily': GalleryDaily,
+  'gallery-local': GalleryLocal,
   'sea-clock': SeaClockPicture,
   'extension-side-panel': ExtensionSidePanel,
   'ai-hints': AiHints,
@@ -592,7 +597,7 @@ const PICTURES: Record<string, () => ReactNode> = {
   'floating-player': FloatingPlayer
 }
 
-const WITH_A_BUTTON = ['sea-turn-it-on', 'history-sync-turn-it-on', 'bends-make-one', 'ai-apps-connect']
+const WITH_A_BUTTON = ['gallery-setup', 'sea-turn-it-on', 'history-sync-turn-it-on', 'bends-make-one', 'ai-apps-connect']
 
 export function SpotlightPicture({ id }: { id: string }) {
   const draw = PICTURES[id]

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { galleryDay } from '../../../shared/gallery'
 import { seaNow } from '../../../shared/sea'
 
 const MINUTE_MS = 60_000
@@ -19,6 +20,7 @@ export function useSeaNow(followsSun: boolean, fixedHour?: number) {
   }, [])
   return useMemo(() => ({
     ...seaNow(followsSun, fixedHour, now),
+    galleryDay: galleryDay(now),
     localDay: Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000
   }), [followsSun, fixedHour, now])
 }

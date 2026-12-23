@@ -210,3 +210,142 @@
   line-height: 1.55;
   color: var(--text-2);
 }
+
+.sheet.space-editor .actions {
+  padding: var(--spacing-md) var(--spacing-3xl) var(--spacing-xl);
+  border-top: 1px solid var(--line);
+}
+
+.background-picks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--spacing-md);
+  padding: var(--spacing-3xs) 0;
+}
+
+.background-picks button {
+  color: var(--text);
+  border-radius: var(--radius-lg);
+}
+
+.landscape-pick {
+  position: relative;
+  width: 100%;
+  height: clamp(50px, 8.5vh, 78px);
+  display: block;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.landscape-pick .colour-sample {
+  background: linear-gradient(130deg, var(--bg), var(--bg-2));
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.landscape-pick-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-2xs);
+  margin-top: var(--spacing-md);
+  font-size: var(--type-md);
+  font-weight: 500;
+}
+
+.landscape-pick .sea-north-star { --star-size: 7px; }
+.landscape-pick .sea-star { --star-size: 1px; }
+.landscape-pick .harbour::after { display: none; }
+.landscape-pick .harbour-pier { --pier-width: min(29cqw, 49cqh); }
+.background-picks button.on .landscape-pick { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
+.background-picks button:not(.on):hover .landscape-pick { box-shadow: 0 0 0 1px var(--text-2); }
+.background-picks button.on .landscape-pick-title { font-weight: 600; }
+.landscape-pick .sea { zoom: .18; }
+
+.gallery-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-lg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--field);
+}
+
+.gallery-coasts {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--spacing-md);
+}
+
+.gallery-coasts .landscape-pick {
+  height: auto;
+  aspect-ratio: 1.5;
+}
+
+.gallery-coasts img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.gallery-coasts .landscape-pick-title {
+  font-size: var(--type-sm);
+  margin-top: var(--spacing-xs);
+}
+
+.gallery-coasts [aria-pressed='true'] .landscape-pick {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.gallery-coasts [aria-pressed='true'] .landscape-pick-title {
+  font-weight: 650;
+}
+
+.gallery-coasts [aria-current] .landscape-pick {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+
+.gallery-personal {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: var(--type-sm);
+}
+
+.gallery-options,
+.gallery-personal,
+.gallery-options label,
+.gallery-options button {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.gallery-options {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.gallery-picker small {
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+.gallery-picker [role='alert'] {
+  font-weight: 600;
+}
+
+@media (width < 460px) {
+  .gallery-coasts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .background-picks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

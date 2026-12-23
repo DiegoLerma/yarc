@@ -1,4 +1,5 @@
 import type { AppIconMode } from './day-cycle'
+import type { GalleryChoice } from './gallery'
 import type { Shortcuts } from './keymap'
 import type { LinkRoute } from './link-routes'
 import type { PageProblem } from './page-problems'
@@ -97,8 +98,9 @@ export interface Space {
   color2?: string
   /** Sidebar text appearance over the theme color; unset follows the system. */
   appearance?: 'light' | 'dark'
-  /** Unset is the space's colour. Both landscapes follow the same clock. */
-  background?: 'sea' | 'harbour'
+  /** Unset is the space's colour. Sea and Harbour follow the sun. */
+  background?: 'sea' | 'harbour' | 'gallery'
+  gallery?: GalleryChoice
   profileId: ID
   pinned: PinnedNode[]
   /** Newest first. */
@@ -333,6 +335,7 @@ export interface AppState extends PersistedState {
   /** A second Clear in this space will also close tabs currently in use. */
   clearTodayArmed?: boolean
   /** The window is in front and its start surface shows, so the sea's waves move. */
+  galleryPhotos?: string[]
   seaMoving: boolean
   /** The hour the sea is drawn at instead of the clock's, so a test or a recording always shows the same sea. */
   seaHour?: number
