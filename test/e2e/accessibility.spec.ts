@@ -229,6 +229,8 @@ test('with the sidebar hidden, F6 brings it out for the keyboard, and opening a 
   await pressIn('overlay', 'Escape')
   await expect.poll(overlayKind).toBe('none')
   await expect.poll(viewWithKeyboard).toBe('page')
+  // The next focus check can still match the first sidebar until the overlay removes it.
+  await expect(out.getByRole('navigation', { name: 'Sidebar' })).toHaveCount(0)
 
   await pressIn('page', 'F6')
   await expect(row(out, 'Page newer')).toBeFocused()
