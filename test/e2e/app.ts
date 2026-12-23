@@ -363,6 +363,20 @@ export const space = async () => {
 
 export const activeTabId = async (): Promise<string> => (await space()).activeItemId!
 
+// Chromium sends a mouse move at the real cursor when a window shows or its views change, even with mouse events ignored.
+// Keep the window above or below the cursor (a corner of 1024×768 can still be under it).
+export async function moveWindowOffThePointer(): Promise<void> {
+  const height = await app.evaluate(({ screen }) => {
+    const cursor = screen.getCursorScreenPoint()
+    const area = screen.getDisplayNearestPoint(cursor).workArea
+    const [above, below] = [cursor.y - area.y, area.y + area.height - cursor.y - 1]
+    const windowHeight = Math.min(520, Math.max(above, below))
+    ;(globalThis as any).arcBrowser.window.win.setBounds({ x: area.x, y: above > below ? cursor.y - windowHeight : cursor.y + 1, width: 800, height: windowHeight })
+    return windowHeight
+  })
+  await expect.poll(async () => (await state()).layout.content.height, { message: 'the window has moved' }).toBeLessThan(height)
+}
+
 /** Opens `base + path` in a new tab, waits until it has loaded, and gives the tab's id. */
 export async function openTab(path: string): Promise<string> {
   await dispatch({ type: 'open', url: path.includes(':') ? path : `${base}${path}`, where: 'tab' })

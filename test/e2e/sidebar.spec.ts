@@ -11,6 +11,7 @@ import {
   dispatch,
   inActiveTab,
   mod,
+  moveWindowOffThePointer,
   openTab,
   overlay,
   overlayKind,
@@ -30,20 +31,6 @@ const trafficLightsWidth = Number(release().split('.')[0]) >= 25 ? 60 : 54
 
 const trafficLights = () => app.evaluate(() => (globalThis as any).arcBrowser.window.win.getWindowButtonPosition())
 const trafficLightsAtRight = () => app.evaluate((_electron, width) => (globalThis as any).arcBrowser.window.size().width - 13 - width, trafficLightsWidth)
-
-// Chromium sends mouse moves at the real cursor when a window shows or its views change, which hide a peeking sidebar and end a drag:
-// keep the window above or below the cursor (a corner of 1024×768 can still be under it).
-async function moveWindowOffThePointer(): Promise<void> {
-  const height = await app.evaluate(({ screen }) => {
-    const cursor = screen.getCursorScreenPoint()
-    const area = screen.getDisplayNearestPoint(cursor).workArea
-    const [above, below] = [cursor.y - area.y, area.y + area.height - cursor.y - 1]
-    const windowHeight = Math.min(520, Math.max(above, below))
-    ;(globalThis as any).arcBrowser.window.win.setBounds({ x: area.x, y: above > below ? cursor.y - windowHeight : cursor.y + 1, width: 800, height: windowHeight })
-    return windowHeight
-  })
-  await expect.poll(async () => (await state()).layout.content.height, { message: 'the window has moved' }).toBeLessThan(height)
-}
 
 const onlyNewWindowLeft = async () =>
   (await state()).windows.length === 1 && (await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)) === 1 && app.windows().filter((page) => page.url().includes('index.html')).length === 1
