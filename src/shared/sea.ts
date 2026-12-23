@@ -65,7 +65,7 @@ export interface SeaView {
   constellations: boolean
 }
 
-/** The welcome's three fixed seas. */
+/** Fixed views of Sea for illustrations. */
 export function stillSea(time: StillTime): SeaView {
   const disc = STILL_DISCS[time]
   return { from: time, to: time, blend: 0, ...LOOKS[time], ...(time === 'night' ? { moon: disc } : { sun: disc }), constellations: false }

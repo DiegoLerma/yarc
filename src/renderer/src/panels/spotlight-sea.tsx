@@ -4,8 +4,6 @@ import { seaAt, stillSea } from '../../../shared/sea'
 import { clockText, FIXED_DAY } from '../../../shared/sun'
 import { Sea } from '../sea/Sea'
 
-const GOOD_PARTS = ['Your data, your terms', 'Split view', 'Canvases']
-
 function StartPage() {
   return (
     <div className="sea-pic-start">
@@ -13,11 +11,10 @@ function StartPage() {
         <Icon name="search" size={13} />
         Search or Enter URL…
       </span>
-      <span className="sea-pic-heading">The good parts</span>
-      <span className="sea-pic-cards">
-        {GOOD_PARTS.map((name) => (
-          <b key={name}>{name}</b>
-        ))}
+      <span className="sea-pic-explore">
+        <Icon name="compass" />
+        Explore YARC
+        <Icon name="x" />
       </span>
     </div>
   )
@@ -108,7 +105,7 @@ export function SeaStartPage() {
           </li>
         ))}
       </ul>
-      <p>Hide all but the search field for good, right on the page.</p>
+      <p>Open Explore YARC for tips, or dismiss it to keep just the search field.</p>
     </section>
   )
 }

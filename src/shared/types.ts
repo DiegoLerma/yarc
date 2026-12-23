@@ -172,7 +172,7 @@ export interface Settings {
   /** AI apps can reach YARC's MCP server on 127.0.0.1:`agentPort` (src/main/features/agent.ts). */
   agentControl: boolean
   agentPort: number
-  /** A window without a tab shows only the search field, not the good parts and links. */
+  /** Hide Explore YARC on the start page. */
   startSurfaceHidden: boolean
   /** The sea's sun rises and sets when it really does in this computer's time zone, instead of at 07:00 and 19:00. */
   seaFollowsSun: boolean

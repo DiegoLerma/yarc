@@ -153,7 +153,9 @@ export class MainWindow {
 
   private syncCaption(): void {
     if (mac || this.ownButtons || this.win.isDestroyed()) return
-    const dark = this.appearance ? this.appearance === 'dark' : nativeTheme.shouldUseDarkColors
+    const dark = this.overlayMode.kind === 'onboarding'
+      ? this.overlayMode.screen !== 'aboard'
+      : this.appearance ? this.appearance === 'dark' : nativeTheme.shouldUseDarkColors
     if (dark === this.captionDark) return
     this.captionDark = dark
     this.win.setTitleBarOverlay({ symbolColor: captionSymbols(dark) })
@@ -258,7 +260,9 @@ export class MainWindow {
 
   setOverlay(mode: OverlayMode, rect: Rectangle | undefined): void {
     const sameMode = this.overlayAttached && mode === this.overlayMode
+    const welcome = mode.kind === 'onboarding' || this.overlayMode.kind === 'onboarding'
     this.overlayMode = mode
+    if (welcome && !sameMode) this.syncCaption()
     if (mode.kind === 'none' || !rect) {
       if (this.overlay) {
         this.sendToOverlay(IPC.overlay, mode)

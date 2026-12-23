@@ -406,6 +406,7 @@ test('Harbour stops moving on battery and with Reduce Motion', async () => {
 })
 
 test('late at night a Sea space is dark, with the moon and the North Star up and the sun under the waves; Edit Space switches the sun to the real times', async () => {
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'sea' })
   await restart({ YARC_SEA_HOUR: '23' })
   const ui = await sidebar()
   const percentFromTop = (disc: string) => ui.locator(disc).evaluate((element) => parseFloat((element as HTMLElement).style.top))

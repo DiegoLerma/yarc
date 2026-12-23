@@ -67,8 +67,8 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
       return { x: content.x + content.width - cardWidth - 12, y: content.y + 12, width: cardWidth, height: 60 }
     }
     case 'tour': {
-      const cardWidth = Math.min(460, content.width - 24)
-      const cardHeight = 176
+      const cardWidth = Math.min(488, Math.max(360, Math.round(content.width * 0.46)), content.width - 24)
+      const cardHeight = cardWidth < 300 ? 148 : 136
       return { x: centeredX(cardWidth), y: content.y + content.height - cardHeight - 16, width: cardWidth, height: cardHeight }
     }
     default:

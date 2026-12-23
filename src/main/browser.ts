@@ -735,8 +735,7 @@ export class Browser implements TabHost {
   }
 
   private seaShows(window: WindowSession, mode = window.main.overlayMode): boolean {
-    const startSurface = window.layout.views.length === 0
-    return startSurface || mode.kind === 'onboarding'
+    return window.layout.views.length === 0 && mode.kind !== 'onboarding'
   }
 
   private bendsPanel(window: WindowSession, mode: OverlayMode): BendsPanel | undefined {

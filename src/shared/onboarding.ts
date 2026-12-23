@@ -1,10 +1,6 @@
-import type { StillTime } from './sea.ts'
-
 export type OnboardingScreen = 'hello' | 'import' | 'aboard'
 
 export const ONBOARDING_SCREENS: OnboardingScreen[] = ['hello', 'import', 'aboard']
-
-export const SEA_TIME_OF: Record<OnboardingScreen, StillTime> = { hello: 'night', import: 'dawn', aboard: 'sunrise' }
 
 /** What one welcome import brought: counted from the sidebar before and after, so every importer counts the same way. */
 export interface ImportSummary {

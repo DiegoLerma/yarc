@@ -1,9 +1,14 @@
+@import './onboarding-cards.css';
+
 .onboarding {
   position: fixed;
   inset: 0;
   overflow: hidden;
+  background: var(--welcome-zenith);
+  font-family: var(--font-welcome);
+  font-weight: 470;
   color: var(--sea-light-text);
-  --onboarding-dot: color-mix(in srgb, var(--sea-light-text) 40%, transparent);
+  --onboarding-dot: color-mix(in srgb, var(--sea-light-text) 60%, transparent);
   --onboarding-dot-on: var(--gold);
 }
 
@@ -35,6 +40,7 @@
 
 .onboarding-drag {
   position: absolute;
+  z-index: 1;
   inset: 0 0 auto;
   height: var(--top-bar-height);
   -webkit-app-region: drag;
@@ -42,42 +48,47 @@
 
 .onboarding-screen {
   position: absolute;
-  inset: 0;
+  inset: var(--top-bar-height) 0 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--spacing-xl);
-  --welcome-top: clamp(48px, 9vh, 104px);
-  padding: var(--welcome-top) var(--spacing-4xl) var(--spacing-9xl);
+  --welcome-top: clamp(var(--spacing-7xl), 8vh, 108px);
+  --welcome-inset: calc(var(--welcome-top) - var(--top-bar-height));
+  padding: var(--welcome-inset) var(--spacing-4xl) var(--spacing-9xl);
   text-align: center;
   overflow-y: auto;
 }
 
 .onboarding-screen h1 {
   margin: 0;
-  font-family: var(--font-display);
   font-weight: 700;
   line-height: 1;
 }
 
 .onboarding .lead {
   margin: 0;
-  max-width: 560px;
-  font-size: var(--type-3xl);
-  line-height: 1.45;
-  color: var(--sea-light-text-2);
+  max-width: min(620px, 85%);
+  line-height: 1.42;
+  color: var(--sea-light-text);
+  text-wrap: balance;
+  letter-spacing: -0.018em;
+  --welcome-size: clamp(var(--type-2xl), 2.2vh, var(--type-3xl));
+  font-size: var(--welcome-size);
 }
 
 .onboarding-go {
-  margin-top: auto;
+  margin-top: var(--spacing-lg);
+  flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--spacing-xl);
 }
 
-.onboarding-go.row {
-  flex-direction: row;
+.all-aboard .onboarding-go {
+  flex-flow: row wrap;
+  justify-content: center;
 }
 
 .onboarding-small {
@@ -85,52 +96,55 @@
   color: var(--sea-light-text-2);
 }
 
-.onboarding-gold,
-.onboarding-light,
-.onboarding-outline {
+.onboarding-go button {
+  box-shadow: var(--welcome-button-shadow);
   height: 48px;
   padding: 0 var(--spacing-5xl);
   display: flex;
   align-items: center;
   gap: var(--spacing-md);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   font-size: var(--type-2xl);
   font-weight: 600;
   -webkit-app-region: no-drag;
 }
 
 .onboarding-gold {
-  background: var(--gold);
-  color: var(--text);
-  box-shadow: var(--shadow-lg);
+  color: var(--sea-deep);
+  background: linear-gradient(var(--sea-sunrise-disc), var(--gold));
 }
 
-.onboarding-light {
-  background: var(--white);
-  color: var(--sea-ink-strong);
-  box-shadow: var(--shadow-lg);
-}
-
-.onboarding-outline {
-  padding: 0 var(--spacing-3xl);
-  border: 1.5px solid color-mix(in srgb, var(--white) 70%, transparent);
+.onboarding-tour {
+  background: linear-gradient(var(--sea-ink), var(--sea-deep));
   color: var(--white);
 }
 
-.onboarding-gold:hover,
-.onboarding-light:hover {
-  filter: brightness(1.05);
+.onboarding-outline {
+  color: var(--sea-deep);
+  border: 1px solid color-mix(in srgb, var(--sea-deep) 26%, transparent);
+  backdrop-filter: blur(12px);
+  background: color-mix(in srgb, var(--sea-horizon) 84%, transparent);
 }
 
-.onboarding-outline:hover {
-  background: color-mix(in srgb, var(--white) 12%, transparent);
+.onboarding-go button:hover {
+  filter: brightness(1.09);
+}
+
+.onboarding button:focus-visible {
+  outline: 1.5px solid var(--sea-sunrise-disc);
+  outline-offset: 2px;
+}
+
+.all-aboard .onboarding-go button:focus-visible {
+  outline-color: var(--sea-deep);
 }
 
 .onboarding-dots {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 26px;
+  bottom: clamp(16px, 3vh, 36px);
+  pointer-events: none;
   display: flex;
   justify-content: center;
   gap: var(--spacing-xs);
@@ -148,23 +162,9 @@
   background: var(--onboarding-dot-on);
 }
 
-/* Hello */
-
-.hello {
-  gap: var(--spacing-3xl);
-}
-
-.hello h1 {
-  font-size: var(--type-7xl);
-  letter-spacing: -0.04em;
-}
-
 .wordmark {
   display: flex;
   align-items: baseline;
-  gap: var(--spacing-4xs);
-  font-family: var(--font-display);
-  font-size: var(--type-wordmark);
   font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1;
@@ -177,216 +177,217 @@
   margin: 0 0 var(--baseline-nudge);
 }
 
-/* Changing ships? */
-
-.changing-ships h1 {
-  font-size: var(--type-5xl);
-  letter-spacing: -0.03em;
-}
-
-.onboarding-card {
-  border-radius: var(--radius-2xl);
-  background: var(--panel);
-  box-shadow: var(--shadow-lg);
-  color: var(--text);
-  text-align: left;
-  -webkit-app-region: no-drag;
-}
-
-.import-card {
-  width: min(560px, 100%);
-  margin-top: var(--spacing-4xl);
-  overflow: hidden;
-}
-
-.import-card-head {
-  padding: var(--spacing-3xl) var(--spacing-5xl) var(--spacing-md);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-}
-
-.import-card-head h2 {
-  margin: 0;
-  font-size: var(--type-sm);
-  font-weight: 600;
-  color: var(--text-2);
-}
-
-.import-card-head p,
-.import-card-note {
-  margin: 0;
-  font-size: var(--type-sm);
-  line-height: 1.45;
-  color: var(--text-2);
-}
-
-.import-card-note {
-  padding: var(--spacing-sm) var(--spacing-5xl) var(--spacing-2xl);
-}
-
-.import-card-list {
-  margin: 0 var(--spacing-2xl);
-  padding: 0;
-  border: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3xs);
-}
-
-.import-card-list legend {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-}
-
-.import-card-list label {
-  min-height: 56px;
-  padding: var(--spacing-xs) var(--spacing-lg);
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xl);
-  border-radius: var(--radius-lg);
-}
-
-.import-card-list label.on {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-}
-
-.import-card-list input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--accent);
-}
-
-.import-card-badge {
-  width: 30px;
-  height: 30px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius-md);
-  background: var(--space-strong);
-  color: var(--white);
-  font-weight: 700;
-}
-
-.import-card-label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3xs);
-  font-size: var(--type-lg);
-  font-weight: 600;
-}
-
-.import-card-label small {
-  font-size: var(--type-sm);
-  font-weight: 400;
-  color: var(--text-2);
-}
-
-.import-card footer {
-  margin-top: var(--spacing-xl);
-  padding: var(--spacing-2xl) var(--spacing-3xl) var(--spacing-2xl) var(--spacing-5xl);
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-lg);
-  border-top: 1px solid var(--panel-line);
-}
-
-.import-card footer span {
-  flex: 1;
-  font-size: var(--type-sm);
-  line-height: 1.4;
-  color: var(--text-2);
-}
-
-.import-card footer strong {
-  color: var(--text);
-}
-
-/* All aboard. */
-
 .onboarding-aboard {
-  color: var(--sea-ink-strong);
-  --onboarding-dot: color-mix(in srgb, var(--white) 45%, transparent);
+  color: var(--sea-night-sky-1);
   --onboarding-dot-on: var(--white);
 }
 
 .onboarding-aboard :is(.lead, .onboarding-small) {
-  color: var(--sea-ink);
+  color: var(--sea-night-sky-1);
+  font-weight: 500;
+}
+
+.onboarding .harbour::after {
+  background: none;
+}
+
+.hello {
+  --welcome-top: clamp(var(--spacing-8xl), 11vh, 130px);
+  --welcome-space: clamp(var(--spacing-lg), 2vh, var(--spacing-3xl));
+  gap: var(--welcome-space);
+}
+
+.hello h1 {
+  letter-spacing: -0.04em;
+  --welcome-size: min(13vw, clamp(76px, 12vh, var(--type-7xl)));
+  font-size: var(--welcome-size);
+}
+
+.hello h1 span {
+  color: var(--gold);
+}
+
+.hello .wordmark {
+  --welcome-size: clamp(32px, 4.75vh, var(--type-wordmark));
+  font-size: var(--welcome-size);
+}
+
+.hello .onboarding-go {
+  margin-top: var(--welcome-space);
+  gap: var(--spacing-lg);
+}
+
+.hello .onboarding-small {
+  color: var(--sea-light-text);
+  font-weight: 500;
+  text-shadow: var(--text-shadow);
+}
+
+.changing-ships h1 {
+  letter-spacing: -0.03em;
+  --welcome-size: clamp(42px, 6.8vh, var(--type-5xl));
+  font-size: var(--welcome-size);
 }
 
 .all-aboard h1 {
-  font-size: var(--type-6xl);
   letter-spacing: -0.035em;
+  --welcome-size: clamp(54px, 8.4vh, var(--type-6xl));
+  font-size: var(--welcome-size);
 }
 
-.all-aboard-cards {
-  width: min(540px, 100%);
-  margin-top: var(--spacing-4xl);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-lg);
+.onboarding-card {
+  margin-top: var(--spacing-lg);
 }
 
-.default-row {
-  padding: var(--spacing-2xl) var(--spacing-2xl);
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xl);
+@media (max-height: 790px) {
+  .onboarding-screen:not(.hello) {
+    gap: var(--spacing-md);
+  }
+  .onboarding-card {
+    margin-top: var(--spacing-xs);
+  }
+  .all-aboard .onboarding-go {
+    margin-top: var(--spacing-2xs);
+  }
+  .all-aboard .onboarding-go button {
+    height: 42px;
+  }
 }
 
-.default-row-tile {
-  width: 36px;
-  height: 36px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
+.onboarding-import .harbour::after {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sea-night-sky-1) 76%, transparent),
+    color-mix(in srgb, var(--sea-night-sky-1) 61%, transparent) 23%,
+    transparent 57%
+  );
 }
 
-.default-row-text {
-  flex: 1;
-  font-size: var(--type-md);
-  line-height: 1.45;
+.onboarding-aboard .harbour::after {
+  background: radial-gradient(
+    ellipse 50% 52% at 50% 17%,
+    color-mix(in srgb, var(--welcome-morning) 60%, transparent) 1%,
+    color-mix(in srgb, var(--welcome-morning) 47%, transparent) 37%,
+    transparent 82%
+  );
 }
 
-.default-row > svg {
-  color: var(--success);
+.onboarding-hello .harbour-details::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(var(--welcome-zenith), var(--welcome-sky) 31%, var(--welcome-horizon) var(--sky-end, 68%));
+  opacity: 0.73;
+  mask-image: radial-gradient(ellipse 34% 65% at 50% 17%, var(--black) 46%, transparent 84%);
 }
 
-.left-behind {
-  padding: var(--spacing-2xl) var(--spacing-2xl) var(--spacing-lg);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2xs);
+@media (max-height: 700px), (max-width: 960px) {
+  .onboarding-hello .harbour-details::before {
+    --sky-end: 80%;
+    mask-image: linear-gradient(var(--black) 54%, transparent 70%);
+  }
 }
 
-.left-behind h2 {
-  margin: 0 0 var(--spacing-2xs);
-  font-size: var(--type-sm);
-  font-weight: 600;
-  color: var(--text-2);
+@media (max-height: 700px), (max-width: 790px) {
+  .onboarding-import .harbour::after {
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--sea-night-sky-1) 83%, transparent) 0%,
+      color-mix(in srgb, var(--sea-night-sky-1) 70%, transparent) 32%,
+      transparent 64%
+    );
+  }
+  .onboarding-aboard .harbour::after {
+    background: radial-gradient(
+      ellipse 64% 60% at 50% 17%,
+      color-mix(in srgb, var(--welcome-morning) 79%, transparent),
+      color-mix(in srgb, var(--welcome-morning) 62%, transparent) 49%,
+      transparent 92%
+    );
+  }
+  .onboarding-screen:not(.hello) {
+    --welcome-top: var(--spacing-7xl);
+  }
+  .onboarding-screen {
+    padding-inline: var(--spacing-2xl);
+  }
+  .onboarding-screen .lead {
+    font-size: var(--type-2xl);
+  }
+  .all-aboard .onboarding-go {
+    gap: var(--spacing-sm);
+  }
 }
 
-.left-behind-row {
-  min-height: 34px;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-lg);
-  font-size: var(--type-md);
+@media (max-width: 790px) {
+  .onboarding-screen .lead {
+    max-width: 90%;
+  }
+  .onboarding-go button {
+    padding-inline: var(--spacing-2xl);
+  }
 }
 
-.left-behind-row strong {
-  width: 104px;
-  flex: none;
+@media (max-width: 790px), (max-height: 575px) {
+  .onboarding .hello {
+    /* Keep the moored boats clear, even in the shortest window. */
+    --welcome-water: 26vh;
+    padding-block: var(--spacing-sm) var(--welcome-water);
+    justify-content: safe center;
+  }
+  .hello .onboarding-go {
+    margin-top: var(--spacing-2xl);
+  }
+  .hello .onboarding-go button {
+    height: 32px;
+    padding-inline: var(--spacing-xl);
+    gap: var(--spacing-xs);
+    font-size: var(--type-md);
+  }
+  .hello .onboarding-go svg {
+    width: 14px;
+    height: 14px;
+  }
 }
 
-.left-behind-row span {
-  color: var(--text-2);
+@media (max-height: 575px) {
+  .onboarding-screen h1 {
+    font-size: var(--type-4xl);
+  }
+  .hello h1 {
+    font-size: var(--type-5xl);
+  }
+  .hello .wordmark {
+    font-size: var(--type-4xl);
+  }
+  .onboarding .lead {
+    max-width: 100%;
+    font-size: var(--type-lg);
+    line-height: 1.3;
+  }
+  .onboarding-aboard .harbour::after {
+    background: linear-gradient(color-mix(in srgb, var(--welcome-morning) 75%, transparent) 28%, transparent 76%);
+  }
+  .all-aboard .onboarding-go button {
+    height: 36px;
+    font-size: var(--type-lg);
+  }
+  .onboarding-screen:not(.hello) {
+    bottom: var(--spacing-3xl);
+    gap: var(--spacing-xs);
+    padding-bottom: var(--spacing-2xs);
+  }
+  .onboarding-card,
+  .all-aboard .onboarding-go {
+    margin-top: 0;
+  }
+  .onboarding:not(.onboarding-hello) .onboarding-dots {
+    bottom: var(--spacing-sm);
+  }
+}
+
+@media (max-height: 440px) and (max-width: 600px) {
+  .all-aboard .onboarding-go {
+    padding-left: var(--spacing-8xl);
+  }
 }

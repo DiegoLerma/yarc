@@ -1,14 +1,15 @@
-import type { PracticeView } from '../../shared/practice'
+import { PRACTICE_TAB_TITLE, SECOND_TAB_TITLE, type PracticeView } from '../../shared/practice'
 import { bindingLabel } from '../../shared/keymap'
 import { previousStep, skipStep, startTour, TOUR_CHECKLIST, type TourProgress, type TourStep } from '../../shared/tour'
-import { spaceItems } from '../../shared/tree'
-import type { ID } from '../../shared/types'
+import { findItem, spaceItems } from '../../shared/tree'
+import type { ID, TabItem } from '../../shared/types'
 import type { Browser } from '../browser'
 import { tellPracticePage } from '../core/page-scripts'
 import { isPracticeUrl, practiceUrl } from '../core/ui-origin'
 
 export class Practice {
   private readonly browser: Browser
+  private readonly created = new Map<ID, string>()
   private readonly told = new Map<ID, string>()
 
   constructor(browser: Browser) {
@@ -17,9 +18,9 @@ export class Practice {
 
   start(current?: TourStep): void {
     const browser = this.browser
-    const practice = this.tabs(false)[0]
-    if (practice) browser.activate(practice)
-    else browser.tabs.newTab(practiceUrl())
+    const practice = this.tab(false)
+    if (practice) browser.activate(practice.id)
+    else this.open(false)
     browser.tour = startTour(current)
     browser.setOverlay({ kind: 'tour' }, false)
     this.show(browser.tour)
@@ -29,10 +30,44 @@ export class Practice {
   show(progress: TourProgress): void {
     const browser = this.browser
     browser.tour = progress
-    if (progress.current === 'split' && !this.tabs(true).length) browser.tabs.newTab(practiceUrl(true), { activate: false })
+    if (progress.current === 'split' && !progress.done.includes('split')) {
+      const second = this.tab(true)
+      if (!second) this.open(true)
+      else if (second.title === second.url) second.title = SECOND_TAB_TITLE
+      const { splitId, views } = browser.cur.layout
+      if (second && splitId && views.some((view) => view.id === second.id)) return browser.tourEvent('split')
+    }
     const kind = browser.window.overlayMode.kind
     if (kind === 'tour' || kind === 'none') browser.setOverlay({ kind: 'tour' }, false)
     browser.emitSoon()
+  }
+
+  end(browse = false): void {
+    const browser = this.browser
+    browser.tour = undefined
+    browser.setOverlay({ kind: 'none' })
+    if (browse) {
+      if (isPracticeUrl(browser.activeTab()?.wc.getURL() ?? '')) browser.tabs.showStart()
+      for (const [id, url] of this.created) {
+        const found = findItem(browser.state, id)
+        if (!found || found.item.url !== url || found.item.savedTitle) continue
+        const { loc } = found
+        if (loc.kind === 'favorite' || loc.spaceId !== browser.space.id || (loc.kind === 'pinned' && loc.folder)) continue
+        if (browser.windowShowing(id)) continue
+        const liveUrl = browser.live.get(id)?.wc.getURL()
+        if (liveUrl && liveUrl !== url) continue
+        loc.list.splice(loc.index, 1)
+        browser.tabs.detach(browser.space, id)
+      }
+      browser.relayout()
+    }
+    this.created.clear()
+  }
+
+  private open(second: boolean): void {
+    const url = practiceUrl(second)
+    const item = this.browser.tabs.newTab(url, { activate: !second, title: second ? SECOND_TAB_TITLE : PRACTICE_TAB_TITLE })
+    this.created.set(item.id, url)
   }
 
   move(to: 'next' | 'back'): void {
@@ -60,15 +95,17 @@ export class Practice {
   private viewFor(id: ID): PracticeView {
     const window = this.browser.windowShowing(id)
     const shown = window?.layout.views.find((view) => view.id === id)
-    const win = window?.main.win
-    const [width, height] = win && !win.isDestroyed() ? win.getContentSize() : [0, 0]
+    const content = window?.layout.content
+    const guide = window?.main.overlayMode.kind === 'tour' ? window.main.overlay?.getBounds() : undefined
+    const tour = this.browser.tour
     return {
-      done: this.browser.tour?.done ?? [],
-      moving: !this.browser.state.settings.reduceMotion && !!shown && !!win && win.isFocused() && !win.isMinimized(),
+      done: tour?.done ?? [],
+      current: tour?.current,
+      inSplit: !!window?.layout.splitId,
       seaFollowsSun: this.browser.state.settings.seaFollowsSun,
       seaHour: this.browser.seaHour,
-      offset: { x: shown?.rect.x ?? 0, y: shown?.rect.y ?? 0 },
-      window: { width, height },
+      harbour: content && shown ? { ...content, x: content.x - shown.rect.x, y: content.y - shown.rect.y } : undefined,
+      guideInset: guide && shown ? Math.max(0, shown.rect.y + shown.rect.height - guide.y) : 0,
       keys: this.keys()
     }
   }
@@ -83,9 +120,8 @@ export class Practice {
   }
 
   /** In the space on screen, since the tour points at its sidebar. */
-  private tabs(second: boolean): ID[] {
+  private tab(second: boolean): TabItem | undefined {
     return spaceItems(this.browser.state, this.browser.space)
-      .filter((item) => isPracticeUrl(item.url) && item.url.endsWith('?second') === second)
-      .map((item) => item.id)
+      .find((item) => isPracticeUrl(item.url) && item.url.endsWith('?second') === second)
   }
 }

@@ -16,6 +16,7 @@ interface Props {
 const art = (file: string) => './harbour/' + file + '.svg'
 const horizontal = (units: number) => units * 100 / WIDTH + '%'
 const vertical = (units: number) => units * 100 / HEIGHT + '%'
+const skyTop = (units: number) => 'min(' + vertical(units) + ', var(--harbour-sky-limit, 100%))'
 const size = (units: number) => 'min(' + horizontal(units) + ', ' + units * 100 / HEIGHT + 'cqh)'
 
 function useMotion(enabled: boolean) {
@@ -59,9 +60,9 @@ function Sky({ view, content }: { view: HarbourView; content: Rect }) {
   const top = skyHeight(view, content.width - bar.x - bar.width, content.width)
   return <>
     {view.sunIsUp && view.sunDisc > 0 && <img alt="" className="harbour-sun" src={art('sun')}
-      style={{ left: horizontal(view.lightX), top: vertical(top), width: size(746 * sunScale(view)), opacity: view.sunDisc }} />}
+      style={{ left: horizontal(view.lightX), top: skyTop(top), width: size(746 * sunScale(view)), opacity: view.sunDisc }} />}
     {view.moon > 0 && <img alt="" className="harbour-moon" src={art('moon')}
-      style={{ left: horizontal(view.moonX), top: vertical(view.moonY), width: size(308), opacity: view.moon }} />}
+      style={{ left: horizontal(view.moonX), top: skyTop(view.moonY), width: size(308), opacity: view.moon }} />}
     {view.polaris > 0 && <NorthernSky light={view.polaris} />}
     {view.birds && <img alt="" className="harbour-gulls" src={art('gulls')}
       style={{ left: horizontal(view.evening ? 100 : 1140), width: size(260), top: vertical(260) }} />}
