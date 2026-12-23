@@ -1,3 +1,4 @@
+import { clockText } from '../../../shared/sun'
 import { COASTS } from '../../../shared/gallery'
 import { arc } from '../api'
 import { coastImage } from '../sea/Gallery'
@@ -35,7 +36,7 @@ export function GalleryDaily() {
   return (
     <section className="hs-fact">
       <h4>A new coast each morning</h4>
-      <p>Turn on Shuffle daily to visit all five coasts, one at a time. The view changes at 6 am.</p>
+      <p>Turn on Shuffle daily to visit all five coasts, one at a time. The view changes at {clockText(6)}.</p>
       <p>Want to stay? Choose the coast with the dashed outline.</p>
     </section>
   )

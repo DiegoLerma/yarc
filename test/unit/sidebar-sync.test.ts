@@ -405,7 +405,8 @@ test('Gallery syncs the chosen coast and daily shuffle but keeps a personal pict
   assert.ok(!JSON.stringify(local).includes(photo.local))
   assert.deepEqual(one.spaces[0].gallery, photo)
   const fallback = pass(two, shuffled, [local], 'two', 7)
-  assert.equal(two.spaces[0].gallery, undefined)
+  assert.equal(two.spaces[0].gallery, 'daily')
+  assert.deepEqual(local, daily)
   two.spaces[0].name = 'Renamed'
   const renamed = pass(two, fallback, [], 'two', 8)
   pass(one, local, [renamed], 'one', 9)
@@ -466,4 +467,21 @@ test('linking Personal spaces with different IDs keeps each computer’s own pic
   const merged = pass(desktop, synced, [], 'desktop', 2)
   assert.ok(!JSON.stringify(merged).includes('photo-'))
   assert.deepEqual(merged, synced)
+})
+
+test('a local photo never replaces a synced coast, even if the other computer changes coasts', () => {
+  const one = computer([{ ...space('work', 'Work'), background: 'gallery', gallery: 'nordland' }])
+  const two = structuredClone(one)
+  const start = pass(one, {}, [], 'one', 1)
+  const photo = { local: 'private', dark: false }
+  one.spaces[0].gallery = photo
+  const local = pass(one, start, [], 'one', 2)
+  assert.deepEqual(local, start)
+  const remote = pass(two, start, [local], 'two', 3)
+  assert.equal(two.spaces[0].gallery, 'nordland')
+  two.spaces[0].gallery = 'vik'
+  const changed = pass(two, remote, [], 'two', 4)
+  const merged = pass(one, local, [changed], 'one', 5)
+  assert.deepEqual(one.spaces[0].gallery, photo)
+  assert.equal(merged['setting/gallery/work'].value, 'vik')
 })

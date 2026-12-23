@@ -14,7 +14,6 @@ export function sharedChoice(value: unknown): Coast | 'daily' | undefined {
   return value === 'daily' ? value : COASTS.find((coast) => coast.id === value)?.id
 }
 
-// Calendar days, including when the clocks change. Stay on yesterday's coast until 06:00.
 export function galleryDay(now = new Date()): number {
   return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000 - (now.getHours() < 6 ? 1 : 0)
 }

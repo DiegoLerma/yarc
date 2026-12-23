@@ -775,6 +775,8 @@ export class Browser implements TabHost {
     const pauseHarbour = space?.background === 'harbour' && ((this.main ?? this).onBattery || covered)
     return {
       ...windowState,
+      // Previewing a coast must never remove a saved photo.
+      galleryPhotos: this.incognito ? undefined : this.state.spaces.flatMap(({ gallery }) => gallery && typeof gallery === 'object' ? [gallery.local] : []),
       live,
       downloads: this.downloads.items,
       extensions: this.extensionList,

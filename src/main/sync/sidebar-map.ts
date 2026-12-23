@@ -163,12 +163,12 @@ export function stampChanges(
   for (const [key, rawValue] of values) {
     const before = base[key]
     const known = before && !isEmpty(key, before.value)
+    if (key.startsWith(GALLERY) && rawValue === 'local' && known) continue
     if (before && isUnreadableBend(key, before.value)) continue
     if (known && (sentOnce(key) || same(before.value, rawValue) || sameBend(key, before.value, rawValue))) continue
     const value = sentOnce(key) && faviconData ? resolveLookFavicon(rawValue, faviconData) : rawValue
     out[key] = { time, device, value }
   }
-  // Only remove settings owned by a space. Other settings may belong to another platform or version.
   const deleted = Object.keys(base).filter((key) => {
     if (key.startsWith('setting/') && !key.startsWith(GALLERY)) return false
     return !isEmpty(key, base[key].value) && !values.has(key) && !isUnreadableBend(key, base[key].value)
@@ -300,9 +300,7 @@ export function applySidebar(state: PersistedState, map: SidebarMap, mac: boolea
       space.background = spaceValue.background ?? undefined
       const choice = value<unknown>(GALLERY + id)
       if (space.background !== 'gallery') space.gallery = undefined
-      else if (choice === 'local') {
-        if (typeof space.gallery !== 'object') space.gallery = undefined
-      } else space.gallery = sharedChoice(choice) ?? space.gallery
+      else if (typeof space.gallery !== 'object') space.gallery = sharedChoice(choice) ?? space.gallery
     }
     space.profileId = profileFor(spaceValue.profile).id
     space.pinned = build(id, space.pinned)

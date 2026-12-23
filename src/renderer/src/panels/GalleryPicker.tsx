@@ -1,10 +1,14 @@
 import { useRef } from 'react'
+import { clockText } from '../../../shared/sun'
+import { fitsPhotoBudget } from '../../../shared/photo-size'
 import { COASTS, dailyCoast, type GalleryChoice } from '../../../shared/gallery'
 import { coastImage } from '../sea/Gallery'
 import { Icon } from '../icons'
 
 export async function preparePhoto(file: File) {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 25 * 1024 * 1024) throw new Error('unsupported')
+  const header = await file.slice(0, 1024 * 1024).arrayBuffer()
+  if (!fitsPhotoBudget(new DataView(header))) throw new Error('unsupported')
   const bitmap = await createImageBitmap(file)
   const scale = Math.min(1, 3840 / Math.max(bitmap.width, bitmap.height))
   const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)))
@@ -68,7 +72,7 @@ export function GalleryPicker({ value, day, onChange, onFile, busy, canPick, err
         </>}
       </div>
       {error ? <small role="alert">{error}</small> : (
-        <small role="status">{busy ? 'Preparing image…' : today ? `${today.name} today. Changes at 6:00 AM. Pick a coast to keep it.` :
+        <small role="status">{busy ? 'Preparing image…' : today ? `${today.name} today. Changes at ${clockText(6)}. Pick a coast to keep it.` :
           personal ? 'A copy stays on this device only. Pick a coast to switch.' : 'Keep this coast or shuffle through all five each morning.'}</small>
       )}
     </div>

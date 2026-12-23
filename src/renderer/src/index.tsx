@@ -11,7 +11,7 @@ import type { AppState, Rect, SidePanelLayout } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsToolbar, useAppState, useSpaceTheme } from './api'
 import { DebuggerBars, partitionOf } from './ExtensionBar'
 import { Icon } from './icons'
-import { GalleryImage, prunePhotos } from './sea/Gallery'
+import { GalleryImage, usePhotoCleanup } from './sea/Gallery'
 import { SpaceLandscape } from './sea/Sea'
 import { useSeaNow } from './sea/useSeaNow'
 import { Sidebar } from './Sidebar'
@@ -43,9 +43,7 @@ function App() {
   useUndoKey()
   const space = state ? activeSpace(state) : undefined
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
-  useEffect(() => {
-    if (state && !state.incognito) void prunePhotos(state.spaces).catch(() => {})
-  }, [!!state])
+  usePhotoCleanup(state?.galleryPhotos)
   useSpaceTheme(space, space && appearanceOf(space, sea.dark, sea.galleryDay))
   if (!state || !space) return null
   const s = state.settings

@@ -335,6 +335,7 @@ export interface AppState extends PersistedState {
   /** A second Clear in this space will also close tabs currently in use. */
   clearTodayArmed?: boolean
   /** The window is in front and its start surface shows, so the sea's waves move. */
+  galleryPhotos?: string[]
   seaMoving: boolean
   /** The hour the sea is drawn at instead of the clock's, so a test or a recording always shows the same sea. */
   seaHour?: number

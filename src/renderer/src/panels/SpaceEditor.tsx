@@ -1,15 +1,15 @@
 import Harbour from '../sea/Harbour'
-import { GalleryImage, savePhoto } from '../sea/Gallery'
+import { GalleryImage, removePhoto, savePhoto } from '../sea/Gallery'
 import { GalleryPicker, preparePhoto } from './GalleryPicker'
 import type { GalleryChoice } from '../../../shared/gallery'
 import { Sea } from '../sea/Sea'
 import { seaAt } from '../../../shared/sea'
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AGENT_LEVELS } from '../../../shared/agent'
 import { clockText, dayOf, FIXED_DAY, zoneOfThisComputer } from '../../../shared/sun'
 import { placeOfZone } from '../../../shared/zone-places'
 import type { AgentAccess, AppState, Space } from '../../../shared/types'
-import { cx, dispatch } from '../api'
+import { cx, dispatch, isMac } from '../api'
 import { Icon } from '../icons'
 import { CustomColor } from './ColorPicker'
 import { firstGrapheme, SPACE_COLORS } from './util'
@@ -50,6 +50,7 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
 
   const [name, setName] = useState(space?.name ?? '')
   const [emoji, setEmoji] = useState(space?.emoji ?? '')
+  const [custom, setCustom] = useState(space?.emoji && !EMOJI.includes(space.emoji) ? space.emoji : '')
   const [color, setColor] = useState(space?.color ?? SPACE_COLORS.find((c) => !used.has(c)) ?? SPACE_COLORS[0])
   const [color2, setColor2] = useState(space?.color2 ?? '')
   const [appearance, setAppearance] = useState<Appearance>(space?.appearance ?? '')
@@ -69,13 +70,6 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
   const preview = gallery && typeof gallery === 'object' && gallery.local?.startsWith('blob:') ? gallery.local : undefined
   const missing = useCallback(() => setError('Couldn’t load this image. Choose another or a coast.'), [])
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.repeat && !event.defaultPrevented && !document.querySelector(':popover-open')) close()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [close])
   useEffect(() => () => { mounted.current = false }, [])
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
   useEffect(() => {
@@ -94,7 +88,7 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
       photo.current = blob
       setGallery({ local: URL.createObjectURL(blob), dark })
     } catch {
-      setError('Couldn’t open this image. Choose a JPG, PNG or WebP up to 25 MB.')
+      setError('Couldn’t open this image. Choose a JPG, PNG or WebP up to 25 MB and 32 megapixels.')
     } finally {
       setBusy(false)
     }
@@ -119,7 +113,7 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
       setBusy(true)
       try {
         choice = { local: await savePhoto(photo.current), dark: choice.dark }
-        if (!mounted.current) return
+        if (!mounted.current) return await removePhoto(choice.local)
       } catch {
         setBusy(false)
         setError('Couldn’t save this image. Try again or pick a coast.')
@@ -151,10 +145,16 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
 
   const remove = () => space && dispatch({ type: 'deleteSpace', id: space.id, ask: true })
 
+  const pickEmoji = (e: string) => {
+    setEmoji(e)
+    setCustom('')
+  }
+
   return (
     <div className="panel sheet space-editor">
       <form className="contents" onSubmit={submit}>
         <header>
+          <span className="preview-chip">{emoji ? <span>{emoji}</span> : <span className="dot" />}</span>
           <span>{isNew ? 'New Space' : 'Edit Space'}</span>
           <span className="spacer" />
           <button type="button" className="icon-btn" title="Cancel" onClick={close}>
@@ -162,19 +162,45 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
           </button>
         </header>
         <div className="body">
-          <div className="space-identity">
-            <SpaceEmoji emoji={emoji} onChange={setEmoji} />
-            <label className="field">
-              <span>Name</span>
+          <label className="field">
+            <span>Name</span>
+            <input
+              className="text-input name-input"
+              autoFocus
+              placeholder={space?.name ?? fallbackName}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onFocus={(e) => e.currentTarget.select()}
+            />
+          </label>
+
+          <div className="field">
+            <span>Icon</span>
+            <div className="emoji-grid">
+              <button type="button" className={cx('none', !emoji && 'on')} title="No icon" onClick={() => pickEmoji('')}>
+                None
+              </button>
+              {EMOJI.map((e) => (
+                <button type="button" key={e} className={emoji === e ? 'on' : ''} onClick={() => pickEmoji(e)}>
+                  {e}
+                </button>
+              ))}
+            </div>
+            <div className="emoji-custom">
+              <span>Or any emoji:</span>
               <input
-                className="text-input name-input"
-                autoFocus
-                placeholder={space?.name ?? fallbackName}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onFocus={(e) => e.currentTarget.select()}
+                className="text-input"
+                aria-label="Custom emoji"
+                value={custom}
+                placeholder="🙂"
+                onChange={(e) => {
+                  const g = firstGrapheme(e.target.value)
+                  setCustom(g)
+                  setEmoji(g)
+                }}
               />
-            </label>
+              <span>{isMac ? 'Ctrl+Cmd+Space' : 'Win+.'} opens the emoji picker.</span>
+            </div>
           </div>
 
           <div className="field">
@@ -332,65 +358,6 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
           </button>
         </div>
       </form>
-    </div>
-  )
-}
-
-function SpaceEmoji({ emoji, onChange }: { emoji: string; onChange: (value: string) => void }) {
-  const id = useId()
-  const picker = useRef<HTMLDivElement>(null)
-  const [custom, setCustom] = useState('')
-
-  function pick(value: string) {
-    onChange(value)
-    picker.current?.hidePopover()
-  }
-
-  return (
-    <div className="field">
-      <span>Icon</span>
-      <button className="emoji-toggle" type="button" popoverTarget={id} aria-label={`Change space icon${emoji ? ', ' + emoji : ''}`}>
-        {emoji || <Icon name="plus" size={18} />}
-        <Icon name="down" size={13} />
-      </button>
-      <div
-        id={id}
-        ref={picker}
-        popover="auto"
-        className="space-emoji-picker"
-        role="group"
-        aria-label="Space icon"
-        onBeforeToggle={(event) => {
-          if (event.newState === 'open') setCustom(EMOJI.includes(emoji) ? '' : emoji)
-        }}
-      >
-        <div className="emoji-heading">
-          <strong>Emoji</strong>
-          <button type="button" disabled={!emoji} onClick={() => pick('')}>Remove</button>
-        </div>
-        <div className="emoji-grid">
-          {EMOJI.map((item) => (
-            <button type="button" key={item} aria-pressed={emoji === item} onClick={() => pick(item)}>
-              {item}
-            </button>
-          ))}
-        </div>
-        <div className="emoji-custom">
-          <label htmlFor={id + '-custom'}>Custom emoji</label>
-          <input
-            id={id + '-custom'}
-            value={custom}
-            placeholder="Paste emoji"
-            onChange={(event) => setCustom(firstGrapheme(event.target.value))}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-              event.preventDefault()
-              if (custom) pick(custom)
-            }}
-          />
-          <button type="button" disabled={!custom} onClick={() => pick(custom)}>Use</button>
-        </div>
-      </div>
     </div>
   )
 }

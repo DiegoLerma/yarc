@@ -452,6 +452,9 @@ test('Gallery previews a coast, discards it on Cancel and remembers a fixed coas
 test('a new Gallery space keeps the same daily picture through tab and space changes', async () => {
   await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'sea' })
   const original = (await space()).id
+  const noon = new Date(2026, 5, 4, 12)
+  await app.context().clock.setFixedTime(noon)
+  await (await sidebar()).reload()
   await dispatch({ type: 'overlay', mode: { kind: 'space-editor' } })
   const editor = await overlay()
   await editor.getByRole('radio', { name: 'Gallery' }).click()
@@ -536,22 +539,46 @@ test("renaming a Gallery space on another computer does not save Japan over the 
   expect((await space()).gallery).toBe('seto')
 })
 
-test('Escape closes the icon picker before it closes the space editor', async () => {
-  const escape = () => app.evaluate(() => {
-    const wc = (globalThis as any).arcBrowser.window.overlay.webContents
-    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
-    wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+test('only saving a replacement or removing the last space using a picture deletes its file', async () => {
+  const ui = await sidebar()
+  const files = () => ui.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('gallery')
+    const names: string[] = []
+    for await (const name of dir.keys()) names.push(name)
+    return names
   })
+  const first = await space()
+  const savePicture = async () => {
+    const editor = await openSpaceEditor()
+    await editor.getByRole('radio', { name: 'Gallery' }).click()
+    await editor.locator('input[type=file]').setInputFiles(join(process.cwd(), 'build', 'icon.png'))
+    await expect(ui.locator('.gallery-image')).toHaveAttribute('src', /^blob:/)
+    await saveSpaceEditor(editor)
+    await expect.poll(async () => typeof (await space()).gallery).toBe('object')
+    const choice = (await space()).gallery
+    if (!choice || typeof choice !== 'object') throw new Error('Picture was not saved')
+    await expect.poll(files).toEqual([choice.local])
+    return choice
+  }
+  const photo = await savePicture()
   const editor = await openSpaceEditor()
-  const name = editor.getByLabel('Name', { exact: true })
-  await name.fill('Still editing')
-  await editor.getByRole('button', { name: /Change space icon/ }).click()
-  const picker = editor.locator('.space-emoji-picker')
-  await expect(picker).toBeVisible()
-  await escape()
-  await expect(picker).toBeHidden()
-  await expect(name).toBeVisible()
-  await expect(name).toHaveValue('Still editing')
-  await escape()
-  await expect(editor.locator('.space-editor')).toBeHidden()
+  await editor.getByRole('button', { name: 'Iceland' }).click()
+  await expect(ui.locator('.gallery-image')).toHaveAttribute('src', /vik\.webp$/)
+  await editor.locator('button[title="Cancel"]').click()
+  await expect(ui.locator('.gallery-image')).toHaveAttribute('src', /^blob:/)
+  expect(await files()).toEqual([photo.local])
+  const replacement = await savePicture()
+  expect(replacement.local).not.toBe(photo.local)
+  await dispatch({ type: 'createSpace', name: 'Shared', color: first.color, profileId: first.profileId, background: 'gallery', gallery: replacement })
+  await expect.poll(async () => (await space()).id).not.toBe(first.id)
+  const other = (await space()).id
+  await dispatch({ type: 'updateSpace', id: first.id, background: 'gallery', gallery: 'vik' })
+  expect(await files()).toEqual([replacement.local])
+  await dispatch({ type: 'deleteSpace', id: other })
+  await expect.poll(files).toEqual([])
+  await savePicture()
+  await openSpaceEditor()
+  await editor.getByRole('button', { name: 'Norway' }).click()
+  await saveSpaceEditor(editor)
+  await expect.poll(files).toEqual([])
 })

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { fitsPhotoBudget } from '../../src/shared/photo-size.ts'
 import { COASTS, dailyCoast, galleryDay, galleryPicture, sharedChoice } from '../../src/shared/gallery.ts'
 import { appearanceOf } from '../../src/shared/sea.ts'
 
@@ -35,4 +36,21 @@ test('the controls follow the chosen picture even when the sun is down', () => {
   assert.equal(sharedChoice('unknown'), undefined)
   assert.equal(sharedChoice({ local: 'photo', dark: false }), undefined)
   assert.equal(galleryPicture(undefined), 'seto')
+})
+
+test('photo sizes are bounded before decoding PNG, WebP and JPEG pixels', () => {
+  const fits = (hex: string) => {
+    const data = Buffer.from(hex, 'hex')
+    return fitsPhotoBudget(new DataView(data.buffer, data.byteOffset, data.length))
+  }
+  assert.ok(fits('89504e470d0a1a0a0000000d4948445200001f4000000fa0'))
+  assert.ok(!fits('89504e470d0a1a0a0000000d4948445200001f4000000fa1'))
+  assert.ok(fits('ffd8ffe100046162ffc2000b080100010003'))
+  assert.ok(!fits('ffd8ffc0000b08ffffffff03'))
+  assert.ok(!fits('ffd8ffe10000'))
+  const webp = '524946460000000057454250'
+  for (const kind of ['56503820', '5650384c', '56503858']) {
+    assert.ok(fits(webp + kind + (kind === '56503858' ? '0000000000000000010000010000' : '0000000000000000000001000100')))
+    assert.ok(!fits(webp + kind + '00000000ffffffffffffffffffff'))
+  }
 })
