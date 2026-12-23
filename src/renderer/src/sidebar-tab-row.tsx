@@ -147,6 +147,7 @@ export const TabRow = memo(function TabRow({
   active,
   inSplit,
   editing,
+  closeHint,
   dropPos,
   canSplitDrop,
   dragTab,
@@ -163,6 +164,7 @@ export const TabRow = memo(function TabRow({
   active: boolean
   inSplit: boolean
   editing: boolean
+  closeHint: string
   dropPos: RowDrop | undefined
   canSplitDrop: boolean
   dragTab: TabItem | undefined
@@ -268,7 +270,7 @@ export const TabRow = memo(function TabRow({
       ) : null}
       <button
         className="icon-btn close"
-        title={section === 'today' ? 'Close tab' : 'Close (keep in sidebar)'}
+        title={section === 'today' ? closeHint : 'Close (keep in sidebar)'}
         onClick={(event) => {
           event.stopPropagation()
           dispatch({ type: 'close', id: item.id })

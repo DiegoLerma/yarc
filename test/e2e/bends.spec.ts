@@ -285,6 +285,7 @@ test('a zap that finds nothing says so, and Pick Again replaces it', async () =>
 })
 
 test('the command bar finds the Bend commands, also by the word boost', async () => {
+  await openPage('/to-bend')
   const bar = await openCommandBar()
   const results = (query: string) => bar.evaluate(async (typed) => ((await (window as any).arc.search(typed)) as { title: string }[]).map((result) => result.title), query)
 

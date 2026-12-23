@@ -309,7 +309,7 @@ function BottomBar({ ctx }: { ctx: Ctx }) {
   const downloading = ctx.state.downloads.some((download) => download.state === 'progressing')
   return (
     <div className="bottombar">
-      <button className="icon-btn" title="Library" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'library', tab: downloading ? 'downloads' : 'archive' } })}>
+      <button className="icon-btn" title={withShortcut('Library', 'library')} onClick={() => dispatch({ type: 'overlay', mode: { kind: 'library', tab: downloading ? 'downloads' : 'archive' } })}>
         <Icon name={downloading ? 'download' : 'archive'} />
       </button>
       <SpaceIcons ctx={ctx} />

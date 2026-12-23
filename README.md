@@ -183,7 +183,11 @@ Arc's shortcuts work. **Mod** is `⌘` on macOS and `Ctrl` on Windows. The full 
 | Developer tools | `⌘⌥I` / `F12` | `Ctrl+Shift+I` / `F12` |
 | Reload / hard reload | `⌘R` / `⌘⇧R` | `Ctrl+R` or `F5` / `Ctrl+Shift+R` or `Ctrl+F5` |
 | Zoom in / out / reset | `⌘=` / `⌘-` / `⌘0` | `Ctrl+=` / `Ctrl+-` / `Ctrl+0`, or `Ctrl` and the mouse wheel |
-| Back / forward | `⌘[` / `⌘]` | `Alt+←` / `Alt+→` |
+| Back / forward (hold the button for the last pages) | `⌘[` / `⌘]` | `Alt+←` / `Alt+→` |
+| Full screen | `⌃⌘F` | `F11` |
+| Print | `⌘P` | `Ctrl+P` |
+| Save page as | `⌘⇧S` | none |
+| View page source | `⌘⌥U` | `Ctrl+U` |
 | Settings | `⌘,` | `Ctrl+,` |
 | New folder | `⌘⌥⇧N` | `Ctrl+Alt+Shift+N` |
 | Duplicate tab | `⌘⇧D` | `Ctrl+Shift+D` |

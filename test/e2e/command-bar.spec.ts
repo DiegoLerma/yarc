@@ -414,6 +414,7 @@ test('editing the query resets arrow selection even when returning to the same t
 })
 
 test('short command prefixes yield to visited sites and web search while strong command queries still win Enter', async () => {
+  await openTab('/one')
   await app.evaluate(() => {
     const browser = (globalThis as any).arcBrowser
     browser.profiles.get(browser.space.profileId).history.visit('https://exa.example/', 'Exa')

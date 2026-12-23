@@ -95,6 +95,7 @@ Details and gaps are in [docs/electron-notes.md](electron-notes.md#6-security-up
 - Every **sidebar item** can have a live `WebContentsView`. Pages load lazily and unload when closed or archived, which keeps memory down.
 - **Shortcuts** are caught in `before-input-event` on every web contents, so they work whichever page has focus. A shortcut goes by the letter or symbol the key types, as in other browsers; digits, and keys that type no Latin letter (Cyrillic, Greek, Option on a Mac), go by their place on a US keyboard (`keyName` in `src/shared/keymap.ts`). A view that leaves the window takes the keyboard along, so `returnKeyboard` (`src/main/browser.ts`) then gives it to what is shown.
 - **With a panel in front**, Close Tab closes the panel, commands that change the tab it covers do nothing, and Find and Escape reach the panel's own page: Escape closes an open dropdown or popover there first, then the panel.
+- **Print, Save Page As and View Page Source** are the exception: pages use those keys themselves, so a menu holds them (`PAGE_FIRST` in `src/shared/keymap.ts`) and acts only on what the page leaves.
 
 Where each of these lives, which folders are security-sensitive and what checks that: [architecture.md](architecture.md).
 

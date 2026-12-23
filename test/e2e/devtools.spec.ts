@@ -272,6 +272,6 @@ test('Developer Tools docked under a short top pane stay inside it, so the pane 
   const docked = devtools!.find((pane) => pane.id === top)!
   expect(docked.rect.y + docked.rect.height).toBeLessThan(belowBar.y)
 
-  await (await sidebar()).locator('.pane-bar:not(.devtools-bar)').nth(1).getByTitle('Close Tab').click()
+  await (await sidebar()).locator('.pane-bar:not(.devtools-bar)').nth(1).getByTitle(/^Close Tab/).click()
   await expect.poll(async () => (await space()).today.some((tab) => tab.id === below)).toBe(false)
 })

@@ -5,11 +5,12 @@ import { devtoolsHeightWithin, devtoolsWidthWithin } from '../../shared/devtools
 import { sidePanelWidthWithin } from '../../shared/side-panel-layout'
 import { titleBarInsets } from '../../shared/sidebar-geometry'
 import { dividers, dragBorder, SPLIT_GAP, type Divider } from '../../shared/split'
+import type { CommandId } from '../../shared/keymap'
 import { findItem } from '../../shared/tree'
 import { windowTitle } from '../../shared/window-title'
 import type { SwipeHint } from '../../shared/ipc'
 import type { AppState, Rect, SidePanelLayout, Space } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, pressedKeys, showsLockedTitleBar, showsToolbar, useAppState, useSpaceTheme } from './api'
+import { activeSpace, arc, cx, dispatch, displayHost, isMac, pressedKeys, showsLockedTitleBar, showsToolbar, useAppState, useSpaceTheme, withShortcut } from './api'
 import { DebuggerBars, partitionOf } from './ExtensionBar'
 import { Icon } from './icons'
 import { GalleryImage, usePhotoCleanup } from './sea/Gallery'
@@ -19,7 +20,7 @@ import { Sidebar } from './Sidebar'
 import { useSpaceMotion } from './space-motion'
 import { TitleBar } from './title-bar'
 import { StartSurface } from './StartSurface'
-import { Toolbar } from './toolbar'
+import { StepButton, Toolbar } from './toolbar'
 import './styles.css'
 
 if (isMac) document.body.classList.add('vibrant')
@@ -159,6 +160,7 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
   const url = live?.url || item?.url || ''
   const { bar } = view
   const color = live?.problem ? undefined : live?.barColor
+  const hint = (text: string, command: CommandId) => (active ? withShortcut(text, command) : text)
   const focus = () => {
     if (!active) dispatch({ type: 'activate', id: view.id })
   }
@@ -172,23 +174,19 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
         onMouseDown={focus}
       >
         <div className="pane-nav">
-          <button className="icon-btn" title="Back" disabled={!live?.canGoBack} onClick={() => dispatch({ type: 'back', id: view.id })}>
-            <Icon name="back" size={15} />
-          </button>
-          <button className="icon-btn" title="Forward" disabled={!live?.canGoForward} onClick={() => dispatch({ type: 'forward', id: view.id })}>
-            <Icon name="forward" size={15} />
-          </button>
+          <StepButton step="back" live={live} id={view.id} title={hint('Back', 'back')} size={15} />
+          <StepButton step="forward" live={live} id={view.id} title={hint('Forward', 'forward')} size={15} />
           {active ? (
             <button
               className="icon-btn"
-              title={live?.loading ? 'Stop' : 'Reload'}
+              title={live?.loading ? hint('Stop', 'stop') : hint('Reload', 'reload')}
               disabled={!live}
               onClick={(e) => dispatch(live?.loading ? { type: 'stop', id: view.id } : { type: 'reload', id: view.id, hard: e.shiftKey })}
             >
               <Icon name={live?.loading ? 'x' : 'reload'} size={14} />
             </button>
           ) : null}
-          <button className="icon-btn link" title="Copy URL" onClick={() => dispatch({ type: 'copyUrl', id: view.id })}>
+          <button className="icon-btn link" title={hint('Copy URL', 'copyUrl')} onClick={() => dispatch({ type: 'copyUrl', id: view.id })}>
             <Icon name="link" size={13} />
           </button>
         </div>
@@ -214,7 +212,7 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
           >
             <Icon name="split" size={15} />
           </button>
-          <button className="icon-btn" title="Close Tab" onClick={() => dispatch({ type: 'close', id: view.id })}>
+          <button className="icon-btn" title={hint('Close Tab', 'closeTab')} onClick={() => dispatch({ type: 'close', id: view.id })}>
             <Icon name="x" size={15} />
           </button>
         </div>

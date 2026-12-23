@@ -3,7 +3,7 @@ import type { EditRequest } from '../../shared/ipc'
 import { MAX_PANES, paneIds, splitRows } from '../../shared/split'
 import { spaceItems, walkPinned } from '../../shared/tree'
 import type { AppState, ID, LiveInfo, PinnedCanvas, PinnedNode, Space, TabItem } from '../../shared/types'
-import { cx, dispatch, openMenu } from './api'
+import { cx, dispatch, openMenu, withShortcut } from './api'
 import { Favicon, Icon } from './icons'
 import {
   DROP_CLASS,
@@ -145,6 +145,7 @@ export function SidebarList({
               active={activeId === node.id}
               inSplit={activeSplitIds.has(node.id)}
               editing={edit?.kind === 'rename' && edit.id === node.id}
+              closeHint={activeId === node.id ? withShortcut('Close Tab', 'closeTab') : 'Close Tab'}
               dropPos={dropPos}
               canSplitDrop={!!dragTab && dragTab.id !== node.id}
               dragTab={splitting ? dragTab : undefined}

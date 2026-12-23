@@ -69,7 +69,7 @@ import { dockedSidePanelLayout } from '../shared/side-panel-layout'
 import { commandBarPlace } from '../shared/command-bar-place'
 import { showsPeekingSidebar, titleBarInsets, TOP_BAR_HEIGHT } from '../shared/sidebar-geometry'
 import { Peek, sameSite } from './features/peek'
-import { buildContextMenu } from './features/menus'
+import { buildContextMenu, installPageFirstKeys } from './features/menus'
 import { Profiles, type ProfileRuntime } from './core/profiles'
 import { runEvery } from './core/run-every'
 import type { SiteDecisions } from './core/site-permissions'
@@ -383,6 +383,7 @@ export class Browser implements TabHost {
     this.use(window)
     const win = window.main.win
     if (view.maximized) win.maximize()
+    if (process.platform !== 'darwin') installPageFirstKeys(this, win)
     this.syncTrafficLights()
     const onInput = this.windowInput(window)
     win.webContents.on('before-input-event', onInput)

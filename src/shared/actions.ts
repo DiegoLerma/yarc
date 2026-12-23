@@ -32,9 +32,11 @@ export type Action =
   | { type: 'unload'; id: ID }
   | { type: 'mute'; id: ID }
   | { type: 'media'; id: ID; op: 'back' | 'toggle' | 'float' | 'dismiss' }
-  /** Navigation acts on tab `id` (a split pane's bar), else the active tab. */
-  | { type: 'back'; id?: ID }
-  | { type: 'forward'; id?: ID }
+  /** Navigation acts on tab `id` (a split pane's bar), else the active tab. `behind`: that page opens in a new tab behind it. */
+  | { type: 'back'; id?: ID; behind?: boolean }
+  | { type: 'forward'; id?: ID; behind?: boolean }
+  /** The pages Back or Forward leads to, in a menu at x, y of the view that sent it. */
+  | { type: 'pagesMenu'; step: 'back' | 'forward'; id?: ID; x: number; y: number }
   | { type: 'reload'; hard?: boolean; id?: ID }
   | { type: 'stop'; id?: ID }
   | { type: 'openDespiteCertificate'; id: ID; refusedCertificate: string }
@@ -46,7 +48,8 @@ export type Action =
   | { type: 'devtoolsPopOut'; id?: ID }
   | { type: 'closeSidePanel' }
   | { type: 'detachDebugger'; id?: ID; profileId?: ID; extensionId?: string }
-  | { type: 'newFolder'; name?: string }
+  /** Without a name, the sidebar opens it for typing. `tabId`: a tab that goes in it. */
+  | { type: 'newFolder'; name?: string; tabId?: ID }
   | { type: 'toggleFolder'; id: ID }
   | { type: 'renameFolder'; id: ID; name: string }
   /** A live folder goes with its tabs; any other folder leaves them in its place. */

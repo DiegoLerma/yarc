@@ -128,7 +128,7 @@ test('on Windows and Linux, a toolbar shares the strip with the native window bu
     const address = (await ui.locator('.toolbar .urlbar').boundingBox())!
     return Math.abs(address.x + address.width / 2 - (content.x + content.width / 2))
   }, 'the address is centred over the page').toBeLessThanOrEqual(1)
-  const back = ui.getByRole('button', { name: 'Back', exact: true })
+  const back = ui.getByRole('button', { name: /^Back/ })
   expect((await back.boundingBox())!.x, 'back starts where the page starts').toBeGreaterThanOrEqual(content.x)
 
   await dispatch({ type: 'toggleSidebar' })
@@ -275,7 +275,7 @@ test('on macOS, pages start just below the top of the window, with no Windows-st
 
   expect((await state()).layout.content.y).toBe(8)
   expect(await ui.evaluate(() => (navigator as any).windowControlsOverlay?.visible ?? false)).toBe(false)
-  await expect(ui.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+  await expect(ui.getByRole('button', { name: /^Back/ })).toBeVisible()
   await expect(ui.getByRole('button', { name: 'Menu', exact: true })).toHaveCount(0)
 })
 

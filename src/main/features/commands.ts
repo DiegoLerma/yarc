@@ -6,12 +6,12 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { Action } from '../../shared/actions'
 import { IPC } from '../../shared/ipc'
 import { GET_STARTED, markGetStartedUsed } from '../../shared/get-started'
-import { commandForInput, type CommandId } from '../../shared/keymap'
+import { commandForInput, pageComesFirst, type CommandId } from '../../shared/keymap'
 import { validSettingsPatch } from '../../shared/settings'
 import { resizeGroup, splitOf } from '../../shared/split'
 import { findCanvas, findFolder, findItem, spaceItems } from '../../shared/tree'
 import { showsPeekingSidebar } from '../../shared/sidebar-geometry'
-import type { ID, OverlayMode } from '../../shared/types'
+import type { ID, OverlayMode, PinnedFolder } from '../../shared/types'
 import { hostOf } from '../../shared/url'
 import type { Browser } from '../browser'
 import { openInChrome } from '../core/chrome'
@@ -20,11 +20,25 @@ import { showLogFile } from '../core/log-folder'
 import { newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
 import { importChoices, runImport } from '../importers'
+import { canRun } from './can-run'
 import { finishOnboarding, importForWelcome } from './onboarding'
 import { bookmarksHtml } from './export-files'
 import { exportEverything } from './export-everything'
 import { FLOATING_DEMO_URL } from './floating-demo'
-import { buildAppMenu, buildCanvasMenu, buildFolderMenu, buildItemMenu, buildSidebarMenu, buildSpaceMenu, buildSplitMenu } from './menus'
+import {
+  buildAppMenu,
+  buildCanvasMenu,
+  buildFolderMenu,
+  buildItemMenu,
+  buildPagesMenu,
+  buildSidebarMenu,
+  buildSpaceMenu,
+  buildSplitMenu,
+  installAppMenu,
+  requestEdit,
+  savePageAs,
+  viewSource
+} from './menus'
 import { runPageAction, zoomPage } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
 
@@ -149,17 +163,18 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
     event.preventDefault()
     return dismissPanel(browser)
   }
-  const cmd = commandForInput(input, isMac, browser.state.settings.shortcuts)
-  if (!cmd) return
+  const { shortcuts } = browser.state.settings
+  const cmd = commandForInput(input, isMac, shortcuts)
+  if (!cmd || pageComesFirst(cmd, shortcuts)) return
   const panelsOwnSearch = cmd === 'find' && panelCoversPage(browser)
   if (panelsOwnSearch) return
   event.preventDefault()
-  if (cmd === 'clearToday' && input.isAutoRepeat) return
+  if (input.isAutoRepeat && (cmd === 'clearToday' || cmd === 'fullScreen')) return
   runCommand(browser, cmd)
 }
 
-// DevTools binds these keys itself: its own search, element picker and panel history.
-const DEVTOOLS_OWN_KEYS = new Set<CommandId>(['find', 'findNext', 'findPrev', 'copyUrl', 'back', 'forward'])
+// DevTools binds these keys itself: its own search, element picker and panel history, and F11 to step into a function.
+const DEVTOOLS_OWN_KEYS = new Set<CommandId>(['find', 'findNext', 'findPrev', 'copyUrl', 'back', 'forward', 'fullScreen'])
 
 export function handleDevtoolsInput(browser: Browser, event: Event, input: Input): void {
   const cmd = commandForInput(input, isMac, browser.state.settings.shortcuts)
@@ -232,6 +247,20 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
     case 'duplicate':
       if (tab) browser.tabs.newTab(tab.wc.getURL(), { openerId: tab.itemId })
       return
+    case 'print':
+      return tab?.wc.print()
+    case 'savePage':
+      return void (tab && savePageAs(browser, tab.wc))
+    case 'viewSource':
+      return tab && viewSource(browser, tab)
+    case 'fullScreen':
+      return browser.window.win.setFullScreen(!browser.window.win.isFullScreen())
+    case 'muteTab':
+      return toggleMute(browser, tab)
+    case 'renameTab':
+      if (!canRun(browser, 'renameTab')) return
+      if (!browser.state.settings.sidebarVisible) return browser.toast('Show the sidebar to rename a tab')
+      return requestEdit(browser, { kind: 'rename', id: space.activeItemId! })
     case 'focusPage':
       return void tab?.wc.focus()
     case 'setDefaultBrowser':
@@ -255,7 +284,12 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
   }
 }
 
-const PANE_BAR_ACTIONS = new Set<Action['type']>(['back', 'forward', 'reload', 'stop', 'copyUrl', 'devtools', 'devtoolsPopOut'])
+function toggleMute(browser: Browser, tab: LiveTab | undefined): void {
+  tab?.wc.setAudioMuted(!tab.wc.isAudioMuted())
+  browser.emitSoon()
+}
+
+const PANE_BAR_ACTIONS = new Set<Action['type']>(['back', 'forward', 'pagesMenu', 'reload', 'stop', 'copyUrl', 'devtools', 'devtoolsPopOut'])
 
 function tabWithId(browser: Browser, id: ID): LiveTab | undefined {
   const peeked = browser.cur.peek?.tab
@@ -356,17 +390,18 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.tabs.showStart()
     case 'unload':
       return browser.tabs.unload(action.id)
-    case 'mute': {
-      const muted = browser.live.get(action.id)
-      if (muted) muted.wc.setAudioMuted(!muted.wc.isAudioMuted())
-      return browser.emitSoon()
-    }
+    case 'mute':
+      return toggleMute(browser, browser.live.get(action.id))
     case 'openDespiteCertificate':
       return tabWithId(browser, action.id)?.openDespiteCertificate(action.refusedCertificate)
     case 'waitForPage':
       return tabWithId(browser, action.id)?.waitForPage()
     case 'media':
       return browser.media.card(action.id, action.op)
+    case 'pagesMenu': {
+      const origin = browser.sidebarOrigin(browser.window.win) ?? { x: 0, y: 0 }
+      return tab && buildPagesMenu(browser, tab, action.step).popup({ window: browser.window.win, x: Math.round(action.x + origin.x), y: Math.round(action.y + origin.y) })
+    }
     case 'back':
     case 'forward':
     case 'reload':
@@ -374,6 +409,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'copyUrl':
     case 'devtools': {
       if (!tab) return
+      if ((action.type === 'back' || action.type === 'forward') && action.behind) return openBehind(browser, tab, action.type)
       if (action.type === 'devtools' && browser.docksDevtools(tab)) return browser.devtools.toggle(tab)
       const toast = await runPageAction(tab, action)
       return toast ? browser.toast(toast) : undefined
@@ -388,9 +424,15 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.closeSidePanel()
     case 'detachDebugger':
       return browser.detachDebugger(action.id, action.profileId, action.extensionId)
-    case 'newFolder':
-      space.pinned.unshift({ kind: 'folder', id: newId(), name: action.name || 'New Folder', open: true, children: [] })
-      return browser.changed()
+    case 'newFolder': {
+      const folder: PinnedFolder = { kind: 'folder', id: newId(), name: action.name || 'New Folder', open: true, children: [] }
+      space.pinned.unshift(folder)
+      if (action.tabId) browser.tabs.move(action.tabId, { section: 'pinned', folderId: folder.id, index: 0 })
+      browser.changed()
+      if (action.name || !browser.state.settings.sidebarVisible) return
+      browser.emit()
+      return requestEdit(browser, { kind: 'renameFolder', id: folder.id })
+    }
     case 'toggleFolder': {
       const folder = findFolder(space, action.id)
       if (folder) folder.open = !folder.open
@@ -710,6 +752,12 @@ async function perform(browser: Browser, action: Action): Promise<void> {
   }
 }
 
+function openBehind(browser: Browser, tab: LiveTab, step: 'back' | 'forward'): void {
+  const { navigationHistory } = tab.wc
+  const page = navigationHistory.getEntryAtIndex(navigationHistory.getActiveIndex() + (step === 'back' ? -1 : 1))
+  if (page) browser.tabs.newTab(page.url, { title: page.title, activate: false, openerId: tab.itemId })
+}
+
 async function loadUnpackedExtension(browser: Browser, profileId: ID): Promise<void> {
   const window = browser.cur
   const { canceled, filePaths } = await dialog.showOpenDialog(browser.window.win, { title: 'Load an unpacked extension', buttonLabel: 'Load', properties: ['openDirectory'] })
@@ -794,6 +842,7 @@ function changeSettings(browser: Browser, patch: Extract<Action, { type: 'settin
   if (!browser.main) browser.aiHints.sync(browser.state.settings.aiHints)
   if (patch.aiHints !== undefined) browser.dropAiNoticesSwitchedOff()
   if (patch.theme) nativeTheme.themeSource = patch.theme
+  if (patch.shortcuts) installAppMenu(browser.main ?? browser)
   if (patch.autoUpdate !== undefined) browser.updater.sync()
   if (clean.reduceMotion !== undefined || clean.appIcon !== undefined) browser.syncAppearance(clean)
   if (patch.agentControl !== undefined || patch.agentPort !== undefined) void browser.agent?.sync()

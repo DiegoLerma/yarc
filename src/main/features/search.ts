@@ -7,6 +7,7 @@ import type { SearchResult, TabItem } from '../../shared/types'
 import { SEARCH_ENGINES } from '../../shared/url'
 import type { Browser } from '../browser'
 import { searchSuggestions } from '../net/outbound'
+import { canRun } from './can-run'
 import { arrange, historyCandidates, type Candidate } from './search-rank'
 import { isNetworkFolder, NETWORK_FOLDER_REFUSED, toUrl, unlikelyAddress } from './typed-address'
 
@@ -35,7 +36,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
 
   const commands: Candidate[] = []
   for (const b of BINDINGS) {
-    if (!b.palette || (b.id === 'lockTitleBar' && !browser.window.ownButtons) || (b.id === 'clearData' && browser.incognito)) continue
+    if (!b.palette || !canRun(browser, b.id)) continue
     const title = b.id === 'installUpdate' ? browser.updater.actionTitle() : b.id === 'lockTitleBar' && state.settings.titleBarLocked ? 'Unlock Title Bar' : b.title
     if (title) commands.push({ source: 'command', alias: b.alias, result: { kind: 'command', id: `cmd:${b.id}`, title, target: b.id } })
   }

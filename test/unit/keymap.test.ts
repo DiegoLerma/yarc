@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { assign, BINDINGS, bindingLabel, canRemap, commandForInput, effectiveKeymap, pressed, RESERVED, usedBy, validShortcuts, whyNot, type KeyInput } from '../../src/shared/keymap.ts'
+import { assign, BINDINGS, bindingLabel, canRemap, commandForInput, effectiveKeymap, pageComesFirst, pressed, RESERVED, usedBy, validShortcuts, whyNot, type KeyInput } from '../../src/shared/keymap.ts'
 
 const mac = true
 const windows = false
@@ -21,6 +21,27 @@ test('holding only modifiers is not a shortcut yet', () => {
 test('with no changes, every command keeps its default keys', () => {
   assert.deepEqual(effectiveKeymap(mac).get('reload'), ['Cmd+R', 'F5'])
   assert.deepEqual(effectiveKeymap(windows).get('reload'), ['Ctrl+R', 'F5'])
+})
+
+test('no two commands have the same default key', () => {
+  for (const platform of [mac, windows]) {
+    for (const { id } of BINDINGS) for (const keys of effectiveKeymap(platform).get(id)!) assert.equal(usedBy(keys, id, platform), undefined, `${keys} of ${id}`)
+  }
+})
+
+test('printing, full screen and the page’s source have the keys other browsers give them', () => {
+  assert.equal(commandForInput(press('KeyP', { meta: true }), mac), 'print')
+  assert.equal(commandForInput(press('KeyU', { meta: true, alt: true }), mac), 'viewSource')
+  assert.equal(commandForInput(press('KeyF', { meta: true, control: true }), mac), 'fullScreen')
+  assert.equal(commandForInput(press('KeyP', { control: true }), windows), 'print')
+  assert.equal(commandForInput(press('KeyU', { control: true }), windows), 'viewSource')
+  assert.equal(commandForInput(press('F11'), windows), 'fullScreen')
+})
+
+test('a page may use Ctrl+P itself, but not keys the user gave to Print', () => {
+  assert.equal(pageComesFirst('print'), true)
+  assert.equal(pageComesFirst('print', { print: ['Ctrl+Alt+P'] }), false)
+  assert.equal(pageComesFirst('reload'), false)
 })
 
 test('a changed shortcut replaces all of that command’s default keys', () => {

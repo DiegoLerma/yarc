@@ -1,15 +1,16 @@
-import { app, clipboard, dialog, Menu, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, Menu, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { IPC, type EditRequest } from '../../shared/ipc'
 import { paneIds, splitMenuModel } from '../../shared/split'
-import { findCanvas, findFolder, findItem, isAwayFromSaved, spaceCanvases } from '../../shared/tree'
+import { findCanvas, findFolder, findItem, isAwayFromSaved, spaceCanvases, walkPinned } from '../../shared/tree'
 import { THEMES } from '../../shared/settings'
 import { SEARCH_ENGINES, searchUrl } from '../../shared/url'
-import { bindingLabel, commandTitle, type CommandId } from '../../shared/keymap'
+import { bindingLabel, commandTitle, effectiveKeymap, PAGE_FIRST, pageComesFirst, type CommandId } from '../../shared/keymap'
 import type { Browser } from '../browser'
 import { chromeInstalled } from '../core/chrome'
 import type { LiveTab } from '../core/tab'
-import type { Settings } from '../../shared/types'
+import type { PinnedFolder, Settings } from '../../shared/types'
+import { canRun, needsPage } from './can-run'
 
 const WEB_LINK = /^https?:/i
 
@@ -104,7 +105,7 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
       { label: 'Copy URL', click: () => browser.dispatch({ type: 'copyUrl' }) }
     )
     if (chromeInstalled()) items.push({ label: 'Open in Chrome', click: () => browser.dispatch({ type: 'openInChrome', id: tab.itemId }) })
-    items.push({ type: 'separator' }, { label: 'View Page Source', click: () => browser.tabs.open(`view-source:${wc.getURL()}`, 'tab', { openerId: tab.itemId }) })
+    items.push({ type: 'separator' }, { label: 'View Page Source', click: () => viewSource(browser, tab) })
     sep()
   }
   const fromExtensions = browser.extensions.contextMenuItems(tab, p)
@@ -117,7 +118,11 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
   return Menu.buildFromTemplate(items)
 }
 
-async function savePageAs(browser: Browser, wc: WebContents): Promise<void> {
+export function viewSource(browser: Browser, tab: LiveTab): void {
+  browser.tabs.open(`view-source:${tab.wc.getURL()}`, 'tab', { openerId: tab.itemId })
+}
+
+export async function savePageAs(browser: Browser, wc: WebContents): Promise<void> {
   const name = wc.getTitle().replace(/[\\/:*?"<>|]/g, '-').trim() || 'Page'
   const { canceled, filePath } = await dialog.showSaveDialog(browser.window.win, {
     defaultPath: join(app.getPath('downloads'), `${name}.html`),
@@ -133,14 +138,19 @@ async function savePageAs(browser: Browser, wc: WebContents): Promise<void> {
 }
 
 /** Waits until a reopened window shows: showing moves focus, which would close a just-opened command bar. */
-function commandRunner(browser: Browser): (cmd: CommandId) => () => void {
+function commandRunner(menuOwner: Browser): (cmd: CommandId) => () => void {
   return (cmd) => () => {
+    const pageWindow = needsPage(cmd) ? BrowserWindow.getFocusedWindow() : null
+    const browser = pageWindow ? menuOwner.everyController().find((controller) => controller.isMainWindow(pageWindow)) : menuOwner
+    const meantForLittleWindow = !browser
+    if (meantForLittleWindow) return
     browser.useFocused()
     const win = browser.window?.win
     if (win && !win.isDestroyed()) {
       browser.focusWindow()
       return browser.runCommand(cmd)
     }
+    if (needsPage(cmd)) return
     browser.openWindow()
     browser.window.win.once('show', () => browser.runCommand(cmd))
   }
@@ -172,6 +182,7 @@ export function installDockMenu(browser: Browser): void {
 export function installAppMenu(browser: Browser): void {
   if (process.platform !== 'darwin') {
     Menu.setApplicationMenu(null)
+    for (const controller of browser.everyController()) for (const { open, main } of controller.wins) if (open) installPageFirstKeys(controller, main.win)
     return
   }
   const g = appMenuGroups(browser)
@@ -193,12 +204,24 @@ export function installAppMenu(browser: Browser): void {
         { role: 'quit' }
       ]
     },
-    { label: 'File', submenu: [...g.windows, { type: 'separator' }, ...g.transfer] },
+    { label: 'File', submenu: [...g.windows, { type: 'separator' }, ...g.transfer, { type: 'separator' }, ...g.page] },
     { role: 'editMenu' },
-    { label: 'View', submenu: [g.toggleSidebar, { role: 'togglefullscreen' }, g.devtools] },
+    { label: 'View', submenu: [g.toggleSidebar, { role: 'togglefullscreen' }, g.viewSource, g.devtools] },
+    { label: 'Tab', submenu: g.tab },
     { role: 'windowMenu' }
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+/** Windows, Linux: a frameless window never shows its menu, but the keys in it work. */
+export function installPageFirstKeys(browser: Browser, win: BrowserWindow): void {
+  const submenu = PAGE_FIRST.map((id) => ({ label: commandTitle(id), accelerator: menuKeys(browser, id), click: commandRunner(browser)(id) }))
+  win.setMenu(Menu.buildFromTemplate([{ label: 'Page', submenu }]))
+}
+
+function menuKeys(browser: Browser, id: CommandId): string | undefined {
+  const { shortcuts } = browser.state.settings
+  return pageComesFirst(id, shortcuts) ? effectiveKeymap(process.platform === 'darwin', shortcuts).get(id)?.[0] : undefined
 }
 
 /** The sidebar's menu button, for platforms without a menu bar. */
@@ -208,9 +231,13 @@ export function buildAppMenu(browser: Browser): Menu {
   return Menu.buildFromTemplate([
     ...g.windows,
     sep,
+    ...g.page,
+    { label: 'Tab', submenu: g.tab },
+    sep,
     { label: 'Import and Export', submenu: g.transfer },
     sep,
-    { role: 'togglefullscreen', label: 'Full Screen', accelerator: 'F11', registerAccelerator: false },
+    g.fullScreen,
+    g.viewSource,
     g.devtools,
     sep,
     ...g.about,
@@ -224,10 +251,11 @@ export function buildAppMenu(browser: Browser): Menu {
 /** Shared by the macOS menu bar and the sidebar's menu button. */
 function appMenuGroups(browser: Browser) {
   const run = commandRunner(browser)
-  // Shown, not registered: keymap.ts already handles every shortcut. The macOS menu bar shows none.
+  const isMac = process.platform === 'darwin'
+  // Shown, not registered: keymap.ts already handles every other shortcut. macOS can't show keys without registering them.
   const keys = (id: CommandId) =>
-    process.platform === 'darwin' ? {} : { accelerator: bindingLabel(id, false, browser.state.settings.shortcuts) || undefined, registerAccelerator: false }
-  const item = (id: CommandId, label = commandTitle(id), click = run(id)): MenuItemConstructorOptions => ({ label, click, ...keys(id) })
+    isMac ? { accelerator: menuKeys(browser, id) } : { accelerator: bindingLabel(id, false, browser.state.settings.shortcuts) || undefined, registerAccelerator: false }
+  const item = (id: CommandId, label = commandTitle(id), click = run(id)): MenuItemConstructorOptions => ({ label, click, enabled: isMac || canRun(browser, id), ...keys(id) })
   const opensDialog = (id: CommandId) => item(id, `${commandTitle(id)}…`)
   const { state } = browser.updater.status
   const update =
@@ -250,12 +278,16 @@ function appMenuGroups(browser: Browser) {
       opensDialog('exportBookmarks'),
       opensDialog('exportEverything')
     ],
+    page: [opensDialog('savePage'), opensDialog('print')],
+    tab: [opensDialog('renameTab'), item('muteTab'), item('duplicate'), item('togglePin'), { type: 'separator' as const }, item('reopenClosed'), item('closeTab')],
     toggleSidebar: item('toggleSidebar'),
+    fullScreen: item('fullScreen'),
+    viewSource: item('viewSource'),
     devtools: item('devtools')
   }
 }
 
-function requestEdit(browser: Browser, req: EditRequest): void {
+export function requestEdit(browser: Browser, req: EditRequest): void {
   browser.window.ui.send(IPC.edit, req)
 }
 
@@ -285,6 +317,7 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
     { label: 'Copy URL', click: () => clipboard.writeText(url) }
   )
   if (loc.kind !== 'favorite') items.push({ label: 'Rename…', click: () => requestEdit(browser, { kind: 'rename', id }) })
+  if (loc.kind !== 'favorite') items.push(moveToFolderItem(browser, id, loc.kind === 'pinned' ? loc.folder : undefined))
   if (loc.kind !== 'favorite' && state.spaces.length > 1) {
     items.push({
       label: 'Move to Space',
@@ -298,6 +331,40 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
   if (loc.kind !== 'today' && live) items.push({ label: 'Unload Tab', click: d({ type: 'unload', id }) })
   items.push({ label: loc.kind === 'today' ? 'Close Tab' : 'Close (keep in sidebar)', click: d({ type: 'close', id }) })
   return Menu.buildFromTemplate(items)
+}
+
+// A single & in a menu marks the next letter as its key, and isn't shown.
+const labelShowing = (name: string): string => name.replaceAll('&', '&&')
+
+function moveToFolderItem(browser: Browser, tabId: string, current: PinnedFolder | undefined): MenuItemConstructorOptions {
+  const folders = [...walkPinned(browser.space.pinned)].filter((node): node is PinnedFolder => node.kind === 'folder' && !node.live && node !== current)
+  return {
+    label: 'Move to Folder',
+    submenu: [
+      ...folders.map((folder) => ({
+        label: labelShowing(folder.name),
+        click: () => void browser.dispatch({ type: 'move', id: tabId, to: { section: 'pinned', folderId: folder.id, index: folder.children.length } })
+      })),
+      ...(folders.length ? [{ type: 'separator' as const }] : []),
+      { label: 'New Folder', click: () => void browser.dispatch({ type: 'newFolder', tabId }) }
+    ]
+  }
+}
+
+const PAGES_IN_MENU = 12
+const PAGE_TITLE_LENGTH = 60
+
+/** The pages Back or Forward leads to, nearest first. */
+export function buildPagesMenu(browser: Browser, tab: LiveTab, step: 'back' | 'forward'): Menu {
+  const history = tab.wc.navigationHistory
+  const current = history.getActiveIndex()
+  const pages = history.getAllEntries().map(({ title, url }, index) => {
+    const name = title || url
+    const short = name.length > PAGE_TITLE_LENGTH ? `${name.slice(0, PAGE_TITLE_LENGTH)}…` : name
+    return { label: labelShowing(short), click: () => history.goToIndex(index) }
+  })
+  const reachable = step === 'back' ? pages.slice(0, current).reverse() : pages.slice(current + 1)
+  return Menu.buildFromTemplate([...reachable.slice(0, PAGES_IN_MENU), { type: 'separator' }, { label: 'Show Full History', click: () => browser.runCommand('history') }])
 }
 
 export function buildSplitMenu(browser: Browser, id: string): Menu | undefined {
@@ -381,6 +448,7 @@ export function buildSidebarMenu(browser: Browser): Menu {
   const { settings } = browser.store.state
   const patch = (changes: Partial<Settings>) => void browser.dispatch({ type: 'settings', patch: changes })
   return Menu.buildFromTemplate([
+    { label: 'New Folder', click: () => void browser.dispatch({ type: 'newFolder' }) },
     { label: 'New Space…', click: () => browser.setOverlay({ kind: 'space-editor' }) },
     { label: 'Edit Space…', click: () => browser.setOverlay({ kind: 'space-editor', spaceId: browser.store.activeSpace.id }) },
     { type: 'separator' },

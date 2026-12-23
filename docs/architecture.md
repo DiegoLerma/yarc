@@ -86,7 +86,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 
 | To change | Go to |
 |---|---|
-| What happens on a command, shortcut or UI action | `dispatch` / `runCommand` in `features/commands.ts`; action types in `src/shared/actions.ts` |
+| What happens on a command, shortcut or UI action | `dispatch` / `runCommand` in `features/commands.ts`, and whether one is offered in `features/can-run.ts`; action types in `src/shared/actions.ts` |
 | Opening, closing, archiving, pinning, moving tabs | `features/tabs.ts` (`browser.tabs`) |
 | What typed text is: an address, a file or a search | `features/typed-address.ts`; search engines and where their suggestions come from in `src/shared/url.ts` |
 | Split view | `features/splits.ts` (`browser.splits`), layout maths in `src/shared/split.ts` |

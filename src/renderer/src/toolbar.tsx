@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react'
-import type { AppState, Rect } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, withShortcut } from './api'
+import type { AppState, LiveInfo, Rect } from '../../shared/types'
+import { activeSpace, arc, cx, dispatch, displayHost, isMac, withShortcut } from './api'
 import { ExtensionBar } from './ExtensionBar'
 import { Icon } from './icons'
 import { findTab } from './sidebar-tree'
@@ -83,21 +83,59 @@ export function MenuButton() {
   )
 }
 
+const HOLD_MS = 500
+
+/** Back or Forward: held or right-clicked it lists the pages that way, and with the middle button or Ctrl/Cmd it opens the next one behind this tab. */
+export function StepButton({ step, live, id, title, size }: { step: 'back' | 'forward'; live: LiveInfo | undefined; id?: string; title: string; size?: number }) {
+  const holding = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const held = useRef(false)
+  const stopHolding = () => clearTimeout(holding.current)
+  const listPages = (button: HTMLElement) => {
+    stopHolding()
+    const { left, bottom } = button.getBoundingClientRect()
+    dispatch({ type: 'pagesMenu', step, id, x: left, y: bottom + 4 })
+  }
+  return (
+    <button
+      className="icon-btn"
+      title={title}
+      disabled={!(step === 'back' ? live?.canGoBack : live?.canGoForward)}
+      onPointerDown={({ button, currentTarget }) => {
+        held.current = false
+        if (button !== 0) return
+        holding.current = setTimeout(() => {
+          held.current = true
+          listPages(currentTarget)
+        }, HOLD_MS)
+      }}
+      onPointerUp={stopHolding}
+      onPointerLeave={stopHolding}
+      onClick={(event) => {
+        const endsHold = held.current && event.detail > 0
+        if (!endsHold) dispatch({ type: step, id, behind: isMac ? event.metaKey : event.ctrlKey })
+      }}
+      onAuxClick={(event) => event.button === 1 && dispatch({ type: step, id, behind: true })}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        listPages(event.currentTarget)
+      }}
+    >
+      <Icon name={step} size={size} />
+    </button>
+  )
+}
+
 export function NavButtons({ state, ref }: { state: AppState; ref?: Ref<HTMLSpanElement> }) {
   const { space, live } = currentPage(state)
   return (
     <span className="nav-buttons" ref={ref}>
-      <button className="icon-btn" disabled={!live?.canGoBack} onClick={() => dispatch({ type: 'back' })} title="Back">
-        <Icon name="back" />
-      </button>
-      <button className="icon-btn" disabled={!live?.canGoForward} onClick={() => dispatch({ type: 'forward' })} title="Forward">
-        <Icon name="forward" />
-      </button>
+      <StepButton step="back" live={live} title={withShortcut('Back', 'back')} />
+      <StepButton step="forward" live={live} title={withShortcut('Forward', 'forward')} />
       <button
         className="icon-btn"
         disabled={!live}
         onClick={(event) => dispatch(live?.loading ? { type: 'stop' } : { type: 'reload', hard: event.shiftKey })}
-        title={live?.loading ? 'Stop' : 'Reload'}
+        title={live?.loading ? withShortcut('Stop', 'stop') : withShortcut('Reload', 'reload')}
       >
         <Icon name={live?.loading ? 'x' : 'reload'} />
       </button>
