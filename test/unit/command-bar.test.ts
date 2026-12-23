@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { History } from '../../src/main/core/history.ts'
 import { arrange, historyCandidates, searchedFor, type Candidate } from '../../src/main/features/search-rank.ts'
+import { BINDINGS } from '../../src/shared/keymap.ts'
 import type { SearchResult } from '../../src/shared/types.ts'
 
 const NOW = Date.parse('2026-11-20T12:00:00Z')
@@ -120,6 +121,14 @@ describe('the top hit, above the search for what was typed', () => {
 
     const alone = typeInBar('clear', [command('Clear Unpinned Tabs')])
     assert.deepEqual(alone, ['Clear Unpinned Tabs', 'Search "clear"'])
+  })
+
+  test('Clear Browsing Data is found by what it clears, and leaves Enter after “clear” and “delete” as it was', () => {
+    const commands = BINDINGS.filter((binding) => binding.palette).map(({ id, title, alias }): Candidate => ({ source: 'command', alias, result: { kind: 'command', id: `cmd:${id}`, title } }))
+    for (const typed of ['history', 'cookies', 'cache', 'delete', 'browsing data']) assert.ok(typeInBar(typed, commands).includes('Clear Browsing Data…'), `found for "${typed}"`)
+    assert.equal(typeInBar('clear history', commands)[0], 'Clear Browsing Data…')
+    assert.equal(typeInBar('clear', commands)[0], 'Clear Unpinned Tabs')
+    assert.equal(typeInBar('delete', commands)[0], 'Search "delete"')
   })
 
   test('a multi-word command stays the top hit continuously as you keep typing into its second word', () => {

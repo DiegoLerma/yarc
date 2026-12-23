@@ -2,12 +2,14 @@
 import type { WebContents } from 'electron'
 import type { Action } from '../shared/actions'
 import type { CanvasImage, CanvasScene, LiveCard } from '../shared/canvas'
+import type { ClearKind, ClearRange } from '../shared/clear-data'
 import { IPC, type FloatOp, type LittleAnchor, type LittleOp } from '../shared/ipc'
 import type { Browser } from './browser'
 import { timed } from './core/perf'
 import { handleUi, onUi } from './core/ui-origin'
 import type { CanvasPage, Canvases } from './features/canvas'
 import { isLiveCard } from './features/capture-live'
+import { clearable, clearData } from './features/clear-data'
 import { floatingPlayerOf } from './features/floating-player'
 import { withFavicons } from './features/history-rows'
 import { search, suggest } from './features/search'
@@ -49,6 +51,8 @@ export function registerIpc(browsers: Iterable<Browser>): void {
     return (browser.main ?? browser).historySync?.historyDevices(historyOf(browser)) ?? []
   })
   handleUi(IPC.historyDelete, (event, url: string) => historyOf(browserOf(event)).deleteUrl(String(url)))
+  handleUi(IPC.clearable, (event, range: ClearRange) => clearable(browserOf(event), range))
+  handleUi(IPC.clearData, (event, range: ClearRange, kinds: ClearKind[]) => clearData(browserOf(event), range, kinds))
   handleUi(IPC.focus, (event) => event.sender.focus())
   onUi(IPC.downloadDrag, (event, id: string) => browserOf(event).downloads.drag(String(id), event.sender))
   handleUi(IPC.capturePick, (event, x: number, y: number, depth: number) => {

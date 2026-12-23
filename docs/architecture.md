@@ -104,6 +104,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 | A request YARC makes itself | `net/outbound.ts`; updates in `update/`, sync in `sync/` |
 | A view or window of YARC's own | `uiView` / `uiWindow` in `core/ui-view.ts`; a tab's view in `core/tab.ts` |
 | Sessions, permissions, downloads, cookies | `core/profiles.ts`, `core/site-permissions.ts`, `core/permission-queue.ts`, `core/download-list.ts`, `core/session-cookies.ts` |
+| Clearing browsing data | `features/clear-data.ts` (what goes, what is said), `clearSiteData` in `core/profiles.ts` (cookies, site data, cache), `clearSince` in `core/history.ts`, the sheet in `panels/ClearData.tsx` |
 | What is saved | `core/atomic-file.ts` (reading and writing a saved file: one that can't be read is never saved over), `core/store.ts` (`state.json`), `core/favicon-cache.ts` (`Favicons/`, served on `yarc://favicon/` to UI views only), `core/history.ts` (SQLite; a damaged file is set aside as `.corrupt-<time>`), state types in `src/shared/types.ts` |
 | Window layout, overlay | `core/window.ts`, `features/overlay-layout.ts`, `features/window-state.ts` |
 | A feature | its file in `features/`, its panel in `src/renderer/src/panels/` |

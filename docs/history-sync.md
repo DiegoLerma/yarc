@@ -81,6 +81,7 @@ A record is one of (`SyncRecord` in `src/shared/sync.ts`):
 | `title` | url, title, time | the page's title changed after the visit was sent |
 | `delete` | url, time | every visit to `url` at or before `time` is gone |
 | `clear` | time | every visit at or before `time` is gone |
+| `clear-since` | since, time | every visit from `since` up to `time` is gone (Clear Browsing Data with a range) |
 
 A device numbers its records 1, 2, 3, … per profile. A chunk holds the records `first..last`
 (gzipped JSON, then sealed). Local changes are sent about 10 seconds after they happen, at most
@@ -97,8 +98,11 @@ is retried on the next pass. Records and the cursor move in one SQLite transacti
 - A replayed record (seq at or below the cursor) is skipped, so a visit is never counted twice.
 - A visit with the same URL and time as one already stored is skipped: that's the same visit
   sent again (sync was turned off and on with another folder).
-- `delete` and `clear` remove matching visits at or before their time and stay as **tombstones**,
-  so an older visit arriving later from a device that was offline is removed too.
+- `delete`, `clear` and `clear-since` remove the visits they match and stay as **tombstones**, so a
+  visit they match that arrives later from a device that was offline is removed too.
+- A chunk with a `clear-since` in it has version 2. A YARC from before that record can't read it, so
+  it waits there, and applies it and everything after it once it is updated. Skipping the record
+  would have left those pages on that computer for good.
 - **Clock skew:** each history has a clock that is this computer's time but never earlier than
   the newest timestamp merged from another device. So anything done here after seeing another
   device's deletion is stamped after it, even if this computer's clock is behind. Timestamps more
@@ -109,7 +113,7 @@ is retried on the next pass. Records and the cursor move in one SQLite transacti
 
 **Growth:** history is never pruned, so a log grows with the history it carries, but not beyond
 it. Once a device has 16 chunks smaller than 1 MB, it merges them into one, dropping visits that a
-deletion or clear removed, deletions older than a later clear, and superseded title changes. The
+deletion or clear removed, deletions older than a later full clear, and superseded title changes. The
 merged chunk covers the same sequence numbers, so other devices' cursors stay valid.
 
 **Profiles:** `profiles/<device>` lists the profiles a device syncs. When a device joins, each

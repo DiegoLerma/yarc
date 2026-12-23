@@ -39,6 +39,8 @@ test('keymap matches Arc bindings per platform', () => {
   assert.equal(commandForInput(key('Equal', { control: true, shift: true }), false), 'splitAdd')
   assert.equal(commandForInput(key('KeyC', { meta: true, shift: true, alt: true }), true), 'copyUrlMarkdown')
   assert.equal(commandForInput(key('KeyD', { alt: true }), false), 'editUrl')
+  assert.equal(commandForInput(key('Delete', { control: true, shift: true }), false), 'clearData')
+  assert.equal(commandForInput(key('Backspace', { meta: true, shift: true }), true), 'clearData')
   assert.equal(commandForInput({ ...key('KeyT', { meta: true }), type: 'keyUp' }, true), undefined)
   // Plain typing never triggers commands.
   assert.equal(commandForInput(key('KeyC', { meta: true }), true), undefined)

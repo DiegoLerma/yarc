@@ -65,6 +65,41 @@ describe('importing history', () => {
   })
 })
 
+describe('clearing the last part of history', () => {
+  const lastHour = NOW - HOUR
+  const browsed = () => {
+    const history = new History(undefined, NOW)
+    history.import([visit('https://often.example/', 5, 'Often'), visit('https://often.example/', 0.5, 'Often'), visit('https://new.example/', 0.2, 'New'), visit('https://old.example/', 2, 'Old')])
+    return history
+  }
+
+  test('older visits stay, also those to a page that was open again since', () => {
+    const history = browsed()
+    history.clearSince(lastHour)
+    assert.deepEqual(
+      history.recent().map(({ url, time, visitCount, lastVisit }) => ({ url, time, visitCount, lastVisit })),
+      [
+        { url: 'https://old.example/', time: NOW - 2 * HOUR, visitCount: 1, lastVisit: NOW - 2 * HOUR },
+        { url: 'https://often.example/', time: NOW - 5 * HOUR, visitCount: 1, lastVisit: NOW - 5 * HOUR }
+      ]
+    )
+  })
+
+  test('the command bar no longer finds a page whose every visit is gone', () => {
+    const history = browsed()
+    assert.equal(countOf(history, 'https://new.example/'), 1)
+    history.clearSince(lastHour)
+    assert.equal(countOf(history, 'https://new.example/'), undefined)
+    assert.equal(countOf(history, 'https://often.example/'), 1)
+  })
+
+  test('a page counts once, however often it was open', () => {
+    const history = browsed()
+    assert.equal(history.pagesSince(lastHour), 2)
+    assert.equal(history.pagesSince(0), 3)
+  })
+})
+
 describe('a damaged history file', () => {
   const setAsideFiles = (dir: string) => readdirSync(dir).filter((name) => name.includes('.corrupt-'))
 

@@ -243,6 +243,10 @@ A panel is lit like the window it opens over: dark over the harbour at night, li
 - **No blur.** A panel is a native view over the page's own, so `backdrop-filter` would find nothing under it. Panels are opaque, with `--panel-edge` as the light on their top edge.
 - **Scrollbars** are thin and without arrows in every view on Windows and Linux (`base.css`); macOS keeps its own.
 
+## Clear Browsing Data
+
+A sheet, 460px wide (`panels/ClearData.tsx`). Whose data it is and how far back stand on top: a row of pills, like the Library's scope pills. Under a `--panel-line` hairline, one row per kind of data: a checkbox in `--accent`, its name at 500 over a `--type-sm` `--text-2` hint, and how much there is at the right in tabular figures. Only History is ticked when it opens. Then what stays, and, when it applies, what can't be cleared by time. The sheet is the question itself, so nothing asks again: Clear Data has the red fill of a question's button.
+
 ## Layers in a window
 
 Native views, bottom to top: the window's UI (sidebar, pane bars), tab pages, the overlay (only while a panel is open), the Peek page, the permission prompt, the toasts (a view only as big as the stack), and a question (a view over the whole window, only while one is asked). CSS `z-index` is hardly used.

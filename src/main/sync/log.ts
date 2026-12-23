@@ -1,5 +1,6 @@
 import { gunzipSync, gzipSync } from 'node:zlib'
 import type { SyncRecord } from '../../shared/sync'
+import type { Tombstones } from '../core/history.ts'
 import { sealWith, SyncCryptoError, unsealWith, type Keyring } from './crypto.ts'
 
 export interface Chunk {
@@ -14,7 +15,9 @@ export function chunkContext(profileKey: string, deviceId: string): string {
 }
 
 export function encodeChunk(chunk: Chunk, keyring: Keyring, context: string): Buffer {
-  return sealWith(keyring, gzipSync(Buffer.from(JSON.stringify({ version: 1, ...chunk }))), context)
+  // A YARC from before `clear-since` would skip that record for good; it leaves a version 2 chunk unread until it is updated.
+  const version = chunk.records.some((record) => record.kind === 'clear-since') ? 2 : 1
+  return sealWith(keyring, gzipSync(Buffer.from(JSON.stringify({ version, ...chunk }))), context)
 }
 
 export function decodeChunk(data: Buffer, keyring: Keyring, context: string): Chunk {
@@ -25,7 +28,7 @@ export function decodeChunk(data: Buffer, keyring: Keyring, context: string): Ch
   } catch {
     throw new SyncCryptoError('corrupt', 'Chunk content is unreadable')
   }
-  if (parsed.version !== 1) throw new SyncCryptoError('corrupt', `Chunk version ${parsed.version} needs a newer YARC`)
+  if (parsed.version !== 1 && parsed.version !== 2) throw new SyncCryptoError('corrupt', `Chunk version ${parsed.version} needs a newer YARC`)
   return { first: parsed.first, last: parsed.last, records: parsed.records }
 }
 
@@ -47,15 +50,17 @@ export function planApply<T extends { chunk: Chunk }>(chunks: T[], cursor: numbe
   return { apply, waiting: pending.filter((candidate) => !apply.includes(candidate) && candidate.chunk.last > at) }
 }
 
-export function compactChunks(chunks: Chunk[], tombstones: { url: Map<string, number>; clear: number }): Chunk {
+export function compactChunks(chunks: Chunk[], tombstones: Tombstones): Chunk {
   const records = chunks.flatMap((chunk) => chunk.records).sort((one, other) => one.seq - other.seq)
   let clear = tombstones.clear
   const deleted = new Map(tombstones.url)
+  const ranges = [...tombstones.ranges]
   for (const record of records) {
     if (record.kind === 'clear') clear = Math.max(clear, record.time)
     if (record.kind === 'delete') deleted.set(record.url, Math.max(deleted.get(record.url) ?? 0, record.time))
+    if (record.kind === 'clear-since') ranges.push(record)
   }
-  const removed = (url: string, time: number) => time <= clear || time <= (deleted.get(url) ?? 0)
+  const removed = (url: string, time: number) => time <= clear || time <= (deleted.get(url) ?? 0) || ranges.some((range) => range.since <= time && time <= range.time)
   const lastTitle = new Map<string, number>()
   const lastDelete = new Map<string, number>()
   for (const record of records) {
@@ -72,6 +77,8 @@ export function compactChunks(chunks: Chunk[], tombstones: { url: Map<string, nu
         return record.time > clear && lastDelete.get(record.url) === record.seq
       case 'clear':
         return record.time === clear
+      case 'clear-since':
+        return record.time > clear
     }
   })
   // Still covers the same sequence numbers, so readers' cursors stay valid.

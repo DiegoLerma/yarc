@@ -83,7 +83,7 @@ body.page-question #root {
   color: var(--text-3);
 }
 
-/* White, where --text-on() would pick near-black: this card is the one place a button is filled with red, and it should read as that at a glance.
+/* White, where --text-on() would pick near-black: a button filled with red (here and in Clear Browsing Data) should read as that at a glance.
    A little black in the red brings white on it from 4.6:1 to 5.3:1; the token stays as it is for red text. */
 .question-yes {
   background: color-mix(in oklab, var(--danger) 94%, var(--black));

@@ -32,6 +32,7 @@ export type CommandId =
   | 'history'
   | 'downloads'
   | 'library'
+  | 'clearData'
   | 'devtools'
   | 'reload'
   | 'hardReload'
@@ -124,6 +125,7 @@ export const BINDINGS: Binding[] = [
   { id: 'history', title: 'Show History', ...both('Mod+Y'), palette: true },
   { id: 'downloads', title: 'Show Downloads', mac: ['Cmd+Shift+J'], other: ['Ctrl+J'], palette: true },
   { id: 'library', title: 'Open Library', mac: ['Cmd+Shift+L'], other: ['Ctrl+Shift+L'], palette: true },
+  { id: 'clearData', title: 'Clear Browsing Data…', mac: ['Cmd+Shift+Backspace'], other: ['Ctrl+Shift+Delete'], palette: true, alias: 'clear history, cookies, cache; delete browsing data' },
   { id: 'devtools', title: 'Developer Tools', mac: ['Cmd+Alt+I', 'F12'], other: ['Ctrl+Shift+I', 'F12'], palette: true },
   { id: 'reload', title: 'Reload Page', ...both('Mod+R', 'F5'), palette: true },
   { id: 'hardReload', title: 'Hard Reload', ...both('Mod+Shift+R', 'Ctrl+F5'), palette: true },
@@ -292,7 +294,7 @@ export function commandForInput(input: KeyInput, mac: boolean, shortcuts: Shortc
 }
 
 const KEY_SYMBOLS: Record<string, string> = { Equal: '=', Minus: '-', Comma: ',', Left: '←', Right: '→', Up: '↑', Down: '↓', BracketLeft: '[', BracketRight: ']', Period: '.', Slash: '/', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`' }
-const MAC_SYMBOLS: Record<string, string> = { ...KEY_SYMBOLS, Cmd: '⌘', Ctrl: '⌃', Alt: '⌥', Shift: '⇧' }
+const MAC_SYMBOLS: Record<string, string> = { ...KEY_SYMBOLS, Cmd: '⌘', Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Backspace: '⌫' }
 
 export function accelLabel(accel: string, mac: boolean): string {
   const pretty = mac ? MAC_SYMBOLS : KEY_SYMBOLS

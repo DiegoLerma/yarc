@@ -1,4 +1,4 @@
-import { app, safeStorage, session, type OnBeforeSendHeadersListenerDetails, type Session, type WebContents } from 'electron'
+import { app, safeStorage, session, type ClearDataOptions, type OnBeforeSendHeadersListenerDetails, type Session, type WebContents } from 'electron'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { writeFileAtomic } from './atomic-file'
@@ -27,6 +27,7 @@ export interface ProfileRuntime {
 const AUTO_GRANT = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'display-capture', 'screen-wake-lock'])
 const PROMPT = new Set(['media', 'geolocation', 'notifications', 'midi', 'midiSysex', 'clipboard-read', 'idle-detection', 'hid', 'serial', 'usb', 'window-management'])
 const MEDIA_VETO_MS = 60 * 60_000
+const SITE_DATA: NonNullable<ClearDataOptions['dataTypes']> = ['cookies', 'localStorage', 'indexedDB', 'serviceWorkers', 'fileSystems', 'webSQL', 'backgroundFetch']
 
 /** Electron's check can't say "ask", and Meet never requests on "denied"; only permissions.query omits securityOrigin. */
 const ASK_ON_REQUEST = new Set(['media'])
@@ -166,6 +167,26 @@ export class Profiles {
     return opened
   }
 
+  cacheSize(id: ID): Promise<number> {
+    return this.sessionOf(id).getCacheSize()
+  }
+
+  async clearSiteData(id: ID, chosen: { cookies: boolean; cache: boolean }): Promise<void> {
+    if (this.incognito) return
+    if (chosen.cookies) {
+      this.forgetSessionCookies(id)
+      this.keepSessionCookies(id)
+    }
+    const dataTypes = [...(chosen.cookies ? SITE_DATA : []), ...(chosen.cache ? (['cache'] as const) : [])]
+    // Not clearStorageData: that wipes what extensions keep too. No types at all would mean every type.
+    if (dataTypes.length) await this.sessionOf(id).clearData({ dataTypes })
+  }
+
+  private forgetSessionCookies(id: ID): void {
+    this.keepSessionCookies(id).forget()
+    this.sessionCookies.delete(id)
+  }
+
   all(): ProfileRuntime[] {
     return [...this.runtimes.values()]
   }
@@ -179,8 +200,7 @@ export class Profiles {
     this.runtimes.delete(id)
     if (this.incognito) return void (await rt?.session.clearData())
     rmSync(this.permissionsFile(id), { force: true })
-    this.keepSessionCookies(id).forget()
-    this.sessionCookies.delete(id)
+    this.forgetSessionCookies(id)
     Profiles.markDeleted(id)
     await (rt?.session ?? session.fromPartition(Profiles.partition(id))).clearData()
   }

@@ -110,6 +110,13 @@ export function History({ state, close }: { state: AppState; close: () => void }
     <Pane
       title="History"
       summary={state.profiles.length > 1 ? `${profile?.name ?? 'Current'} profile` : undefined}
+      actions={
+        !state.incognito && (
+          <button className="btn" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'clear-data' } })}>
+            Clear…
+          </button>
+        )
+      }
       close={close}
       head={
         <ListHead>

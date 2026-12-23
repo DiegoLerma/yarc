@@ -24,6 +24,7 @@ const ExtensionsPopover = lazyPanel(() => import('./panels/ExtensionsPopover'), 
 const UpdateReady = lazyPanel(() => import('./panels/Intro'), (panelModule) => panelModule.UpdateReady)
 const WhatsNew = lazyPanel(() => import('./panels/Intro'), (panelModule) => panelModule.WhatsNew)
 const TourCard = lazyPanel(() => import('./panels/TourCard'), (panelModule) => panelModule.TourCard)
+const ClearData = lazyPanel(() => import('./panels/ClearData'), (panelModule) => panelModule.ClearData)
 const Library = lazyPanel(() => import('./panels/Library'), (panelModule) => panelModule.Library)
 const LiveFolderEditor = lazyPanel(() => import('./panels/LiveFolderEditor'), (panelModule) => panelModule.LiveFolderEditor)
 const Settings = lazyPanel(() => import('./panels/Settings'), (panelModule) => panelModule.Settings)
@@ -116,6 +117,13 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
         <>
           <div className="scrim" onMouseDown={close} />
           <LiveFolderEditor key={`${freshOnEachOpen}-${mode.folderId}`} state={state} close={close} folderId={mode.folderId} />
+        </>
+      )
+    case 'clear-data':
+      return (
+        <>
+          <div className="scrim" onMouseDown={close} />
+          <ClearData key={freshOnEachOpen} state={state} close={close} />
         </>
       )
     case 'share-picker':

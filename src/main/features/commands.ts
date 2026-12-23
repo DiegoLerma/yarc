@@ -241,6 +241,8 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       return browser.startCapture()
     case 'editSpace':
       return browser.setOverlay({ kind: 'space-editor', spaceId: browser.space.id })
+    case 'clearData':
+      return browser.incognito ? browser.toast('An incognito window clears everything when it closes') : browser.setOverlay({ kind: 'clear-data' })
     case 'whatsNew':
       return browser.whatsNew.openWhatsNew()
     case 'floatingPlayerDemo':

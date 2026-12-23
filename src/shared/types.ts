@@ -438,6 +438,7 @@ export type OverlayMode =
   | { kind: 'space-editor'; spaceId?: ID }
   /** No `folderId` = a new one. */
   | { kind: 'live-folder'; folderId?: ID }
+  | { kind: 'clear-data' }
   | { kind: 'sidebar' }
   /** For `Settings.addressInSidebar`: a title bar that drops down over the top of the page, to drag the window, with minimize, maximize and close. */
   | { kind: 'title-bar' }

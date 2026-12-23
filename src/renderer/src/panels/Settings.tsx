@@ -191,6 +191,13 @@ function General({ state, liveSlot }: { state: AppState; liveSlot: number }) {
         <Row title="Archive unpinned tabs" hint="Tabs in Today that you haven't used for a while move to the Archive.">
           <HoursSelect label="Archive unpinned tabs" value={settings.archiveAfterHours} options={ARCHIVE_OPTIONS} onChange={(hours) => patch({ archiveAfterHours: hours })} />
         </Row>
+        {!state.incognito && (
+          <Row title="Clear browsing data" hint="History, cookies and cached files.">
+            <button className="btn" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'clear-data' } })}>
+              Clear…
+            </button>
+          </Row>
+        )}
       </Group>
       <Group title="Appearance">
         <Row title="Theme">

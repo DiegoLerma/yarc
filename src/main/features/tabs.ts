@@ -1,7 +1,7 @@
 import type { DropTarget } from '../../shared/actions'
 import { paneIds, removeFromSplits, splitOf, todayInsertIndex } from '../../shared/split'
 import { containsNode, findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceItems, stripKind, walkPinned } from '../../shared/tree'
-import type { ID, PersistedState, PinnedNode, PinnedTab, Space, SplitAt, TabItem } from '../../shared/types'
+import type { ArchivedTab, ID, PersistedState, PinnedNode, PinnedTab, Space, SplitAt, TabItem } from '../../shared/types'
 import type { Browser } from '../browser'
 import { MAX_ARCHIVE, newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
@@ -141,6 +141,18 @@ export class Tabs {
     if (archived >= 0) this.browser.state.archive.splice(archived, 1)
     const closed = this.closedTabs.findLastIndex(closedHere)
     if (closed >= 0) this.closedTabs.splice(closed, 1)
+  }
+
+  archivedSince(profileId: ID, since: number): ArchivedTab[] {
+    const spacesOfOtherProfiles = new Set(this.browser.state.spaces.filter((space) => space.profileId !== profileId).map((space) => space.id))
+    return this.browser.state.archive.filter((tab) => tab.archivedAt >= since && !spacesOfOtherProfiles.has(tab.spaceId))
+  }
+
+  clearArchived(profileId: ID, since: number): void {
+    const cleared = this.archivedSince(profileId, since)
+    this.browser.state.archive = this.browser.state.archive.filter((tab) => !cleared.includes(tab))
+    this.closedTabs = this.closedTabs.filter((closed) => !cleared.some((tab) => tab.url === closed.url && tab.spaceId === closed.spaceId))
+    this.browser.changed()
   }
 
   shownOrPlaying(id: ID): boolean {

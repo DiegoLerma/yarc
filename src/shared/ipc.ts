@@ -3,6 +3,7 @@ import type { AgentBarOp, AgentBarState, AgentPick } from './agent'
 import type { ZapPick } from './bend-views'
 import type { CanvasFindOp } from './canvas-find'
 import type { CanvasImage, CanvasLoad, CanvasScene, InboxItem, LiveCard } from './canvas'
+import type { Clearable, ClearKind, ClearRange } from './clear-data'
 import type { AppState, OverlayMode, Rect, SearchResult } from './types'
 import type { IncomingAppState } from './state-sync'
 import type { HistoryDevice, HistoryRow, LittleState } from './ipc-types'
@@ -33,6 +34,8 @@ export const IPC = {
   history: 'arc:history',
   historyDelete: 'arc:history-delete',
   historyDevices: 'arc:history-devices',
+  clearable: 'arc:clearable',
+  clearData: 'arc:clear-data',
   littleOp: 'arc:little-op',
   prompt: 'arc:prompt',
   promptOp: 'arc:prompt-op',
@@ -196,6 +199,9 @@ export interface ArcApi {
   /** This computer first, then every other device with visits in the active profile's history. */
   historyDevices(): Promise<HistoryDevice[]>
   deleteHistory(url: string): Promise<void>
+  clearable(range: ClearRange): Promise<Clearable>
+  /** Of the active profile; done once everything is gone. */
+  clearData(range: ClearRange, kinds: ClearKind[]): Promise<void>
   little(op: LittleOp, at?: LittleAnchor): Promise<void>
   onPrompt(cb: (p: PermissionPrompt | null) => void): () => void
   prompt(op: PromptOp): Promise<void>

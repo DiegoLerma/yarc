@@ -42,7 +42,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
 
   const commands: Candidate[] = []
   for (const b of BINDINGS) {
-    if (!b.palette || (b.id === 'lockTitleBar' && !browser.window.ownButtons)) continue
+    if (!b.palette || (b.id === 'lockTitleBar' && !browser.window.ownButtons) || (b.id === 'clearData' && browser.incognito)) continue
     const title = b.id === 'installUpdate' ? browser.updater.actionTitle() : b.id === 'lockTitleBar' && state.settings.titleBarLocked ? 'Unlock Title Bar' : b.title
     if (title) commands.push({ source: 'command', alias: b.alias, result: { kind: 'command', id: `cmd:${b.id}`, title, target: b.id } })
   }

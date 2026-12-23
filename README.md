@@ -177,6 +177,7 @@ Arc's shortcuts work. **Mod** is `⌘` on macOS and `Ctrl` on Windows. The full 
 | Close split view | `⌃⇧-` | `Ctrl+Shift+-` |
 | Find in page / next / previous | `⌘F` / `⌘G` / `⌘⇧G` | `Ctrl+F` / `F3` / `Shift+F3` |
 | History | `⌘Y` | `Ctrl+Y` |
+| Clear browsing data | `⌘⇧⌫` | `Ctrl+Shift+Delete` |
 | Downloads | `⌘⌥L` | `Ctrl+J` |
 | Library | `⌘⇧L` | `Ctrl+Shift+L` |
 | Developer tools | `⌘⌥I` / `F12` | `Ctrl+Shift+I` / `F12` |
