@@ -55,6 +55,8 @@ export type Action =
   | { type: 'switchSpace'; id: ID }
   | { type: 'clickSpaceIcon'; id: ID }
   | { type: 'switchSpaceRelative'; delta: 1 | -1 }
+  /** `index`: its place in the row of spaces once it has moved. */
+  | { type: 'moveSpace'; id: ID; index: number }
   | { type: 'createSpace'; name: string; emoji?: string; color: string; color2?: string; appearance?: Space['appearance']; background?: Space['background']; gallery?: Space['gallery']; profileId?: ID | 'new'; profileName?: string }
   /** `color2: ''` goes back to one color, `appearance: ''` to following YARC's own. */
   | { type: 'updateSpace'; id: ID; name?: string; emoji?: string; color?: string; color2?: string; appearance?: Space['appearance'] | ''; background?: Space['background'] | ''; gallery?: Space['gallery']; profileId?: ID; agentAccess?: Space['agentAccess'] | '' }

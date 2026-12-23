@@ -407,57 +407,6 @@
   opacity: 1;
 }
 
-.spaces {
-  flex: 1;
-  display: flex;
-  justify-content: center;
-  gap: var(--spacing-3xs);
-  overflow: hidden;
-}
-
-.space-dot {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  display: grid;
-  place-items: center;
-  font-size: var(--type-lg);
-  color: var(--text-3);
-  position: relative;
-}
-
-.space-agent {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  display: grid;
-  color: var(--accent);
-}
-
-.space-dot .dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.space-dot:hover {
-  background: var(--hover);
-}
-
-.space-dot:not(.active) .emoji {
-  opacity: 0.5;
-  filter: grayscale(1);
-}
-
-.space-dot.active {
-  color: var(--text);
-}
-
-.space-dot.drop-into {
-  background: var(--active);
-}
-
 .space-name {
   font-size: var(--type-md);
   font-weight: 500;

@@ -173,6 +173,20 @@ test('a space deleted on one computer goes on the other; a new one arrives with 
   assert.equal(two.spaces[1].profileId, school?.id)
 })
 
+test('spaces put in another order on one computer take that order on the other, where a new space keeps it', () => {
+  const one = computer([space('work', 'Work'), space('home', 'Home'), space('travel', 'Travel')])
+  const synced = pass(one, {}, [], 'one', 1)
+  const two = structuredClone(one)
+  const names = (state: PersistedState) => state.spaces.map(({ name }) => name)
+  one.spaces.push(one.spaces.shift()!)
+  const reordered = pass(one, synced, [], 'one', 2)
+  const taken = pass(two, synced, [reordered], 'two', 3)
+  assert.deepEqual(names(two), ['Home', 'Travel', 'Work'])
+  two.spaces.push(space('hobby', 'Hobby'))
+  pass(one, reordered, [pass(two, taken, [reordered], 'two', 4)], 'one', 5)
+  assert.deepEqual(names(one), ['Home', 'Travel', 'Work', 'Hobby'])
+})
+
 test('the space background follows changes from Sea to Harbour and back to a colour on the other computer', () => {
   const one = computer([space('work', 'Work')])
   const synced = pass(one, {}, [], 'one', 1)

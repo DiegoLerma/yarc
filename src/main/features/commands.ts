@@ -266,7 +266,7 @@ async function afterYes(browser: Browser, question: Question | undefined, run: (
   await running
 }
 
-const UNDOABLE = new Set<Action['type']>(['close', 'clearToday', 'move', 'moveToSpace', 'togglePin', 'addFavorite', 'newFolder', 'renameFolder', 'deleteFolder'])
+const UNDOABLE = new Set<Action['type']>(['close', 'clearToday', 'move', 'moveToSpace', 'togglePin', 'addFavorite', 'newFolder', 'renameFolder', 'deleteFolder', 'moveSpace'])
 /** These take much away at once, with no question first: they say so, with a way back. */
 const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = { deleteFolder: 'Folder deleted' }
 
@@ -402,6 +402,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       if (next) browser.spaces.switchSpace(next.id)
       return
     }
+    case 'moveSpace':
+      return browser.spaces.moveSpace(action.id, action.index)
     case 'createSpace': {
       browser.setOverlay({ kind: 'none' }, false)
       const created = browser.spaces.createSpace(action)

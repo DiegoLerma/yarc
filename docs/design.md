@@ -189,6 +189,13 @@ One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands fo
 - Picking one of a few (History's devices, the share picker's Entire Screen and Window): a row of pills; the chosen one is the space's colour at 22%, `--text` / 600.
 - Popover title: `--type-sm` / 600 in `--text-2`.
 
+## The row of spaces
+
+The icons at the bottom of the sidebar (`space-icons.tsx`), 28 square like an icon button, each in its own colours. The current space sits on a tile (`--active`, `--active-shadow`); a space without an emoji is an 8px dot in its colour.
+
+- **More than fit.** The row scrolls sideways without a scrollbar, also with an upright wheel, and fades over 24px on a side that has more. The current space is scrolled into view, clear of the fade. A row that scrolls keeps the swipe to itself; one that fits leaves it to switching spaces.
+- **Moving a space.** Drag its icon: its place stays, dimmed to `--disabled-opacity`, and a 2px `--accent` line stands in the gap it would drop in, with none where dropping changes nothing. Move Left and Move Right in its menu do the same.
+
 ## The Library
 
 The Library (Archive, History, Downloads, Spaces, Bends) is built on the Settings shell: the panel carries both `settings` and `library`, so it has the `--set-*` tokens, the 840 × 620 size, the side rail and the cards. What is its own is in `panels/library.css` (classes prefixed `lib-`) and `panels/library-controls.tsx`.

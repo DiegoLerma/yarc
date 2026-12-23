@@ -8,6 +8,7 @@ import { Icon } from './icons'
 import { MediaCards } from './media-cards'
 import { AddressField, MenuButton, NavButtons, SidebarToggle } from './toolbar'
 import { FavoriteTile, findTab, hasDragItem, hasDragTab, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
+import { hasDragSpace, SpaceIcons } from './space-icons'
 
 const SWIPE_MIN_HORIZONTAL_RATIO = 1.5
 const SWIPE_GESTURE_GAP_MS = 400
@@ -128,7 +129,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         </div>
       ) : null}
 
-      <div className="scroll">
+      <div className="scroll" onDragOverCapture={(event) => hasDragSpace(event) && event.stopPropagation()}>
         <div className="space-name" onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}>
           {space.emoji ? <span>{space.emoji}</span> : null}
           {space.name}
@@ -306,45 +307,14 @@ function TopBar({ state }: { state: AppState }) {
 }
 
 function BottomBar({ ctx }: { ctx: Ctx }) {
-  const { state, space: currentSpace, hint, setHint, dragging } = ctx
-  const downloading = state.downloads.some((download) => download.state === 'progressing')
+  const downloading = ctx.state.downloads.some((download) => download.state === 'progressing')
   return (
     <div className="bottombar">
       <button className="icon-btn" title="Library" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'library', tab: downloading ? 'downloads' : 'archive' } })}>
         <Icon name={downloading ? 'download' : 'archive'} />
       </button>
-      <div className="spaces">
-        {state.spaces.map((space) => {
-          const over = dragging && hint && 'section' in hint && hint.section === `space:${space.id}`
-          return (
-            <button
-              key={space.id}
-              className={cx('space-dot', space.id === currentSpace.id && 'active', over && 'drop-into')}
-              title={space.name}
-              onClick={(event) => event.detail <= 1 && dispatch({ type: 'clickSpaceIcon', id: space.id })}
-              onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}
-              onDragOver={(event) => {
-                event.preventDefault()
-                setHint({ section: `space:${space.id}` })
-              }}
-              onDrop={(event) => {
-                event.preventDefault()
-                const id = readDrag(event)
-                setHint(undefined)
-                if (id) dispatch({ type: 'moveToSpace', id, spaceId: space.id })
-              }}
-            >
-              {space.emoji ? <span className="emoji">{space.emoji}</span> : <span className="dot" />}
-              {space.agentAccess && state.settings.agentControl && (
-                <span className="space-agent" title="AI apps can read this space">
-                  <Icon name="sparkle" size={9} stroke={2} />
-                </span>
-              )}
-            </button>
-          )
-        })}
-      </div>
-      <button className="icon-btn" title="New space" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'space-editor' } })}>
+      <SpaceIcons ctx={ctx} />
+      <button className="icon-btn" title="New Space" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'space-editor' } })}>
         <Icon name="plus" />
       </button>
     </div>

@@ -135,6 +135,24 @@ describe('undoing a change to the sidebar', () => {
     assert.deepEqual(takeBack(state, closing).cameBack, ['docs'])
     assert.deepEqual(ids(state.spaces), ['home'])
   })
+
+  test('a space that was moved goes back to its place, and one made since stays where it is', () => {
+    const state = sidebar()
+    const moving = changed(state, () => state.spaces.reverse())
+    state.spaces.push({ ...work(state), id: 'travel', name: 'Travel', today: [] })
+
+    takeBack(state, moving)
+    assert.deepEqual(ids(state.spaces), ['home', 'work', 'travel'])
+  })
+
+  test('undoing a closed tab leaves the spaces in the order they were put in since', () => {
+    const state = sidebar()
+    const closing = changed(state, () => home(state).today.splice(1, 1))
+    state.spaces.reverse()
+
+    takeBack(state, closing)
+    assert.deepEqual(ids(state.spaces), ['work', 'home'])
+  })
 })
 
 describe('what counts as a change to the sidebar', () => {
@@ -144,11 +162,13 @@ describe('what counts as a change to the sidebar', () => {
     assert.equal(sameArrangement(loading.before, loading.after), true)
   })
 
-  test('reordering tabs and renaming a folder are changes', () => {
+  test('reordering tabs, renaming a folder and moving a space are changes', () => {
     const state = sidebar()
     const reordering = changed(state, () => home(state).today.reverse())
     const renaming = changed(state, () => ((home(state).pinned[0] as PinnedFolder).name = 'To read'))
+    const movingSpace = changed(state, () => state.spaces.reverse())
     assert.equal(sameArrangement(reordering.before, reordering.after), false)
     assert.equal(sameArrangement(renaming.before, renaming.after), false)
+    assert.equal(sameArrangement(movingSpace.before, movingSpace.after), false)
   })
 })

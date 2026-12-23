@@ -405,9 +405,14 @@ export function buildSpaceMenu(browser: Browser, id: string): Menu | undefined {
   if (!space) return undefined
   const state = browser.store.state
   const profile = browser.store.profile(space.profileId)
+  const index = state.spaces.indexOf(space)
+  const moveTo = (place: number) => void browser.dispatch({ type: 'moveSpace', id, index: place })
   return Menu.buildFromTemplate([
     { label: 'Edit Space…', click: () => browser.setOverlay({ kind: 'space-editor', spaceId: id }) },
     { label: `Profile: ${profile?.name ?? '?'}`, enabled: false },
+    { type: 'separator' },
+    { label: 'Move Left', enabled: index > 0, click: () => moveTo(index - 1) },
+    { label: 'Move Right', enabled: index < state.spaces.length - 1, click: () => moveTo(index + 1) },
     { type: 'separator' },
     {
       label: 'Delete Space…',

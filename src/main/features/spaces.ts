@@ -54,6 +54,15 @@ export class Spaces {
     this.switchSpace(space.id)
   }
 
+  moveSpace(id: ID, index: number): void {
+    const { spaces } = this.browser.state
+    const space = this.browser.store.space(id)
+    if (!space) return
+    spaces.splice(spaces.indexOf(space), 1)
+    spaces.splice(index, 0, space)
+    this.browser.changed()
+  }
+
   /** Spaces sync merged edits from other computers (sync/sidebar.ts). */
   takeSynced(map: SidebarMap, links: Record<ID, ID>): void {
     const browser = this.browser

@@ -34,7 +34,7 @@ An independent project, not affiliated with The Browser Company.</sub></p>
 <td width="50%" valign="top">
 <img src="docs/screenshots/spaces.gif" alt="Switching from the Personal space to the Work space">
 <h3>Spaces</h3>
-Each space has its own color, and its own profile with separate logins, history and extensions. Swipe on the sidebar, or press <code>Ctrl+1–9</code> (<code>Alt+1–9</code> on Windows), to switch.
+Each space has its own color, and its own profile with separate logins, history and extensions. Swipe on the sidebar, or press <code>Ctrl+1–9</code> (<code>Alt+1–9</code> on Windows), to switch. Drag the icons at the bottom to put your spaces in order.
 </td>
 <td width="50%" valign="top">
 <a href="docs/screenshots/split-view.gif"><img src="docs/screenshots/split-view.png" alt="Two tabs side by side in split view"></a>
