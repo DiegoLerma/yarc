@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { appearanceOf, seaAt, seaNow, stillSea } from '../../src/shared/sea.ts'
+import { appearanceOf, HORIZON, seaAt, seaNow, stillSea } from '../../src/shared/sea.ts'
 import { clockText, dayOf, FIXED_DAY, sunDay } from '../../src/shared/sun.ts'
 import { placeOfZone } from '../../src/shared/zone-places.ts'
 
@@ -38,15 +38,14 @@ test('the day is the fixed one until the sun is followed, and for a time zone wi
 })
 
 test('the sun is up between sunrise and sunset and under the waves at night, when the moon is up instead', () => {
-  const horizon = 56.5
   const noon = seaAt(13, FIXED_DAY)
   assert.deepEqual([noon.from, noon.to], ['day', 'day'])
   assert.equal(noon.sun!.centerX, 50)
-  assert.ok(noon.sun!.centerY < 20 && noon.moon!.centerY > horizon)
+  assert.ok(noon.sun!.centerY < 20 && noon.moon!.centerY > HORIZON)
   const midnight = seaAt(1, FIXED_DAY)
   assert.equal(midnight.from, 'night')
   assert.equal(midnight.stars, 1)
-  assert.ok(midnight.moon!.centerY < 20 && midnight.sun!.centerY > horizon)
+  assert.ok(midnight.moon!.centerY < 20 && midnight.sun!.centerY > HORIZON)
   assert.ok(seaAt(7.5, FIXED_DAY).sun!.centerX < 25, 'it rises on the left')
   assert.ok(seaAt(18.5, FIXED_DAY).sun!.centerX > 75, 'and sets on the right')
 })
@@ -56,7 +55,32 @@ test('every minute of the day has a sea between two looks', () => {
     for (let minute = 0; minute < 24 * 60; minute++) {
       const view = seaAt(minute / 60, day)
       assert.ok(view.blend >= 0 && view.blend <= 1 && view.stars >= 0 && view.stars <= 1, `${clockText(minute / 60)}: ${JSON.stringify(view)}`)
+      const daylight = minute >= day.sunrise * 60 && minute < day.sunset * 60
+      assert.ok(view.light && view.light.intensity >= 0 && view.light.intensity <= 1)
+      assert.equal(view.light.source, daylight ? 'sun' : 'moon')
+      const disc = view[view.light.source]
+      assert.ok(disc && disc.centerX >= 13 && disc.centerX <= 87)
+      const hidden = daylight ? view.moon : view.sun
+      if (minute === day.sunrise * 60 || minute === day.sunset * 60) {
+        assert.equal(disc.centerY, HORIZON)
+        assert.equal(hidden!.centerY, HORIZON)
+      } else {
+        assert.ok(disc.centerY < HORIZON && hidden!.centerY > HORIZON)
+      }
     }
+})
+
+test('the reflection fades at both horizons and stays bright across midnight', () => {
+  const intensity = (hour: number) => seaAt(hour, FIXED_DAY).light!.intensity
+  for (const crossing of [FIXED_DAY.sunrise, FIXED_DAY.sunset]) {
+    assert.equal(intensity(crossing), 0)
+    for (const side of [-1, 1]) {
+      const near = intensity(crossing + side / 60)
+      assert.ok(near > 0 && near < intensity(crossing + side / 6))
+    }
+  }
+  assert.equal(intensity(0), 1)
+  assert.equal(intensity(23 + 59 / 60), 1)
 })
 
 test('a space on the sea is dark from sunset to sunrise, whatever its own appearance; another space keeps its own', () => {
@@ -72,4 +96,5 @@ test("the still seas show one moon at night, one sun at dawn and sunrise, and no
   assert.equal(stillSea('night').sun, undefined)
   assert.deepEqual(stillSea('sunrise').sun, { centerX: 50, centerY: 55, size: 200 })
   assert.equal(stillSea('dawn').constellations, false)
+  for (const time of ['night', 'dawn', 'sunrise'] as const) assert.equal(stillSea(time).light, undefined)
 })

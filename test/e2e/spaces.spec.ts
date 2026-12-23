@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { HORIZON } from '../../src/shared/sea'
 import { answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlay, pageWithUrl, restart, scratchFolder, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
@@ -342,7 +343,7 @@ test("a space's Sea background is drawn behind the sidebar until it's turned off
   await dispatch({ type: 'updateSpace', id, background: '' })
 
   await expect(ui.locator('body')).not.toHaveClass(/\bsea-space\b/)
-  await expect(ui.locator('.start-surface .sea')).toHaveCount(1)
+  await expect(ui.locator('.start-surface .sea')).toHaveCSS('background-image', /rgb\(205, 196, 251\)/)
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(1)
 
   await app.evaluate(() => (globalThis as any).arcBrowser.window.win.hide())
@@ -405,17 +406,79 @@ test('Harbour stops moving on battery and with Reduce Motion', async () => {
   await expect(captain).toHaveAttribute('src', /watch-breeze\.svg$/)
 })
 
+test('the sun and its reflection stay in place when a tab opens and closes, with the sidebar on either side', async () => {
+  const ui = await sidebar()
+  const { id } = await space()
+  await dispatch({ type: 'updateSpace', id, background: 'sea', color: '#336699' })
+  const sea = ui.locator('.sea[data-light="sun"]')
+  await expect(sea.locator('.sea-wave linearGradient')).toHaveCount(4)
+  await expect.poll(() => sea.locator('.sea-glow img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  const centre = (selector: string) => sea.locator(selector).evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    return box.x + box.width / 2
+  })
+  for (const sidebarRight of [false, true]) {
+    await dispatch({ type: 'settings', patch: { sidebarRight, sidebarWidth: 260 } })
+    await expect(sea.locator('.sea-sky')).toHaveCSS('left', sidebarRight ? '0px' : '260px')
+    await expect(sea.locator('.sea-reflection')).toHaveCSS('left', sidebarRight ? '0px' : '260px')
+    const sun = await centre('.sea-sun')
+    expect(await centre('.sea-glow')).toBeCloseTo(sun, 0)
+    const tab = await openTab('/reading')
+    await expect(ui.locator('.start-surface')).toBeHidden()
+    expect(await centre('.sea-sun')).toBeCloseTo(sun, 0)
+    expect(await centre('.sea-glow')).toBeCloseTo(sun, 0)
+    await dispatch({ type: 'close', id: tab })
+    await expect(ui.locator('.start-surface')).toBeVisible()
+    expect(await centre('.sea-sun')).toBeCloseTo(sun, 0)
+    expect(await centre('.sea-glow')).toBeCloseTo(sun, 0)
+  }
+
+  const wave = sea.locator('.sea-wave stop').first()
+  const water = await wave.evaluate((stop) => getComputedStyle(stop).stopColor)
+  const sky = await sea.evaluate((box) => getComputedStyle(box).backgroundImage)
+  await dispatch({ type: 'updateSpace', id, color: '#337755', color2: '#ffbb88' })
+  await expect(wave).not.toHaveCSS('stop-color', water)
+  await expect(sea.locator('.sea-wave stop').nth(1)).toHaveCSS('stop-color', 'rgb(51, 119, 85)')
+  await expect(sea).not.toHaveCSS('background-image', sky)
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.focus())
+  await expect(sea.locator('.sea-wave').first()).toHaveCSS('animation-play-state', 'running')
+  await dispatch({ type: 'settings', patch: { reduceMotion: true } })
+  await expect(sea.locator('.sea-wave').first()).toHaveCSS('animation-play-state', 'paused')
+})
+
+test('both Dippers fit in a narrow night sky with the sidebar on either side', async () => {
+  await restart({ YARC_SEA_HOUR: '23' })
+  const ui = await sidebar()
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'sea' })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(520, 360))
+  const sky = ui.locator('.sea-sky')
+  for (const sidebarRight of [false, true]) {
+    await dispatch({ type: 'settings', patch: { sidebarRight, sidebarWidth: 260 } })
+    await expect(sky).toHaveCSS('left', sidebarRight ? '0px' : '260px')
+    await expect.poll(() => sky.evaluate((box) => box.clientWidth)).toBeLessThanOrEqual(260)
+    const starsInView = await sky.evaluate((box) => {
+      const bounds = box.getBoundingClientRect()
+      return Array.from(box.querySelectorAll('.big-dipper, .little-dipper, .sea-north-star')).filter((point) => {
+        const star = point.getBoundingClientRect()
+        return star.left >= bounds.left && star.right <= bounds.right && star.top >= bounds.top && star.bottom <= bounds.bottom
+      }).length
+    })
+    expect(starsInView).toBe(14)
+  }
+})
+
 test('late at night a Sea space is dark, with the moon and the North Star up and the sun under the waves; Edit Space switches the sun to the real times', async () => {
   await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'sea' })
   await restart({ YARC_SEA_HOUR: '23' })
   const ui = await sidebar()
   const percentFromTop = (disc: string) => ui.locator(disc).evaluate((element) => parseFloat((element as HTMLElement).style.top))
-  const horizon = 56.5
 
   await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
   await expect(ui.locator('.sea-north-star')).toBeVisible()
-  expect(await percentFromTop('.sea-moon')).toBeLessThan(horizon)
-  expect(await percentFromTop('.sea-sun')).toBeGreaterThan(horizon)
+  await expect(ui.locator('.sea[data-light="moon"] .sea-glow img')).toBeVisible()
+  await expect(ui.locator('.sea-sun')).toBeHidden()
+  expect(await percentFromTop('.sea-moon')).toBeLessThan(HORIZON)
+  expect(await percentFromTop('.sea-sun')).toBeGreaterThan(HORIZON)
 
   const editor = await openSpaceEditor()
   await expect(editor.locator('.sun-row')).toContainText('07:00')
@@ -423,6 +486,13 @@ test('late at night a Sea space is dark, with the moon and the North Star up and
   await saveSpaceEditor(editor)
 
   await expect.poll(async () => (await state()).settings.seaFollowsSun).toBe(true)
+})
+
+test('a Colour space keeps the indigo waves on its start page at night', async () => {
+  await restart({ YARC_SEA_HOUR: '23' })
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: '' })
+  const sea = (await sidebar()).locator('.start-surface .sea')
+  await expect(sea.locator('.sea-wave path').first()).toHaveCSS('fill', 'rgb(38, 44, 150)')
 })
 
 test('Gallery previews a coast, discards it on Cancel and remembers a fixed coast after a restart', async () => {
@@ -453,31 +523,34 @@ test('Gallery previews a coast, discards it on Cancel and remembers a fixed coas
 test('a new Gallery space keeps the same daily picture through tab and space changes', async () => {
   await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'sea' })
   const original = (await space()).id
-  const noon = new Date(2026, 5, 4, 12)
-  await app.context().clock.setFixedTime(noon)
-  await (await sidebar()).reload()
-  await dispatch({ type: 'overlay', mode: { kind: 'space-editor' } })
+  const ui = await sidebar()
   const editor = await overlay()
+  await app.context().clock.setFixedTime(new Date(2026, 5, 5, 12))
+  // Each view keeps the date it read on mount until the next minute.
+  await Promise.all([ui.reload(), editor.reload()])
+  await dispatch({ type: 'overlay', mode: { kind: 'space-editor' } })
   await editor.getByRole('radio', { name: 'Gallery' }).click()
   await editor.getByRole('switch', { name: 'Shuffle daily' }).check()
   await editor.getByRole('button', { name: 'Create space' }).click()
+  await expect(editor.locator('.space-editor')).toBeHidden()
   await expect.poll(async () => (await space()).gallery).toBe('daily')
   const created = (await space()).id
-  const ui = await sidebar()
   const picture = ui.locator('.gallery-image')
-  const coast = await picture.getAttribute('src')
+  const coast = (await picture.getAttribute('src'))!
   const tab = await openTab('/reading')
   await dispatch({ type: 'close', id: tab })
   await dispatch({ type: 'switchSpace', id: original })
   await expect(ui.locator('.sea')).toBeVisible()
   await dispatch({ type: 'switchSpace', id: created })
-  await expect(picture).toHaveAttribute('src', coast!)
+  await expect(picture).toHaveAttribute('src', coast)
   await openSpaceEditor()
   await expect(editor.getByRole('switch', { name: 'Shuffle daily' })).toBeChecked()
   await expect(editor.locator('.gallery-coasts [aria-pressed=true]')).toHaveCount(0)
-  await editor.locator('.gallery-coasts [aria-current=true]').click()
+  const today = editor.locator('.gallery-coasts [aria-current=true]')
+  await expect(today.locator('img')).toHaveAttribute('src', coast.replace('.webp', '-small.webp'))
+  await today.click()
   await expect(editor.getByRole('switch', { name: 'Shuffle daily' })).not.toBeChecked()
-  await expect(picture).toHaveAttribute('src', coast!)
+  await expect(picture).toHaveAttribute('src', coast)
   await editor.getByRole('switch', { name: 'Shuffle daily' }).check()
   await editor.getByRole('button', { name: 'Japan' }).click()
   await expect(editor.getByRole('switch', { name: 'Shuffle daily' })).not.toBeChecked()
