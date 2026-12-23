@@ -27,7 +27,7 @@ pnpm dev             # start with hot reload
 
 **Day cycle icons.** Edit [the shared drawing](../scripts/day-cycle/artwork.mts) and run `node scripts/day-cycle/export.mjs ../my-cycle` with a fresh directory.
 You can edit a single SVG there and save it in `scripts/day-cycle/` (for example, `1415.svg`) to keep that edit across exports.
-Run `pnpm exec electron scripts/render-icons.mjs --day-cycle ../my-cycle`. Review the PNGs and copy the changed ones to `src/renderer/public/day-cycle/`. For the macOS Dock, copy the matching PNGs from `../my-cycle/mac/` to `build/mac/day-cycle/`.
+Run `pnpm exec electron scripts/render-icons.mjs --day-cycle ../my-cycle`. Then run `python3 scripts/day-cycle/shrink.py ../my-cycle/*.png ../my-cycle/mac/*.png` (a palette of 256 colors, a third of the size). Review the PNGs and copy the changed ones to `src/renderer/public/day-cycle/`. For the macOS Dock, copy the matching PNGs from `../my-cycle/mac/` to `build/mac/day-cycle/`.
 
 ## Releasing
 

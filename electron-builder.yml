@@ -26,10 +26,10 @@ directories:
 # There are no native (.node) modules: SQLite comes from node:sqlite.
 files:
   - out/**
-  - build/icon.png
-  - build/icon-mac.png
   - package.json
   - "!**/node_modules/**/*.{map,d.ts,d.mts,d.cts,tsbuildinfo}"
+  # A second build of the same library, and types: nothing loads them.
+  - "!**/node_modules/{js-yaml/dist,js-yaml/bin,electron-chrome-extensions/dist/esm,electron-chrome-web-store/dist/esm,@types}/**"
 asar: true
 npmRebuild: false # nothing native to rebuild; skips @electron/rebuild (and the need for build tools)
 compression: normal
@@ -50,6 +50,7 @@ protocols:
 # ---------------------------------------------------------------- Windows
 win:
   icon: build/icon.ico
+  files: [build/icon.png] # only ever list what to add: with exclusions alone, electron-builder packs the whole repo
   target:
     - target: nsis
       arch: [x64, arm64]
@@ -59,6 +60,8 @@ win:
   # on uninstall. The .nsh route lists YARC in "Open with"/Default apps without hijacking.
 
 nsis:
+  # app.asar uncompressed: an update downloads the parts of it that changed (1.4 MB) instead of all of it (5.5 MB).
+  differentialPackage: store-asar
   oneClick: true # no wizard: double-click, it installs and launches
   perMachine: false # per-user: %LOCALAPPDATA%\Programs\YARC, no UAC prompt
   allowElevation: false # never ask for admin
@@ -74,6 +77,7 @@ nsis:
 # ---------------------------------------------------------------- macOS
 mac:
   icon: build/icon-mac.png # the artwork on a macOS tile; electron-builder makes the .icns from it
+  files: [build/icon-mac.png]
   category: public.app-category.productivity
   target:
     - target: dmg
@@ -120,6 +124,7 @@ dmg:
 # ---------------------------------------------------------------- Linux (best effort)
 linux:
   icon: build/icon.png
+  files: [build/icon.png]
   category: Network;WebBrowser
   synopsis: Open-source web browser
   maintainer: YARC contributors <yenebeb@users.noreply.github.com> # required by the deb

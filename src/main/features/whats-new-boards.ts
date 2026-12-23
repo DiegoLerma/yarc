@@ -8,7 +8,7 @@ import historySync from './boards/history-sync.json'
 import liveFolders from './boards/live-folders.json'
 import sea from './boards/sea.json'
 
-/** The id a board's card of the releases page names; the image is written with it (src/main/features/whats-new-releases.png). */
+/** The id a board's card of the releases page names; the image is written with it (src/main/features/whats-new-releases.webp). */
 export const RELEASES_STILL = 'releases-still'
 
 const board = (saved: { items: unknown[]; view?: CanvasScene['view']; background?: string }): CanvasScene => ({
