@@ -100,7 +100,7 @@ test("the space editor saves a custom color from its own picker, and a second co
   const { id } = await space()
   await dispatch({ type: 'updateSpace', id, background: '' })
   let editor = await openSpaceEditor()
-  const colors = editor.getByRole('group', { name: 'Color', exact: true })
+  const colors = editor.getByRole('radiogroup', { name: 'Color', exact: true })
   const picker = colors.locator('.color-picker')
   await colors.getByRole('button', { name: 'Custom color' }).click()
   await expect(picker).toBeVisible()
@@ -111,14 +111,14 @@ test("the space editor saves a custom color from its own picker, and a second co
   await expect(colors.locator('.hex')).toHaveText('#993333')
   await editor.locator('.space-editor header').click()
   await expect(picker).toBeHidden()
-  await expect(colors.getByRole('button', { name: 'Custom color' })).toHaveClass(/\bon\b/)
+  await expect(colors.getByRole('button', { name: 'Custom color' })).toHaveAttribute('aria-current', 'true')
   await saveSpaceEditor(editor)
 
   await expect.poll(async () => (await saved(id)).color).toBe('#993333')
 
   editor = await openSpaceEditor()
   await editor.getByRole('button', { name: 'Second Color', exact: true }).click()
-  await editor.getByRole('button', { name: 'Second color #3dbb8a' }).click()
+  await editor.getByRole('radiogroup', { name: 'Second color' }).getByRole('radio', { name: 'Green' }).click()
   await saveSpaceEditor(editor)
 
   await expect.poll(async () => (await saved(id)).color2).toBe('#3dbb8a')
@@ -142,7 +142,7 @@ test("a color picked in the space editor shows in the sidebar before it is saved
     (editor: Page) => editor.locator('.scrim').click({ position: { x: 5, y: 5 } })
   ]) {
     const editor = await openSpaceEditor()
-    await editor.getByRole('button', { name: 'Color #e0607e', exact: true }).click()
+    await editor.getByRole('radio', { name: 'Rose' }).click()
     await expect.poll(() => cssVariable(ui, '--space')).toBe('#e0607e')
     expect((await saved(id)).color).toBe(color)
 

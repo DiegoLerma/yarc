@@ -3,6 +3,7 @@ import type { HistoryDevice, HistoryRow } from '../../../shared/ipc'
 import type { AppState } from '../../../shared/types'
 import { activeSpace, arc, dispatch, displayHost } from '../api'
 import { Favicon, Icon } from '../icons'
+import { Choice } from './Choice'
 import { Empty, ListHead, Pane, Rows, SearchField } from './library-controls'
 import { groupByDay, plainAddress, timeLabel } from './util'
 
@@ -114,17 +115,20 @@ export function History({ state, close }: { state: AppState; close: () => void }
         <ListHead>
           <SearchField placeholder="Search history" value={query} onChange={setQuery} />
           {several && (
-            <div className="lib-pills" role="radiogroup" aria-label="Device">
-              <button role="radio" aria-checked={device === EVERY_DEVICE} onClick={() => setScope(EVERY_DEVICE)}>
-                All devices
-              </button>
-              {devices.map((candidate) => (
-                <button key={candidate.id} role="radio" aria-checked={device === candidate.id} title={candidate.name} onClick={() => setScope(candidate.id)}>
-                  <Icon name="screen" size={13} />
-                  {candidate.id === '' ? thisComputer(candidate) : candidate.name}
-                </button>
-              ))}
-            </div>
+            <Choice
+              className="lib-pills"
+              label="Device"
+              value={device}
+              options={[
+                { value: EVERY_DEVICE, label: 'All devices' },
+                ...devices.map((candidate) => ({
+                  value: candidate.id,
+                  title: candidate.name,
+                  label: <><Icon name="screen" size={13} />{candidate.id === '' ? thisComputer(candidate) : candidate.name}</>
+                }))
+              ]}
+              onChange={setScope}
+            />
           )}
         </ListHead>
       }

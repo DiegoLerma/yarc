@@ -1,4 +1,5 @@
-export const SPACE_COLORS = ['#7c6cf2', '#e0607e', '#3fa7d6', '#3dbb8a', '#f2a541', '#c06cf2', '#5b7bd6', '#8a8a8a']
+export const SPACE_PALETTE = { Violet: '#7c6cf2', Rose: '#e0607e', Sky: '#3fa7d6', Green: '#3dbb8a', Amber: '#f2a541', Orchid: '#c06cf2', Blue: '#5b7bd6', Gray: '#8a8a8a' }
+export const SPACE_COLORS = Object.values(SPACE_PALETTE)
 
 /** The space a new install starts with. */
 export const FIRST_SPACE = { name: 'Personal', emoji: '🌱', color: SPACE_COLORS[0], background: 'harbour' as const }

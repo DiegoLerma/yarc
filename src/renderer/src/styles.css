@@ -362,10 +362,19 @@ select:focus {
   border-color: var(--accent);
 }
 
+select:has(+ .icon) {
+  align-items: center;
+  appearance: none;
+}
+
 /* Windows and Linux draw a native select's list in the OS's light colors, whatever the page's color-scheme. */
 :root:not([data-platform='darwin']) select,
 :root:not([data-platform='darwin']) select::picker(select) {
   appearance: base-select;
+}
+
+:root:not([data-platform='darwin']) select:has(+ .icon)::picker-icon {
+  display: none;
 }
 
 :root:not([data-platform='darwin']) select::picker(select) {

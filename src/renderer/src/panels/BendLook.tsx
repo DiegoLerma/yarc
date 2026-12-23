@@ -1,10 +1,12 @@
 import { BEND_CASES, FONTS, fontWithFallbacks, ZOOM, type BendCase, type BendLook as Look, type BendWash } from '../../../shared/bends'
-import { cx, isMac } from '../api'
+import { isMac } from '../api'
 import { Icon } from '../icons'
 import { Switch } from './bend-controls'
+import { Choice } from './Choice'
 import type { BendEdit } from './BendEditor'
 
 const CASE_LABELS: Record<BendCase, string> = { none: 'As written', lowercase: 'lower', uppercase: 'UPPER', capitalize: 'Title' }
+const LETTER_CASES = BEND_CASES.map((value) => ({ value, label: CASE_LABELS[value] }))
 const APPEARANCES: { value: Look['appearance']; label: string }[] = [
   { value: undefined, label: 'Site’s own' },
   { value: 'light', label: 'Light' },
@@ -29,19 +31,12 @@ export function BendLook({ edit }: { edit: BendEdit }) {
   const pickColour = (changes: Partial<BendWash>) => setWash({ amount: wash.amount || 0.5, follow: undefined, ...changes })
   const zoom = look.zoom ?? 100
   const setZoom = (percent: number) => set({ zoom: Math.min(ZOOM.max, Math.max(ZOOM.min, percent)) })
-  const letterCase = look.case ?? 'none'
   const nearest = look.font?.fallbacks[0]
   return (
     <>
       <section className="bend-group">
         <span className="bend-label">Appearance</span>
-        <div className="bend-seg small" role="radiogroup" aria-label="Appearance">
-          {APPEARANCES.map((option) => (
-            <button key={option.label} role="radio" aria-checked={look.appearance === option.value} className={cx(look.appearance === option.value && 'on')} onClick={() => set({ appearance: option.value })}>
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <Choice className="bend-seg small" label="Appearance" value={look.appearance} options={APPEARANCES} onChange={(appearance) => set({ appearance })} />
       </section>
       <section className="bend-group">
         <span className="bend-label">Color</span>
@@ -87,13 +82,7 @@ export function BendLook({ edit }: { edit: BendEdit }) {
         {look.font && nearest && (
           <span className="bend-sub">{isMac ? `On Windows this Bend uses ${nearest}, the nearest font there.` : `Where ${look.font.family} isn’t installed, this Bend uses ${nearest}.`}</span>
         )}
-        <div className="bend-seg small" role="radiogroup" aria-label="Letter case">
-          {BEND_CASES.map((option) => (
-            <button key={option} role="radio" aria-checked={letterCase === option} className={cx(letterCase === option && 'on')} onClick={() => set({ case: option })}>
-              {CASE_LABELS[option]}
-            </button>
-          ))}
-        </div>
+        <Choice className="bend-seg small" label="Letter case" value={look.case ?? 'none'} options={LETTER_CASES} onChange={(letterCase) => set({ case: letterCase })} />
       </section>
     </>
   )

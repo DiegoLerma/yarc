@@ -6,13 +6,15 @@ import { Sea } from '../sea/Sea'
 import { seaAt } from '../../../shared/sea'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AGENT_LEVELS } from '../../../shared/agent'
+import { SPACE_COLORS, SPACE_PALETTE } from '../../../shared/colors'
 import { clockText, dayOf, FIXED_DAY, zoneOfThisComputer } from '../../../shared/sun'
 import { placeOfZone } from '../../../shared/zone-places'
 import type { AgentAccess, AppState, Space } from '../../../shared/types'
-import { cx, dispatch, isMac } from '../api'
+import { dispatch, isMac } from '../api'
 import { Icon } from '../icons'
+import { Choice } from './Choice'
 import { CustomColor } from './ColorPicker'
-import { firstGrapheme, SPACE_COLORS } from './util'
+import { firstGrapheme } from './util'
 import './panels.css'
 import './editors.css'
 import './bends.css'
@@ -23,6 +25,10 @@ const EMOJI = [
   '✈️', '🏃', '🧘', '🐶', '🐱', '🦊', '📷', '🎬', '📝', '💡',
   '💰', '🛒', '📈', '🎓', '🧠', '⚽', '🏔️', '🎧', '🧩', '🔒'
 ]
+
+const ICONS = [{ value: '', label: 'None', title: 'No icon', className: 'none' }, ...EMOJI.map((emoji) => ({ value: emoji, label: emoji }))]
+
+const SWATCHES = Object.entries(SPACE_PALETTE).map(([title, color]) => ({ value: color, title, className: 'sw', style: { background: color } }))
 
 const HEX = /^#[0-9a-f]{6}$/i
 
@@ -60,7 +66,6 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
   const [profileId, setProfileId] = useState<string>(space?.profileId ?? 'new')
   const [profileName, setProfileName] = useState('')
   const [agentAccess, setAgentAccess] = useState<AgentAccess | '' | undefined>()
-  const shownAgentAccess = agentAccess ?? space?.agentAccess ?? ''
 
   const [gallery, setGallery] = useState<GalleryChoice | undefined>(space?.background === 'gallery' ? space.gallery : 'seto')
   const [error, setError] = useState<string>()
@@ -98,10 +103,10 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
   const usersOf = (id: string) => state.spaces.filter((s) => s.id !== space?.id && s.profileId === id)
   const profileChanged = !!space && profileId !== space.profileId
   const profileChoices = [
-    ...(isNew ? [{ id: 'new', name: 'New profile', detail: 'Its own logins, history and extensions' }] : []),
+    ...(isNew ? [{ value: 'new', label: 'New profile', detail: 'Its own logins, history and extensions' }] : []),
     ...state.profiles.map((p) => {
       const users = usersOf(p.id).map((s) => s.name).join(', ')
-      return { id: p.id, name: p.name, detail: users && `${isNew ? 'Shared with' : 'Also used by'} ${users}` }
+      return { value: p.id, label: p.name, detail: users && `${isNew ? 'Shared with' : 'Also used by'} ${users}` }
     })
   ]
 
@@ -176,16 +181,7 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
 
           <div className="field">
             <span>Icon</span>
-            <div className="emoji-grid">
-              <button type="button" className={cx('none', !emoji && 'on')} title="No icon" onClick={() => pickEmoji('')}>
-                None
-              </button>
-              {EMOJI.map((e) => (
-                <button type="button" key={e} className={emoji === e ? 'on' : ''} onClick={() => pickEmoji(e)}>
-                  {e}
-                </button>
-              ))}
-            </div>
+            <Choice className="emoji-grid" label="Icon" value={emoji} options={ICONS} onChange={pickEmoji} />
             <div className="emoji-custom">
               <span>Or any emoji:</span>
               <input
@@ -205,9 +201,11 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
 
           <div className="field">
             <span>Background</span>
-            <div className="background-picks" role="radiogroup" aria-label="Background">
-              {BACKGROUNDS.map(({ value, label }) => (
-                <button type="button" role="radio" aria-checked={background === value} key={label} className={cx(background === value && 'on')} onClick={() => setBackground(value)} disabled={busy}>
+            <Choice className="background-picks" label="Background" value={background} onChange={setBackground} options={BACKGROUNDS.map(({ value, label }) => ({
+              value,
+              disabled: busy,
+              label: (
+                <>
                   <span className="landscape-pick" aria-hidden="true">
                     {value === 'sea' && <Sea view={seaAt(14.6, FIXED_DAY)} moving={false} water={color} sky={color2 || undefined} />}
                     {value === 'harbour' && <Harbour clock={{ hours: 20.67, day: FIXED_DAY }} localDay={1} moving={false} sidebar={0} home={{ x: 0, y: 0, width: 800, height: 500 }} />}
@@ -215,9 +213,9 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
                     {!value && <span className="colour-sample" />}
                   </span>
                   <span className="landscape-pick-title">{label}{background === value && <Icon name="check" size={14} stroke={2.5} />}</span>
-                </button>
-              ))}
-            </div>
+                </>
+              )
+            }))} />
           </div>
 
           {background === 'gallery' && (
@@ -292,39 +290,20 @@ export function SpaceEditor({ state, close, spaceId, day }: { day: number; state
           ) : (
             <div className="field">
               <span>Appearance</span>
-              <div className="segmented compact" role="radiogroup" aria-label="Appearance">
-                {APPEARANCES.map(({ value, label }) => (
-                  <button type="button" role="radio" aria-checked={appearance === value} key={label} className={cx(appearance === value && 'on')} onClick={() => setAppearance(value)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <Choice className="segmented compact" label="Appearance" value={appearance} options={APPEARANCES} onChange={setAppearance} />
             </div>
           ))}
 
           {space && state.settings.agentControl && (
             <div className="field">
               <span>AI apps</span>
-              <div className="segmented compact" role="radiogroup" aria-label="AI apps">
-                {AGENT_LEVELS.map(({ value, label }) => (
-                  <button type="button" role="radio" aria-checked={shownAgentAccess === value} key={label} className={cx(shownAgentAccess === value && 'on')} onClick={() => setAgentAccess(value)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <Choice className="segmented compact" label="AI apps" value={agentAccess ?? space.agentAccess ?? ''} options={AGENT_LEVELS} onChange={setAgentAccess} />
             </div>
           )}
 
           <div className="field">
             <span>Profile</span>
-            <div className="segmented" role="radiogroup" aria-label="Profile">
-              {profileChoices.map((p) => (
-                <button type="button" role="radio" aria-checked={profileId === p.id} key={p.id} className={cx(profileId === p.id && 'on')} onClick={() => setProfileId(p.id)}>
-                  {p.name}
-                  {p.detail && <small>{p.detail}</small>}
-                </button>
-              ))}
-            </div>
+            <Choice className="segmented" label="Profile" value={profileId} options={profileChoices} onChange={setProfileId} />
           </div>
           {isNew && profileId === 'new' && (
             <label className="field">
@@ -376,20 +355,9 @@ function sunLine(followsSun: boolean): string {
 
 function ColorRow({ label, value, onChange }: { label: string; value: string; onChange: (hex: string) => void }) {
   return (
-    <div className="color-row" role="group" aria-label={label}>
-      {SPACE_COLORS.map((c) => (
-        <button
-          type="button"
-          key={c}
-          className={cx('sw', value.toLowerCase() === c && 'on')}
-          style={{ background: c }}
-          title={c}
-          aria-label={`${label} ${c}`}
-          onClick={() => onChange(c)}
-        />
-      ))}
+    <Choice className="color-row" label={label} value={value.toLowerCase()} options={SWATCHES} onChange={onChange}>
       <CustomColor color={value} onChange={onChange} />
       <span className="hex">{value}</span>
-    </div>
+    </Choice>
   )
 }

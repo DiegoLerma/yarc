@@ -1,7 +1,5 @@
 import type { PinnedNode } from '../../../shared/types'
 
-export { SPACE_COLORS } from '../../../shared/colors'
-
 const startOfDay = (t: number) => {
   const d = new Date(t)
   d.setHours(0, 0, 0, 0)

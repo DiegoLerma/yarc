@@ -2,21 +2,22 @@ import { useState, type FormEvent } from 'react'
 import { cleanLiveSource, githubPreset, githubQuery, isRepoName, liveFolderName, type GitHubPreset } from '../../../shared/live-folders'
 import { findFolder } from '../../../shared/tree'
 import type { AppState, LiveSource } from '../../../shared/types'
-import { activeSpace, cx, dispatch } from '../api'
+import { activeSpace, dispatch } from '../api'
 import { Icon } from '../icons'
+import { Choice, type Option } from './Choice'
 import './panels.css'
 import './editors.css'
 
-const KINDS: { id: LiveSource['kind']; name: string; detail: string }[] = [
-  { id: 'github', name: 'GitHub pull requests', detail: 'From a search on github.com' },
-  { id: 'feed', name: 'RSS or Atom feed', detail: 'Or a site that has one' }
+const KINDS: Option<LiveSource['kind']>[] = [
+  { value: 'github', label: 'GitHub pull requests', detail: 'From a search on github.com' },
+  { value: 'feed', label: 'RSS or Atom feed', detail: 'Or a site that has one' }
 ]
 
-const PRESETS: { id: GitHubPreset; name: string }[] = [
-  { id: 'mine', name: 'Mine' },
-  { id: 'review', name: 'Review requested' },
-  { id: 'repo', name: 'A repository' },
-  { id: 'custom', name: 'Any search' }
+const PRESETS: Option<GitHubPreset>[] = [
+  { value: 'mine', label: 'Mine' },
+  { value: 'review', label: 'Review requested' },
+  { value: 'repo', label: 'A repository' },
+  { value: 'custom', label: 'Any search' }
 ]
 
 export function LiveFolderEditor({ state, close, folderId }: { state: AppState; close: () => void; folderId?: string }) {
@@ -65,27 +66,14 @@ export function LiveFolderEditor({ state, close, folderId }: { state: AppState; 
         <div className="body">
           <div className="field">
             <span>Fill it with</span>
-            <div className="segmented" role="radiogroup" aria-label="Source">
-              {KINDS.map((k) => (
-                <button type="button" role="radio" aria-checked={kind === k.id} key={k.id} className={cx(kind === k.id && 'on')} onClick={() => setKind(k.id)}>
-                  {k.name}
-                  <small>{k.detail}</small>
-                </button>
-              ))}
-            </div>
+            <Choice className="segmented" label="Source" value={kind} options={KINDS} onChange={setKind} />
           </div>
 
           {kind === 'github' ? (
             <>
               <div className="field">
                 <span>Pull requests</span>
-                <div className="segmented compact" role="radiogroup" aria-label="Pull requests">
-                  {PRESETS.map((p) => (
-                    <button type="button" role="radio" aria-checked={preset === p.id} key={p.id} className={cx(preset === p.id && 'on')} onClick={() => setPreset(p.id)}>
-                      {p.name}
-                    </button>
-                  ))}
-                </div>
+                <Choice className="segmented compact" label="Pull requests" value={preset} options={PRESETS} onChange={setPreset} />
               </div>
               {preset === 'repo' && (
                 <label className="field">

@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { AGENT_CONNECT_FORMATS, AGENT_LEVELS, agentConnectFormat, agentConnectSnippet, type AgentConnectFormat } from '../../../shared/agent'
-import type { AppState, Space } from '../../../shared/types'
+import type { AgentAccess, AppState, Space } from '../../../shared/types'
 import { dispatch } from '../api'
 import { Icon } from '../icons'
+import { Choice } from './Choice'
 import { Group, patch, Row, ToggleRow } from './settings-controls'
 
 const AGENT_RISKS = [
@@ -40,13 +41,7 @@ export function AgentSettings({ state }: { state: AppState }) {
           <>
             {connect?.listening && (
               <Row title="Format">
-                <div className="set-seg" role="radiogroup" aria-label="Connection format">
-                  {AGENT_CONNECT_FORMATS.map(({ value, label }) => (
-                    <button key={value} type="button" role="radio" aria-checked={format === value} className={format === value ? 'on' : ''} onClick={() => setFormat(value)}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                <Choice className="set-seg" label="Connection format" value={format} options={AGENT_CONNECT_FORMATS} onChange={setFormat} />
               </Row>
             )}
             {connect?.listening && format === 'header' && (
@@ -94,16 +89,10 @@ export function AgentSettings({ state }: { state: AppState }) {
 }
 
 function SpaceAccessRow({ space }: { space: Space }) {
-  const level = space.agentAccess ?? ''
+  const setLevel = (agentAccess: AgentAccess | '') => dispatch({ type: 'updateSpace', id: space.id, agentAccess })
   return (
     <Row title={`${space.emoji ? `${space.emoji} ` : ''}${space.name}`}>
-      <div className="set-seg" role="radiogroup" aria-label={`AI apps in ${space.name}`}>
-        {AGENT_LEVELS.map(({ value, label }) => (
-          <button key={label} role="radio" aria-checked={level === value} className={level === value ? 'on' : ''} onClick={() => dispatch({ type: 'updateSpace', id: space.id, agentAccess: value })}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Choice className="set-seg" label={`AI apps in ${space.name}`} value={space.agentAccess ?? ''} options={AGENT_LEVELS} onChange={setLevel} />
     </Row>
   )
 }

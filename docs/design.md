@@ -45,7 +45,7 @@ Red words and icons are `--danger-text` (`#c92a2a`, dark `#ff8a80`); `--danger` 
 
 The same in light and dark: `--danger` `#d33`, `--warning` `#d97706`, `--success` `#30a46c`, `--disabled-opacity` 0.4, `--float` / `--float-hover` / `--float-text` for dark round controls (Peek buttons, the notice), `--on-dark` / `-2` / `-3` (white at 85 / 55 / 42%), `--on-dark-line`, `--on-dark-hover`, `--on-dark-fill` and `--on-dark-press` for what sits on an always-dark bar (the Little Window, the selected command bar result, the floating player), `--little-bar` `#0d0b18` for the Little Window's bar, `--extension-tile` (grey) and `--shadow-badge` for an extension with no icon and its badge, `--ink-on-white` for an icon on a white tile in either appearance, and `--white` / `--black` for text on a coloured fill, knobs and mixing.
 
-The palette offered for a space is `SPACE_COLORS` in `src/shared/colors.ts`: `#7c6cf2` (default), `#e0607e`, `#3fa7d6`, `#3dbb8a`, `#f2a541`, `#c06cf2`, `#5b7bd6`, `#8a8a8a`, plus any colour from the HSV picker.
+The palette offered for a space is `SPACE_PALETTE` in `src/shared/colors.ts`: Violet `#7c6cf2` (default), Rose `#e0607e`, Sky `#3fa7d6`, Green `#3dbb8a`, Amber `#f2a541`, Orchid `#c06cf2`, Blue `#5b7bd6`, Gray `#8a8a8a`, plus any colour from the HSV picker. The name is the swatch's tooltip and what a screen reader says.
 
 Three surfaces keep their own colours:
 
@@ -174,7 +174,7 @@ With Reduce Motion on, every page stops animating except the loading spinner, th
 
 ## Icons
 
-80 line icons as inline paths in `src/renderer/src/icons.tsx`: 24 unit grid, `currentColor`, round caps and joins, drawn at 16px with a 1.8 stroke by default. Only media is filled: `play`, `pause` and the small window in `pip`. A site without a favicon gets its first letter on a 16px `--accent` tile.
+80 line icons as inline paths in `src/renderer/src/icons.tsx`: 24 unit grid, `currentColor`, round caps and joins, drawn at 16px with a 1.8 stroke by default (`more` has 3.2, so its dots weigh the same as its neighbours' lines). Only media is filled: `play`, `pause` and the small window in `pip`. A site without a favicon gets its first letter on a 16px `--accent` tile.
 
 One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands for spaces, `cloud` for sync, `reload` only reloads: a page, or an unpacked extension from its folder (a 20px round button on its icon's corner in Settings → Extensions). The exception on purpose is `minus`, which also closes a pinned tab, because that only unloads it. Two icons that replace each other (`shield` and `shieldCheck`, `lock` and `unlock`) share their outline.
 
@@ -187,6 +187,8 @@ One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands fo
 - Drop target: 2px `--accent` line or outline.
 - Selected row in a list you type into (the command bar, Capture's Send to…): `--space-strong` with white text.
 - Picking one of a few (History's devices, the share picker's Entire Screen and Window): a row of pills; the chosen one is the space's colour at 22%, `--text` / 600.
+- A choice of one option (segments, pills, tiles, swatches, the icon grid) is `Choice` in `panels/Choice.tsx`, whatever its look: one Tab stop on the chosen option, the arrow keys move and choose (Up and Down go a row in a grid), Home and End jump.
+- A list to choose from is a `select` with a chevron `Icon` right after it; `styles.css` then hides the platform's own arrow.
 - Popover title: `--type-sm` / 600 in `--text-2`.
 
 ## The row of spaces

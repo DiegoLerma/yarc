@@ -90,7 +90,7 @@ const paths: Record<string, ReactNode> = {
       <path d="M20.5 15.5l-5-4.5-8 8" />
     </>
   ),
-  more: <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" />,
+  more: <path strokeWidth={3.2} d="M5.5 12h.01M12 12h.01M18.5 12h.01" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   home: <path d="M4 11l8-7 8 7M6 9.5V20h4.5v-5h3v5H18V9.5" />,
   speaker: (

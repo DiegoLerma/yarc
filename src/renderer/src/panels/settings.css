@@ -249,7 +249,6 @@
 }
 
 .settings .set-select select {
-  appearance: none;
   min-width: 180px;
   max-width: 260px;
   padding: var(--spacing-xs) var(--spacing-5xl) var(--spacing-xs) var(--spacing-md);
@@ -267,14 +266,6 @@
 .settings .set-select select:focus-visible {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent);
-}
-
-:root:not([data-platform='darwin']) .settings .set-select select {
-  appearance: base-select;
-}
-
-:root:not([data-platform='darwin']) .settings .set-select select::picker-icon {
-  display: none;
 }
 
 .settings .set-select .icon {

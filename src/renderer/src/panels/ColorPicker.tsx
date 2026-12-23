@@ -44,6 +44,7 @@ export function CustomColor({ color, onChange }: { color: string; onChange: (hex
         style={custom ? { background: color } : undefined}
         title="Custom color"
         aria-label="Custom color"
+        aria-current={custom}
         popoverTarget={id}
       />
       <div id={id} className="color-picker" popover="auto">

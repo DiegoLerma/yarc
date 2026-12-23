@@ -10,6 +10,7 @@ import { activeSpace, dispatch, isMac } from '../api'
 import { Icon, type IconName } from '../icons'
 import { Group, HoursSelect, patch, Row, Select, ToggleRow, type HoursOption } from './settings-controls'
 import { AgentSettings } from './AgentSettings'
+import { Choice } from './Choice'
 import { ExtensionSettings } from './ExtensionSettings'
 import { ShortcutSettings } from './ShortcutSettings'
 import { SyncSettings } from './SyncSettings'
@@ -193,28 +194,10 @@ function General({ state, liveSlot }: { state: AppState; liveSlot: number }) {
       </Group>
       <Group title="Appearance">
         <Row title="Theme">
-          <div className="set-seg" role="radiogroup" aria-label="Theme">
-            {THEMES.map((theme) => (
-              <button key={theme.value} role="radio" aria-checked={settings.theme === theme.value} className={settings.theme === theme.value ? 'on' : ''} onClick={() => patch({ theme: theme.value })}>
-                {theme.label}
-              </button>
-            ))}
-          </div>
+          <Choice className="set-seg" label="Theme" value={settings.theme} options={THEMES} onChange={(theme) => patch({ theme })} />
         </Row>
         <Row title="App icon" hint="Day cycle follows the sun and moon in your local time.">
-          <div className="set-seg" role="radiogroup" aria-label="App icon">
-            {APP_ICON_MODES.map((mode) => (
-              <button
-                key={mode.value}
-                role="radio"
-                aria-checked={settings.appIcon === mode.value}
-                className={settings.appIcon === mode.value ? 'on' : ''}
-                onClick={() => patch({ appIcon: mode.value })}
-              >
-                {mode.label}
-              </button>
-            ))}
-          </div>
+          <Choice className="set-seg" label="App icon" value={settings.appIcon} options={APP_ICON_MODES} onChange={(appIcon) => patch({ appIcon })} />
         </Row>
         {settings.appIcon === 'dynamic' && <IconPreview liveSlot={liveSlot} />}
         <Row title="Sidebar width">

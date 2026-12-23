@@ -5,6 +5,7 @@ import { Icon } from '../icons'
 import type { BendEdit } from './BendEditor'
 import './bend-when.css'
 import { Switch } from './bend-controls'
+import { Choice } from './Choice'
 
 const APPEARANCES: { value: When['appearance']; label: string }[] = [
   { value: 'any', label: 'Light or dark' },
@@ -137,13 +138,7 @@ export function BendWhen({ edit }: { edit: BendEdit }) {
       </section>
       <section className="bend-group tight">
         <span className="bend-label">While YARC is</span>
-        <div className="bend-seg small" role="radiogroup" aria-label="While YARC is">
-          {APPEARANCES.map((option) => (
-            <button key={option.value} role="radio" aria-checked={when.appearance === option.value} className={cx(when.appearance === option.value && 'on')} onClick={() => set({ appearance: option.value })}>
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <Choice className="bend-seg small" label="While YARC is" value={when.appearance} options={APPEARANCES} onChange={(appearance) => set({ appearance })} />
       </section>
       <section className="bend-group">
         <Switch label="In Incognito windows" on={when.incognito} onChange={(incognito) => set({ incognito })} />
