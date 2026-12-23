@@ -180,6 +180,7 @@ test('a word written with an input method stays as it is written, the Enter that
   })
   const bar = await openCommandBar()
   const input = bar.locator('.command input')
+  await expect(input).toBeFocused()
   for (const letters of ['ex', 'exa']) {
     await compose(bar, letters)
     await expect(bar.locator('.result.sel .t'), `the rows for ${letters}`).toHaveText('Exa')
