@@ -5,7 +5,7 @@
   background: var(--panel);
   border: 1px solid var(--panel-line);
   border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--panel-edge), var(--shadow-lg);
   animation: fade var(--duration-fade) var(--ease);
 }
 

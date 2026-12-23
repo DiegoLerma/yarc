@@ -45,7 +45,7 @@ import { afterEvent, startTour, type TourEvent, type TourProgress } from '../sha
 import { routeFor } from '../shared/link-routes'
 import { addressAfterNavigation, hostOf, originOf } from '../shared/url'
 import { galleryDay } from '../shared/gallery'
-import { appearanceOf, seaNow, STILL_HOUR } from '../shared/sea'
+import { appearanceOf, seaNow, STILL_HOUR, themeForSpace } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
 import { AiHints } from './features/ai-hints'
@@ -885,12 +885,12 @@ export class Browser implements TabHost {
     }
   }
 
-  toast(text: string, extras: Omit<ToastMessage, 'text'> = {}): void {
+  toast(text: string, extras: Omit<ToastMessage, 'text' | 'theme'> = {}): void {
     const window = this.cur
     const win = this.window?.win
     if (!win || win.isDestroyed()) return
     this.window.toasts ??= new ToastView(win, this.windowInput(window), (press) => this.resumeIn(window, () => this.toastPressed(press)))
-    this.window.toasts.show({ text, ...extras }, window.layout.content)
+    this.window.toasts.show({ text, theme: themeForSpace(this.space, this.seaIsDark()), ...extras }, window.layout.content)
   }
 
   /** In a card over the current window, in its space's colours; no without a window to ask in. */
@@ -902,8 +902,7 @@ export class Browser implements TabHost {
       waitingChanged: () => this.resumeIn(window, () => this.syncPrompts()),
       failed: () => this.resumeIn(window, () => this.toast('YARC couldn’t ask its question, so nothing was changed. Try again.'))
     })
-    const { color, color2 } = this.space
-    return window.main.questions.ask({ ...question, theme: { color, color2, appearance: this.appearance() } })
+    return window.main.questions.ask({ ...question, theme: themeForSpace(this.space, this.seaIsDark()) })
   }
 
   private toastedDownloads = new Map<ID, WindowSession>()
@@ -917,7 +916,7 @@ export class Browser implements TabHost {
     const stillComing = this.downloads.items.find((item) => item.id === id)?.state === 'progressing'
     if (stillComing) this.toastedDownloads.set(id, window)
     else this.toastedDownloads.delete(id)
-    const extras: Omit<ToastMessage, 'text'> = { key: id, press: { kind: 'download', id } }
+    const extras: Omit<ToastMessage, 'text' | 'theme'> = { key: id, press: { kind: 'download', id } }
     if (window?.open) this.inWin(window, () => this.toast(text, extras))
     else this.toast(text, extras)
   }

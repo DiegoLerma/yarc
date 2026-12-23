@@ -26,17 +26,22 @@ Tokens are CSS custom properties in `src/renderer/src/tokens.css`: light on `:ro
 | `--on-accent` | text on `--accent`, from `--text-on()`: near-black once a fill's oklch lightness reaches 0.58, where it gives more contrast than white; white below. Use `--text-on()` for text on any other fill, a hovered one included | same |
 | `--space-strong` | space with oklch lightness × 0.67 | same |
 | `--text` | `#1d1b22` | `#f1eff6` |
-| `--text-2` / `--text-3` | text at 62% / 52% | text at 62% / 40% |
-| `--panel` | `#fcfbff` | `#26242c` |
-| `--panel-line` | black 8% | white 9% |
+| `--text-2` / `--text-3` | text at 74% / 66% | text at 78% / 68% |
+| `--panel` | scene sky 4% into `#fdfdfe` | scene sky 20% into `#1b1b23` |
+| `--panel-frame` | sky to horizon, 26% each into `#f6f5fa` | sky 38% into `#14141c` to horizon 26% into `#16161e` |
+| `--panel-card` | panel 30% into white | white 5% |
+| `--panel-line` | navy 9% | white 10% |
+| `--panel-edge` | a white line along the top edge, 65% | 12% |
 | `--line` | text 10% | white 10% |
 | `--hover` / `--active` | white 38% / 88% | white 7% / 15% |
 | `--field` | white 55% | white 7% |
 | `--urlfield` | black 7% | black 18% |
 | `--tile` | white 10% | white 7% |
-| `--scrim` | `rgb(10 5 25 / 0.28)` | black 35% |
+| `--scrim` | scene sky 34% into near-black, at 34% | sky 20%, at 46% |
 
 The window background is `linear-gradient(160deg, --bg, --bg-2)`. On macOS it is `linear-gradient(170deg, --vibrant-1, --vibrant-2)` over native vibrancy. Both carry a noise layer at 22%.
+
+Red words and icons are `--danger-text` (`#c92a2a`, dark `#ff8a80`); `--danger` is for fills with white on them.
 
 The same in light and dark: `--danger` `#d33`, `--warning` `#d97706`, `--success` `#30a46c`, `--disabled-opacity` 0.4, `--float` / `--float-hover` / `--float-text` for dark round controls (Peek buttons, the notice), `--on-dark` / `-2` / `-3` (white at 85 / 55 / 42%), `--on-dark-line`, `--on-dark-hover`, `--on-dark-fill` and `--on-dark-press` for what sits on an always-dark bar (the Little Window, the selected command bar result, the floating player), `--little-bar` `#0d0b18` for the Little Window's bar, `--extension-tile` (grey) and `--shadow-badge` for an extension with no icon and its badge, `--ink-on-white` for an icon on a white tile in either appearance, and `--white` / `--black` for text on a coloured fill, knobs and mixing.
 
@@ -44,7 +49,7 @@ The palette offered for a space is `SPACE_COLORS` in `src/shared/colors.ts`: `#7
 
 Three surfaces keep their own colours:
 
-- Settings adds `--set-*` tokens (`panels/settings.css`); the Library uses them too.
+- Settings adds `--set-*` tokens for its controls (`panels/settings.css`); the Library uses them too.
 - The permission prompt uses neutral `--perm-*` greys and ignores the space (`prompt.css`).
 - A canvas has the shared tokens but colours itself with its own (`--canvas-accent` `#6d5dfc`, dark `#8b7eff`, `--canvas-line`, `--canvas-hover`) and has its own light/dark switch (`canvas.css`).
 
@@ -103,8 +108,8 @@ On a canvas: title 36/700, heading 24/600, body 16/400, line height 1.25.
 | `--radius-md` | 8 | Page card, buttons, fields |
 | `--radius-lg` | 10 | Rows and tiles |
 | `--radius-xl` | 12 | Popovers |
-| `--radius-2xl` | 14 | Panel, permission prompt |
-| `--radius-3xl` | 16 | Settings and Library sheet, compact welcome card, tour card |
+| `--radius-2xl` | 14 | Permission prompt |
+| `--radius-3xl` | 16 | Panel, question, compact welcome card, tour card |
 | `--radius-pill` | 999 | Pills |
 
 Settings and Library cards use `--radius-xl`; a switch and the notice are pills.
@@ -175,10 +180,10 @@ One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands fo
 
 ## States
 
-- Hover: `--hover`.
+- Hover: `--hover`. On a panel `--hover` and `--field` are the text's colour at 7% and 4%: the sidebar's white doesn't show there.
 - Current row, tile or tab: `--active` plus `--active-shadow`.
 - Disabled: `--disabled-opacity` (40%).
-- Focused field: `--accent` border. Focused button or link: a 2px ring of `--accent` at 60%.
+- Focused field: `--accent` border. Focused button, link, row or switch: a 2px outline in `--ring` (`--space-strong` in light, `--accent` in dark), inside rows and buttons, 2px outside a switch.
 - Drop target: 2px `--accent` line or outline.
 - Selected row in a list you type into (the command bar, Capture's Send to…): `--space-strong` with white text.
 - Picking one of a few (History's devices, the share picker's Entire Screen and Window): a row of pills; the chosen one is the space's colour at 22%, `--text` / 600.
@@ -189,12 +194,12 @@ One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands fo
 The Library (Archive, History, Downloads, Spaces, Bends) is built on the Settings shell: the panel carries both `settings` and `library`, so it has the `--set-*` tokens, the 840 × 620 size, the side rail and the cards. What is its own is in `panels/library.css` (classes prefixed `lib-`) and `panels/library-controls.tsx`.
 
 - **One size.** The window is the same size for every list, like Settings. Switching lists never resizes it; a short list leaves room, a long one scrolls.
-- **Rail.** `set-nav` with a 26px icon tile per list. A list that has a count (archived tabs, downloads, spaces) shows it at the right of its item in `--type-sm` `--text-3`, tabular figures. Up and Down move between lists.
+- **Rail.** `set-nav` with a 20px icon per list. A list that has a count (archived tabs, downloads, spaces) shows it at the right of its item in `--type-sm` `--text-3`, tabular figures. Up and Down move between lists.
 - **Title bar.** `set-head`: the list's name at `--type-3xl` / 700, then, when there is something to say about what the list is of (History's profile when there are several, "since YARC opened" for Downloads), a `--type-md` `--text-3` caption after it. The list's one action (Clear Archive…, Clear List, New Space) is a button at the right, before Close. Only creating something is `primary`.
 - **What stays, what scrolls.** The title bar and a list's own controls (`lib-head`: search, pills) stay; only the rows (`set-body`) scroll.
 - **Search field.** 34 tall on `--set-input` with a `--set-input-line` border, a 16px `search` icon inside at 11px in `--text-3`. Focus is an `--accent` border and a 3px ring of `--accent` at 22%, as on a Settings select. It has the keyboard when the list opens.
-- **Scope pills.** A choice that narrows a list (History's devices) is a row of pills under the field: `--radius-pill`, `--type-sm`, a `--set-input-line` border, `--text-2`. The chosen one is filled like the chosen rail item: the space's colour at 22%, no border, `--text` / 600. The row is only there when there is something to choose: with one device there are no pills.
-- **Cards.** Rows sit in a `set-card`. A list read as a timeline (History, Archive) has one card per day under a day label (`--type-sm` / 600, `--text-2`), which sticks to the top of the rows on `--set-bg`; 12 between days. Downloads and Spaces are one card.
+- **Scope pills.** A choice that narrows a list (History's devices) is a row of pills under the field: `--radius-pill`, `--type-sm`, a `--set-input-line` border, `--text-2`. The chosen one is filled with the space’s colour at 22%, no border, `--text` / 600. The row is only there when there is something to choose: with one device there are no pills.
+- **Cards.** Rows sit in a `set-card`. A list read as a timeline (History, Archive) has one card per day under a day label (`--type-sm` / 600, `--text-2`), which sticks to the top of the rows on `--panel`; 12 between days. Downloads and Spaces are one card.
 - **Row** (`lib-row`). 40 tall, 14 from the card's left edge, 10 between its parts, a `--panel-line` hairline between rows inset 14. Title at 500 on one line, ending in an ellipsis; the site's host follows it in `--type-sm` `--text-3`. Hover and keyboard focus are `--text` at 4%; a row that opens something takes Tab and Enter and gets an inset focus ring.
 - **Tall row** (`lib-row tall`). 56 tall for a thing with two lines (a download, a space): a 32px tile (`lib-tile`, radius `--radius-md`, the space's colour at 16% with an `--accent` icon, or the space's own colour and emoji), the name over a `--type-sm` `--text-3` line, then its button. A failed download's tile is `--danger`.
 - **A row's time.** In a timeline the time leads the row: 38 wide, `--type-sm`, tabular figures, `--text-3`.
@@ -215,7 +220,17 @@ A page on the list of AI-written sites is marked twice (`src/main/features/ai-hi
 
 ## The question
 
-Before something that can't be taken back (deleting a space, a canvas or a Bend, clearing the archive, removing an extension), YARC asks in a card of its own, not in the system's alert (`src/renderer/src/question.css`). The window sinks into its space's colour (`--space-strong` mixed into `--scrim`), and the card is the one thing left in the light: `--panel`, `--radius-2xl`, `--shadow-lg`, 420px wide, a little above the middle. The question is in `--font-display` at `--type-3xl`; what it means is one paragraph in `--text-2`. Two buttons at the right: Cancel, which has the focus and Esc, and the action by its own name in bold white on `--danger` with 6% black mixed in (5.3:1) (not the near-black `--text-on()` would pick: this card is the one place a button is filled with red, and it should read as that at a glance). A click beside the card is Cancel too. Either way the keys go back to where they went before: the panel that asked, or the page.
+Before something that can't be taken back (deleting a space, a canvas or a Bend, clearing the archive, removing an extension), YARC asks in a card of its own, not in the system's alert (`src/renderer/src/question.css`). The window sinks into its scene's colour (the sky, darkened, mixed into `--scrim`), and the card is the one thing left in the light: `--panel`, `--radius-3xl`, `--shadow-lg`, 420px wide, a little above the middle. The question is in `--font-display` at `--type-3xl`; what it means is one paragraph in `--text-2`. Two buttons at the right: Cancel, which has the focus and Esc, and the action by its own name in bold white on `--danger` with 6% black mixed in (5.3:1) (not the near-black `--text-on()` would pick: this card is the one place a button is filled with red, and it should read as that at a glance). A click beside the card is Cancel too. Either way the keys go back to where they went before: the panel that asked, or the page.
+
+## Panels belong to the scene
+
+A panel is lit like the window it opens over: dark over the harbour at night, light by day (`themeForSpace` in `src/shared/sea.ts`, the one theme the window, the overlay, a question and a toast all get). The system's appearance only decides for a plain colour space that doesn't choose its own.
+
+- **Scene colours.** `--scene-sky` and `--scene-horizon` are two colours taken from the artwork: one pair per scene, a second pair for the Sea and the Harbour at night. On a plain colour, and on a personal photo, they are the space's own colours.
+- **Frame and sheet.** `--panel-frame` runs from sky to horizon and is for the part you steer with: the rail of Settings and the Library, the command bar. `--panel` is the quiet sheet you read on, with only a hint of the sky.
+- **The rail is a sidebar.** Its chosen item looks like the window's current tab: `--active` with `--active-shadow`, its icon in `--accent`.
+- **No blur.** A panel is a native view over the page's own, so `backdrop-filter` would find nothing under it. Panels are opaque, with `--panel-edge` as the light on their top edge.
+- **Scrollbars** are thin and without arrows in every view on Windows and Linux (`base.css`); macOS keeps its own.
 
 ## Layers in a window
 
@@ -229,4 +244,4 @@ Native views, bottom to top: the window's UI (sidebar, pane bars), tab pages, th
 - A size the main process also needs lives in `src/shared/` and reaches the CSS as a custom property (`SIDEBAR_CSS_LENGTHS`, set in `src/renderer/src/api.ts`).
 - The canvas's tokens are prefixed `--canvas-`; a spotlight picture placed on a board gets `--accent`, `--line` and `--hover` mapped from them.
 - An inner corner is the outer one less the border between them (11 inside a 12 Settings card).
-- `--text-3` is about 3.4:1 on a panel: for hints and counts, not for text someone has to read.
+- `--text-3` keeps 4.5:1 on a panel over every scene; an e2e test in `spaces.spec.ts` measures it. A new scene gets its two colours in `tokens.css` and its name in that test.

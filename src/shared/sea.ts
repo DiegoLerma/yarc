@@ -1,4 +1,4 @@
-import { galleryIsDark } from './gallery.ts'
+import { galleryIsDark, galleryPicture } from './gallery.ts'
 import { dayOf, type SunDay } from './sun.ts'
 import type { Space } from './types'
 
@@ -11,6 +11,18 @@ export function appearanceOf(space: Pick<Space, 'appearance' | 'background' | 'g
   if (!hasLandscape(space.background)) return space.appearance
   return seaIsDark ? 'dark' : 'light'
 }
+
+function sceneShown(space: Pick<Space, 'background' | 'gallery'>, galleryDay?: number) {
+  if (space.background !== 'gallery') return space.background
+  const picture = galleryPicture(space.gallery, galleryDay)
+  return typeof picture === 'string' ? picture : 'photo'
+}
+
+export function themeForSpace(space: Pick<Space, 'color' | 'color2' | 'appearance' | 'background' | 'gallery'>, seaIsDark: boolean, galleryDay?: number) {
+  return { color: space.color, color2: space.color2, appearance: appearanceOf(space, seaIsDark, galleryDay), scene: sceneShown(space, galleryDay) }
+}
+
+export type SpaceTheme = ReturnType<typeof themeForSpace>
 
 /** Positions are percentages of the sea's box, so it fills any window. */
 export interface Wave {

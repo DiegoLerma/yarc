@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
 import { TOAST_MS, type ToastMessage, type ToastPress } from '../../shared/ipc'
-import { arc } from './api'
+import { arc, useSpaceTheme } from './api'
 import './base.css'
 import './toast.css'
 
@@ -76,6 +76,7 @@ function App() {
   const stack = useRef<HTMLDivElement>(null)
   const reported = useRef({ width: 0, height: 0 })
   const shown = toasts.slice(0, MAX_SHOWN)
+  useSpaceTheme(toasts.at(-1)?.theme)
 
   useEffect(() => {
     const off = arc.onToast((message) =>

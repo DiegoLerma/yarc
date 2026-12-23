@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { appearanceOf } from '../../shared/sea'
+import { themeForSpace } from '../../shared/sea'
 import { useSeaNow } from './sea/useSeaNow'
 import { createRoot } from 'react-dom/client'
 import { MAX_PANES, paneIds, placePane, previewRect, sideAt, type Side } from '../../shared/split'
-import { showsPeekingSidebar, TOP_BAR_HEIGHT } from '../../shared/sidebar-geometry'
+import { TOP_BAR_HEIGHT } from '../../shared/sidebar-geometry'
 import { findItem, tabTitle } from '../../shared/tree'
 import type { AppState, ID, OverlayMode, Rect } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsToolbar, useAppState, useOverlayMode, useSpaceTheme } from './api'
@@ -45,8 +45,7 @@ function App() {
   const { mode, opened } = useOverlayMode()
   const space = state ? activeSpace(state) : undefined
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
-  const appearanceOfRevealedSidebarOnly = showsPeekingSidebar(mode) && space ? appearanceOf(space, sea.dark, sea.galleryDay) : undefined
-  useSpaceTheme(space, appearanceOfRevealedSidebarOnly)
+  useSpaceTheme(space && themeForSpace(space, sea.dark, sea.galleryDay))
 
   if (!state || mode.kind === 'none') return null
   const freshOnEachOpen = `${mode.kind}-${opened}`

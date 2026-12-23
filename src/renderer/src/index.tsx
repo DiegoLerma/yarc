@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { appearanceOf, hasLandscape } from '../../shared/sea'
+import { hasLandscape, themeForSpace } from '../../shared/sea'
 import { createRoot } from 'react-dom/client'
 import { devtoolsHeightWithin, devtoolsWidthWithin } from '../../shared/devtools-layout'
 import { sidePanelWidthWithin } from '../../shared/side-panel-layout'
@@ -44,7 +44,7 @@ function App() {
   const space = state ? activeSpace(state) : undefined
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
   usePhotoCleanup(state?.galleryPhotos)
-  useSpaceTheme(space, space && appearanceOf(space, sea.dark, sea.galleryDay))
+  useSpaceTheme(space && themeForSpace(space, sea.dark, sea.galleryDay))
   if (!state || !space) return null
   const s = state.settings
   const hidden = !s.sidebarVisible

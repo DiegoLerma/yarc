@@ -3,7 +3,7 @@ body.page-question #root {
   background: transparent;
 }
 
-/* The window sinks into its own space's colour, so the card is the one thing left in the light. */
+/* The window sinks into its own scene's colour, so the card is the one thing left in the light. */
 .question-scrim {
   position: fixed;
   inset: 0;
@@ -11,7 +11,7 @@ body.page-question #root {
   place-items: center;
   --lift-above-middle: 8vh;
   padding-bottom: var(--lift-above-middle);
-  background: color-mix(in oklab, var(--space-strong) 46%, var(--scrim));
+  background: color-mix(in oklab, oklch(from var(--scene-sky) calc(l * 0.5) c h) 46%, var(--scrim));
   animation: question-dim var(--duration-fade) var(--ease);
 }
 
@@ -19,9 +19,9 @@ body.page-question #root {
   width: min(420px, calc(100vw - 48px));
   padding: var(--spacing-4xl) var(--spacing-4xl) var(--spacing-2xl);
   border: 1px solid var(--panel-line);
-  border-radius: var(--radius-2xl);
+  border-radius: var(--radius-3xl);
   background: var(--panel);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--panel-edge), var(--shadow-lg);
   color: var(--text);
   animation: question-rise var(--duration-pop) var(--ease);
 }

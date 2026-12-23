@@ -1,8 +1,7 @@
 .panel.command {
   top: 30vh;
   width: min(766px, calc(100vw - 64px));
-  border-radius: var(--radius-xl);
-  background: color-mix(in oklab, var(--space) 10%, var(--panel));
+  background: var(--panel-frame);
 }
 
 .panel.command.placed {
@@ -126,7 +125,7 @@
 .command .result {
   height: 50px;
   padding: 0 var(--spacing-xl);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   font-size: var(--type-xl);
 }
 

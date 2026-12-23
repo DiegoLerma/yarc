@@ -109,7 +109,7 @@
 }
 
 .bend-console code.error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .bend-console .bend-sub {

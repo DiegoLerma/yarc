@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fitsPhotoBudget } from '../../src/shared/photo-size.ts'
 import { COASTS, dailyCoast, galleryDay, galleryPicture, sharedChoice } from '../../src/shared/gallery.ts'
-import { appearanceOf } from '../../src/shared/sea.ts'
+import { appearanceOf, themeForSpace } from '../../src/shared/sea.ts'
 
 test('a new coast arrives at six local time, including across midnight and the end of a year', () => {
   const yesterday = galleryDay(new Date(2026, 11, 31, 23, 59))
@@ -23,6 +23,14 @@ test('daily shuffle visits every coast once in a round and never repeats across 
     assert.equal(galleryPicture('seto', start), 'seto')
   }
   assert.ok(orders.size > 10)
+})
+
+test('panels take the colours of the picture that shows, and of the space when it is a personal photo', () => {
+  const space = { color: '#7c6cf2', background: 'gallery' } as const
+  assert.equal(themeForSpace({ ...space, gallery: 'amalfi' }, true).scene, 'amalfi')
+  assert.equal(themeForSpace({ ...space, gallery: 'daily' }, false, 4000).scene, dailyCoast(4000))
+  assert.equal(themeForSpace({ ...space, gallery: { local: 'mine', dark: true } }, false).scene, 'photo')
+  assert.equal(themeForSpace({ color: '#7c6cf2' }, true).scene, undefined)
 })
 
 test('the controls follow the chosen picture even when the sun is down', () => {

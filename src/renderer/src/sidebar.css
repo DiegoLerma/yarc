@@ -402,7 +402,7 @@
   opacity: 0;
 }
 
-.update-pill:hover .update-pill-close,
+.update-pill:is(:hover, :focus-within) .update-pill-close,
 .sign-in-pill-cancel {
   opacity: 1;
 }

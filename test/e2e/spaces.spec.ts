@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HORIZON } from '../../src/shared/sea'
-import { answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlay, pageWithUrl, restart, scratchFolder, sidebar, space, state, toasts, useApp } from './app'
+import { answerQuestion, answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlay, pageWithUrl, question, restart, scratchFolder, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -296,11 +296,9 @@ async function filledButtonIn(page: Page, holder: string) {
   }
 }
 
-async function openSettings(appearance: 'light' | 'dark'): Promise<Page> {
+async function openSettings(): Promise<Page> {
   await dispatch({ type: 'overlay', mode: { kind: 'settings' } })
   const settings = await overlay()
-  // Panels follow the system's appearance, not the space's.
-  await settings.emulateMedia({ colorScheme: appearance })
   await expect(settings.locator('.panel.sheet.settings')).toBeVisible()
   return settings
 }
@@ -308,7 +306,7 @@ async function openSettings(appearance: 'light' | 'dark'): Promise<Page> {
 for (const appearance of ['light', 'dark'] as const)
   test(`filled buttons in the sidebar and in Settings, and switches that are on, stay readable on any space color, also on hover, in ${appearance} appearance`, async () => {
     const ui = await sidebar()
-    const settings = await openSettings(appearance)
+    const settings = await openSettings()
     for (const { color, ...expected } of READABLE_ON) {
       await paintSpace(color, appearance, ui, settings)
 
@@ -330,6 +328,68 @@ for (const appearance of ['light', 'dark'] as const)
       expect(shadeOf(knob), `${color}, a switch`).toBe(expected[appearance].page)
     }
   })
+
+const themeShown = (page: Page) => page.evaluate(() => [document.documentElement.dataset.appearance, document.documentElement.dataset.scene])
+
+test('a panel, a question and a toast are dark over the harbour at night and light over a light space, whatever the system shows', async () => {
+  await restart({ YARC_SEA_HOUR: '23' })
+  const { id } = await space()
+  await dispatch({ type: 'updateSpace', id, background: 'harbour' })
+  const settings = await openSettings()
+  await settings.emulateMedia({ colorScheme: 'light' })
+  await expect.poll(() => themeShown(settings)).toEqual(['dark', 'harbour'])
+
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#3fa7d6', profileId: (await space()).profileId })
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'harbour' })
+  // Not waited for: it ends with the answer.
+  await app.evaluate((_electron, spaceId) => void (globalThis as any).arcBrowser.dispatch({ type: 'deleteSpace', id: spaceId, ask: true }), id)
+  await expect(await question()).toBeVisible()
+  expect(await themeShown(await pageWithUrl('question.html'))).toEqual(['dark', 'harbour'])
+  await answerQuestion('Cancel')
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.toast('Saved'))
+  await expect((await toasts()).locator('.toast', { hasText: 'Saved' })).toBeVisible()
+  await expect.poll(async () => themeShown(await toasts())).toEqual(['dark', 'harbour'])
+
+  await openSettings()
+  await settings.emulateMedia({ colorScheme: 'dark' })
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: '', appearance: 'light' })
+  await expect.poll(() => themeShown(settings)).toEqual(['light', ''])
+})
+
+test('the quietest text on a panel has 4.5:1 contrast over every scene, by day and by night', async () => {
+  const settings = await openSettings()
+  const lowest = await settings.evaluate(() => {
+    const root = document.documentElement
+    const swatch = document.body.appendChild(document.createElement('i'))
+    const paint = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!
+    const resolved = (token: string) => {
+      swatch.style.color = `var(${token})`
+      return getComputedStyle(swatch).color
+    }
+    const luminance = (...layers: string[]) => {
+      for (const layer of layers) {
+        paint.fillStyle = layer
+        paint.fillRect(0, 0, 1, 1)
+      }
+      const [red, green, blue] = [...paint.getImageData(0, 0, 1, 1).data].map((channel) => (channel / 255 <= 0.04045 ? channel / 255 / 12.92 : ((channel / 255 + 0.055) / 1.055) ** 2.4))
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    }
+    const contrast = (text: string, background: string) => {
+      const [darker, lighter] = [luminance(resolved(background)), luminance(resolved(background), resolved(text))].sort((one, other) => one - other)
+      return (lighter + 0.05) / (darker + 0.05)
+    }
+    const scenes = [['light', ['', 'sea', 'harbour', 'seto', 'nordland', 'amalfi', 'vik']], ['dark', ['', 'sea', 'harbour', 'luz']]] as const
+    return scenes.flatMap(([appearance, names]) =>
+      names.flatMap((scene) => {
+        root.dataset.appearance = appearance
+        root.dataset.scene = scene
+        return ['--panel', '--panel-frame-top', '--panel-frame-bottom'].map((background) => ({ where: `${appearance} ${scene} ${background}`, ratio: contrast('--text-3', background) }))
+      })
+    )
+  })
+  expect(lowest.filter(({ ratio }) => ratio < 4.5)).toEqual([])
+})
 
 test("a space's Sea background is drawn behind the sidebar until it's turned off, then the start surface shows the sea; its waves move while the window is in front, and stop once it is hidden", async () => {
   const ui = await sidebar()

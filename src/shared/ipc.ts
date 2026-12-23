@@ -7,6 +7,7 @@ import type { AppState, OverlayMode, Rect, SearchResult } from './types'
 import type { IncomingAppState } from './state-sync'
 import type { HistoryDevice, HistoryRow, LittleState } from './ipc-types'
 import type { PermissionPrompt, PromptOp } from './permissions'
+import type { SpaceTheme } from './sea'
 
 export type { HistoryDevice, HistoryRow, LittleState } from './ipc-types'
 
@@ -129,7 +130,7 @@ export interface AskedQuestion {
   message: string
   detail: string
   button: string
-  theme: { color: string; color2?: string; appearance?: 'light' | 'dark' }
+  theme: SpaceTheme
 }
 
 /** 'ready' asks for a question put before the card listened. */
@@ -146,6 +147,7 @@ export type ToastPress =
 /** `key`: a later toast with the same key takes this one's place, as "Downloaded" does of "Downloading". */
 export interface ToastMessage {
   text: string
+  theme: SpaceTheme
   key?: string
   press?: ToastPress
   /** How long it stays before fading; unset uses TOAST_MS. */

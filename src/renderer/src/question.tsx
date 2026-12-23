@@ -8,7 +8,7 @@ import './question.css'
 function App() {
   const [asked, setAsked] = useState<AskedQuestion | null>(null)
   const cancel = useRef<HTMLButtonElement>(null)
-  useSpaceTheme(asked ? { ...asked.theme, background: undefined } : undefined, asked?.theme.appearance)
+  useSpaceTheme(asked?.theme)
   useEffect(() => {
     const off = arc.onQuestion(setAsked)
     void arc.question({ kind: 'ready' })

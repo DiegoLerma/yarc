@@ -64,8 +64,8 @@ describe('built bundle size budgets', () => {
     const outDir = makeTempBuild(
       baseBuild({
         'renderer/assets/index.js': Buffer.alloc(20 * KiB),
-        'renderer/assets/lazy-panel.js': Buffer.alloc(650 * KiB),
-        'main/index.js': Buffer.alloc(1100 * KiB)
+        'renderer/assets/lazy-panel.js': Buffer.alloc(750 * KiB),
+        'main/index.js': Buffer.alloc(1200 * KiB)
       })
     )
     testContext.after(() => rmSync(outDir, { recursive: true, force: true }))

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Action } from '../../shared/actions'
 import type { ArcApi } from '../../shared/ipc'
 import { SIDEBAR_CSS_LENGTHS } from '../../shared/sidebar-geometry'
-import { hasLandscape } from '../../shared/sea'
+import type { SpaceTheme } from '../../shared/sea'
 import { bindingLabel, type CommandId, type Shortcuts } from '../../shared/keymap'
 import { reconcileState, type IncomingAppState } from '../../shared/state-sync'
 import type { AppState, OverlayMode, Space } from '../../shared/types'
@@ -80,19 +80,20 @@ function applyAppearance(): void {
 applyAppearance()
 systemDark.addEventListener('change', applyAppearance)
 
-export function useSpaceTheme(space: Pick<Space, 'color' | 'color2' | 'background'> | undefined, appearance: Space['appearance']): void {
+export function useSpaceTheme(theme: SpaceTheme | undefined): void {
   useEffect(() => {
-    if (!space?.color) return
-    document.documentElement.style.setProperty('--space', space.color)
-    document.documentElement.style.setProperty('--space-2', space.color2 ?? space.color)
-  }, [space?.color, space?.color2])
+    if (!theme?.color) return
+    document.documentElement.style.setProperty('--space', theme.color)
+    document.documentElement.style.setProperty('--space-2', theme.color2 ?? theme.color)
+  }, [theme?.color, theme?.color2])
   useEffect(() => {
-    document.body.classList.toggle('sea-space', hasLandscape(space?.background))
-  }, [space?.background])
+    document.documentElement.dataset.scene = theme?.scene ?? ''
+    document.body.classList.toggle('sea-space', Boolean(theme?.scene))
+  }, [theme?.scene])
   useEffect(() => {
-    spaceAppearance = appearance
+    spaceAppearance = theme?.appearance
     applyAppearance()
-  }, [appearance])
+  }, [theme?.appearance])
 }
 
 export function cx(...names: (string | false | null | undefined)[]): string {

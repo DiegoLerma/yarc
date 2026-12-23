@@ -172,11 +172,21 @@ body.sea-space .sidebar.floating {
   left: 50%;
   transform: translateX(-50%);
   background: var(--panel);
-  border-radius: var(--radius-2xl);
-  box-shadow: var(--shadow-lg);
+  border-radius: var(--radius-3xl);
+  box-shadow: var(--panel-edge), var(--shadow-lg);
   border: 1px solid var(--panel-line);
   overflow: hidden;
   animation: pop var(--duration-pop) var(--ease);
+}
+
+/* The sidebar's white hover and fields don't show on a panel's near-white sheet. */
+.panel,
+.popover,
+.bends-popover,
+.findbar,
+select::picker(select) {
+  --hover: color-mix(in srgb, var(--text) 7%, transparent);
+  --field: color-mix(in srgb, var(--text) 4%, transparent);
 }
 
 @keyframes pop {
@@ -375,6 +385,10 @@ select:focus {
   outline: none;
 }
 
+:root:not([data-platform='darwin']) select option:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+
 .btn {
   padding: var(--spacing-xs) var(--spacing-xl);
   border-radius: var(--radius-md);
@@ -393,7 +407,7 @@ select:focus {
 }
 
 .btn.danger {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* Overrides .icon-btn:hover, so it stays after it here: little.css loads before this shared stylesheet. */
