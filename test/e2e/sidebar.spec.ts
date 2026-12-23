@@ -571,6 +571,8 @@ async function peekingSidebarWithPuzzleButton(): Promise<Page> {
     await expect.poll(() => app.windows().filter((page) => page.url().includes('overlay.html')).length).toBeLessThanOrEqual(1)
   }
   await moveWindowOffThePointer()
+  // The window that was just opened again, or another app, can still take the focus, which hides a peeking sidebar.
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.removeAllListeners('blur'))
   await revealHiddenSidebar()
   const floating = await overlay()
   await expect(floating.locator('.sidebar.floating')).toBeVisible()
