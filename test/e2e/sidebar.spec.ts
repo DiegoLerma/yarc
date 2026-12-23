@@ -14,6 +14,7 @@ import {
   openTab,
   overlay,
   overlayKind,
+  pageHasClosed,
   pressInActiveTab,
   restart,
   sidebar,
@@ -49,10 +50,10 @@ const onlyNewWindowLeft = async () =>
   (await state()).windows.length === 1 && (await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)) === 1 && app.windows().filter((page) => page.url().includes('index.html')).length === 1
 
 async function moveAddressTo(place: 'sidebar' | 'toolbar'): Promise<void> {
-  const previous = await sidebar()
+  const previous = [await sidebar(), await overlay()]
   await dispatch({ type: 'settings', patch: { addressInSidebar: place === 'sidebar' } })
   // After Electron replaces the window, the only sidebar Playwright lists can still be the old one.
-  await expect.poll(() => previous.isClosed(), 'the old sidebar has closed').toBe(true)
+  for (const page of previous) await pageHasClosed(page)
   await expect.poll(onlyNewWindowLeft, 'the window was opened again in its place, not beside it').toBe(true)
 }
 
@@ -673,11 +674,7 @@ test('Reduce motion in Settings turns off animations across the main window, ove
 
 /** Windows and Linux keep the puzzle button in the toolbar unless the address is in the sidebar. */
 async function peekingSidebarWithPuzzleButton(): Promise<Page> {
-  if (process.platform !== 'darwin') {
-    await moveAddressTo('sidebar')
-    // The old window's overlay page can still be listed for a moment, and overlay() would return it.
-    await expect.poll(() => app.windows().filter((page) => page.url().includes('overlay.html')).length).toBeLessThanOrEqual(1)
-  }
+  if (process.platform !== 'darwin') await moveAddressTo('sidebar')
   await moveWindowOffThePointer()
   // The window that was just opened again, or another app, can still take the focus, which hides a peeking sidebar.
   await app.evaluate(() => (globalThis as any).arcBrowser.window.win.removeAllListeners('blur'))

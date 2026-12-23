@@ -393,9 +393,10 @@ export const toasts = () => pageWithUrl('toast.html')
 
 export async function openCommandBar(): Promise<Page> {
   await closeOverlay()
-  await dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })
   const bar = await overlay()
-  // Until the overlay hears the last bar closed, that bar's input stays on the page with what was typed into it.
+  // Until the overlay hears the last bar closed, that bar stays on the page and takes what is typed.
+  await expect(bar.locator('.command')).toHaveCount(0)
+  await dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })
   await expect(bar.locator('.command input')).toHaveValue('')
   return bar
 }
@@ -463,6 +464,9 @@ export async function pageWithUrl(fragment: string): Promise<Page> {
     .toBe(true)
   return found!
 }
+
+/** Playwright lists a closed page for a moment longer, and `pageWithUrl` would take it for the one that comes in its place. */
+export const pageHasClosed = (page: Page) => expect.poll(() => page.isClosed(), 'the old page has closed').toBe(true)
 
 // Playwright's synthetic keys skip Electron's before-input-event, so send real input events.
 export const pressInActiveTab = (keyCode: string, modifiers: string[]) =>

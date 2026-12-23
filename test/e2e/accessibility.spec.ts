@@ -228,6 +228,7 @@ test('with the sidebar hidden, F6 brings it out for the keyboard, and opening a 
   await expect.poll(viewWithKeyboard).toBe('overlay')
   await pressIn('overlay', 'Escape')
   await expect.poll(overlayKind).toBe('none')
+  await expect(row(out, 'Page newer')).toHaveCount(0)
   await expect.poll(viewWithKeyboard).toBe('page')
 
   await pressIn('page', 'F6')
@@ -238,6 +239,24 @@ test('with the sidebar hidden, F6 brings it out for the keyboard, and opening a 
   await expect.poll(activeTabId).toBe(older)
   await expect.poll(overlayKind).toBe('none')
   await expect.poll(viewWithKeyboard).toBe('page')
+})
+
+test('F6 right after Escape starts at the tab in front again, not at the one the arrow keys had reached', async () => {
+  await openTab('/older')
+  await openTab('/newer')
+  await dispatch({ type: 'toggleSidebar' })
+  const out = await overlay()
+  await pressIn('page', 'F6')
+  await expect(row(out, 'Page newer')).toBeFocused()
+  await pressIn('overlay', 'Down')
+  await expect(row(out, 'Page older')).toBeFocused()
+
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    for (const id of ['focusPage', 'focusNextArea']) browser.dispatch({ type: 'command', id })
+  })
+
+  await expect(row(out, 'Page newer')).toBeFocused()
 })
 
 test('the sidebar that F6 brought out keeps the keyboard when the page behind it finishes loading', async () => {

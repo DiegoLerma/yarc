@@ -93,7 +93,7 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
   switch (mode.kind) {
     case 'sidebar':
       return (
-        <PeekingSidebar state={state} focus={mode.focus}>
+        <PeekingSidebar state={state} focus={mode.focus} opening={freshOnEachOpen}>
           {/* Zones first so the sidebar stays on top: only over the page does a drag make a split. */}
           {state.tabDrag ? <SplitDropZones state={state} overlayInWindow={{ x: 0, y: showsToolbar(state) || showsLockedTitleBar(state) ? TOP_BAR_HEIGHT : 0 }} /> : null}
         </PeekingSidebar>
@@ -369,10 +369,10 @@ function Switcher({ state, order, index }: { state: AppState; order: string[]; i
 }
 
 // The same element with or without the list over it: React rebuilds what's under a changed one, replaying the slide-in and losing the tab list's scroll.
-function PeekingSidebar({ state, focus, children, above }: { state: AppState; focus?: 1 | -1; children?: ReactNode; above?: ReactNode }) {
+function PeekingSidebar({ state, focus, opening, children, above }: { state: AppState; focus?: 1 | -1; opening?: string; children?: ReactNode; above?: ReactNode }) {
   useEffect(() => {
     if (focus) moveToArea(focus, true)
-  }, [focus])
+  }, [focus, opening])
   return (
     <div className={cx(isMac ? 'mac' : 'win', state.fullscreen && 'fullscreen', state.settings.sidebarRight && 'sidebar-right')} style={{ height: '100%' }}>
       {children}
