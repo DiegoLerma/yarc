@@ -539,14 +539,15 @@ test("renaming a Gallery space on another computer does not save Japan over the 
   expect((await space()).gallery).toBe('seto')
 })
 
+const photoFiles = (ui: Page) => ui.evaluate(async () => {
+  const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('gallery')
+  const names: string[] = []
+  for await (const name of dir.keys()) names.push(name)
+  return names.sort()
+})
+
 test('only saving a replacement or removing the last space using a picture deletes its file', async () => {
   const ui = await sidebar()
-  const files = () => ui.evaluate(async () => {
-    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('gallery')
-    const names: string[] = []
-    for await (const name of dir.keys()) names.push(name)
-    return names
-  })
   const first = await space()
   const savePicture = async () => {
     const editor = await openSpaceEditor()
@@ -557,7 +558,7 @@ test('only saving a replacement or removing the last space using a picture delet
     await expect.poll(async () => typeof (await space()).gallery).toBe('object')
     const choice = (await space()).gallery
     if (!choice || typeof choice !== 'object') throw new Error('Picture was not saved')
-    await expect.poll(files).toEqual([choice.local])
+    await expect.poll(() => photoFiles(ui)).toEqual([choice.local])
     return choice
   }
   const photo = await savePicture()
@@ -566,19 +567,53 @@ test('only saving a replacement or removing the last space using a picture delet
   await expect(ui.locator('.gallery-image')).toHaveAttribute('src', /vik\.webp$/)
   await editor.locator('button[title="Cancel"]').click()
   await expect(ui.locator('.gallery-image')).toHaveAttribute('src', /^blob:/)
-  expect(await files()).toEqual([photo.local])
+  expect(await photoFiles(ui)).toEqual([photo.local])
   const replacement = await savePicture()
   expect(replacement.local).not.toBe(photo.local)
   await dispatch({ type: 'createSpace', name: 'Shared', color: first.color, profileId: first.profileId, background: 'gallery', gallery: replacement })
   await expect.poll(async () => (await space()).id).not.toBe(first.id)
   const other = (await space()).id
   await dispatch({ type: 'updateSpace', id: first.id, background: 'gallery', gallery: 'vik' })
-  expect(await files()).toEqual([replacement.local])
+  expect(await photoFiles(ui)).toEqual([replacement.local])
   await dispatch({ type: 'deleteSpace', id: other })
-  await expect.poll(files).toEqual([])
+  await expect.poll(() => photoFiles(ui)).toEqual([])
   await savePicture()
   await openSpaceEditor()
   await editor.getByRole('button', { name: 'Norway' }).click()
   await saveSpaceEditor(editor)
-  await expect.poll(files).toEqual([])
+  await expect.poll(() => photoFiles(ui)).toEqual([])
+})
+
+test('startup keeps recent writes and protects photos when the profile might be recovering', async () => {
+  const ui = await sidebar()
+  const write = () => ui.evaluate(async () => {
+    const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('gallery', { create: true })
+    const name = crypto.randomUUID()
+    const file = await directory.getFileHandle(name, { create: true })
+    const writer = await file.createWritable()
+    await writer.write('unreferenced')
+    await writer.close()
+    return name
+  })
+  const orphan = await write()
+  await app.context().clock.setFixedTime(new Date(Date.now() + 2 * 86_400_000))
+  await ui.reload()
+  await expect(ui.locator('.sidebar')).toBeVisible()
+  expect(await photoFiles(ui)).toEqual([orphan])
+
+  const editor = await openSpaceEditor()
+  await editor.getByRole('radio', { name: 'Gallery' }).click()
+  await editor.locator('input[type=file]').setInputFiles(join(process.cwd(), 'build', 'icon.png'))
+  await expect(ui.locator('img.gallery-image')).toHaveAttribute('src', /^blob:/)
+  await saveSpaceEditor(editor)
+  const saved = (await space()).gallery
+  if (!saved || typeof saved !== 'object') throw new Error('Picture was not saved')
+  await ui.reload()
+  await expect(ui.locator('img.gallery-image')).toHaveAttribute('src', /^blob:/)
+  await expect.poll(() => photoFiles(ui)).toEqual([saved.local])
+  const recent = await write()
+  await app.context().clock.setFixedTime(new Date())
+  await ui.reload()
+  await expect(ui.locator('img.gallery-image')).toHaveAttribute('src', /^blob:/)
+  expect(await photoFiles(ui)).toEqual([saved.local, recent].sort())
 })
