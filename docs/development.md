@@ -127,3 +127,5 @@ python3 scripts/readme-media/make.py
 ```
 
 Leave the window alone while it records: macOS stops redrawing a covered window.
+
+The picture a shared link shows to the repository (`docs/screenshots/social-preview.png`) is drawn from the icon and `split-view.png`, on any platform: `pnpm exec electron scripts/social-preview.mjs`. GitHub has no API for a repository's social preview, so upload the file by hand under **Settings › General › Social preview** after it changes.
