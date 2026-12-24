@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { app, base, dispatch, inActiveTab, openTab, pageWithUrl, restart, sidebar, state, useApp } from './app'
+import { app, base, dispatch, inActiveTab, openTab, pageWithUrl, restart, sidebar, space, state, useApp } from './app'
 
 useApp()
 
@@ -99,6 +99,20 @@ async function floatingVideo(): Promise<string> {
   return video
 }
 
+async function openInBackground(path: string): Promise<string> {
+  await dispatch({ type: 'open', url: `${base}${path}`, where: 'background' })
+  return (await space()).today.find((tab) => tab.url.endsWith(path))!.id
+}
+
+const isSilent = (id: string) => app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.get(tabId).wc.isAudioMuted() as boolean, id)
+
+/** Starts and stops of the clip on /clip, or in the frame of another site. */
+const whatClipDid = (id: string) =>
+  app.evaluate((_electron, tabId) => {
+    const frames = (globalThis as any).arcBrowser.live.get(tabId).wc.mainFrame.framesInSubtree
+    return frames.at(-1).executeJavaScript('typeof happened === "undefined" ? [] : happened') as Promise<string[]>
+  }, id)
+
 const floatingPlayer = () =>
   app.evaluate(({ BaseWindow }) => {
     const player = BaseWindow.getAllWindows().find((candidate) => candidate.getTitle() === 'Floating Player' && candidate.isVisible())
@@ -149,6 +163,39 @@ test("the floating player's – keeps the video playing as a card in the sidebar
 
   await expect.poll(async () => (await state()).media.floating).toBeUndefined()
   expect(await floatingPlayer()).toBeNull()
+})
+
+for (const [where, path] of [['a page', '/clip'], ['a frame of another site', '/clip-of-another-site']])
+  test(`a video in ${where} waits in silence while its tab is only opened in the background, plays once you look at the tab, and goes on when you leave it`, async () => {
+    const id = await openInBackground(path)
+
+    await expect.poll(() => whatClipDid(id)).toEqual(['play', 'pause'])
+    expect(await isSilent(id)).toBe(true)
+    expect((await state()).live[id]).toMatchObject({ audible: false, muted: false })
+
+    await dispatch({ type: 'activate', id })
+    await expect.poll(() => whatClipDid(id)).toEqual(['play', 'pause', 'play'])
+    expect(await isSilent(id)).toBe(false)
+
+    await openTab('/after-clip')
+    expect(await isPlaying(id)).toBe(true)
+    expect(await isSilent(id)).toBe(false)
+  })
+
+test('a video that still loads isn’t stopped when another one in its unseen tab is, so the site’s play() doesn’t fail', async () => {
+  const id = await openInBackground('/clip-beside-one-still-loading')
+
+  await expect.poll(() => whatClipDid(id)).toEqual(['play', 'pause'])
+})
+
+test('a tab you mute before you ever look at it is still muted when you do', async () => {
+  const id = await openInBackground('/clip')
+  await dispatch({ type: 'mute', id })
+
+  await dispatch({ type: 'activate', id })
+
+  expect((await state()).live[id].muted).toBe(true)
+  expect(await isSilent(id)).toBe(true)
 })
 
 test('a video paused before you leave its tab gets no player and no card', async () => {

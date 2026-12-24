@@ -324,7 +324,7 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
         .map((s) => ({ label: `${s.emoji ?? ''} ${s.name}`.trim(), click: d({ type: 'moveToSpace', id, spaceId: s.id }) }))
     })
   }
-  if (live?.info().audible || live?.wc.isAudioMuted()) items.push({ label: live.wc.isAudioMuted() ? 'Unmute Tab' : 'Mute Tab', click: d({ type: 'mute', id }) })
+  if (live?.info().audible || live?.muted) items.push({ label: live.muted ? 'Unmute Tab' : 'Mute Tab', click: d({ type: 'mute', id }) })
   items.push({ label: 'Open in Chrome', click: d({ type: 'openInChrome', id }) }, { type: 'separator' })
   if (loc.kind !== 'today' && live) items.push({ label: 'Unload Tab', click: d({ type: 'unload', id }) })
   items.push({ label: loc.kind === 'today' ? 'Close Tab' : 'Close (keep in sidebar)', click: d({ type: 'close', id }) })

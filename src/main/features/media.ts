@@ -44,6 +44,7 @@ export class Media implements FloatingHost {
   sync(nowOnScreen: Set<ID>): void {
     const before = this.onScreen
     this.onScreen = nowOnScreen
+    for (const id of nowOnScreen) this.browser.live.get(id)?.seen()
     for (const id of nowOnScreen) if (!before.has(id)) this.change(mediaState.shown(this.state, id))
     for (const id of before) if (!nowOnScreen.has(id)) void this.tabLeft(id)
   }

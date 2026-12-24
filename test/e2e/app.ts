@@ -80,6 +80,20 @@ try { const audio = new AudioContext(); const tone = audio.createOscillator(); c
 const video = document.getElementById('v'); video.srcObject = new MediaStream(tracks); video.play()
 </script>`
 
+/** A minute of orange, with a sound track of silence. */
+const CLIP = readFileSync(join('test', 'e2e', 'clip.webm'))
+
+/** `happened`: every start and stop of its video, in order. */
+const CLIP_PAGE = `<!doctype html><title>Clip</title><video src="/clip.webm" autoplay style="width:640px;height:360px"></video><script>
+const video = document.querySelector('video'); const happened = []; for (const name of ['play', 'pause']) video.addEventListener(name, () => happened.push(name))
+</script>`
+
+/** `happened` here also has the reason when the site's play() fails for its other video, which never gets any data. */
+const CLIP_BESIDE_ONE_STILL_LOADING = `<!doctype html><title>Two clips</title><video src="/never-loads"></video><video src="/clip.webm" autoplay></video><script>
+const happened = []; const [loading, playing] = document.querySelectorAll('video')
+loading.play().catch(({ name }) => happened.push(name)); for (const name of ['play', 'pause']) playing.addEventListener(name, () => happened.push(name))
+</script>`
+
 // The note copies every letter into defaultValue, as React does.
 const WRITING_PAGE = `<!doctype html><title>Writing</title><div role="textbox" aria-label="Reply" contenteditable style="min-height:60px"></div>
 <textarea aria-label="Note" oninput="this.defaultValue = this.value"></textarea><input type="search" aria-label="Search"><input type="password" aria-label="Password">`
@@ -181,6 +195,7 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
       res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store' })
       return res.end(req.url === '/large-form.pdf' ? largeFormPdf() : FORM_PDF)
     }
+    if (req.url === '/clip.webm') return res.writeHead(200, { 'content-type': 'video/webm' }).end(CLIP)
     if (req.url === '/report.txt') {
       res.setHeader('content-disposition', 'attachment; filename="report.txt"')
       return res.end('quarterly numbers')
@@ -199,6 +214,9 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
     if (req.url === '/without-favicon') return res.end('<!doctype html><title>Without favicon</title><link rel="icon" href="/no-icon"><h1>without-favicon</h1>')
     if (req.url === '/with-an-ad') return res.end('<!doctype html><title>With an ad</title><img src="/advert.png"><img src="/favicon.png">')
     if (req.url?.startsWith('/writing')) return res.end(WRITING_PAGE)
+    if (req.url === '/clip') return res.end(CLIP_PAGE)
+    if (req.url === '/clip-beside-one-still-loading') return res.end(CLIP_BESIDE_ONE_STILL_LOADING)
+    if (req.url === '/clip-of-another-site') return res.end(`<!doctype html><title>Embedded clip</title><iframe src="${otherSite()}/clip" allow="autoplay" width="660" height="380"></iframe>`)
     if (req.url === '/comments-of-another-site') return res.end(`<!doctype html><title>Comments</title><iframe src="${otherSite()}/writing" width="600" height="300"></iframe>`)
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${otherSite()}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
     if (req.url === '/agent-new-tab')

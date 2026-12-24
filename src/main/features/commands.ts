@@ -294,7 +294,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
 }
 
 export function toggleMute(browser: Browser, tab: LiveTab | undefined): void {
-  tab?.wc.setAudioMuted(!tab.wc.isAudioMuted())
+  if (tab) tab.muted = !tab.muted
   browser.emitSoon()
 }
 

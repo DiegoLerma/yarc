@@ -1048,6 +1048,7 @@ export class Browser implements TabHost {
     const tab = new LiveTab(this, item.id, profileId, runtime.session, snapshot ? undefined : address, undefined, snapshot)
     if (item.savedUrl) tab.offerSignIn(item.savedUrl)
     if (item.favicon) tab.startWithFavicon(item.favicon, item.url)
+    tab.stayQuietUntilSeen()
     this.live.set(item.id, tab)
     this.extensions.addTab(tab, this.window.win)
     return tab
@@ -2048,6 +2049,7 @@ export class Browser implements TabHost {
     } else {
       tab = new LiveTab(this, item.id, opener.profileId, opener.session, address)
     }
+    tab.stayQuietUntilSeen()
     this.live.set(item.id, tab)
     this.extensions.addTab(tab, this.window.win)
     if (disposition === 'background-tab') this.changed()

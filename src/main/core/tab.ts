@@ -21,7 +21,7 @@ import { wireChromeWebStoreTab } from './chrome-web-store'
 import { createExternalGestureTracker, isMainFrameExternalNav, openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { consumeExternalDebuggerInputEvent, withDebugger } from './page-devtools'
-import { leaveFullScreenAndPictureInPicture, sentNothing, stopFrames, typedTextIn } from './page-scripts'
+import { holdMedia, leaveFullScreenAndPictureInPicture, playHeldMedia, sentNothing, stopFrames, typedTextIn } from './page-scripts'
 import { perf } from './perf'
 import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, STOPPABLE_MESSAGES, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
 import type { SiteDecisions } from './site-permissions'
@@ -114,6 +114,8 @@ export class LiveTab {
   hung = false
   playing = false
   mayHoldText = false
+  /** Set while nobody has looked at this tab yet: its page makes no sound, and what starts to play waits. */
+  private unseen?: { muted: boolean; heldMedia: boolean }
   private lastClick = 0
   private lastActivation = 0
   private lastUnrequestedPopup = 0
@@ -146,6 +148,28 @@ export class LiveTab {
     if (restore?.entries[restore.index].pageState) void this.restore(restore)
     else if (restore) this.restoreFromLastRun(restore)
     else if (url) void this.load(url)
+  }
+
+  stayQuietUntilSeen(): void {
+    this.unseen = { muted: false, heldMedia: false }
+    this.wc.setAudioMuted(true)
+  }
+
+  seen(): void {
+    if (!this.unseen) return
+    const { muted, heldMedia } = this.unseen
+    this.unseen = undefined
+    this.wc.setAudioMuted(muted)
+    if (heldMedia) void playHeldMedia(this.wc).catch(() => {})
+  }
+
+  get muted(): boolean {
+    return this.unseen ? this.unseen.muted : this.wc.isAudioMuted()
+  }
+
+  set muted(muted: boolean) {
+    if (this.unseen) this.unseen.muted = muted
+    else this.wc.setAudioMuted(muted)
   }
 
   captureSnapshot(): SleepingSnapshot | undefined {
@@ -362,8 +386,8 @@ export class LiveTab {
       title: wc.getTitle(),
       favicon: this.favicon,
       loading: wc.isLoading(),
-      audible: wc.isCurrentlyAudible(),
-      muted: wc.isAudioMuted(),
+      audible: !this.unseen && wc.isCurrentlyAudible(),
+      muted: this.muted,
       playing: this.playing,
       canGoBack: wc.navigationHistory.canGoBack(),
       canGoForward: wc.navigationHistory.canGoForward(),
@@ -492,7 +516,12 @@ export class LiveTab {
       if (isMainFrame) this.host.onTabChanged(this, { url: withoutSignIn(url) })
     })
     wc.on('audio-state-changed', () => this.host.onTabChanged(this, {}))
-    wc.on('media-started-playing', () => this.setPlaying(true))
+    wc.on('media-started-playing', () => {
+      this.setPlaying(true)
+      if (!this.unseen) return
+      this.unseen.heldMedia = true
+      void holdMedia(wc).catch(() => {})
+    })
     wc.on('media-paused', () => this.setPlaying(false))
     wc.on('did-start-navigation', (details) => {
       if (!details.isMainFrame || details.isSameDocument) return
