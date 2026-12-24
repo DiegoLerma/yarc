@@ -16,7 +16,7 @@ YARC's look is designed here. It is not measured or traced from another app.
 
 Tokens are CSS custom properties in `src/renderer/src/tokens.css`: light on `:root`, dark on `:root[data-appearance='dark']`. `base.css`, `canvas.css` and `float.css` import it, so every page has the same tokens.
 
-`useSpaceTheme` (`src/renderer/src/api.ts`) writes the space's colours to `--space` and `--space-2`. `applyAppearance` sets `data-appearance` from the browser theme (Light, Dark or System). A Colour space can choose its own appearance.
+`useSpaceTheme` (`src/renderer/src/api.ts`) writes the space's colours to `--space` and `--space-2`. If a Colour space has its own appearance, `applyAppearance` uses it for `data-appearance`. Otherwise it follows the browser theme (Light, Dark or System).
 
 | Token | Light | Dark |
 |---|---|---|
