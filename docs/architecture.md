@@ -92,6 +92,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 | The command bar's rows | `features/search.ts` (where they come from; loaded when the bar first opens), `features/search-rank.ts` (their order), `core/history-search.ts` (pages in the history), `core/picks.ts` (what it learned from the rows you pick), `src/renderer/src/panels/CommandBar.tsx` |
 | Where F6 goes, and Escape from the sidebar | `features/focus-areas.ts` (pages, the UI, a hidden sidebar), `src/renderer/src/focus-areas.ts` (sidebar and address inside the UI); arrow keys in the sidebar in `src/renderer/src/roving-group.tsx` |
 | Split view | `features/splits.ts` (`browser.splits`), layout maths in `src/shared/split.ts` |
+| Saving what a tab shows as a web page or a PDF | `features/save-page.ts` (the dialog, what is said; loaded on first use), `core/page-pdf.ts` (making the PDF), `keep` in `core/download-list.ts` (writing it, its row in Downloads) |
 | Find in page | `features/page-search.ts` (one per window), the bar in `src/renderer/src/FindBar.tsx` |
 | Spaces and folders | `features/spaces.ts` (`browser.spaces`) |
 | What's New, spotlights, boards | `features/whats-new.ts` (`browser.whatsNew`) |

@@ -52,6 +52,7 @@ export type CommandId =
   | 'openInChrome'
   | 'print'
   | 'savePage'
+  | 'savePagePdf'
   | 'viewSource'
   | 'fullScreen'
   | 'muteTab'
@@ -153,6 +154,7 @@ export const BINDINGS: Binding[] = [
   { id: 'openInChrome', title: 'Open in Chrome', ...both('Mod+Alt+O'), palette: true },
   { id: 'print', title: 'Print', ...both('Mod+P'), palette: true },
   { id: 'savePage', title: 'Save Page As', mac: ['Cmd+Shift+S'], other: [], palette: true },
+  { id: 'savePagePdf', title: 'Save as PDF', mac: [], other: [], palette: true, alias: 'Print to PDF' },
   { id: 'viewSource', title: 'View Page Source', mac: ['Cmd+Alt+U'], other: ['Ctrl+U'], palette: true, alias: 'View Source' },
   { id: 'fullScreen', title: 'Full Screen', mac: ['Ctrl+Cmd+F'], other: ['F11'], palette: true, alias: 'Fullscreen' },
   { id: 'muteTab', title: 'Mute / Unmute Tab', mac: [], other: [], palette: true },

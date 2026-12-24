@@ -1,8 +1,11 @@
-import { clipboard, type WebContents } from 'electron'
+import { clipboard, type BaseWindow, type WebContents, type WebFrameMain } from 'electron'
 import type { Action } from '../../shared/actions'
 import { withoutTracking } from '../../shared/url'
+import type { Browser } from '../browser'
 import { findPdfViewer, zoomPdf } from '../core/page-scripts'
 import type { LiveTab } from '../core/tab'
+import type { Question } from './questions'
+import type { WayToSave } from './save-page'
 import { nextZoom } from './zoom-steps'
 
 export type PageAction = Extract<Action, { type: 'back' | 'forward' | 'reload' | 'stop' | 'copyUrl' | 'devtools' | 'find' }>
@@ -16,6 +19,14 @@ export async function zoomPage(wc: WebContents, delta: 1 | -1 | 0): Promise<stri
   wc.setZoomFactor(percent / 100)
   const pdfMayNotHaveZoomed = !!viewer
   return pdfMayNotHaveZoomed ? undefined : `Zoom ${percent}%`
+}
+
+export async function savePage(browser: Browser, wc: WebContents, as: WayToSave, window: BaseWindow = browser.window.win, clickedFrame?: WebFrameMain | null): Promise<void> {
+  const askedIn = browser.cur
+  const ask = (question: Question) => new Promise<boolean>((resolve) => browser.inWin(askedIn, () => resolve(browser.ask(question))))
+  const { save } = await import('./save-page')
+  const said = await save({ downloads: browser.downloads, wc, window, clickedFrame, ask }, as)
+  if (said) browser.resumeIn(askedIn, () => browser.toast(said))
 }
 
 function leavesPage(wc: WebContents, { type }: PageAction): boolean {

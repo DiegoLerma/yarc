@@ -37,10 +37,9 @@ import {
   buildSplitMenu,
   installAppMenu,
   requestEdit,
-  savePageAs,
   viewSource
 } from './menus'
-import { runPageAction, zoomPage } from './page-actions'
+import { runPageAction, savePage, zoomPage } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
 
 const isMac = process.platform === 'darwin'
@@ -254,7 +253,9 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
     case 'print':
       return tab?.wc.print()
     case 'savePage':
-      return void (tab && savePageAs(browser, tab.wc))
+      return void (tab && savePage(browser, tab.wc, 'html'))
+    case 'savePagePdf':
+      return void (tab && savePage(browser, tab.wc, 'pdf'))
     case 'viewSource':
       return tab && viewSource(browser, tab)
     case 'fullScreen':
