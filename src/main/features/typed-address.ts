@@ -3,14 +3,13 @@ import { join } from 'node:path'
 import { domainToASCII, pathToFileURL } from 'node:url'
 import type { SearchEngine } from '../../shared/types'
 import { searchUrl } from '../../shared/url.ts'
+import { PRIVATE_ENDINGS } from '../core/local-host.ts'
 import { TOP_LEVEL_DOMAINS } from './top-level-domains.ts'
 
 const SCHEME = /^(https?|file|about|chrome|chrome-extension|view-source|data|blob|mailto):/i
 const FILE_ADDRESS = /^file:\/\/\//i
 const LOCAL = /^(localhost|\d{1,3}(\.\d{1,3}){3}|\[[0-9a-f:]+\])(:\d+)?(\/.*)?$/i
 const SITE_NAME = /^(?:[\p{L}\p{M}\p{N}-]+\.)+(?<ending>\p{L}[\p{L}\p{M}\p{N}-]{1,62})(?<portOrPath>(?::\d+)?(?:[/?#]\S*)?)$/u
-/** Reserved for private networks: RFC 6761, RFC 6762 appendix G and .internal. */
-const PRIVATE_ENDINGS = new Set(['corp', 'home', 'internal', 'intranet', 'lan', 'local', 'localhost', 'private', 'test'])
 
 const DRIVE_PATH = /^[a-z]:[\\/](?!\s)/i
 const HOME_PATH = /^~[\\/]/
@@ -41,8 +40,10 @@ export function toUrl(input: string): string | undefined {
   const site = SITE_NAME.exec(text)?.groups
   if (!site) return undefined
   const ending = domainToASCII(site.ending)
-  return site.portOrPath || TOP_LEVEL_DOMAINS.has(ending) || PRIVATE_ENDINGS.has(ending) ? `https://${text}` : undefined
+  return site.portOrPath || TOP_LEVEL_DOMAINS.has(ending) || PRIVATE_ENDINGS.has(ending) || ending === 'test' ? `https://${text}` : undefined
 }
+
+export const addsHttps = (input: string): boolean => toUrl(input) === `https://${input.trim()}`
 
 export function unlikelyAddress(input: string): string | undefined {
   const text = input.trim()

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { FloatOp, FloatState } from '../../shared/ipc'
-import { arc, cx, displayHost } from './api'
+import { arc, cx } from './api'
+import { HostName } from './HostName'
 import { Icon } from './icons'
 import { useWindowSize } from './window-size'
 import './float.css'
@@ -80,7 +81,7 @@ function App() {
         <button className="float-btn" onClick={() => send({ kind: 'back' })} title="Back to Tab">
           <Icon name="toTab" size={15} />
         </button>
-        <span className="float-host">{s ? displayHost(s.url) : ''}</span>
+        <span className="float-host">{s && <HostName url={s.url} site={s.site} />}</span>
         <button className="float-btn" onClick={() => send({ kind: 'minimize' })} title="Keep Playing in the Sidebar">
           <Icon name="minus" size={15} stroke={2.2} />
         </button>

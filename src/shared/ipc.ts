@@ -4,7 +4,7 @@ import type { ZapPick } from './bend-views'
 import type { CanvasFindOp } from './canvas-find'
 import type { CanvasImage, CanvasLoad, CanvasScene, InboxItem, LiveCard } from './canvas'
 import type { Clearable, ClearKind, ClearRange } from './clear-data'
-import type { AppState, OverlayMode, Rect, SearchResult } from './types'
+import type { AppState, OverlayMode, Rect, SearchResult, ShownSite } from './types'
 import type { IncomingAppState } from './state-sync'
 import type { HistoryDevice, HistoryRow, LittleState } from './ipc-types'
 import type { PermissionPrompt, PromptOp } from './permissions'
@@ -120,6 +120,7 @@ export type LittleOp =
 
 export interface FloatState {
   url: string
+  site?: ShownSite
   title: string
   playing: boolean
   muted: boolean

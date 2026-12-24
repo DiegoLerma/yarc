@@ -23,6 +23,19 @@ describe('what a tab says when its page doesn’t show', () => {
       assert.equal(shownFor(errorCode, name)?.title, 'Can’t reach example.com')
   })
 
+  test('a site typed without https:// that doesn’t answer over https can be opened without, any other one can’t', () => {
+    const typed = (errorCode: number) => problemOfFailedLoad(errorCode, '', 'https://example.com', undefined, true)!
+    for (const errorCode of [-102, -107, -118]) {
+      assert.equal(problemText(typed(errorCode)).title, 'Can’t open example.com privately')
+      assert.deepEqual(buttonsOn(typed(errorCode)), ['Try Again', 'Open Without Encryption'])
+      assert.deepEqual(buttonsOn(problemOfFailedLoad(errorCode, '', 'https://example.com')!), ['Try Again'])
+    }
+  })
+
+  test('without https is no answer to a name that leads nowhere, a bad certificate or no connection', () => {
+    for (const errorCode of [-105, -201, -106]) assert.ok(!buttonsOn(problemOfFailedLoad(errorCode, '', 'https://example.com', undefined, true)!).includes('Open Without Encryption'))
+  })
+
   test('without a connection it says you’re offline, not that the site is down', () => {
     assert.equal(shownFor(-106, 'ERR_INTERNET_DISCONNECTED')?.title, 'You’re offline')
   })

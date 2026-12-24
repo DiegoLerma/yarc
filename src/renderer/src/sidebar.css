@@ -260,6 +260,7 @@
   flex: none;
   color: var(--text-2);
   cursor: text;
+  container: address / inline-size;
 }
 
 .urlbar:hover {
@@ -269,22 +270,27 @@
 .urlbar .host {
   flex: 1 1 72px;
   margin: 0 var(--spacing-xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-  font-weight: 500;
   text-align: start;
   cursor: inherit;
 }
 
-.urlbar .host.placeholder {
-  color: var(--text-2);
-  font-weight: 400;
+.urlbar .host-name,
+.urlbar b {
+  color: var(--text);
 }
 
-.urlbar .lock {
-  opacity: 0.6;
+.urlbar bdi {
+  color: var(--text-2);
+}
+
+.urlbar .not-secure {
+  margin-left: var(--spacing-2xs);
+}
+
+@container address (width < 300px) {
+  .urlbar .not-secure {
+    display: none;
+  }
 }
 
 .urlbar > .icon-btn {

@@ -1,6 +1,6 @@
 import { hostOf } from './url.ts'
 
-export type PageProblemKind = 'offline' | 'not-found' | 'unreachable' | 'certificate' | 'redirects' | 'crashed' | 'unresponsive' | 'missing' | 'site-error' | 'withheld' | 'failed'
+export type PageProblemKind = 'offline' | 'not-found' | 'unreachable' | 'no-https' | 'certificate' | 'redirects' | 'crashed' | 'unresponsive' | 'missing' | 'site-error' | 'withheld' | 'failed'
 
 /** Why a tab's page isn't showing. `code` is Chromium's name for it (ERR_CONNECTION_REFUSED) or the site's (HTTP 500), for a bug report. */
 export interface PageProblem {
@@ -14,7 +14,7 @@ export interface PageProblem {
 }
 
 /** What a card's button does. Each is an action of the same name, too. */
-export type ProblemStep = 'reload' | 'back' | 'close' | 'waitForPage' | 'openDespiteCertificate'
+export type ProblemStep = 'reload' | 'back' | 'close' | 'waitForPage' | 'openDespiteCertificate' | 'openWithoutHttps'
 
 export interface ProblemText {
   title: string
@@ -27,6 +27,8 @@ export interface ProblemText {
 const ABORTED = -3
 /** No connection, another network, and a computer that went to sleep. */
 const CONNECTION_LOST = [-106, -21, -331]
+/** How a site that only speaks http answers https: nothing on that port, or something that isn't encryption. */
+const WITHOUT_HTTPS = [-7, -100, -101, -102, -107, -113, -118, -324]
 const KINDS: Record<number, PageProblemKind> = {
   [-106]: 'offline',
   [-105]: 'not-found',
@@ -48,10 +50,10 @@ const KINDS: Record<number, PageProblemKind> = {
 }
 const isCertificateError = (errorCode: number): boolean => errorCode <= -200 && errorCode > -300
 
-/** Nothing for a load the user or the page itself stopped: a click on another link, Stop, a download. `before` is what the tab said until now. */
-export function problemOfFailedLoad(errorCode: number, errorDescription: string, url: string, before?: PageProblem): PageProblem | undefined {
+/** Nothing for a load the user or the page itself stopped: a click on another link, Stop, a download. `before` is what the tab said until now; `addedHttps`: the address was typed without a scheme. */
+export function problemOfFailedLoad(errorCode: number, errorDescription: string, url: string, before?: PageProblem, addedHttps = false): PageProblem | undefined {
   if (errorCode === ABORTED) return undefined
-  const kind = isCertificateError(errorCode) ? 'certificate' : (KINDS[errorCode] ?? 'failed')
+  const kind = isCertificateError(errorCode) ? 'certificate' : addedHttps && WITHOUT_HTTPS.includes(errorCode) ? 'no-https' : (KINDS[errorCode] ?? 'failed')
   const host = hostOf(url)
   // In the first seconds of a new connection names often don't resolve yet.
   const namesNotBackYet = kind === 'not-found' && before?.host === host && !!before.connectionLostAt
@@ -75,6 +77,12 @@ export function problemText({ kind, host, refusedCertificate }: PageProblem, can
       return { title: `Can’t find ${site}`, advice: 'Check the address for a typo.', buttons: tryAgain }
     case 'unreachable':
       return { title: `Can’t reach ${site}`, advice: 'The site may be down, or the connection to it was interrupted.', buttons: tryAgain }
+    case 'no-https':
+      return {
+        title: `Can’t open ${site} privately`,
+        advice: 'It may be down, or it may not offer a private connection. Without one, others on the network can read and change what you see and type.',
+        buttons: [...tryAgain, { label: 'Open Without Encryption', step: 'openWithoutHttps' }]
+      }
     case 'certificate':
       return {
         title: `${site} isn’t safe to open`,

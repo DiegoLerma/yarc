@@ -21,6 +21,7 @@ import {
   overlayKind,
   pageHasClosed,
   pageWithUrl,
+  publicSite,
   pressInActiveTab,
   restart,
   scratchFolder,
@@ -964,7 +965,7 @@ test('a sized popup window respects reload and close shortcuts, including custom
 test('a popup window whose page fails to load says so in its title and recovers on reload', async () => {
   await openTab('/popup-fail-opener')
   const opener = await pageWithUrl('/popup-fail-opener')
-  const target = `${otherSite()}/down-once`
+  const target = `${publicSite()}/down-once`
   await opener.evaluate((url) => {
     if (!window.open(url, '_blank', 'width=420,height=520')) throw new Error('popup blocked')
   }, target)
@@ -973,7 +974,7 @@ test('a popup window whose page fails to load says so in its title and recovers 
       const main = (globalThis as any).arcBrowser.window.win
       return BrowserWindow.getAllWindows().find((win) => win !== main)?.getTitle()
     })
-  await expect.poll(popupTitleNow).toBe('Couldn’t load – localhost')
+  await expect.poll(popupTitleNow).toBe('Couldn’t load – shop.test')
 
   const mod = process.platform === 'darwin' ? 'meta' : 'control'
   await pressInPopup('R', [mod])

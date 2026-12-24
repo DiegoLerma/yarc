@@ -368,7 +368,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'open':
       if (action.where === 'split' && browser.splits.sayIfFull(action.splitAt?.target)) return
       browser.setOverlay({ kind: 'none' }, false)
-      return browser.tabs.open(action.url, action.where, { splitAt: action.splitAt })
+      return browser.tabs.open(action.url, action.where, { splitAt: action.splitAt, addedHttps: action.addedHttps })
     case 'reopenClosed':
       return browser.tabs.reopenClosed()
     case 'showLog':
@@ -407,6 +407,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return toggleMute(browser, browser.live.get(action.id))
     case 'openDespiteCertificate':
       return tabWithId(browser, action.id)?.openDespiteCertificate(action.refusedCertificate)
+    case 'openWithoutHttps':
+      return tabWithId(browser, action.id)?.openWithoutHttps()
     case 'waitForPage':
       return tabWithId(browser, action.id)?.waitForPage()
     case 'media':

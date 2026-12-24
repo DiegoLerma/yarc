@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { activeTabId, app, base, capturedMenuLabels, captureNextMenu, dispatch, hits, inActiveTab, openTab, otherSite, pageWithUrl, selfSignedSite, sidebar, space, state, toasts, useApp } from './app'
+import { activeTabId, app, base, capturedMenuLabels, captureNextMenu, dispatch, hits, inActiveTab, openCommandBar, openTab, otherSite, pageWithUrl, publicSite, selfSignedSite, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -57,6 +57,31 @@ test('a site whose certificate can’t be checked says it isn’t safe, and Open
   await expect((await pageWithUrl('/nas')).locator('h1')).toHaveText('nas')
   await expect(problem).toHaveCount(0)
   await expect(addressField).toBeVisible()
+})
+
+test('a site typed by name that has no https says so, and opens without it only when asked', async () => {
+  const typed = `${new URL(publicSite()).host}/forum`
+  const bar = await openCommandBar()
+  await bar.getByRole('combobox').fill(typed)
+  await expect(bar.getByRole('option', { name: 'Open URL' })).toBeVisible()
+  await bar.getByRole('combobox').press('Enter')
+  const problem = await shownProblem()
+  await expect(problem.getByRole('heading')).toHaveText('Can’t open shop.test privately')
+  expect(hits).not.toContain('/forum')
+
+  await problem.getByRole('button', { name: 'Open Without Encryption' }).click()
+
+  await expect((await pageWithUrl('/forum')).locator('h1')).toHaveText('forum')
+  await expect(problem).toHaveCount(0)
+  await expect((await sidebar()).getByRole('button', { name: `Address: ${new URL(publicSite()).host}, not secure` })).toBeVisible()
+})
+
+test('a link that asks for https is never offered without it', async () => {
+  await dispatch({ type: 'open', url: `${publicSite().replace('http:', 'https:')}/forum` })
+
+  const problem = await shownProblem()
+  await expect(problem.getByRole('heading')).toHaveText('This page didn’t load')
+  await expect(problem.getByRole('button')).toHaveText(['Try Again'])
 })
 
 test('a site that isn’t safe leads with the way out: back to the page before, or closing a tab that has none', async () => {

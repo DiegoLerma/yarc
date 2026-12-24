@@ -3,6 +3,7 @@ import type { AppState, LiveInfo, Rect } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, displayHost, isMac, withShortcut } from './api'
 import { ExtensionBar } from './ExtensionBar'
 import { escapeToPage } from './focus-areas'
+import { HostName, NotSecure } from './HostName'
 import { Icon } from './icons'
 import { findTab } from './sidebar-tree'
 import { useWindowSize } from './window-size'
@@ -152,11 +153,12 @@ export function AddressField({ state, style }: { state: AppState; style?: React.
   const { space, live } = currentPage(state)
   const activeItem = space.activeItemId ? findTab(state, space, space.activeItemId) : undefined
   const url = live?.address ?? activeItem?.url ?? ''
+  const host = live?.site ? live.site.before + live.site.owner : displayHost(url)
   return (
-    <div className="urlbar" style={style} onClick={() => void arc.dispatch(state.peek ? { type: 'overlay', mode: { kind: 'command', target: 'tab', initial: url, editCurrent: true } } : { type: 'command', id: 'editUrl' })} title={live?.unverified ? `Not secure: ${url}` : url}>
-      <Icon name={!url ? 'search' : live?.unverified ? 'unlock' : live?.url.startsWith('https:') ? 'lock' : 'globe'} size={13} />
-      <button className={cx('host', !url && 'placeholder')} aria-label={url ? `Address: ${displayHost(url)}${live?.unverified ? ', not secure' : ''}` : undefined}>
-        {url ? displayHost(url) : 'Search or Enter URL…'}
+    <div className="urlbar" style={style} onClick={() => void arc.dispatch(state.peek ? { type: 'overlay', mode: { kind: 'command', target: 'tab', initial: url, editCurrent: true } } : { type: 'command', id: 'editUrl' })} title={live?.notSecure ? `Not secure: ${url}` : url}>
+      {live?.notSecure ? <NotSecure /> : <Icon name={!url ? 'search' : live?.url.startsWith('https:') && !live.problem ? 'lock' : 'globe'} size={13} />}
+      <button className="host" aria-label={url ? `Address: ${host}${live?.notSecure ? ', not secure' : ''}` : undefined}>
+        {url ? <HostName url={url} site={live?.site} /> : 'Search or Enter URL…'}
       </button>
       {live && state.adblockOn && /^https?:/.test(live.url) ? (
         <button
@@ -164,8 +166,7 @@ export function AddressField({ state, style }: { state: AppState; style?: React.
           title={live.shielded ? `${live.blocked} ads & trackers blocked` : 'Ads allowed on this site'}
           onClick={(event) => {
             event.stopPropagation()
-            const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
-            dispatch({ type: 'adblockPopover', anchor: { x, y, width, height } })
+            dispatch({ type: 'adblockPopover', anchor: event.currentTarget.getBoundingClientRect().toJSON() })
           }}
         >
           <Icon name="shield" size={14} />
@@ -178,8 +179,7 @@ export function AddressField({ state, style }: { state: AppState; style?: React.
           title={live.bends ? `Bends on this site: ${live.bends} on${live.bendsAttention ? ', and one needs a look' : ''}` : 'Bend this site'}
           onClick={(event) => {
             event.stopPropagation()
-            const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
-            dispatch({ type: 'bend', op: 'popover', anchor: { x, y, width, height } })
+            dispatch({ type: 'bend', op: 'popover', anchor: event.currentTarget.getBoundingClientRect().toJSON() })
           }}
         >
           <Icon name="bend" size={14} />

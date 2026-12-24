@@ -2,6 +2,7 @@ import type { BrowserWindow, BrowserWindowConstructorOptions, Input, Session, We
 import { commandForInput, type Shortcuts } from '../../shared/keymap'
 import { hostOf, originOf } from '../../shared/url'
 import { isMainFrameExternalNav, openExternalLink, trackExternalGestures } from './external-links'
+import { isNotSecure } from './shown-site'
 import type { SiteDecisions } from './site-permissions'
 
 export const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
@@ -53,12 +54,15 @@ export function popupOptions(session: Session, extra?: BrowserWindowConstructorO
   }
 }
 
+/** What fits in the title of a sign-in window. The system cuts a longer one at its end, which says whose site it is. */
+const TITLE_HOST_LENGTH = 32
+const hostInTitle = (host: string): string => (host.length > TITLE_HOST_LENGTH ? `…${host.slice(-TITLE_HOST_LENGTH)}` : host)
+
 /** Never the page's own title: a popup has no address bar to check. */
 export function popupTitle(url: string, incognito = false): string {
   if (incognito) return `Incognito – ${popupTitle(url)}`
   const parsed = URL.parse(url)
-  if (parsed?.protocol === 'https:') return parsed.host
-  if (parsed?.protocol === 'http:') return `Not Secure – ${parsed.host}`
+  if (parsed && /^https?:$/.test(parsed.protocol)) return `${isNotSecure(url) ? 'Not Secure – ' : ''}${hostInTitle(parsed.host)}`
   return url.length > 80 ? `${url.slice(0, 80)}…` : url
 }
 

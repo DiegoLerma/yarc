@@ -10,9 +10,10 @@ import { findItem } from '../../shared/tree'
 import { windowTitle } from '../../shared/window-title'
 import type { SwipeHint } from '../../shared/ipc'
 import type { AppState, Rect, SidePanelLayout, Space } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, pressedKeys, showsLockedTitleBar, showsToolbar, useAppState, useSpaceTheme, withShortcut } from './api'
+import { activeSpace, arc, cx, dispatch, isMac, pressedKeys, showsLockedTitleBar, showsToolbar, useAppState, useSpaceTheme, withShortcut } from './api'
 import { DebuggerBars, partitionOf } from './ExtensionBar'
 import { useFocusAreas } from './focus-areas'
+import { HostName, NotSecure } from './HostName'
 import { Icon } from './icons'
 import { GalleryImage, usePhotoCleanup } from './sea/Gallery'
 import { SceneFade, SpaceLandscape } from './sea/Sea'
@@ -192,7 +193,8 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
             <Icon name="link" size={13} />
           </button>
         </div>
-        <div className="pane-host" title={url}>
+        <div className="pane-host" title={live?.notSecure ? `Not secure: ${url}` : url}>
+          {live?.notSecure && <NotSecure />}
           <span
             className="host"
             onClick={() => {
@@ -200,7 +202,7 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
               dispatch({ type: 'command', id: 'editUrl' })
             }}
           >
-            {url ? displayHost(url) : item?.title}
+            {url ? <HostName url={url} site={live?.site} /> : item?.title}
           </span>
         </div>
         <div className="pane-end">

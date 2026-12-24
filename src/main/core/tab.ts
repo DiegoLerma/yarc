@@ -24,6 +24,7 @@ import { consumeExternalDebuggerInputEvent, withDebugger } from './page-devtools
 import { holdMedia, leaveFullScreenAndPictureInPicture, playHeldMedia, sentNothing, stopFrames, typedTextIn } from './page-scripts'
 import { perf } from './perf'
 import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, STOPPABLE_MESSAGES, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
+import { isNotSecure, shownSite } from './shown-site'
 import type { SiteDecisions } from './site-permissions'
 import type { TypedText } from './typed-text'
 import { googleSignInAgent, userAgentFor, yarcAgent } from './useragent'
@@ -223,9 +224,21 @@ export class LiveTab {
     if (withoutSignIn(address) !== address) this.signInWhileLoading = readSignIn(address)
   }
 
+  private addedHttps: string | undefined
+
+  /** YARC put the https:// in front of this address, so if that fails its card offers to go without. */
+  offerWithoutHttps(address: string): void {
+    this.addedHttps = URL.parse(address)?.href
+  }
+
+  openWithoutHttps(): void {
+    if (this.problem?.kind === 'no-https') void this.load(this.address.replace(/^https:/, 'http:'))
+  }
+
   async load(url: string, retryOnFailure = false): Promise<void> {
     const address = directChromeWebStoreUrl(url) ?? url
     const targetUrl = withoutSignIn(address)
+    if (URL.parse(targetUrl)?.href !== this.addedHttps) this.addedHttps = undefined
     this.offerSignIn(address)
     this.restoring = false
     if (targetUrl !== this.restoredUrl) this.restoredUrl = undefined
@@ -394,12 +407,28 @@ export class LiveTab {
     if (this.problem && !this.problem.connectionLostAt && !this.wc.isLoading()) void this.load(this.address)
   }
 
+  private get notSecure(): boolean {
+    if (this.problem) return this.problem.kind === 'certificate'
+    const url = this.wc.getURL()
+    return isNotSecure(url) || openedDespiteCertificate(this.session, url)
+  }
+
+  private namedSite: { address: string; site: LiveInfo['site'] } | undefined
+
+  /** The windows ask for every tab at each change of any of them, so a name is worked out once. */
+  private siteAt(address: string): LiveInfo['site'] {
+    if (this.namedSite?.address !== address) this.namedSite = { address, site: shownSite(address) }
+    return this.namedSite.site
+  }
+
   info(): LiveInfo {
     const wc = this.wc
+    const { address } = this
     return {
       wcId: wc.id,
       url: withoutSignIn(wc.getURL()),
-      address: this.address,
+      address,
+      site: this.siteAt(address),
       title: wc.getTitle(),
       favicon: this.favicon,
       loading: wc.isLoading(),
@@ -415,7 +444,7 @@ export class LiveTab {
       bends: 0,
       bendsAttention: false,
       problem: this.problem,
-      unverified: this.problem?.kind === 'certificate' || openedDespiteCertificate(this.session, wc.getURL()) || undefined
+      notSecure: this.notSecure || undefined
     }
   }
 
@@ -512,6 +541,7 @@ export class LiveTab {
     wc.on('did-navigate', (_event, address, status) => {
       const url = withoutSignIn(address)
       this.signInWhileLoading = undefined
+      this.addedHttps = undefined
       this.goingTo = undefined
       this.hung = false
       this.mayHoldText = false
@@ -526,7 +556,7 @@ export class LiveTab {
     })
     wc.on('did-fail-load', (_e, errorCode, errorDescription, url, isMainFrame) => {
       if (this.restoring && url === this.wantedUrl) return
-      const problem = isMainFrame ? problemOfFailedLoad(errorCode, errorDescription, url, this.problem) : undefined
+      const problem = isMainFrame ? problemOfFailedLoad(errorCode, errorDescription, url, this.problem, url === this.addedHttps) : undefined
       if (problem) this.setProblem(problem.kind === 'certificate' ? { ...problem, refusedCertificate: refusedCertificateOf(wc) } : problem)
     })
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {

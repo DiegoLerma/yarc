@@ -64,9 +64,11 @@
 }
 
 .pane-host .host {
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.pane-host .not-secure {
+  margin: 0 var(--spacing-sm) 0 var(--spacing-2xs);
 }
 
 .pane-end {
@@ -99,6 +101,7 @@
 }
 
 @container (width < 300px) {
+  .pane-host .not-secure,
   .pane-nav .link {
     display: none;
   }

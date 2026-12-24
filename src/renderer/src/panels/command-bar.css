@@ -69,6 +69,11 @@
   font-size: var(--type-sm);
 }
 
+/* A host is cut at its front. */
+.result .s:has(bdi) {
+  direction: rtl;
+}
+
 .result .hint {
   font-size: var(--type-xs);
   color: var(--text-3);

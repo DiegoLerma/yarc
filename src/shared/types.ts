@@ -263,12 +263,20 @@ export interface LittleArcMemory {
   profileByHost: Record<string, ID>
 }
 
+/** A site's name in two parts: `owner` is what somebody registered, `before` is what they put in front of it. */
+export interface ShownSite {
+  before: string
+  owner: string
+}
+
 export interface LiveInfo {
   wcId: number
   /** '' until the first page has come. */
   url: string
   /** What the address field shows: `url`, or while no page has come the address asked for. */
   address: string
+  /** Of `address`, when that is on the web. */
+  site?: ShownSite
   title: string
   favicon?: string
   loading: boolean
@@ -291,8 +299,8 @@ export interface LiveInfo {
   agent?: boolean
   /** The page isn't showing: the window says why, where the page would be. */
   problem?: PageProblem
-  /** The site's certificate couldn't be checked: the page was refused, or opened anyway. */
-  unverified?: boolean
+  /** Others on the network can read along: no https, or a certificate that couldn't be checked. */
+  notSecure?: boolean
   /** On the list of AI-written sites, while AI hints are on and not switched off for the site. */
   aiListed?: boolean
 }
@@ -492,6 +500,8 @@ export interface SearchResult {
   title: string
   subtitle?: string
   url?: string
+  /** Typed without a scheme: YARC put https:// in front of `url`. */
+  addedHttps?: boolean
   favicon?: string
   /** For tabs and canvases: the item to activate. For commands: the command id. */
   target?: string

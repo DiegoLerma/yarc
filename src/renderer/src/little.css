@@ -59,6 +59,7 @@ body.page-little::before {
   padding: 0 var(--spacing-2xs);
   border-radius: var(--radius-sm);
   background: var(--on-dark-fill);
+  container-type: inline-size;
 }
 
 .little-profile {
@@ -98,15 +99,40 @@ body.page-little::before {
 }
 
 .little-host button {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
   min-width: 0;
   padding: var(--spacing-3xs) var(--spacing-xs);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   border-radius: var(--radius-xs);
   font-size: var(--type-md);
   font-weight: 500;
   pointer-events: auto;
+}
+
+.little-host bdi,
+.little-host .not-secure {
+  color: var(--on-dark-2);
+}
+
+.little-host b {
+  color: var(--on-dark);
+}
+
+.little-host .not-secure {
+  margin-right: var(--spacing-2xs);
+}
+
+@container (width < 300px) {
+  .little-host .not-secure {
+    display: none;
+  }
+}
+
+@container (width < 260px) {
+  .little-url .icon-btn {
+    display: none;
+  }
 }
 
 .little-host button:hover {

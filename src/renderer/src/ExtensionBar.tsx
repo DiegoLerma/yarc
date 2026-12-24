@@ -92,10 +92,7 @@ export function ExtensionBar({ state, profileId, tab }: { state: AppState; profi
         className="icon-btn extensions-button"
         aria-label="Extensions"
         title={hiddenPins.length ? `Extensions: ${hiddenPins.length} pinned ${hiddenPins.length === 1 ? "doesn't" : "don't"} fit` : 'Extensions'}
-        onClick={(event) => {
-          const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
-          dispatch({ type: 'extensionsPopover', profileId, anchor: { x, y, width, height }, hiddenPins })
-        }}
+        onClick={(event) => dispatch({ type: 'extensionsPopover', profileId, anchor: event.currentTarget.getBoundingClientRect().toJSON(), hiddenPins })}
       >
         <Icon name="puzzle" size={14} />
         {hiddenPins.length ? <span className="hidden-pins">+{hiddenPins.length}</span> : null}

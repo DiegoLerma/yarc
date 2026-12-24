@@ -261,6 +261,7 @@ A card that isn't needed any more goes by itself: a page that was hanging comes 
 ## Peek and the Little Window
 
 - **Peek's card** is drawn by the overlay behind the page: `--panel`, the page's 8px corners, light or dark with the space. Until the first page arrives it has a 24px `.spinner` in its middle. Find in Page takes a 44 tall strip at the card's top and the page moves down under it; Esc closes the find bar first, then Peek.
+- **An address** (`HostName.tsx`: the top bar, the sidebar's field, a split pane's bar, the Little Window, the floating player) says whose site it is before anything else. The part somebody registered (`example.co.uk`, `name.github.io`), with its port if it has one, is 600 in `--text`, what they put in front of it is 400 in `--text-2`, and what doesn't fit goes from the front behind a …. A page without encryption that isn't on your own network has an open lock with "Not Secure" beside it; where the field is under 300 wide the words go and the open lock stays.
 - **The Little Window's bar** names the site from the moment it is asked for, with a `.spinner` left of the name while it loads, so the name doesn't move. Clicking the name, or Edit URL's keys, turns the pill into the address field; Find in Page turns it into the find bar. Both are the pill itself (`--on-dark-fill`, `--on-dark` text), never something beside it. Under 560 wide the bar keeps only the profile's icon and the space's name, and Open in steps aside while you type.
 
 ## AI hints

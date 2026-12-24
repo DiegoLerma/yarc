@@ -14,6 +14,7 @@ import {
   otherSite,
   overlayKind,
   pageWithUrl,
+  publicSite,
   restart,
   scratchFolder,
   selectInNewWindow,
@@ -105,6 +106,19 @@ test('a Little Window names the site it opens and shows that it is loading befor
   await bar.getByTitle('Move this page into the main window').click()
 
   await expect.poll(async () => (await space()).today[0]?.url).toBe(`${base}/never-loads`)
+})
+
+test('a Little Window says whose site it is and that a page isn’t secure, however narrow it is', async () => {
+  await dispatch({ type: 'littleArc', url: `${publicSite('www.paypal.com.secure-account-verification.customer-support.shop.test')}/sign-in` })
+  const bar = await littleToolbar()
+  await expect(bar.getByText('Not Secure')).toBeVisible()
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.openLittles()[0].win.setSize(500, 400))
+
+  await expect.poll(() => bar.evaluate(() => innerWidth)).toBeLessThan(560)
+  await expect(bar.locator('b', { hasText: new URL(publicSite()).host })).toBeInViewport({ ratio: 1 })
+  await expect(bar.getByText('Not Secure')).toBeHidden()
+  await expect(bar.getByTitle(/^Not secure: /)).toBeVisible()
 })
 
 test('a page that can’t be reached says so in its Little Window, and Try Again shows it once the site is back', async () => {
@@ -457,8 +471,8 @@ test('windows are told apart by the page each one shows, and an incognito one ke
   await pageWithUrl('/secret-little')
   await expect.poll(titles).toEqual([`Page first-page${suffix}`, `${spaceName}${suffix}`, 'YARC Incognito', 'YARC Incognito'].sort())
 
-  await app.evaluate((_electron, url) => (globalThis as any).incognito.activeTab().wc.mainFrame.executeJavaScript(`void open('${url}', '_blank', 'width=420,height=520')`, true), `${base}/secret-popup`)
-  await expect.poll(titles).toContain(`Incognito – Not Secure – ${new URL(base).host}`)
+  await app.evaluate((_electron, url) => (globalThis as any).incognito.activeTab().wc.mainFrame.executeJavaScript(`void open('${url}', '_blank', 'width=420,height=520')`, true), `${publicSite()}/secret-popup`)
+  await expect.poll(titles).toContain(`Incognito – Not Secure – ${new URL(publicSite()).host}`)
 })
 
 test('an incognito window opens at night and says what is forgotten, kept and still visible, instead of tips', async () => {
