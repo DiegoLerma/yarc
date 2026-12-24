@@ -63,6 +63,7 @@ import { logInfo, logProblem, setLogContext } from './core/log'
 import { perf, stopwatch } from './core/perf'
 import { Media } from './features/media'
 import { Mirror, stillOf } from './features/mirror'
+import type { ClosedPages } from './features/closed-pages'
 import { DockedDevtools } from './features/docked-devtools'
 import { dockedDevtoolsLayout } from '../shared/devtools-layout'
 import { dockedSidePanelLayout } from '../shared/side-panel-layout'
@@ -159,7 +160,9 @@ export class Browser implements TabHost {
   cur!: WindowSession
   private reportedLost: WindowSession | undefined
   readonly live = new Map<ID, LiveTab>()
-  private readonly sleeping = new Map<ID, SleepingSnapshot>()
+  private readonly sleeping: Map<ID, SleepingSnapshot>
+  closedPages: ClosedPages | undefined
+  keepingClosedPage: Promise<ClosedPages> | undefined
   private onBattery = false
   readonly seaHour = process.env.YARC_TEST ? Number(process.env.YARC_SEA_HOUR ?? STILL_HOUR) : undefined
   readonly canvases = new Canvases(this)
@@ -217,6 +220,7 @@ export class Browser implements TabHost {
     this.main = main
     this.extensions = new Extensions(this)
     this.profiles = new Profiles((runtime) => this.onProfileCreated(runtime), !!main, () => this.syncPrompts())
+    this.sleeping = new Map(this.profiles.tabHistories?.kept)
     if (main) {
       this.favicons = undefined
       this.store = new Store(undefined, incognitoState(main.state.settings))
@@ -960,6 +964,7 @@ export class Browser implements TabHost {
     if (press?.kind === 'undo') return this.sidebarUndo.undoStep(Number(press.step))
     if (press?.kind === 'adblockOn') return void dispatch(this, { type: 'adblockOn', turnedOff: Number(press.turnedOff) })
     if (press?.kind === 'aiHintsOn') return void dispatch(this, { type: 'aiHintsOn', turnedOff: Number(press.turnedOff) })
+    if (press?.kind === 'activate') return this.activate(press.id)
     if (press?.kind === 'openPopup') return this.openBlockedPopup(press.tabId, Number(press.id))
     if (press?.kind === 'downloadAgain') return this.downloads.resume(press.id)
     if (press?.kind !== 'download') return
@@ -1034,6 +1039,8 @@ export class Browser implements TabHost {
     if (existing && !existing.destroyed) return existing
     existing?.destroy()
     const profileId = profileOfItem(this.state, item.id) ?? this.space.profileId
+    const asItWasClosed = this.closedPages?.takeBack(item, profileId)
+    if (asItWasClosed) return asItWasClosed
     const runtime = this.profiles.get(profileId)
     const snapshot = this.takeSleepSnapshot(item, profileId)
     const tab = new LiveTab(this, item.id, profileId, runtime.session, snapshot ? undefined : address, undefined, snapshot)
@@ -1064,14 +1071,28 @@ export class Browser implements TabHost {
 
   wakeFrom(id: ID, snapshot: SleepingSnapshot): void {
     this.sleeping.set(id, snapshot)
+    this.profiles.tabHistories?.keep(id, snapshot)
   }
 
   forgetSleep(id: ID): void {
     this.sleeping.delete(id)
+    this.profiles.tabHistories?.forget(id)
+    this.closedPages?.end(id)
+  }
+
+  mayHoldText(id: ID): boolean {
+    return !!(this.live.get(id) ?? this.sleeping.get(id))?.mayHoldText
+  }
+
+  forgetBackAndForward(profileId: ID): void {
+    for (const [id, page] of this.sleeping) if (page.profileId === profileId) this.sleeping.set(id, { ...page, entries: [page.entries[page.index]], index: 0 })
+    this.tabs.forgetClosedPages(profileId)
+    this.profiles.forgetBackAndForward(profileId)
+    this.emitSoon()
   }
 
   pruneSleeping(): void {
-    for (const id of this.sleeping.keys()) if (!findItem(this.state, id)) this.sleeping.delete(id)
+    for (const id of this.sleeping.keys()) if (!findItem(this.state, id)) this.forgetSleep(id)
   }
 
   sleepLive(id: ID): boolean {
@@ -1079,7 +1100,7 @@ export class Browser implements TabHost {
     if (!tab || tab.destroyed) return false
     const snapshot = tab.captureSnapshot()
     this.destroyLive(id)
-    if (snapshot) this.sleeping.set(id, snapshot)
+    if (snapshot) this.wakeFrom(id, snapshot)
     else this.sleeping.delete(id)
     return true
   }
@@ -1098,13 +1119,35 @@ export class Browser implements TabHost {
   }
 
   dropLive(id: ID): void {
-    this.sleeping.delete(id)
+    this.forgetSleep(id)
     this.destroyLive(id)
   }
 
+  closeLiveWithUndo(id: ID): void {
+    const tab = this.takeOutLive(id)
+    this.forgetSleep(id)
+    if (tab && this.mayKeepOnceClosed(tab)) this.keepingClosedPage = this.keepClosedPage(id, tab, this.cur)
+    else tab?.destroy()
+  }
+
+  private mayKeepOnceClosed(tab: LiveTab): boolean {
+    return tab.mayHoldText && !this.incognito && !tab.destroyed && !this.profiles.mayStillCapture(tab.wc.id)
+  }
+
+  private async keepClosedPage(id: ID, tab: LiveTab, window: WindowSession): Promise<ClosedPages> {
+    const { ClosedPages } = await import('./features/closed-pages')
+    this.closedPages ??= new ClosedPages(this)
+    await this.closedPages.keep(id, tab, window)
+    return this.closedPages
+  }
+
   private destroyLive(id: ID): void {
+    this.takeOutLive(id)?.destroy()
+  }
+
+  private takeOutLive(id: ID): LiveTab | undefined {
     const tab = this.live.get(id)
-    if (!tab) return
+    if (!tab) return undefined
     this.media.gone(id)
     this.aiHints.tabClosed(id)
     this.blockedPopups.delete(id)
@@ -1113,7 +1156,7 @@ export class Browser implements TabHost {
       if (window.open) window.main.detach(tab.view)
       if (window.fullscreenTab === tab) window.fullscreenTab = undefined
     }
-    tab.destroy()
+    return tab
   }
 
   stampActiveLeft(nextId?: ID, now = Date.now()): void {
@@ -1360,7 +1403,9 @@ export class Browser implements TabHost {
     if (mode.kind !== 'none') mainWindow.setOverlay(mode, overlayRect(mode, this.frame(), !!this.cur.tabDrag))
     this.syncPrompts()
     this.syncMirrors()
-    this.media.sync(this.tabsInSight())
+    const inSight = this.tabsInSight()
+    for (const id of this.media.onScreen) if (!inSight.has(id)) void this.live.get(id)?.lookForText()
+    this.media.sync(inSight)
     this.emitSoon()
     laidOut()
     for (const other of this.wins) if (other !== this.cur && this.waitsForPage(other)) this.inWin(other, () => this.layout())
@@ -1863,6 +1908,7 @@ export class Browser implements TabHost {
       item.url = url
       persist = true
     }
+    if (change.url) this.profiles.tabHistories?.tabChanged(tab)
     if (change.title && change.title !== item.title) {
       item.title = change.title
       this.recordHistory(tab, (history) => history.setTitle(tab.address, change.title!))
@@ -1934,7 +1980,7 @@ export class Browser implements TabHost {
   }
 
   onTabZoom(tab: LiveTab, delta: 1 | -1): void {
-    this.inWin(this.winOf(tab), () => zoomTab(this, tab, delta))
+    this.inWin(this.winOf(tab), () => void zoomTab(this, tab, delta))
   }
 
   onTabFocus(tab: LiveTab): void {
@@ -2035,7 +2081,10 @@ export class Browser implements TabHost {
 
   private closeIdleLittles(): void {
     const now = Date.now()
-    for (const little of this.openLittles()) if (little.expired(now, this.state.settings.littleCloseAfterHours)) little.win.close()
+    for (const little of this.openLittles()) {
+      if (little.expired(now, this.state.settings.littleCloseAfterHours)) little.win.close()
+      else void little.liveTab?.lookForText()
+    }
   }
 
   adoptTab(tab: LiveTab, space: Space): void {

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import type { FloatOp, FloatState } from '../../shared/ipc'
 import { arc, cx, displayHost } from './api'
 import { Icon } from './icons'
+import { useWindowSize } from './window-size'
 import './float.css'
 
 /** So a double-click's presses don't move the player. */
@@ -13,19 +14,9 @@ const send = (op: FloatOp) => void arc.float(op)
 
 const onButton = (e: { target: EventTarget }) => e.target instanceof Element && !!e.target.closest('button')
 
-function useWidth(): number {
-  const [width, setWidth] = useState(window.innerWidth)
-  useEffect(() => {
-    const on = () => setWidth(window.innerWidth)
-    window.addEventListener('resize', on)
-    return () => window.removeEventListener('resize', on)
-  }, [])
-  return width
-}
-
 function App() {
   const [s, setS] = useState<FloatState>()
-  const width = useWidth()
+  const { width } = useWindowSize()
   const drag = useRef<{ x: number; y: number; moving: boolean }>(undefined)
 
   useEffect(() => {

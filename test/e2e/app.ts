@@ -2,6 +2,7 @@
 // The rules these tests follow are in docs/testing.md.
 import { ElectronBlocker } from '@ghostery/adblocker-electron'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createServer as createSecureServer } from 'node:https'
@@ -79,7 +80,32 @@ try { const audio = new AudioContext(); const tone = audio.createOscillator(); c
 const video = document.getElementById('v'); video.srcObject = new MediaStream(tracks); video.play()
 </script>`
 
+// The note copies every letter into defaultValue, as React does.
+const WRITING_PAGE = `<!doctype html><title>Writing</title><div role="textbox" aria-label="Reply" contenteditable style="min-height:60px"></div>
+<textarea aria-label="Note" oninput="this.defaultValue = this.value"></textarea><input type="search" aria-label="Search"><input type="password" aria-label="Password">`
+
 const TINY_PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex')
+
+export const FORM_PDF = `%PDF-1.7
+1 0 obj <</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[6 0 R]/DR<</Font<</F1 5 0 R>>>>/DA(/F1 12 Tf 0 g)/NeedAppearances true>>>> endobj
+2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>/Annots[6 0 R]>> endobj
+4 0 obj <</Length 55>>
+stream
+BT /F1 24 Tf 40 790 Td (Name of the vessel below) Tj ET
+endstream
+endobj
+5 0 obj <</Type/Font/Subtype/Type1/BaseFont/Helvetica>> endobj
+6 0 obj <</Type/Annot/Subtype/Widget/FT/Tx/T(vessel)/V()/Rect[20 20 575 760]/F 4/P 3 0 R/DA(/F1 12 Tf 0 g)>> endobj
+trailer <</Size 7/Root 1 0 R>>
+%%EOF`
+
+/** The viewer hands over a PDF this large in more than one piece. Random, because it saves anything else much smaller. */
+const largeFormPdf = () => {
+  const [start, end] = FORM_PDF.replace('/Catalog', '/Catalog/Metadata 7 0 R').split(/(?=trailer)/)
+  const filling = randomBytes(17e6)
+  return Buffer.concat([Buffer.from(`${start}7 0 obj <</Length ${filling.length}>>\nstream\n`), filling, Buffer.from(`\nendstream\nendobj\n${end}`)])
+}
 
 /** How long /slow-redirect-elsewhere waits before it redirects: longer than the agent's own wait for a page. */
 export const SLOW_REDIRECT_MS = 11_000
@@ -151,12 +177,20 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
       res.setHeader('content-type', 'image/png')
       return res.end(TINY_PNG)
     }
+    if (req.url === '/form.pdf' || req.url === '/large-form.pdf' || (req.url === '/made-for-you' && req.method === 'POST')) {
+      res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store' })
+      return res.end(req.url === '/large-form.pdf' ? largeFormPdf() : FORM_PDF)
+    }
     if (req.url === '/report.txt') {
       res.setHeader('content-disposition', 'attachment; filename="report.txt"')
       return res.end('quarterly numbers')
     }
     res.setHeader('content-type', 'text/html')
     if (req.url === '/own-404') res.statusCode = 404
+    if (req.url === '/news') {
+      res.setHeader('cache-control', 'no-cache')
+      return res.end(page(`edition ${hits.filter((hit) => hit === '/news').length}`))
+    }
     if (req.url?.startsWith('/tall-')) {
       const name = req.url.slice(1)
       return res.end(`<!doctype html><title>Page ${name}</title><body style="height:4000px"><h1>${name}</h1><a id="next" href="/tall-next">next</a><div style="margin-top:2400px">bottom</div></body>`)
@@ -164,6 +198,8 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
     if (req.url === '/with-favicon') return res.end('<!doctype html><title>With favicon</title><link rel="icon" href="/favicon.png"><h1>with-favicon</h1>')
     if (req.url === '/without-favicon') return res.end('<!doctype html><title>Without favicon</title><link rel="icon" href="/no-icon"><h1>without-favicon</h1>')
     if (req.url === '/with-an-ad') return res.end('<!doctype html><title>With an ad</title><img src="/advert.png"><img src="/favicon.png">')
+    if (req.url?.startsWith('/writing')) return res.end(WRITING_PAGE)
+    if (req.url === '/comments-of-another-site') return res.end(`<!doctype html><title>Comments</title><iframe src="${otherSite()}/writing" width="600" height="300"></iframe>`)
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${otherSite()}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
     if (req.url === '/agent-new-tab')
       return res.end(

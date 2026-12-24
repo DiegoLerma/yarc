@@ -344,12 +344,15 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
   await perform(browser, action)
   const step = browser.sidebarUndo.remember(before)
   if (action.type === 'clearToday') return sayClearToday(browser, step)
+  if (action.type === 'close') return (await browser.keepingClosedPage)?.offerUndo(action.id, step)
   const said = SAYS_IT_CAN_BE_UNDONE[action.type]
   if (step !== undefined && said) browser.toast(said, { press: { kind: 'undo', step } })
 }
 
-export function zoomTab(browser: Browser, tab: LiveTab, delta: 1 | -1 | 0): void {
-  browser.toast(zoomPage(tab.wc, delta), { key: 'zoom' })
+export async function zoomTab(browser: Browser, tab: LiveTab, delta: 1 | -1 | 0): Promise<void> {
+  const window = browser.cur
+  const said = await zoomPage(tab.wc, delta)
+  if (said) browser.resumeIn(window, () => browser.toast(said, { key: 'zoom' }))
   browser.emitSoon()
 }
 
@@ -397,7 +400,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'showStart':
       return browser.tabs.showStart()
     case 'unload':
-      return browser.tabs.unload(action.id)
+      browser.tabs.unload(action.id)
+      return (await browser.keepingClosedPage)?.offerUndo(action.id)
     case 'mute':
       return toggleMute(browser, browser.live.get(action.id))
     case 'openDespiteCertificate':

@@ -166,6 +166,38 @@ test('Bend This Site makes a Bend for the page in front, under the name typed', 
   await expect.poll(() => bendNamed('Calm test site')).toMatchObject({ sites: [site()], look: { case: 'uppercase' }, when: { spaces: [(await space()).id] } })
 })
 
+test('the name of a Bend keeps every letter typed when an older copy of it comes back late', async () => {
+  await openPage('/typed-fast')
+  await dispatch({ type: 'command', id: 'bendSite' })
+  const name = (await overlay()).getByRole('textbox', { name: 'Name', exact: true })
+  await expect(name).toHaveValue(site())
+  await app.evaluate(() => {
+    const window = (globalThis as any).arcBrowser.window
+    const send = window.sendToOverlay.bind(window)
+    const held: unknown[] = []
+    window.sendToOverlay = (channel: string, data: unknown) => (channel === 'arc:state' ? held.push(data) : send(channel, data))
+    ;(globalThis as any).holdsCopyNamed = (typed: string) => held.some((state) => JSON.stringify(state).includes(`"name":"${typed}"`))
+    ;(globalThis as any).sendCopiesUpTo = (typed: string) => {
+      const last = held.findIndex((state) => JSON.stringify(state).includes(`"name":"${typed}"`))
+      for (const state of held.splice(0, last + 1)) send('arc:state', state)
+    }
+  })
+  const copyIsHeld = (typed: string) => expect.poll(() => app.evaluate((_electron, wanted) => (globalThis as any).holdsCopyNamed(wanted) as boolean, typed)).toBe(true)
+  const sendCopiesUpTo = (typed: string) => app.evaluate((_electron, wanted) => (globalThis as any).sendCopiesUpTo(wanted), typed)
+
+  await name.fill('Calm')
+  await copyIsHeld('Calm')
+  await name.fill('Calm test')
+  await copyIsHeld('Calm test')
+  await sendCopiesUpTo('Calm')
+  await name.press('End')
+  await name.pressSequentially(' site')
+  await copyIsHeld('Calm test site')
+  await sendCopiesUpTo('Calm test site')
+
+  await expect(name).toHaveValue('Calm test site')
+})
+
 test('the look and styles of a Bend change the open page as they are edited, without a reload', async () => {
   await makeBend({ css: '' })
   const tab = await openPage('/edited-here')

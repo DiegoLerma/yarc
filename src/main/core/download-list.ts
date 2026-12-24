@@ -34,13 +34,14 @@ export class DownloadList {
   private icons = new Map<ID, NativeImage>()
   private startOver = new Map<ID, () => void>()
   private startingOverByAddress = new Map<string, DownloadItemInfo>()
-  private addressesToAskWhere = new Set<string>()
+  private addressesToAskWhere = new Map<string, string | undefined>()
 
   constructor(private host: DownloadHost) {}
 
   watch(session: Session, profileId: ID): void {
     session.on('will-download', (event, item, wc) => {
       const [address] = item.getURLChain()
+      const nameToSuggest = this.addressesToAskWhere.get(address)
       const asksWhere = this.addressesToAskWhere.delete(address)
       const site = hostOf(wc && !wc.isDestroyed() ? wc.getURL() : '') || hostOf(item.getURL())
       const unasked = !asksWhere && !!wc && this.host.startedByPage(wc)
@@ -61,8 +62,9 @@ export class DownloadList {
         startedAt: Date.now()
       }
       this.startingOverByAddress.delete(address)
+      const suggestion = nameToSuggest && { defaultPath: join(app.getPath('downloads'), basename(nameToSuggest)) }
       // Without a path Electron asks where, with the name the site gives the file filled in.
-      if (asksWhere) item.setSaveDialogOptions({ title: 'Save As' })
+      if (asksWhere) item.setSaveDialogOptions({ title: 'Save As', ...suggestion })
       else item.setSavePath(uniquePath(info.path || join(app.getPath('downloads'), info.filename)))
       const startOver = () => {
         this.startingOverByAddress.set(address, info)
@@ -104,8 +106,8 @@ export class DownloadList {
     })
   }
 
-  saveAs(page: WebContents, url: string): void {
-    this.addressesToAskWhere.add(url)
+  saveAs(page: WebContents, url: string, nameToSuggest?: string): void {
+    this.addressesToAskWhere.set(url, nameToSuggest)
     page.downloadURL(url)
   }
 

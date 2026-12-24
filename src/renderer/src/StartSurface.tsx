@@ -6,6 +6,7 @@ import { activeSpace, cx, dispatch, shortcutLabel } from './api'
 import { Icon, type IconName } from './icons'
 import { SceneFade, Sea } from './sea/Sea'
 import { useSeaNow } from './sea/useSeaNow'
+import { useWindowSize } from './window-size'
 import './start-surface.css'
 
 const GUIDE: { name: string; hint: string; icon: IconName; action: Action }[] = [
@@ -32,7 +33,7 @@ const GUIDE: { name: string; hint: string; icon: IconName; action: Action }[] = 
 export function StartSurface({ state, rect }: { state: AppState; rect: Rect }) {
   const spaceDrawsLandscape = hasLandscape(activeSpace(state).background)
   const sea = useSeaNow(state.settings.seaFollowsSun, state.seaHour)
-  const bar = commandBarPlace({ size: { width: window.innerWidth, height: window.innerHeight }, content: rect })
+  const bar = commandBarPlace({ size: useWindowSize(), content: rect })
   return (
     <div className="start-surface" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
       <SceneFade id={spaceDrawsLandscape ? undefined : 'sea'}>

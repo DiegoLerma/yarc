@@ -1,4 +1,5 @@
-import { app, BrowserWindow, clipboard, dialog, Menu, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, Menu, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from 'electron'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { IPC, type EditRequest } from '../../shared/ipc'
 import { paneIds, splitMenuModel } from '../../shared/split'
@@ -8,9 +9,11 @@ import { SEARCH_ENGINES, searchUrl } from '../../shared/url'
 import { bindingLabel, commandTitle, effectiveKeymap, PAGE_FIRST, pageComesFirst, type CommandId } from '../../shared/keymap'
 import type { Browser } from '../browser'
 import { chromeInstalled } from '../core/chrome'
+import { copyPdfWithEdits, findPdfViewer, pdfMayHaveEdits } from '../core/page-scripts'
 import type { LiveTab } from '../core/tab'
 import type { PinnedFolder, Settings } from '../../shared/types'
 import { canRun, needsPage } from './can-run'
+import { SAVING_WITHOUT_EDITS } from './questions'
 
 const WEB_LINK = /^https?:/i
 
@@ -93,19 +96,20 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
     if (!browser.incognito) items.push(addToCanvasItem(browser, 'Add Selection to Canvas', (canvasId) => void browser.canvases.addSelection(tab, text, canvasId)))
     sep()
   }
-  if (!p.linkURL && !p.isEditable && !p.selectionText.trim() && p.mediaType === 'none') {
+  const pdfViewer = findPdfViewer(wc, p.frame)
+  if (!p.linkURL && !p.isEditable && !p.selectionText.trim() && (pdfViewer || p.mediaType === 'none')) {
     items.push(
       { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
       { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
       { label: 'Reload', click: () => tab.reload() },
       { type: 'separator' },
-      { label: 'Save Page As…', click: () => void savePageAs(browser, wc) },
+      pdfViewer ? { label: 'Save PDF As…', click: () => void savePdfAs(browser, wc, p.frame) } : { label: 'Save Page As…', click: () => void savePageAs(browser, wc) },
       { label: 'Print…', click: () => wc.print() },
       { type: 'separator' },
       { label: 'Copy URL', click: () => browser.dispatch({ type: 'copyUrl' }) }
     )
     if (chromeInstalled()) items.push({ label: 'Open in Chrome', click: () => browser.dispatch({ type: 'openInChrome', id: tab.itemId }) })
-    items.push({ type: 'separator' }, { label: 'View Page Source', click: () => viewSource(browser, tab) })
+    if (!pdfViewer) items.push({ type: 'separator' }, { label: 'View Page Source', click: () => viewSource(browser, tab) })
     sep()
   }
   const fromExtensions = browser.extensions.contextMenuItems(tab, p)
@@ -122,7 +126,25 @@ export function viewSource(browser: Browser, tab: LiveTab): void {
   browser.tabs.open(`view-source:${tab.address}`, 'tab', { openerId: tab.itemId })
 }
 
+async function savePdfAs(browser: Browser, wc: WebContents, clickedFrame?: WebFrameMain | null): Promise<void> {
+  const window = browser.cur
+  const say = (text: string) => browser.resumeIn(window, () => browser.toast(text))
+  try {
+    const viewer = findPdfViewer(wc, clickedFrame)
+    if (!viewer) throw new Error('The PDF went away while its menu was open')
+    const address = viewer.parent?.url ?? wc.getURL()
+    const copy = await copyPdfWithEdits(viewer).catch(() => undefined)
+    if (copy === 'copying already') return say('Still copying the PDF…')
+    const mayLoseEdits = !copy && (await pdfMayHaveEdits(viewer))
+    if (mayLoseEdits && !(await new Promise((resolve) => browser.inWin(window, () => resolve(browser.ask(SAVING_WITHOUT_EDITS)))))) return
+    browser.downloads.saveAs(wc, copy?.url ?? address, copy?.name)
+  } catch {
+    say('Couldn’t save the PDF')
+  }
+}
+
 export async function savePageAs(browser: Browser, wc: WebContents, window = browser.window.win): Promise<void> {
+  if (findPdfViewer(wc)) return savePdfAs(browser, wc)
   const name = wc.getTitle().replace(/[\\/:*?"<>|]/g, '-').trim() || 'Page'
   const { canceled, filePath } = await dialog.showSaveDialog(window, {
     defaultPath: join(app.getPath('downloads'), `${name}.html`),
@@ -132,6 +154,7 @@ export async function savePageAs(browser: Browser, wc: WebContents, window = bro
   try {
     if (wc.isDestroyed()) throw new Error('The tab closed while the dialog was open')
     await wc.savePage(filePath, 'HTMLComplete')
+    if (!existsSync(filePath)) throw new Error('Chromium says it saved the page, but didn’t')
   } catch {
     browser.toast('Couldn’t save the page')
   }

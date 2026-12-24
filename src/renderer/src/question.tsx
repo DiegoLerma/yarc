@@ -26,7 +26,7 @@ function App() {
           <button ref={cancel} type="button" className="question-cancel" onClick={() => answer(false)}>
             Cancel <kbd>esc</kbd>
           </button>
-          <button type="button" className="question-yes" onClick={() => answer(true)}>
+          <button type="button" className={asked.harmless ? 'question-yes harmless' : 'question-yes'} onClick={() => answer(true)}>
             {asked.button}
           </button>
         </div>

@@ -20,8 +20,7 @@ export class DockedDevtools {
   }
 
   toggle(tab: LiveTab): void {
-    if (this.docked.has(tab)) return this.close(tab)
-    if (tab.wc.isDevToolsOpened()) return tab.wc.closeDevTools()
+    if (this.docked.has(tab) || tab.wc.isDevToolsOpened()) return this.close(tab)
     void this.open(tab)
   }
 
@@ -49,10 +48,9 @@ export class DockedDevtools {
   }
 
   close(tab: LiveTab): void {
-    const docked = this.docked.get(tab)
-    if (!docked) return
     if (!tab.destroyed) tab.wc.closeDevTools()
-    this.forget(tab, docked.view)
+    const docked = this.docked.get(tab)
+    if (docked) this.forget(tab, docked.view)
   }
 
   popOut(tab: LiveTab): void {

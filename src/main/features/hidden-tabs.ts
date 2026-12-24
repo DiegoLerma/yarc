@@ -1,6 +1,7 @@
 import type { ID } from '../../shared/types'
 
 export const UNLOAD_HIDDEN_AFTER = 3600_000
+export const UNLOAD_NEEDED_AFTER = 12 * 3600_000
 export const MIN_HIDDEN_BEFORE_PRESSURE_MS = 15 * 60_000
 
 const MAX_HIDDEN_UNDER_PRESSURE = 12
@@ -16,6 +17,8 @@ interface LoadedTabState {
   id: ID
   inUse: boolean
   protected?: boolean
+  mayHoldText?: boolean
+  mayNotify?: boolean
   priority?: TabPriority
   lastUsed?: number
   canEvictEarly?: boolean
@@ -58,7 +61,7 @@ export class HiddenTabs {
   /** One housekeeping pass over the loaded tabs: those hidden long enough, plus oldest-used excess under memory pressure. */
   dueAt(now: number, loaded: LoadedTabState[], options: DueOptions = {}): ID[] {
     const due: ID[] = []
-    const eligible: { id: ID; priority: number; lastUsed: number; since: number }[] = []
+    const eligible: { id: ID; need: number; priority: number; lastUsed: number; since: number }[] = []
     let hiddenCount = 0
     for (const tab of loaded) {
       if (tab.inUse) {
@@ -68,20 +71,24 @@ export class HiddenTabs {
       const existing = this.since.get(tab.id)
       const hiddenSince = existing ?? now
       if (existing === undefined) this.since.set(tab.id, now)
-      if (now - hiddenSince >= UNLOAD_HIDDEN_AFTER) {
+      const need = tab.mayHoldText ? 2 : tab.mayNotify ? 1 : 0
+      const sleepsAfter = !need ? UNLOAD_HIDDEN_AFTER : options.underPressure ? UNLOAD_NEEDED_AFTER : Infinity
+      if (now - hiddenSince >= sleepsAfter) {
         due.push(tab.id)
         continue
       }
       hiddenCount++
       if (!tab.protected && tab.canEvictEarly !== false && now - hiddenSince >= MIN_HIDDEN_BEFORE_PRESSURE_MS) {
-        eligible.push({ id: tab.id, priority: PRIORITY_RANK[tab.priority ?? 'today'], lastUsed: tab.lastUsed ?? hiddenSince, since: hiddenSince })
+        eligible.push({ id: tab.id, need, priority: PRIORITY_RANK[tab.priority ?? 'today'], lastUsed: tab.lastUsed ?? hiddenSince, since: hiddenSince })
       }
     }
     if (options.underPressure) {
       const cap = Math.max(0, options.maxHidden ?? MAX_HIDDEN_UNDER_PRESSURE)
       const excess = hiddenCount - cap
       if (excess > 0 && eligible.length > 0) {
-        eligible.sort((first, second) => first.lastUsed - second.lastUsed || first.priority - second.priority || first.since - second.since)
+        eligible.sort(
+          (first, second) => first.need - second.need || first.lastUsed - second.lastUsed || first.priority - second.priority || first.since - second.since
+        )
         for (const tab of eligible.slice(0, excess)) due.push(tab.id)
       }
     }

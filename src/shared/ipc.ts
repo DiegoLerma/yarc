@@ -140,6 +140,7 @@ export interface AskedQuestion {
   message: string
   detail: string
   button: string
+  harmless?: boolean
   theme: SpaceTheme
 }
 
@@ -149,6 +150,7 @@ export type QuestionOp = { kind: 'ready' } | { kind: 'answer'; id: number; yes: 
 /** What pressing a toast does: Undo or Open is a button on it; a download's toast is pressed as a whole. */
 export type ToastPress =
   | { kind: 'undo'; step: number }
+  | { kind: 'activate'; id: string }
   | { kind: 'adblockOn'; turnedOff: number }
   | { kind: 'aiHintsOn'; turnedOff: number }
   | { kind: 'download'; id: string }

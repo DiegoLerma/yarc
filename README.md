@@ -306,6 +306,7 @@ One person, in their spare time. YARC is independent and not affiliated with The
 | --- | --- | --- |
 | App data | `%APPDATA%\YARC` | `~/Library/Application Support/YARC` |
 | Sidebar, spaces, settings | `state.json` | `state.json` |
+| Where Back and Forward lead in each tab: addresses and titles | `tab-histories.json` | same |
 | History, per profile | `Profiles/<id>/history.sqlite` | same |
 | Extensions, per profile | `Profiles/<id>/Extensions` | same |
 | Extensions' blocking rules, per profile | `Profiles/<id>/Extension Rules` | same |

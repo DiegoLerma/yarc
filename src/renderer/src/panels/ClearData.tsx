@@ -64,6 +64,7 @@ export function ClearData({ state, close }: { state: AppState; close: () => void
         </div>
         <p className="note clear-note">
           Pinned tabs, favorites and your extensions’ logins stay.
+          {chosen.includes('history') && ' Back and Forward start over in your tabs.'}
           {goesCompletely && ' Sites don’t say when they stored something, so cookies and cached files go completely.'}
         </p>
         <div className="actions">

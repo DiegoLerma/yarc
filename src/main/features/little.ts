@@ -103,8 +103,8 @@ export class LittleWindow implements TabHost {
   }
 
   expired(now: number, hours: number): boolean {
-    const audible = !!this.tab && !this.tab.destroyed && this.tab.info().audible
-    return littleExpired({ inFront: this.win.isFocused(), audible, lastActive: this.lastActive }, now, hours)
+    const inUse = !!this.tab && !this.tab.destroyed && (this.tab.mayHoldText || this.tab.info().audible)
+    return littleExpired({ inFront: this.win.isFocused(), inUse, lastActive: this.lastActive }, now, hours)
   }
 
   discard(): void {
@@ -371,7 +371,7 @@ export class LittleWindow implements TabHost {
   }
 
   onTabZoom(tab: LiveTab, delta: 1 | -1): void {
-    zoomPage(tab.wc, delta)
+    void zoomPage(tab.wc, delta)
   }
 
   showContextMenu(tab: LiveTab, params: ContextMenuParams): void {

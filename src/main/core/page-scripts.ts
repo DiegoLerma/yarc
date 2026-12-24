@@ -1,6 +1,7 @@
 // Everything YARC runs inside a web page. In isolated worlds: the page's scripts can't see or replace them, though they share the DOM.
-import type { WebContents } from 'electron'
+import type { WebContents, WebFrameMain } from 'electron'
 import { PRACTICE_EVENT, PRACTICE_VIEW, type PracticeView } from '../../shared/practice'
+import type { TypedText } from './typed-text'
 import { isPracticeUrl } from './ui-origin'
 
 const MEDIA_WORLD = 1099
@@ -107,6 +108,24 @@ export const skipMedia = (wc: WebContents, seconds: number) =>
 /** Whether the site answered with no page at all. Not the size alone: a service worker's answer has none. */
 export const sentNothing = (wc: WebContents): Promise<boolean> =>
   wc.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: "performance.getEntriesByType('navigation')[0]?.decodedBodySize === 0 && !document.body?.hasChildNodes()" }])
+
+// Both async, because Electron throws at once for a page or frame whose process is gone.
+async function askEveryFrame<T>(wc: WebContents, code: string): Promise<(T | undefined)[]> {
+  const ask = async (frame: WebFrameMain) => (await frame.executeJavaScript(code)) as T
+  return Promise.all(wc.mainFrame.framesInSubtree.map((frame) => ask(frame).catch(() => undefined)))
+}
+
+// Electron offers a frame no isolated world, so a page can fake this answer: it may only decide about that page itself.
+export async function typedTextIn(wc: WebContents): Promise<TypedText> {
+  const { FIND_TYPED_TEXT } = await import('./typed-text')
+  const answers = await askEveryFrame<TypedText>(wc, FIND_TYPED_TEXT)
+  return { text: answers.some((typed) => typed?.text), password: answers.some((typed) => typed?.password) }
+}
+
+export const leaveFullScreenAndPictureInPicture = (wc: WebContents): Promise<unknown> =>
+  askEveryFrame(wc, 'if (document.fullscreenElement) void document.exitFullscreen(); if (document.pictureInPictureElement) void document.exitPictureInPicture()')
+
+export const stopFrames = (wc: WebContents): Promise<unknown> => askEveryFrame(wc, 'if (window !== top) stop()')
 
 export const selectedText = (wc: WebContents): Promise<string> => wc.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: 'getSelection().toString()' }])
 
@@ -217,6 +236,58 @@ const ZAP_TARGET = (x: number, y: number, depth: number): string => `(() => {
 export function zapTargetAt(wc: WebContents, x: number, y: number, depth: number): Promise<ZapTarget | null> {
   return wc.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: ZAP_TARGET(Number(x) || 0, Number(y) || 0, Math.max(0, Math.floor(Number(depth) || 0))) }])
 }
+
+const PDF_VIEWER = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai'
+
+export function findPdfViewer(wc: WebContents, clickedFrame?: WebFrameMain | null): WebFrameMain | undefined {
+  if (wc.isCrashed()) return undefined
+  // Electron throws for the origin of a frame whose process is gone.
+  return [...wc.mainFrame.frames, clickedFrame, clickedFrame?.parent].find((candidate) => candidate && !candidate.isDestroyed() && candidate.origin === PDF_VIEWER) ?? undefined
+}
+
+// Not isolated: the viewer's objects are Chromium's own, and once an Electron update changes them this rejects.
+const runInPdfViewer = async (viewer: WebFrameMain, code: string) =>
+  viewer.executeJavaScript(`(async () => { const viewer = document.querySelector('pdf-viewer'); ${code} })()`)
+
+export function zoomPdf(viewer: WebFrameMain, delta: 1 | -1 | 0): Promise<number> {
+  const zoom = delta ? (delta > 0 ? 'zoomIn' : 'zoomOut') : 'fitToWidth'
+  return runInPdfViewer(viewer, `viewer.viewport.${zoom}(); return Math.round(viewer.viewport.getZoom() * 100)`) as Promise<number>
+}
+
+// The viewer's page is there a moment before its script is.
+export const pdfMayHaveEdits = (viewer: WebFrameMain) =>
+  runInPdfViewer(viewer, `return !!customElements.get('pdf-viewer') && !(viewer.hasCommittedEdits_?.() === false && viewer.formFieldFocus_ === 'none')`) as Promise<boolean>
+
+// Two copies at once end the process of a PDF that comes in several blocks, and what was filled in is lost with it.
+export const copyPdfWithEdits = (viewer: WebFrameMain) =>
+  runInPdfViewer(
+    viewer,
+    `if (viewer.loadState_ !== 'success') throw new Error('Not all of the PDF is here yet')
+    const copy = async (kind) => {
+      const parts = []
+      for (let copied = 0, total = 0; !parts.length || copied < total; ) {
+        const block = await viewer.currentController.getSaveDataBlock(kind, copied, Math.min(total - copied, 16e6))
+        total ||= block.totalFileSize
+        if (!block.dataToSave.byteLength) throw new Error('The PDF is cut short')
+        copied += block.dataToSave.byteLength
+        parts.push(block.dataToSave)
+      }
+      return new Blob(parts, { type: 'application/pdf' })
+    }
+    if (viewer.yarcIsCopying) return 'copying already'
+    viewer.yarcIsCopying = true
+    try {
+      const drawnOn = viewer.hasInk2AnnotationEdits_()
+      await viewer.maybeCommitActiveTextbox_()
+      // The viewer only hears of the field you are still in once it saves.
+      if (viewer.formFieldFocus_ !== 'none') await copy('EDITED')
+      const kind = drawnOn ? 'ANNOTATION' : viewer.hasEdits_ ? 'EDITED' : 'ORIGINAL'
+      const { fileName } = await viewer.currentController.getSuggestedFileName(kind)
+      return { name: fileName.replace(/(\\.pdf)?$/i, '.pdf'), url: URL.createObjectURL(await copy(kind)) }
+    } finally {
+      viewer.yarcIsCopying = false
+    }`
+  ) as Promise<{ name: string; url: string } | 'copying already'>
 
 /** The practice page has no preload: this is the only thing YARC says to it, and only while it is the practice page. */
 export function tellPracticePage(wc: WebContents, view: PracticeView): void {

@@ -24,6 +24,8 @@ export async function clearData(browser: Browser, range: ClearRange, kinds: Clea
       if (kinds.length === 1) said = `Cleared ${counted(history.pagesSince(since), 'page')}`
       if (range === 'all') history.clear()
       else history.clearSince(since)
+      // Electron has no times for the pages behind Back, so all of them go, whatever the range.
+      browser.forgetBackAndForward(profileId)
     }
     if (kinds.includes('archive')) browser.tabs.clearArchived(profileId, since)
     await browser.profiles.clearSiteData(profileId, { cookies: kinds.includes('cookies'), cache: kinds.includes('cache') })

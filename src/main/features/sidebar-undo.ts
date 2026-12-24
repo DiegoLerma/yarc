@@ -69,7 +69,10 @@ export class SidebarUndo {
       if (space.activeItemId && left.includes(space.activeItemId)) space.activeItemId = undefined
     }
     const returned = cameBack.flatMap((id) => findItem(browser.state, id) ?? [])
-    for (const { item, loc } of returned) if (loc.kind === 'today') browser.tabs.cameBack(item, loc.spaceId)
+    for (const { item, loc } of returned) {
+      if (loc.kind === 'today') browser.tabs.cameBack(item.id)
+      browser.closedPages?.takeBack(item, profileOfItem(browser.state, item.id))
+    }
     const here = returned.filter(({ loc }) => loc.kind === 'favorite' || loc.spaceId === browser.space.id).map(({ item }) => item.id)
     const selectedThen = step.was.spaceId === browser.space.id ? here.find((id) => id === step.was.selected) : undefined
     const toSelect = selectedThen ?? (!browser.space.activeItemId && here.length === 1 ? here[0] : undefined)

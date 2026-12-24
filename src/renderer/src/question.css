@@ -96,6 +96,15 @@ body.page-question #root {
   background: color-mix(in oklab, var(--danger) 86%, var(--black));
 }
 
+.question-yes.harmless {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.question-yes.harmless:hover {
+  background: color-mix(in oklab, var(--accent) 86%, var(--black));
+}
+
 @keyframes question-dim {
   from {
     opacity: 0;
