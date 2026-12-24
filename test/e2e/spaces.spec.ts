@@ -96,6 +96,17 @@ async function holdMotion(page: Page): Promise<void> {
   await inspector.send('Animation.setPlaybackRate', { playbackRate: 0 })
 }
 
+/** The window's gradient with every color as sRGB: Chromium writes the same color in another color space while it moves. */
+const windowColor = (page: Page) =>
+  page.evaluate(() => {
+    const paint = document.createElement('canvas').getContext('2d')!
+    const asSrgb = (color: string) => {
+      paint.fillStyle = `color(from ${color} srgb r g b / alpha)`
+      return String(paint.fillStyle).replace(/-?\d[\d.e-]*/g, (channel) => String(Math.round(Number(channel) * 1000) / 1000))
+    }
+    return getComputedStyle(document.body).backgroundImage.replace(/\w+\([^()]+\)/g, asSrgb)
+  })
+
 const letMotionGetTo = (page: Page, progress: number) =>
   page.evaluate((part) => {
     for (const animation of document.getAnimations()) {
@@ -112,28 +123,27 @@ test("another space's tabs come in from the side it is on while the window's col
   const ui = await sidebar()
   const list = ui.locator('.sidebar > .scroll')
   const leftOf = async (part: Locator) => (await part.boundingBox())!.x
-  const windowColor = () => ui.evaluate(() => getComputedStyle(document.body).backgroundImage)
   await expect.poll(() => cssVariable(ui, '--space')).toBe('#c2410c')
-  const personalColor = await windowColor()
+  const personalColor = await windowColor(ui)
   const [listInPlace, favorites] = [await leftOf(list), await leftOf(ui.locator('.favorites'))]
   await holdMotion(ui)
   await dispatch({ type: 'createSpace', name: 'Work', color: '#1d4ed8', profileId: personal.profileId })
   const work = (await space()).id
   await expect.poll(() => cssVariable(ui, '--space')).toBe('#1d4ed8')
   await letMotionGetTo(ui, 1)
-  const workColor = await windowColor()
+  const workColor = await windowColor(ui)
 
   await dispatch({ type: 'switchSpace', id: personal.id })
   await expect.poll(() => cssVariable(ui, '--space')).toBe('#c2410c')
 
   expect(await leftOf(list)).toBeLessThan(listInPlace)
-  expect(await windowColor()).toBe(workColor)
+  expect(await windowColor(ui)).toBe(workColor)
   await letMotionGetTo(ui, 0.5)
-  expect([personalColor, workColor]).not.toContain(await windowColor())
+  expect([personalColor, workColor]).not.toContain(await windowColor(ui))
   expect(await leftOf(ui.locator('.favorites'))).toBe(favorites)
   await letMotionGetTo(ui, 1)
   expect(await leftOf(list)).toBe(listInPlace)
-  expect(await windowColor()).toBe(personalColor)
+  expect(await windowColor(ui)).toBe(personalColor)
 
   await dispatch({ type: 'switchSpace', id: work })
   await expect.poll(() => cssVariable(ui, '--space')).toBe('#1d4ed8')
@@ -144,7 +154,7 @@ test("another space's tabs come in from the side it is on while the window's col
   await dispatch({ type: 'switchSpace', id: personal.id })
   await expect.poll(() => cssVariable(ui, '--space')).toBe('#c2410c')
   expect(await leftOf(list)).toBe(listInPlace)
-  expect(await windowColor()).toBe(personalColor)
+  expect(await windowColor(ui)).toBe(personalColor)
 })
 
 test('two fingers on the sidebar pull its tabs along: a short swipe lets them back, and a long one goes one space, however hard it was', async () => {

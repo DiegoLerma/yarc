@@ -111,7 +111,7 @@ test('a page that is stopped before it comes stays stopped until it is reloaded'
   await expect.poll(() => requestsFor('/hangs-once')).toBe(1)
   const toolbar = await sidebar()
 
-  await toolbar.getByTitle('Stop', { exact: true }).click()
+  await toolbar.getByTitle(/^Stop/).click()
   await expect(toolbar.getByTitle(/^Reload/)).toBeVisible()
   // This page takes 3 s, longer than YARC waits before it tries a page again.
   await openTab('/agent-slow-page')
@@ -132,7 +132,7 @@ test('a sleeping tab that is stopped as it wakes stays stopped until it is reloa
 
   await dispatch({ type: 'activate', id: sleeping })
   await expect.poll(() => requestsFor('/hangs-on-wake')).toBe(2)
-  await toolbar.getByTitle('Stop', { exact: true }).click()
+  await toolbar.getByTitle(/^Stop/).click()
   await expect(toolbar.getByTitle(/^Reload/)).toBeVisible()
   await openTab('/two')
   await dispatch({ type: 'activate', id: sleeping })
