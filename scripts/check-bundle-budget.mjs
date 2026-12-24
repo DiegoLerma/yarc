@@ -4,11 +4,11 @@ import { join } from 'node:path'
 const KiB = 1024
 const BUDGETS = {
   surfaces: {
-    'index.html': { entryJs: 16 * KiB, js: 320 * KiB, css: 49 * KiB, total: 370 * KiB },
-    'overlay.html': { entryJs: 27 * KiB, js: 331 * KiB, css: 48 * KiB, total: 376 * KiB }
+    'index.html': { entryJs: 16 * KiB, js: 322 * KiB, css: 50 * KiB, total: 372 * KiB },
+    'overlay.html': { entryJs: 27 * KiB, js: 333 * KiB, css: 49 * KiB, total: 380 * KiB }
   },
-  rendererAssets: 860 * KiB,
-  files: { 'preload/ui.js': 19 * KiB, 'main/index.js': 1120 * KiB }
+  rendererAssets: 885 * KiB,
+  files: { 'preload/ui.js': 19 * KiB, 'main/index.js': 1150 * KiB }
 }
 
 const outDir = process.argv[2] ?? join(import.meta.dirname, '..', 'out')

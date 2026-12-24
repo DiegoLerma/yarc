@@ -188,6 +188,17 @@ describe('a page that goes away takes its questions with it', () => {
     assert.equal(queue.decided(WORK, MEET, 'notifications'), undefined)
   })
 
+  test('a page that starts going elsewhere can keep one kind of question, until it has left', () => {
+    const { queue, told, ask } = setup()
+    ask(meetTab, MEET, 'notifications')
+    ask(meetTab, MEET, 'several-downloads')
+    queue.cancel(meetTab, 'several-downloads')
+    assert.deepEqual(told, [`${MEET} notifications: refused`])
+    assert.equal(queue.next([meetTab])?.permission, 'several-downloads')
+    queue.cancel(meetTab)
+    assert.equal(queue.next([meetTab]), undefined)
+  })
+
   test('answering a prompt that is already gone does nothing', () => {
     const { queue, told, ask } = setup()
     ask(meetTab, MEET, 'notifications')

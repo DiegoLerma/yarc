@@ -31,12 +31,21 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
     if (state.newTabOpen) newTabRow.current?.scrollIntoView({ block: 'nearest', behavior: motionReduced() ? 'instant' : 'smooth' })
   }, [state.newTabOpen])
   useLayoutEffect(() => {
-    const row = tabList.current?.querySelector('.row.active:not(.newtab)')
+    const list = tabList.current!
+    const row = list.querySelector<HTMLElement>('.row.active:not(.newtab)')
     const sameList = listedSpace.current === space.id
     listedSpace.current = space.id
     if (!row || dragging || row.matches(':hover')) return
-    row.scrollIntoView({ block: 'nearest', container: 'nearest', behavior: sameList && !motionReduced() ? 'smooth' : 'instant' })
+    // scrollIntoView would measure a row that is still sliding where it is drawn.
+    const top = row.offsetTop - list.offsetTop
+    const fade = parseFloat(getComputedStyle(list).scrollPaddingTop)
+    const lowest = top + row.offsetHeight + fade - list.clientHeight
+    list.scrollTo({ top: Math.min(top - fade, Math.max(lowest, list.scrollTop)), behavior: sameList && !motionReduced() ? 'smooth' : 'instant' })
   }, [space.id, space.activeItemId])
+  useEffect(() => {
+    const list = tabList.current!
+    void import('./row-motion').then((rowMotion) => rowMotion.easeRows(list))
+  }, [])
   useEffect(() => {
     const newCanvasOnItsWay = edit?.kind === 'renameCanvas' && !findCanvas(state, edit.id)
     if (edit && !newCanvasOnItsWay && !tabList.current?.querySelector('.rename')) setEdit(undefined)
@@ -185,7 +194,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         <RovingGroup
           role="tree"
           aria-label="Today"
-          style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minHeight: 40 }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: '1 0 auto', minHeight: 40 }}
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => onDrop(event, { section: 'today', index: space.today.length })}
         >
