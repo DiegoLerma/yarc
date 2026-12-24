@@ -20,5 +20,8 @@ export const FIND_TYPED_TEXT = `(() => {
     }
   }
   lookIn(document)
+  // Chromium's PDF viewer draws a PDF's own fields itself.
+  const pdf = document.querySelector('pdf-viewer')
+  if (pdf?.formFieldFocus_ === 'text' || pdf?.hasCommittedEdits_?.()) typed.text = true
   return typed
 })()`

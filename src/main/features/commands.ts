@@ -349,8 +349,10 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
   if (step !== undefined && said) browser.toast(said, { press: { kind: 'undo', step } })
 }
 
-export function zoomTab(browser: Browser, tab: LiveTab, delta: 1 | -1 | 0): void {
-  browser.toast(zoomPage(tab.wc, delta), { key: 'zoom' })
+export async function zoomTab(browser: Browser, tab: LiveTab, delta: 1 | -1 | 0): Promise<void> {
+  const window = browser.cur
+  const said = await zoomPage(tab.wc, delta)
+  if (said) browser.resumeIn(window, () => browser.toast(said, { key: 'zoom' }))
   browser.emitSoon()
 }
 

@@ -1982,7 +1982,7 @@ export class Browser implements TabHost {
   }
 
   onTabZoom(tab: LiveTab, delta: 1 | -1): void {
-    this.inWin(this.winOf(tab), () => zoomTab(this, tab, delta))
+    this.inWin(this.winOf(tab), () => void zoomTab(this, tab, delta))
   }
 
   onTabFocus(tab: LiveTab): void {

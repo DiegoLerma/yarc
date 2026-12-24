@@ -48,6 +48,7 @@ test('shortcuts go on working on a page that can’t be found and on one that cr
   const id = await openTabWithKeyboard('/one')
   await app.evaluate((_electron, tabId) => void process.kill((globalThis as any).arcBrowser.live.get(tabId).wc.getOSProcessId(), 'SIGKILL'), id)
   await expect(problem.getByRole('heading')).toHaveText('This page stopped working')
+  await dispatch({ type: 'zoom', delta: 1 })
   await newTabShortcutWorks()
 })
 

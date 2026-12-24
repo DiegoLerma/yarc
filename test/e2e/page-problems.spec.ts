@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { activeTabId, app, base, dispatch, hits, inActiveTab, openTab, otherSite, pageWithUrl, selfSignedSite, sidebar, space, state, useApp } from './app'
+import { activeTabId, app, base, capturedMenuLabels, captureNextMenu, dispatch, hits, inActiveTab, openTab, otherSite, pageWithUrl, selfSignedSite, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -102,6 +102,23 @@ test('a page that crashed says so where it was, and Reload brings it back', asyn
 
   await expect(problem).toHaveCount(0)
   await expect.poll(titleInFront).toBe('Page one')
+})
+
+test('a page still zooms and has its menu when a frame of another site in it crashed', async () => {
+  await openTab('/comments-of-another-site')
+  const page = await pageWithUrl('/comments-of-another-site')
+  await expect(page.frameLocator('iframe').getByLabel('Reply')).toBeVisible()
+  const crashFrame = () => app.evaluate(() => void process.kill((globalThis as any).arcBrowser.activeTab().wc.mainFrame.frames[0].osProcessId, 'SIGKILL'))
+  const frameIsGone = () => app.evaluate(() => (globalThis as any).arcBrowser.activeTab().wc.mainFrame.frames[0].isDestroyed())
+  await crashFrame()
+  await expect.poll(frameIsGone).toBe(true)
+
+  await dispatch({ type: 'zoom', delta: 1 })
+  await expect((await toasts()).locator('.toast')).toHaveText('Zoom 110%')
+
+  await captureNextMenu('pageMenu')
+  await page.mouse.click(400, 500, { button: 'right' })
+  expect(await capturedMenuLabels('pageMenu')).toContain('Save Page As…')
 })
 
 test('a page that came from a form can be reloaded after a crash too', async () => {

@@ -103,7 +103,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 | Undoing a change to the sidebar | `src/shared/sidebar-undo.ts` (what a step is, taking it back), `features/sidebar-undo.ts` (`browser.sidebarUndo`: the steps), `UNDOABLE` in `features/commands.ts` (which actions) |
 | A call the UI makes and waits for | `src/main/ipc.ts`, channel in `src/shared/ipc.ts`, exposed in `src/preload/ui.ts`, typed in `src/renderer/src/api.ts` |
 | A message a web page sends | `PAGE_IPC` in `src/shared/ipc.ts`, handler through `core/page-ipc.ts`, sender in `src/preload/` |
-| A script YARC runs in a page | `core/page-scripts.ts` (isolated worlds), `core/page-devtools.ts` (DevTools protocol) |
+| A script YARC runs in a page | `core/page-scripts.ts` (isolated worlds; also what YARC asks Chromium's PDF viewer: zoom, save), `core/page-devtools.ts` (DevTools protocol) |
 | Bends: what a page gets, the library, the screens | `features/bends.ts` (with `bend-screens.ts`, `bend-files.ts`, `bend-boosts.ts`), format in `src/shared/bends.ts`; files in `core/bend-store.ts`; reaching a page in `core/page-bends.ts` and `src/preload/bends.ts` (`docs/bends.md`) |
 | What AI apps can do over MCP | `features/agent.ts` with `agent-tools.ts`, `agent-organise.ts`, `agent-bends.ts`, `agent-approvals.ts`; rules in `src/shared/agent.ts`, `src/shared/agent-scope.ts`, `src/shared/agent-secrets.ts`; the server in `net/agent-server.ts`; a page through `core/page-devtools.ts` and `core/page-control.ts`; the bar in `core/agent-bar-view.ts` (`docs/agents.md`) |
 | A request YARC makes itself | `net/outbound.ts`; updates in `update/`, sync in `sync/` |

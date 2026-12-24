@@ -371,7 +371,7 @@ export class LittleWindow implements TabHost {
   }
 
   onTabZoom(tab: LiveTab, delta: 1 | -1): void {
-    zoomPage(tab.wc, delta)
+    void zoomPage(tab.wc, delta)
   }
 
   showContextMenu(tab: LiveTab, params: ContextMenuParams): void {

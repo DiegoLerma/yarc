@@ -2,6 +2,7 @@
 // The rules these tests follow are in docs/testing.md.
 import { ElectronBlocker } from '@ghostery/adblocker-electron'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createServer as createSecureServer } from 'node:https'
@@ -85,6 +86,27 @@ const WRITING_PAGE = `<!doctype html><title>Writing</title><div role="textbox" a
 
 const TINY_PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex')
 
+export const FORM_PDF = `%PDF-1.7
+1 0 obj <</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[6 0 R]/DR<</Font<</F1 5 0 R>>>>/DA(/F1 12 Tf 0 g)/NeedAppearances true>>>> endobj
+2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>/Annots[6 0 R]>> endobj
+4 0 obj <</Length 55>>
+stream
+BT /F1 24 Tf 40 790 Td (Name of the vessel below) Tj ET
+endstream
+endobj
+5 0 obj <</Type/Font/Subtype/Type1/BaseFont/Helvetica>> endobj
+6 0 obj <</Type/Annot/Subtype/Widget/FT/Tx/T(vessel)/V()/Rect[20 20 575 760]/F 4/P 3 0 R/DA(/F1 12 Tf 0 g)>> endobj
+trailer <</Size 7/Root 1 0 R>>
+%%EOF`
+
+/** The viewer hands over a PDF this large in more than one piece. Random, because it saves anything else much smaller. */
+const largeFormPdf = () => {
+  const [start, end] = FORM_PDF.replace('/Catalog', '/Catalog/Metadata 7 0 R').split(/(?=trailer)/)
+  const filling = randomBytes(17e6)
+  return Buffer.concat([Buffer.from(`${start}7 0 obj <</Length ${filling.length}>>\nstream\n`), filling, Buffer.from(`\nendstream\nendobj\n${end}`)])
+}
+
 /** How long /slow-redirect-elsewhere waits before it redirects: longer than the agent's own wait for a page. */
 export const SLOW_REDIRECT_MS = 11_000
 
@@ -154,6 +176,10 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
     if (req.url === '/favicon.png') {
       res.setHeader('content-type', 'image/png')
       return res.end(TINY_PNG)
+    }
+    if (req.url === '/form.pdf' || req.url === '/large-form.pdf' || (req.url === '/made-for-you' && req.method === 'POST')) {
+      res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store' })
+      return res.end(req.url === '/large-form.pdf' ? largeFormPdf() : FORM_PDF)
     }
     if (req.url === '/report.txt') {
       res.setHeader('content-disposition', 'attachment; filename="report.txt"')

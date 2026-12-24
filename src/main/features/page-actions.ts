@@ -1,15 +1,21 @@
 import { clipboard, type WebContents } from 'electron'
 import type { Action } from '../../shared/actions'
 import { withoutTracking } from '../../shared/url'
+import { findPdfViewer, zoomPdf } from '../core/page-scripts'
 import type { LiveTab } from '../core/tab'
 import { nextZoom } from './zoom-steps'
 
 export type PageAction = Extract<Action, { type: 'back' | 'forward' | 'reload' | 'stop' | 'copyUrl' | 'devtools' | 'find' }>
 
-export function zoomPage(wc: WebContents, delta: 1 | -1 | 0): string {
+export async function zoomPage(wc: WebContents, delta: 1 | -1 | 0): Promise<string | undefined> {
+  const viewer = findPdfViewer(wc)
+  const pdfPercent = viewer && (await zoomPdf(viewer, delta).catch(() => undefined))
+  if (pdfPercent) return `Zoom ${pdfPercent}%`
+  if (wc.isDestroyed()) return
   const percent = nextZoom(Math.round(wc.getZoomFactor() * 100), delta)
   wc.setZoomFactor(percent / 100)
-  return `Zoom ${percent}%`
+  const pdfMayNotHaveZoomed = !!viewer
+  return pdfMayNotHaveZoomed ? undefined : `Zoom ${percent}%`
 }
 
 function leavesPage(wc: WebContents, { type }: PageAction): boolean {

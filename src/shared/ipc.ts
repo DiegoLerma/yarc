@@ -140,6 +140,7 @@ export interface AskedQuestion {
   message: string
   detail: string
   button: string
+  harmless?: boolean
   theme: SpaceTheme
 }
 
