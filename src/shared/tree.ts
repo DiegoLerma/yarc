@@ -1,4 +1,5 @@
 import type { ID, PersistedState, PinnedCanvas, PinnedFolder, PinnedNode, Space, TabItem } from './types'
+import { withoutSignIn } from './url.ts'
 
 export type ItemLocation =
   | { kind: 'favorite'; profileId: ID; list: TabItem[]; index: number }
@@ -104,7 +105,7 @@ export function containsNode(node: PinnedNode, id: ID): boolean {
 export function isAwayFromSaved(item: TabItem, currentUrl?: string): boolean {
   if (!item.savedUrl) return false
   const url = currentUrl ?? item.url
-  return stripHash(url) !== stripHash(item.savedUrl)
+  return stripHash(withoutSignIn(url)) !== stripHash(withoutSignIn(item.savedUrl))
 }
 
 function stripHash(url: string): string {

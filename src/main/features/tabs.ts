@@ -2,6 +2,7 @@ import type { DropTarget } from '../../shared/actions'
 import { paneIds, removeFromSplits, splitOf, todayInsertIndex } from '../../shared/split'
 import { containsNode, findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceItems, stripKind, walkPinned } from '../../shared/tree'
 import type { ArchivedTab, ID, PersistedState, PinnedNode, PinnedTab, Space, SplitAt, TabItem } from '../../shared/types'
+import { withoutSignIn } from '../../shared/url'
 import type { Browser } from '../browser'
 import { MAX_ARCHIVE, newId } from '../core/store'
 import type { LiveTab, SleepingSnapshot } from '../core/tab'
@@ -59,12 +60,15 @@ export class Tabs {
     return item.id
   }
 
-  newTab(url: string, opts: { title?: string; activate?: boolean; spaceId?: ID; openerId?: ID } = {}): TabItem {
+  newTab(address: string, opts: { title?: string; activate?: boolean; spaceId?: ID; openerId?: ID } = {}): TabItem {
+    const url = withoutSignIn(address)
     const openerFound = !opts.spaceId && opts.openerId ? findItem(this.browser.state, opts.openerId) : undefined
     const openerSpaceId = openerFound && openerFound.loc.kind !== 'favorite' ? openerFound.loc.spaceId : undefined
     const space = (opts.spaceId && this.browser.store.space(opts.spaceId)) || (openerSpaceId && this.browser.store.space(openerSpaceId)) || this.browser.space
     const item: TabItem = { id: newId(), url, title: opts.title ?? url, lastActive: Date.now() }
     space.today.splice(todayInsertIndex(space, opts.openerId), 0, item)
+    const holdsSignIn = address !== url
+    if (holdsSignIn) this.browser.liveFor(item, address)
     if (opts.activate !== false) this.browser.activate(item.id)
     else this.browser.changed()
     return item

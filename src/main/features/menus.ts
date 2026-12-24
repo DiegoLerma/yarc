@@ -119,12 +119,12 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
 }
 
 export function viewSource(browser: Browser, tab: LiveTab): void {
-  browser.tabs.open(`view-source:${tab.wc.getURL()}`, 'tab', { openerId: tab.itemId })
+  browser.tabs.open(`view-source:${tab.address}`, 'tab', { openerId: tab.itemId })
 }
 
-export async function savePageAs(browser: Browser, wc: WebContents): Promise<void> {
+export async function savePageAs(browser: Browser, wc: WebContents, window = browser.window.win): Promise<void> {
   const name = wc.getTitle().replace(/[\\/:*?"<>|]/g, '-').trim() || 'Page'
-  const { canceled, filePath } = await dialog.showSaveDialog(browser.window.win, {
+  const { canceled, filePath } = await dialog.showSaveDialog(window, {
     defaultPath: join(app.getPath('downloads'), `${name}.html`),
     filters: [{ name: 'Web Page, Complete', extensions: ['html'] }]
   })
@@ -141,9 +141,12 @@ export async function savePageAs(browser: Browser, wc: WebContents): Promise<voi
 function commandRunner(menuOwner: Browser): (cmd: CommandId) => () => void {
   return (cmd) => () => {
     const pageWindow = needsPage(cmd) ? BrowserWindow.getFocusedWindow() : null
-    const browser = pageWindow ? menuOwner.everyController().find((controller) => controller.isMainWindow(pageWindow)) : menuOwner
-    const meantForLittleWindow = !browser
-    if (meantForLittleWindow) return
+    const controllers = menuOwner.everyController()
+    const browser = pageWindow ? controllers.find((controller) => controller.isMainWindow(pageWindow)) : menuOwner
+    if (!browser) {
+      const little = controllers.flatMap((controller) => controller.openLittles()).find(({ win }) => win === pageWindow)
+      return little?.whatCommandDoes(cmd)?.()
+    }
     browser.useFocused()
     const win = browser.window?.win
     if (win && !win.isDestroyed()) {
@@ -182,7 +185,10 @@ export function installDockMenu(browser: Browser): void {
 export function installAppMenu(browser: Browser): void {
   if (process.platform !== 'darwin') {
     Menu.setApplicationMenu(null)
-    for (const controller of browser.everyController()) for (const { open, main } of controller.wins) if (open) installPageFirstKeys(controller, main.win)
+    for (const controller of browser.everyController()) {
+      for (const { open, main } of controller.wins) if (open) installPageFirstKeys(controller, main.win)
+      for (const { win } of controller.openLittles()) installPageFirstKeys(controller, win)
+    }
     return
   }
   const g = appMenuGroups(browser)
@@ -297,7 +303,7 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
   if (!found) return undefined
   const { item, loc } = found
   const live = browser.live.get(id)
-  const url = live?.wc.getURL() || item.url
+  const url = live?.address || item.url
   const d = (a: Parameters<Browser['dispatch']>[0]) => () => void browser.dispatch(a)
   const space = browser.store.activeSpace
   const items: MenuItemConstructorOptions[] = []

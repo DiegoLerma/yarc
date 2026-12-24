@@ -99,6 +99,17 @@
   text-overflow: ellipsis;
 }
 
+.share-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-xl) var(--spacing-4xl) var(--spacing-3xl);
+}
+
+.share-footer .spacer {
+  flex: 1;
+}
+
 .share-audio {
   display: flex;
   align-items: center;

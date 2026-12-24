@@ -44,7 +44,7 @@ import { sameRect } from '../shared/state-sync'
 import { layoutPanes, PANE_BAR, paneIds, splitOf, SPLIT_GAP, todayInsertIndex } from '../shared/split'
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
-import { addressAfterNavigation, hostOf, originOf } from '../shared/url'
+import { addressAfterNavigation, hostOf, originOf, withoutSignIn } from '../shared/url'
 import { galleryDay } from '../shared/gallery'
 import { appearanceOf, seaNow, STILL_HOUR, themeForSpace } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
@@ -423,6 +423,9 @@ export class Browser implements TabHost {
         this.emitSoon()
       })
     )
+    // Linux doesn't always say that a hidden window lost the focus.
+    win.on('hide', () => this.emitSoon())
+    win.on('show', () => this.emitSoon())
     win.on('resize', () =>
       this.inWin(window, () => {
         this.layout()
@@ -787,6 +790,7 @@ export class Browser implements TabHost {
   private snapshotWith(window: WindowSession, live: AppState['live'], mode = window.main.overlayMode): AppState {
     const win = window.main.win
     const open = !win.isDestroyed()
+    const isInFront = open && win.isFocused() && win.isVisible() && !win.isMinimized()
     const windowState = this.withColorPreview(window, window === this.cur ? this.state : stateForView(this.state, window.view))
     const space = windowState.spaces.find(candidate => candidate.id === windowState.activeSpaceId)
     const covered = mode.kind !== 'none' && mode.kind !== 'sidebar' && mode.kind !== 'title-bar'
@@ -808,7 +812,7 @@ export class Browser implements TabHost {
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
       clearTodayArmed: this.tabs.isClearArmed(windowState, window) || undefined,
-      seaMoving: !this.state.settings.reduceMotion && !pauseHarbour && open && win.isFocused() && !win.isMinimized() && this.seaShows(window, mode),
+      seaMoving: !this.state.settings.reduceMotion && !pauseHarbour && isInFront && this.seaShows(window, mode),
       seaHour: this.seaHour,
       sidebarEntrance: this.sidebarEntrance(window, mode),
       tour: this.tour,
@@ -1027,14 +1031,15 @@ export class Browser implements TabHost {
     return tab && !tab.destroyed ? tab : undefined
   }
 
-  liveFor(item: TabItem): LiveTab {
+  liveFor(item: TabItem, address = item.url): LiveTab {
     const existing = this.live.get(item.id)
     if (existing && !existing.destroyed) return existing
     existing?.destroy()
     const profileId = profileOfItem(this.state, item.id) ?? this.space.profileId
     const runtime = this.profiles.get(profileId)
     const snapshot = this.takeSleepSnapshot(item, profileId)
-    const tab = new LiveTab(this, item.id, profileId, runtime.session, snapshot ? undefined : item.url, undefined, snapshot)
+    const tab = new LiveTab(this, item.id, profileId, runtime.session, snapshot ? undefined : address, undefined, snapshot)
+    if (item.savedUrl) tab.offerSignIn(item.savedUrl)
     if (item.favicon) tab.startWithFavicon(item.favicon, item.url)
     this.live.set(item.id, tab)
     this.extensions.addTab(tab, this.window.win)
@@ -1862,7 +1867,7 @@ export class Browser implements TabHost {
     }
     if (change.title && change.title !== item.title) {
       item.title = change.title
-      this.recordHistory(tab, (history) => history.setTitle(tab.wc.getURL(), change.title!))
+      this.recordHistory(tab, (history) => history.setTitle(tab.address, change.title!))
     }
     // Where there is none, a pinned tab or favorite keeps its last one for when it goes back to its own site.
     if (change.favicon !== undefined && change.favicon !== (item.favicon ?? '') && (change.favicon || !item.savedUrl)) {
@@ -1983,7 +1988,8 @@ export class Browser implements TabHost {
     this.winOf(tab).search.found(tab, result)
   }
 
-  adoptOpenedPage(opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string): WebContents {
+  adoptOpenedPage(opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, address: string): WebContents {
+    const url = withoutSignIn(address)
     this.use(this.winOf(opener))
     const openerItem = findItem(this.state, opener.itemId)
     const spaceId = openerItem && openerItem.loc.kind !== 'favorite' ? openerItem.loc.spaceId : this.space.id
@@ -1994,7 +2000,7 @@ export class Browser implements TabHost {
     if (options) {
       tab = new LiveTab(this, item.id, opener.profileId, opener.session, undefined, adoptedTabView(options))
     } else {
-      tab = new LiveTab(this, item.id, opener.profileId, opener.session, url)
+      tab = new LiveTab(this, item.id, opener.profileId, opener.session, address)
     }
     this.live.set(item.id, tab)
     this.extensions.addTab(tab, this.window.win)
@@ -2021,9 +2027,9 @@ export class Browser implements TabHost {
     return known(this.state.littleArc.profileByHost[hostOf(url ?? '')]) ?? known(this.state.settings.littleArcProfileId) ?? this.space.profileId
   }
 
-  archiveLittle(page: Pick<TabItem, 'url' | 'title' | 'favicon'>, spaceId: ID, idle: boolean): void {
+  archiveLittle(page: Pick<TabItem, 'url' | 'title' | 'favicon'>, spaceId: ID, idle: boolean, snapshot?: SleepingSnapshot): void {
     if (idle) this.tabs.archive(page, spaceId)
-    else this.tabs.archiveClosed(page, spaceId)
+    else this.tabs.archiveClosed(page, spaceId, snapshot)
     this.changed()
     // Little Windows close after the state was written for quitting.
     if (this.quitting) runEvery([() => this.store.flush()])

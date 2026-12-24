@@ -125,3 +125,15 @@ test('a Settings section can be opened from the command bar by its name', async 
 
   await expect(sectionTitle(bar)).toHaveText('Site Permissions')
 })
+
+test('a panel shows as soon as it is there, without waiting for a timer', async () => {
+  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
+  const panels = await overlay()
+  await panels.clock.install()
+  await panels.reload()
+  await panels.clock.pauseAt(Date.now() + 60_000)
+
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'general' } })
+
+  await expect(panels.getByRole('radiogroup', { name: 'Theme' })).toBeVisible()
+})

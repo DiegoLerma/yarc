@@ -281,9 +281,13 @@ function parse(accel: string): KeyPress {
 
 export const matches = (input: KeyPress, accel: string): boolean => pressed(input).accel === canon(accel)
 
+// Russian, Greek and Hebrew keyboards type these without AltGr.
+const NON_LATIN_LETTER = /^(?![\p{Script=Latin}\p{Script=Common}])\p{L}$/u
+
 /** On Windows/Linux, AltGr arrives as Ctrl+Alt; when it types a character (ñ, €) it's text, not a shortcut. */
 export function isAltGrCharacter(input: KeyPress): boolean {
-  return input.control && input.alt && [...input.key].length === 1 && input.key.toUpperCase() !== keyName(input)
+  const typesOtherCharacter = [...input.key].length === 1 && input.key.toUpperCase() !== keyName(input)
+  return input.control && input.alt && typesOtherCharacter && !NON_LATIN_LETTER.test(input.key)
 }
 
 export function commandForInput(input: KeyInput, mac: boolean, shortcuts: Shortcuts = {}): CommandId | undefined {

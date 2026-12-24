@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { readdirSync, utimesSync } from 'node:fs'
+import { readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   activeTabId,
@@ -15,6 +15,8 @@ import {
   openTab,
   otherSite,
   pageWithUrl,
+  restart,
+  scratchFolder,
   serveDownload,
   sidebar,
   space,
@@ -29,6 +31,7 @@ useApp()
 const requestsFor = (path: string) => hits.filter((hit) => hit === path).length
 const addressField = async () => (await sidebar()).locator('.urlbar .host')
 const today = async () => (await space()).today.map((tab) => tab.url)
+const historyHere = () => app.evaluate(() => (globalThis as any).arcBrowser.profiles.history((globalThis as any).arcBrowser.space.profileId).recent().map((visit: { url: string }) => visit.url) as string[])
 const downloaded = async (name: string) => expect((await toasts()).getByRole('button', { name: `Downloaded ${name}` })).toBeVisible()
 
 test('typing the address of a file downloads it once and goes back to the tab before it', async () => {
@@ -225,4 +228,68 @@ test('clearing out old icons spares the one of a site a tab can still go back to
   await app.evaluate(() => (globalThis as any).arcBrowser.pruneFavicons())
 
   expect(readdirSync(folder)).toEqual([saved])
+})
+
+const withSignIn = (path: string, password = 'se%20cret', site = base) => `${site.replace('//', `//bob:${password}@`)}${path}`
+const siteAnswers401 = () => expect.poll(async () => (await state()).live[await activeTabId()].problem?.code).toBe('HTTP 401')
+
+test('a name and password typed inside an address open the page, and are not shown or kept anywhere', async () => {
+  await dispatch({ type: 'open', url: withSignIn('/for-bob'), where: 'tab' })
+
+  await expect((await pageWithUrl('/for-bob')).locator('h1')).toHaveText('for-bob')
+  const id = await activeTabId()
+  expect((await state()).live[id]).toMatchObject({ url: `${base}/for-bob`, address: `${base}/for-bob` })
+  expect(await today()).toEqual([`${base}/for-bob`])
+  expect(await historyHere()).toEqual([`${base}/for-bob`])
+})
+
+test('a pinned tab and a favorite saved with a name and password in their address open at every start', async () => {
+  const bookmarks = join(scratchFolder(), 'bookmarks.html')
+  const [pinnedSite, favoriteSite] = [base, otherSite()]
+  writeFileSync(bookmarks, [pinnedSite, favoriteSite].map((site) => `<DT><A HREF="${withSignIn('/for-bob', undefined, site)}">For Bob</A>`).join(''))
+  await dispatch({ type: 'import', source: 'bookmarks', path: bookmarks })
+  const [pinned, favorite] = (await space()).pinned.flatMap((node) => (node.kind === 'folder' ? node.children : [node]))
+  await dispatch({ type: 'addFavorite', id: favorite.id })
+  const bothOpen = async () => {
+    for (const { id, site } of [{ id: pinned.id, site: pinnedSite }, { id: favorite.id, site: favoriteSite }]) {
+      await dispatch({ type: 'activate', id })
+      await expect((await pageWithUrl(`${new URL(site).host}/for-bob`)).locator('h1')).toHaveText('for-bob')
+    }
+  }
+  await bothOpen()
+
+  await restart()
+  await bothOpen()
+
+  await restart()
+  await bothOpen()
+})
+
+test('a name and password a site refuses are tried once, and the site’s answer shows', async () => {
+  await dispatch({ type: 'open', url: withSignIn('/for-bob', 'wrong'), where: 'tab' })
+
+  await siteAnswers401()
+  expect(await today()).toEqual([`${base}/for-bob`])
+  expect(requestsFor('/for-bob')).toBe(2)
+})
+
+test('a name and password the page never asked for are not given to the site when another tab opens it', async () => {
+  await dispatch({ type: 'open', url: withSignIn('/open-to-all'), where: 'tab' })
+  await expect((await pageWithUrl('/open-to-all')).locator('h1')).toHaveText('open-to-all')
+
+  await dispatch({ type: 'open', url: `${base}/for-bob`, where: 'tab' })
+
+  await siteAnswers401()
+})
+
+test('a link that holds a name and password is shown and kept without them, also while it is loading in a new tab', async () => {
+  await openTab('/one')
+  await inActiveTab(`location.href = '${withSignIn('/two')}'`)
+  await expect.poll(today).toEqual([`${base}/two`])
+
+  await inActiveTab(`Object.assign(document.createElement('a'), { href: '${withSignIn('/never-loads')}', target: '_blank' }).click()`)
+
+  await expect.poll(today).toEqual([`${base}/never-loads`, `${base}/two`])
+  await expect.poll(() => requestsFor('/never-loads')).toBe(1)
+  expect(JSON.stringify([await state(), await historyHere()])).not.toContain('cret')
 })

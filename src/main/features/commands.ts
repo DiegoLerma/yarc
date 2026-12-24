@@ -47,6 +47,7 @@ const isMac = process.platform === 'darwin'
 
 /** Find on a canvas goes to its own page, which searches the board's texts. */
 const CANVAS_FIND_OPS = { find: 'open', findNext: 'next', findPrev: 'previous' } as const
+const isFindCommand = (cmd: string): cmd is keyof typeof CANVAS_FIND_OPS => cmd in CANVAS_FIND_OPS
 
 export const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
   newTab: { type: 'overlay', mode: { kind: 'command', target: 'tab' } },
@@ -167,7 +168,7 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
   const { shortcuts } = browser.state.settings
   const cmd = commandForInput(input, isMac, shortcuts)
   if (!cmd || pageComesFirst(cmd, shortcuts)) return
-  const panelsOwnSearch = cmd === 'find' && panelCoversPage(browser)
+  const panelsOwnSearch = isFindCommand(cmd) && panelCoversPage(browser)
   if (panelsOwnSearch) return
   event.preventDefault()
   if (input.isAutoRepeat && (cmd === 'clearToday' || cmd === 'fullScreen')) return
@@ -189,8 +190,8 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
   if (markGetStartedUsed(browser.state, cmd)) browser.changed()
   const tab = browser.activeTab()
   const canvasId = tab ? undefined : browser.space.activeItemId
-  if (canvasId && cmd in CANVAS_FIND_OPS && findCanvas(browser.state, canvasId)) return browser.canvases.find(canvasId, CANVAS_FIND_OPS[cmd as keyof typeof CANVAS_FIND_OPS])
-  const findsWithNoPageToSearch = cmd === 'find' && !tab
+  if (canvasId && isFindCommand(cmd) && findCanvas(browser.state, canvasId)) return browser.canvases.find(canvasId, CANVAS_FIND_OPS[cmd])
+  const findsWithNoPageToSearch = isFindCommand(cmd) && !tab
   if (findsWithNoPageToSearch) return
   if (cmd === 'splitAdd' && browser.splits.sayIfFull()) return
   const action = Object.hasOwn(COMMAND_ACTIONS, cmd) && COMMAND_ACTIONS[cmd as CommandId]
@@ -222,6 +223,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       if (space.activeItemId) void browser.dispatch({ type: 'close', id: space.activeItemId })
       return
     case 'togglePin':
+      if (browser.cur.peek) browser.expandPeek()
       if (space.activeItemId) void browser.dispatch({ type: 'togglePin', id: space.activeItemId })
       return
     case 'nextTab':
@@ -243,6 +245,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
     }
     case 'findNext':
     case 'findPrev':
+      browser.setOverlay({ kind: 'find' })
       browser.window.sendToOverlay(IPC.find, { step: cmd === 'findNext' ? 1 : -1 })
       return
     case 'duplicate':
@@ -289,7 +292,7 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
   }
 }
 
-function toggleMute(browser: Browser, tab: LiveTab | undefined): void {
+export function toggleMute(browser: Browser, tab: LiveTab | undefined): void {
   tab?.wc.setAudioMuted(!tab.wc.isAudioMuted())
   browser.emitSoon()
 }

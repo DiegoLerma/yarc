@@ -14,7 +14,8 @@ import {
 import type { Shortcuts } from '../../shared/keymap'
 import type { ID, LiveInfo } from '../../shared/types'
 import { emptyAnswerProblem, problemOfFailedLoad, type PageProblem } from '../../shared/page-problems'
-import { directChromeWebStoreUrl, hostOf, originOf } from '../../shared/url'
+import { directChromeWebStoreUrl, hostOf, originOf, withoutSignIn } from '../../shared/url'
+import { readSignIn, type SignIn } from './address-sign-in'
 import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateOf } from './certificate-exceptions'
 import { wireChromeWebStoreTab } from './chrome-web-store'
 import { createExternalGestureTracker, isMainFrameExternalNav, openExternalLink } from './external-links'
@@ -147,7 +148,7 @@ export class LiveTab {
     const index = this.wc.navigationHistory.getActiveIndex()
     const current = index >= 0 && index < entries.length ? entries[index] : undefined
     if (!current?.url || !/^https?:/i.test(current.url)) return undefined
-    return { entries, index, url: current.url, profileId: this.profileId }
+    return { entries, index, url: withoutSignIn(current.url), profileId: this.profileId }
   }
 
   get destroyed(): boolean {
@@ -158,9 +159,16 @@ export class LiveTab {
   private loadAttempts = 0
   private retry: NodeJS.Timeout | undefined
   private navSeq = 0
+  private signInWhileLoading?: SignIn
+
+  offerSignIn(address: string): void {
+    if (withoutSignIn(address) !== address) this.signInWhileLoading = readSignIn(address)
+  }
 
   async load(url: string, retryOnFailure = false): Promise<void> {
-    const targetUrl = directChromeWebStoreUrl(url) ?? url
+    const address = directChromeWebStoreUrl(url) ?? url
+    const targetUrl = withoutSignIn(address)
+    this.offerSignIn(address)
     this.restoring = false
     if (targetUrl !== this.restoredUrl) this.restoredUrl = undefined
     this.wantedUrl = targetUrl
@@ -288,7 +296,7 @@ export class LiveTab {
 
   /** The page's, or while none has come the one asked for. Never that one if the page that opened this tab can write in it: it could pose as that site. */
   get address(): string {
-    return this.wc.getURL() || (this.openerCanWrite ? '' : this.askedUrl)
+    return withoutSignIn(this.wc.getURL() || (this.openerCanWrite ? '' : this.askedUrl))
   }
 
   stop(): void {
@@ -309,7 +317,7 @@ export class LiveTab {
     const wc = this.wc
     return {
       wcId: wc.id,
-      url: wc.getURL(),
+      url: withoutSignIn(wc.getURL()),
       address: this.address,
       title: wc.getTitle(),
       favicon: this.favicon,
@@ -420,7 +428,9 @@ export class LiveTab {
       this.host.onTabChanged(this, {})
       if (this.sampledFor !== undefined) this.sampleBarColor(true)
     })
-    wc.on('did-navigate', (_e, url, status) => {
+    wc.on('did-navigate', (_event, address, status) => {
+      const url = withoutSignIn(address)
+      this.signInWhileLoading = undefined
       this.goingTo = undefined
       this.hung = false
       this.latestFaviconRequest++
@@ -438,7 +448,7 @@ export class LiveTab {
       if (problem) this.setProblem(problem.kind === 'certificate' ? { ...problem, refusedCertificate: refusedCertificateOf(wc) } : problem)
     })
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
-      if (isMainFrame) this.host.onTabChanged(this, { url })
+      if (isMainFrame) this.host.onTabChanged(this, { url: withoutSignIn(url) })
     })
     wc.on('audio-state-changed', () => this.host.onTabChanged(this, {}))
     wc.on('media-started-playing', () => this.setPlaying(true))
@@ -450,6 +460,14 @@ export class LiveTab {
       this.setPlaying(false)
     })
     wc.on('before-input-event', (e, input) => this.host.onTabInput(this, e, input))
+    wc.on('login', (event, { url }, { isProxy }, callback) => {
+      const signIn = this.signInWhileLoading
+      if (!signIn || isProxy || originOf(url) !== signIn.site) return
+      // A site that refuses them asks again, for ever.
+      this.signInWhileLoading = undefined
+      event.preventDefault()
+      callback(signIn.name, signIn.password)
+    })
     let lastWheelZoom = 0
     wc.on('zoom-changed', (_e, direction) => {
       if (Date.now() - lastWheelZoom < WHEEL_ZOOM_STEP_MS) return

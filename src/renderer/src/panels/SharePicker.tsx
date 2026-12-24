@@ -52,7 +52,7 @@ export function SharePicker({ mode }: { mode: Mode }) {
           <p className="muted">No windows to share.</p>
         )}
       </div>
-      <footer className="intro-footer">
+      <footer className="share-footer">
         {mode.systemAudio ? (
           <label className="share-audio">
             <input type="checkbox" checked={systemAudio} onChange={(e) => setSystemAudio(e.target.checked)} /> Also share system audio

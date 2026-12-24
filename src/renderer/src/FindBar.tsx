@@ -3,12 +3,16 @@ import type { OverlayMode } from '../../shared/types'
 import { arc, dispatch } from './api'
 import { Icon } from './icons'
 
+let lastQuery = ''
+
+arc.onFind(({ step }) => {
+  if (step && lastQuery) dispatch({ type: 'find', query: lastQuery, step })
+})
+
 export function FindBar({ request }: { request?: OverlayMode }) {
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(lastQuery)
   const [count, setCount] = useState<{ active: number; matches: number }>()
   const input = useRef<HTMLInputElement>(null)
-  const queryRef = useRef('')
-  queryRef.current = query
 
   useEffect(() => {
     input.current?.focus()
@@ -17,10 +21,8 @@ export function FindBar({ request }: { request?: OverlayMode }) {
 
   useEffect(() => {
     return arc.onFind((found) => {
-      if (found.step) {
-        if (queryRef.current) dispatch({ type: 'find', query: queryRef.current, step: found.step })
-        input.current?.focus()
-      } else setCount(found.matches === undefined ? undefined : { active: found.active ?? 0, matches: found.matches })
+      if (found.step) input.current?.focus()
+      else setCount(found.matches === undefined ? undefined : { active: found.active ?? 0, matches: found.matches })
     })
   }, [])
 
@@ -33,9 +35,10 @@ export function FindBar({ request }: { request?: OverlayMode }) {
         placeholder="Find in page"
         spellCheck={false}
         onChange={(event) => {
-          setQuery(event.target.value)
-          if (!event.target.value) setCount(undefined)
-          dispatch({ type: 'find', query: event.target.value })
+          lastQuery = event.target.value
+          setQuery(lastQuery)
+          if (!lastQuery) setCount(undefined)
+          dispatch({ type: 'find', query: lastQuery })
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && query) dispatch({ type: 'find', query, step: event.shiftKey ? -1 : 1 })

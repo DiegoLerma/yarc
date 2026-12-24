@@ -25,6 +25,13 @@ const TRACKING_ON: [host: RegExp, key: RegExp][] = [
   [/(^|\.)(x\.com|twitter\.com)$/, /^[st]$/]
 ]
 
+export function withoutSignIn(address: string): string {
+  const url = /^https?:/i.test(address) ? URL.parse(address) : null
+  if (!url?.username && !url?.password) return address
+  url.username = url.password = ''
+  return url.href
+}
+
 /** Filters the raw query so the parameters that stay keep their exact encoding. */
 export function withoutTracking(url: string): string {
   const u = URL.parse(url)

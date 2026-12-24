@@ -174,7 +174,25 @@ test('Find in Page searches the page in Peek, and Escape closes the find bar fir
   await expect(field).toHaveCount(0)
   expect(await peekUrl()).toBe(`${base}/only-in-peek`)
 
+  await (process.platform === 'darwin' ? pressInActiveTab('G', ['meta']) : pressInActiveTab('F3', []))
+  await expect(field).toHaveValue('only-in-peek')
+  await expect(card.getByText('1/1')).toBeVisible()
+  await field.press('Escape')
+  await expect(field).toHaveCount(0)
+
   await pressInActiveTab('Escape', [])
+  await expect.poll(peekUrl).toBeUndefined()
+})
+
+test('Pin Tab in Peek pins the page in Peek, and the tab behind it stays pinned', async () => {
+  const behind = await openTab('/behind')
+  await dispatch({ type: 'togglePin', id: behind })
+  await openPeek('/in-peek')
+
+  await pressInActiveTab('D', [mod])
+
+  await expect.poll(async () => (await space()).pinned.map((item) => 'url' in item && item.url)).toEqual([`${base}/behind`, `${base}/in-peek`])
+  expect((await space()).today).toEqual([])
   await expect.poll(peekUrl).toBeUndefined()
 })
 

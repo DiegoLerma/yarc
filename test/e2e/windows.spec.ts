@@ -135,6 +135,10 @@ test('in a Little Window, Find in Page and zoom work on its page', async () => {
   await pressInLittleWindow('Escape', [])
   await expect(field).toHaveCount(0)
 
+  await (process.platform === 'darwin' ? pressInLittleWindow('G', ['meta']) : pressInLittleWindow('F3', []))
+  await expect(field).toHaveValue('in-the-little-window')
+  await expect(bar.getByText('1/1')).toBeVisible()
+
   await pressInLittleWindow('=', [mod])
 
   await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.openLittles()[0].liveTab.wc.getZoomLevel())).toBeGreaterThan(0)
@@ -249,6 +253,20 @@ test('a Little Window closed by hand can be reopened as a tab, but not one YARC 
   await dispatch({ type: 'reopenClosed' })
 
   expect((await space()).today.map((tab) => tab.url)).toEqual([`${base}/read-and-closed`])
+})
+
+test('a Little Window reopened as a tab can still go back', async () => {
+  await openInLittleWindow('/first')
+  await (await pageWithUrl('/first')).evaluate(() => document.getElementById('same')!.click())
+  await expect.poll(async () => (await littles())[0].url).toBe(`${base}/next-first`)
+  await app.evaluate(() => (globalThis as any).arcBrowser.openLittles()[0].win.close())
+  await expect.poll(littles).toEqual([])
+
+  await dispatch({ type: 'reopenClosed' })
+  await expect.poll(async () => (await state()).live[(await space()).activeItemId!]).toMatchObject({ url: `${base}/next-first`, canGoBack: true, loading: false })
+  await dispatch({ type: 'back' })
+
+  await expect.poll(async () => (await state()).live[(await space()).activeItemId!].url).toBe(`${base}/first`)
 })
 
 test('links and .html files from other apps open in Little Windows, also a file named relative to the other app’s folder, accents and all', async () => {
@@ -420,7 +438,14 @@ test('windows are told apart by the page each one shows, and an incognito one ke
   await dispatch({ type: 'command', id: 'newWindow' })
   await expect.poll(titles).toEqual([`Page first-page${suffix}`, `${spaceName}${suffix}`].sort())
 
-  await app.evaluate((_electron, url) => void (globalThis as any).arcBrowser.openIncognito(url), `${base}/secret-page`)
+  await app.evaluate((_electron, url) => void ((globalThis as any).incognito = (globalThis as any).arcBrowser.openIncognito(url)), `${base}/secret-page`)
   await pageWithUrl('/secret-page')
   await expect.poll(titles).toEqual([`Page first-page${suffix}`, `${spaceName}${suffix}`, 'YARC Incognito'].sort())
+
+  await app.evaluate((_electron, url) => void (globalThis as any).incognito.openLittle(url), `${base}/secret-little`)
+  await pageWithUrl('/secret-little')
+  await expect.poll(titles).toEqual([`Page first-page${suffix}`, `${spaceName}${suffix}`, 'YARC Incognito', 'YARC Incognito'].sort())
+
+  await app.evaluate((_electron, url) => (globalThis as any).incognito.activeTab().wc.mainFrame.executeJavaScript(`void open('${url}', '_blank', 'width=420,height=520')`, true), `${base}/secret-popup`)
+  await expect.poll(titles).toContain(`Incognito – Not Secure – ${new URL(base).host}`)
 })

@@ -12,13 +12,14 @@ import {
 } from 'electron'
 import type { Action } from '../../shared/actions'
 import { IPC, type LittleAnchor, type LittleOp, type LittleState } from '../../shared/ipc'
-import { commandForInput, matches, type CommandId } from '../../shared/keymap'
+import { commandForInput, matches, pageComesFirst, type CommandId } from '../../shared/keymap'
 import type { ID, Space } from '../../shared/types'
-import { hostOf, originOf, SEARCH_ENGINES, withoutTracking } from '../../shared/url'
+import { hostOf, originOf, SEARCH_ENGINES, withoutSignIn, withoutTracking } from '../../shared/url'
+import { INCOGNITO_TITLE } from '../../shared/window-title'
 import type { Browser } from '../browser'
-import { COMMAND_ACTIONS } from './commands'
+import { COMMAND_ACTIONS, toggleMute } from './commands'
 import { littleBarColor, littleBounds, littleExpired } from './little-layout'
-import { buildContextMenu } from './menus'
+import { buildContextMenu, installPageFirstKeys, savePageAs } from './menus'
 import { runPageAction, zoomPage } from './page-actions'
 import { resolveInput } from './typed-address'
 import type { PermissionQueue } from '../core/permission-queue'
@@ -64,6 +65,7 @@ export class LittleWindow implements TabHost {
       show: false
     })
     this.win.setMenuBarVisibility(false)
+    if (!isMac) installPageFirstKeys(browser, this.win)
     this.win.webContents.on('before-input-event', (event, input) => input.key !== 'Escape' && this.onTabInput(undefined, event, input))
     this.win.once('ready-to-show', () => this.win.show())
 
@@ -92,7 +94,7 @@ export class LittleWindow implements TabHost {
       if (this.released || this.discarded || !this.tab || this.tab.destroyed) return
       const { title, favicon } = this.tab.info()
       const idle = this.expired(Date.now(), this.browser.state.settings.littleCloseAfterHours)
-      this.browser.archiveLittle({ url: this.url, title, favicon }, this.targetSpace.id, idle)
+      this.browser.archiveLittle({ url: this.url, title, favicon }, this.targetSpace.id, idle, this.tab.captureSnapshot())
     })
     this.win.on('closed', () => {
       if (!this.released) this.tab?.destroy()
@@ -112,7 +114,7 @@ export class LittleWindow implements TabHost {
 
   get url(): string {
     // A tab keeps the previous address until the next page arrives.
-    return this.wantedUrl ?? this.liveTab?.address ?? ''
+    return withoutSignIn(this.wantedUrl ?? this.liveTab?.address ?? '')
   }
 
   get liveTab(): LiveTab | undefined {
@@ -144,10 +146,16 @@ export class LittleWindow implements TabHost {
     this.browser.adoptTab(this.release(), space)
   }
 
+  private showSource(): void {
+    this.browser.ensureWindow()
+    this.browser.tabs.newTab(`view-source:${this.url}`, { spaceId: this.targetSpace.id })
+    this.browser.focusWindow()
+  }
+
   syncPrompt(queue: PermissionQueue): void {
     if (this.win.isDestroyed()) return
     const id = this.pageId
-    if (id === undefined || this.win.isFullScreen()) return this.prompt.show(undefined)
+    if (id === undefined || this.tab?.fullscreen) return this.prompt.show(undefined)
     this.prompt.show(queue.next([id]), { arrow: true, x: URL_PILL_SITE_NAME_X, y: URL_PILL_BOTTOM })
   }
 
@@ -164,7 +172,7 @@ export class LittleWindow implements TabHost {
     const spaces = this.browser.state.spaces.filter((s) => s.profileId === this.profile.id)
     const state: LittleState = {
       url: this.url,
-      title,
+      title: this.browser.incognito ? INCOGNITO_TITLE : title,
       favicon,
       loading,
       problem,
@@ -303,10 +311,15 @@ export class LittleWindow implements TabHost {
     if (input.key === 'Escape' && this.field) return () => this.showField(undefined)
     if (matches(input, `${mod}+O`)) return () => this.op('openInMain')
     if (matches(input, `${mod}+Shift+O`)) return () => this.op('spaceMenu')
-    const command = commandForInput(input, isMac, this.browser.shortcuts())
+    const shortcuts = this.browser.shortcuts()
+    const command = commandForInput(input, isMac, shortcuts)
+    if (!command || pageComesFirst(command, shortcuts)) return undefined
+    return command === 'fullScreen' && input.isAutoRepeat ? () => {} : this.whatCommandDoes(command)
+  }
+
+  whatCommandDoes(command: CommandId): (() => void) | undefined {
+    const tab = this.liveTab
     switch (command) {
-      case undefined:
-        return undefined
       case 'closeTab':
         return () => this.win.close()
       case 'copyUrl':
@@ -317,7 +330,20 @@ export class LittleWindow implements TabHost {
         return () => this.showField('find')
       case 'findNext':
       case 'findPrev':
-        return () => this.win.webContents.send(IPC.find, { step: command === 'findNext' ? 1 : -1 })
+        return () => {
+          this.showField('find')
+          this.win.webContents.send(IPC.find, { step: command === 'findNext' ? 1 : -1 })
+        }
+      case 'print':
+        return () => tab?.wc.print()
+      case 'savePage':
+        return () => tab && void savePageAs(this.browser, tab.wc, this.win)
+      case 'viewSource':
+        return () => this.showSource()
+      case 'fullScreen':
+        return () => this.win.setFullScreen(!this.win.isFullScreen())
+      case 'muteTab':
+        return () => toggleMute(this.browser, tab)
       default:
         return PAGE_COMMANDS.has(command) ? () => this.dispatch(COMMAND_ACTIONS[command]!) : undefined
     }
