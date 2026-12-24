@@ -1,5 +1,239 @@
-<!doctype html><title>Lisbon weather · Skyline</title><link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>☀️</text></svg>"><link rel=stylesheet href=_page.css><style>
-#card{width:420px;padding:28px;color:#fff;background:linear-gradient(160deg,#4aa3ff,#2563eb)}#card h2{margin:0;font-weight:500;opacity:.9}
-.t{font-size:84px;font-weight:200;line-height:1;margin:10px 0}.days{display:flex;justify-content:space-between;margin-top:22px;font-size:14px;text-align:center}.days i{display:block;font-style:normal;font-size:24px}
-</style><header><b>☀️ Skyline</b><span>Forecast</span><span>Radar</span><span>Maps</span></header><main><div id=card><h2>Lisbon</h2><div class=t>23°</div><div>Sunny · feels like 25°</div>
-<div class=days><div>Mon<i>☀️</i>24°</div><div>Tue<i>⛅️</i>22°</div><div>Wed<i>☀️</i>25°</div><div>Thu<i>🌤️</i>23°</div><div>Fri<i>🌧️</i>19°</div></div></div><div class=side><div></div><div></div><div></div><div></div><div></div><div></div></div></main>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Lisbon weather · Skyline</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%231f6cb0%22/><circle cx=%2216%22 cy=%2213%22 r=%227%22 fill=%22%23ffc83d%22/><path d=%22M0 21h7v-3h6v4h7v-6h6v5h6v4q0 7-7 7H7q-7 0-7-7z%22 fill=%22%230d3a63%22/></svg>">
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #f3f7f9; --ink: #12283a; --soft: #4b6475; --line: #d4dfe6; --blue: #17639f; --field: #e5edf2;
+    --sun: #ffc22e; --sun-ink: #a35a00; --cloud: #a9bfcd; --cloud-2: #cfdde6; --rain: #2e86c9; --night: #dbe6ee; --area: #ffc22e;
+    --cold: #4aa3dc; --mild: #f2c94c; --warm: #ef8332;
+    --sky-1: #1a5c9b; --sky-2: #2b77b8; --sky-3: #6fb4e0; --sky-4: #fbe3bd; --far: #8dbddd; --near: #4f8dbd;
+    --plaster: #fbf0d9; --yellow: #f4bd4a; --pink: #ec957c; --white: #fffdf8; --roof: #d0603c; --roof-2: #ad4730; --glass: #2d5877; --tile: #2f73b5; --shade: #12283a; --leaf: #2f6b55;
+    --map-sea: #c5dcE8; --map-land: #f0efe2; --map-edge: #a9b9b2; --map-ring: #6f95ab;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0c1822; --ink: #e7f0f6; --soft: #9cb2c1; --line: #223645; --blue: #7cc0f2; --field: #172a38;
+      --sun-ink: #ffcf66; --cloud: #7f97a7; --cloud-2: #48606f; --rain: #5cb0ee; --night: #12232f; --area: #d99a26;
+      --sky-1: #10244a; --sky-2: #3d4d7d; --sky-3: #b9697a; --sky-4: #ffb066; --far: #75577c; --near: #40426c;
+      --plaster: #a8968f; --yellow: #a87c48; --pink: #935a5b; --white: #aeb0b9; --roof: #7f4038; --roof-2: #5f2f33; --glass: #ffd37a; --tile: #2f5686; --shade: #081420; --leaf: #173a3a;
+      --map-sea: #14293a; --map-land: #24383a; --map-edge: #4c6463; --map-ring: #6489a0;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { scrollbar-width: none; }
+  body { min-height: 100vh; max-width: 1320px; margin: auto; display: grid; grid-template-rows: auto auto 1fr; background: var(--page); color: var(--ink); font: 15px/1.35 Bahnschrift, "Avenir Next", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  a { color: inherit; text-decoration: none; }
+  svg { display: block; }
+  svg text { fill: currentColor; font: 13px Bahnschrift, "Avenir Next", system-ui, sans-serif; }
+  .soft, svg .soft { color: var(--soft); fill: var(--soft); }
+
+  header { display: flex; align-items: center; gap: 26px; height: 62px; padding: 0 32px; white-space: nowrap; }
+  .brand { display: flex; align-items: center; gap: 9px; font-size: 23px; font-weight: 600; letter-spacing: -.01em; }
+  .place { display: flex; align-items: center; gap: 8px; width: 230px; padding: 8px 14px; border-radius: 8px; background: var(--field); }
+  nav { display: flex; gap: 24px; margin-left: auto; color: var(--soft); }
+  nav [aria-current] { color: var(--ink); font-weight: 600; box-shadow: 0 3px var(--sun); }
+  .units { padding: 6px 4px; border-radius: 8px; background: var(--field); font-size: 13px; }
+  .units span { padding: 4px 9px; border-radius: 5px; color: var(--soft); }
+  .units span:first-child { background: var(--page); color: var(--ink); font-weight: 600; }
+
+  .today { display: grid; grid-template-columns: 440px minmax(0, 1fr); gap: 34px; padding: 6px 32px 0; }
+  #card { position: relative; height: 300px; border-radius: 14px; overflow: hidden; color: #fff; }
+  #card > svg { position: absolute; width: 100%; height: 100%; }
+  .now { position: relative; height: 100%; padding: 19px 26px; font-size: 16px; line-height: 1.5; }
+  .now h2 { font-size: 21px; font-weight: 600; line-height: 1.2; }
+  .now b { display: block; margin: 2px 0 6px -5px; font-size: 100px; font-weight: 300; line-height: .92; letter-spacing: -.04em; }
+  @media (prefers-color-scheme: dark) { #sun { transform: translate(-22px, 106px); } #sun :last-child { fill: #ffac52; } }
+  h1 { font-size: 27px; font-weight: 400; line-height: 1.18; letter-spacing: -.012em; margin: 2px 0 5px; text-wrap: balance; }
+  .hours { display: flex; flex-direction: column; }
+  .hours > svg { width: 100%; height: auto; margin-top: auto; overflow: visible; }
+
+  .more { display: grid; grid-template-columns: 440px minmax(0, 1fr) 256px; gap: 34px; padding: 24px 32px 26px; }
+  h3 { font-size: 15px; font-weight: 600; padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
+  .days, .outside { display: flex; flex-direction: column; }
+  .day { flex: 1; min-height: 40px; display: grid; grid-template-columns: 52px 30px 1fr 42px 30px 104px 28px; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+  .day:last-child, .measure:last-child { border: 0; }
+  .day b { font-weight: 600; }
+  .day .wet { color: var(--blue); }
+  .bar { height: 6px; border-radius: 3px; background: var(--field); }
+  .bar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--cold), var(--mild) 55%, var(--warm)); background-size: var(--scale) 100%; background-position: var(--shift) 0; }
+  .measure { flex: 1; min-height: 74px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .measure b { display: block; font-size: 20px; font-weight: 400; line-height: 1.2; }
+  .measure > div { white-space: nowrap; }
+  .measure svg { flex: none; width: 116px; }
+  .radar { position: relative; min-height: 300px; border-radius: 14px; overflow: hidden; background: var(--map-sea); }
+  .radar > svg { position: absolute; width: 100%; height: 100%; }
+  .radar svg text { font-size: 12px; font-weight: 600; }
+  .radar p { position: absolute; inset: auto 8px 8px; padding: 9px 12px; border-radius: 8px; background: var(--page); font-size: 13px; }
+
+  @media (max-width: 1060px) {
+    .today, .more { grid-template-columns: 420px minmax(0, 1fr); gap: 28px; }
+    .more { grid-template-columns: 420px minmax(0, 1fr) 226px; }
+    .place { width: 190px; }
+    .measure svg { width: 92px; }
+    h1 { font-size: 24px; }
+  }
+  @media (max-width: 960px) {
+    header, .headline, #curve { grid-column: 1 / -1; }
+    body { grid-template: auto 300px auto auto 1fr / 420px minmax(0, 1fr); gap: 0 26px; padding: 0 24px 24px; }
+    header { height: 58px; padding: 0; }
+    nav a:nth-child(n + 4) { display: none; }
+    .today, .hours, .more { display: contents; }
+    .days { grid-area: 2 / 2; }
+    .day { min-height: 0; grid-template-columns: 46px 26px 28px 1fr 28px; }
+    .day .description, .day .wet { display: none; }
+    .headline { padding: 22px 0 12px; }
+    h1 { font-size: 26px; }
+    .outside { grid-area: 5 / 2; padding-top: 20px; }
+    .radar { grid-area: 5 / 1; min-height: 420px; margin-top: 20px; }
+  }
+  @media (max-width: 640px) {
+    body { grid-template: auto 300px auto auto auto / minmax(0, 1fr); }
+    nav, .radar { display: none; }
+    .units { margin-left: auto; }
+    .days { grid-area: 5 / 1; padding-top: 14px; }
+    .day { flex: none; height: 38px; grid-template-columns: 52px 30px 1fr 42px 30px 104px 28px; }
+    .day .description, .day .wet { display: block; }
+    .outside { grid-area: 6 / 1; }
+  }
+</style>
+
+<header>
+  <a class="brand" href="#"><svg width="30" height="26" viewBox="0 0 30 26"><circle cx="15" cy="10" r="8.5" fill="var(--sun)"/><path d="M0 26V16h6v-3h6v5h6v-7h6v4h6v11z" fill="var(--blue)"/></svg>Skyline</a>
+  <div class="place"><svg width="12" height="16" viewBox="0 0 12 16"><path d="M6 0a6 6 0 0 1 6 6c0 4-6 10-6 10S0 10 0 6a6 6 0 0 1 6-6zm0 3.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z" fill="var(--blue)" fill-rule="evenodd"/></svg>Lisbon, Portugal</div>
+  <nav><a href="#" aria-current="page">Today</a><a href="#">Ten days</a><a href="#">Radar</a><a href="#">Sea and tides</a><a href="#">Air</a></nav>
+  <div class="units"><span>°C</span><span>°F</span></div>
+</header>
+
+<section class="today">
+  <div id="card">
+    <svg viewBox="0 0 440 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x2="0" y2="1"><stop stop-color="var(--sky-1)"/><stop offset=".62" stop-color="var(--sky-2)"/><stop offset=".74" stop-color="var(--sky-3)"/><stop offset=".88" stop-color="var(--sky-4)"/></linearGradient>
+        <pattern id="azulejo" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M0 0h10v10H0z" fill="var(--white)"/><path d="M5 1l4 4-4 4-4-4z" fill="var(--tile)"/><path d="M5 3.5L6.5 5 5 6.5 3.5 5z" fill="var(--white)"/><path d="M0 0h2L0 2zm10 0v2L8 0zM0 10V8l2 2zm10 0H8l2-2z" fill="var(--tile)"/></pattern>
+        <pattern id="rows" width="6" height="5" patternUnits="userSpaceOnUse"><path d="M0 0h6v5H0z" fill="var(--roof)"/><path d="M0 4.5q1.5-2.5 3 0t3 0" fill="none" stroke="var(--roof-2)"/></pattern>
+      </defs>
+      <path d="M0 0h440v300H0z" fill="url(#sky)"/>
+      <g id="sun" fill="#fff"><circle cx="350" cy="86" r="112" opacity=".05"/><circle cx="350" cy="86" r="82" opacity=".07"/><circle cx="350" cy="86" r="55" opacity=".1"/><circle cx="350" cy="86" r="32" fill="var(--sun)"/></g>
+      <path d="M244 176q14-10 30-6 12-14 32-8 16-8 28 6 20-4 30 8zM16 212q12-8 24-4 12-8 24 4z" fill="#fff" opacity=".3"/>
+      <path d="M0 300v-70l40-8 50 4 40-10 30-14h10v-8h6v6h14v-8h6v6h16v-10h7v14l24 10 40 12 14-2v-8q8-12 16 0v8l50-6 77 10v74z" fill="var(--far)"/>
+      <path d="M0 300v-48h22v-8h20v6h26v-10h22v8h30v-6l10-8 10 8v8h24v-10h26v6h30v-8h22v12h26v-10h22v-6l8-7 8 7v10h34v-8h28v8h30v-6h26v58z" fill="var(--near)"/>
+      <g fill="var(--leaf)"><path d="M247 276v-34h4v34z"/><path d="M222 240q2-12 14-12 4-9 14-8 12-2 15 8 12 0 13 12-14 6-28 5t-28-5z"/></g>
+
+      <path d="M-4 300v-52h72v52z" fill="var(--plaster)"/><path d="M-10 249l12-21h58l12 21z" fill="url(#rows)"/>
+      <path d="M8 260h11v16H8zm22 0h11v16H30zm22 0h11v16H52z" fill="var(--glass)"/><path d="M6 278h15v2H6zm22 0h15v2H28zm22 0h15v2H50z" fill="var(--shade)" opacity=".3"/>
+      <path d="M20 230v-14h10v14z" fill="var(--pink)"/><path d="M18 213h14v4H18z" fill="var(--roof-2)"/>
+      <path d="M68 300v-74h64v74z" fill="url(#azulejo)"/><path d="M62 227l13-20h50l13 20z" fill="url(#rows)"/>
+      <path d="M92 222v-14l9-7 9 7v14z" fill="var(--white)"/><path d="M89 209l12-10 12 10-2 2-10-8-10 8z" fill="var(--roof-2)"/><path d="M97 211h8v11h-8z" fill="var(--glass)"/>
+      <path d="M76 238h13v21H76zm35 0h13v21h-13zM76 274h13v26H76zm35 0h13v26h-13z" fill="var(--white)"/><path d="M78 240h9v18h-9zm35 0h9v18h-9zM78 276h9v24h-9zm35 0h9v24h-9z" fill="var(--glass)"/>
+      <path d="M73 259h19v1.5H73zm35 0h19v1.5h-19zM75 252v8m4-8v8m4-8v8m4-8v8m3-8v8M73 252h19m18 0v8m4-8v8m4-8v8m4-8v8m3-8v8m-17-8h19" stroke="var(--shade)" stroke-width="1.2" fill="none"/>
+      <path d="M132 300v-24h132v24z" fill="var(--pink)"/><path d="M132 276h132v4H132z" fill="var(--white)"/>
+      <path d="M144 288h13v12h-13zm30 0h13v12h-13zm30 0h13v12h-13zm30 0h13v12h-13z" fill="var(--glass)"/>
+      <path d="M131 238q66 16 134 2" fill="none" stroke="var(--shade)" stroke-width="1.2"/>
+      <g id="washing"><path d="M144 241l18 2 3 25-19-2z" fill="var(--white)"/><path d="M172 243.5l8-1 2 3 4 1 4-2 8 2 6 8-6 3-3-3 3 17-17 2-4-18-3 4-6-4z" fill="var(--yellow)"/><path d="M212 246l19-.5 5 23-6-1-5 2-7-1z" fill="var(--roof)"/><path d="M216 252l16-.5M218 258l16-.5M219 264l16-.5" stroke="var(--white)" stroke-width="2"/><path d="M238 245l6-.5 2 12 5 3-2 4-8-4zm10-1l6-.5 2 12 5 3-2 4-8-4z" fill="var(--tile)"/></g>
+      <path d="M264 300v-66h66v66z" fill="var(--yellow)"/><path d="M258 235l13-21h52l13 21z" fill="url(#rows)"/>
+      <path d="M273 246h13v20h-13zm34 0h13v20h-13zM273 280h13v20h-13zm34 0h13v20h-13z" fill="var(--white)"/><path d="M275 248h9v17h-9zm34 0h9v17h-9zM275 282h9v18h-9zm34 0h9v18h-9z" fill="var(--glass)"/>
+      <path d="M269 266h21v3h-21zm34 0h21v3h-21z" fill="var(--shade)" opacity=".55"/><path d="M270 266q1-7 5-4 2-6 5-1 4-5 6 0 4-2 3 5zm34 0q2-6 5-3 3-6 6 0 5-4 8 3z" fill="var(--leaf)"/>
+      <path d="M296 216v-16h9v16z" fill="var(--plaster)"/><path d="M294 197h13v4h-13z" fill="var(--roof-2)"/>
+      <path d="M330 300v-48h58v48z" fill="var(--white)"/><path d="M326 253l10-16h46l10 16z" fill="url(#rows)"/>
+      <path d="M340 266h11v18h-11zm28 0h11v18h-11z" fill="var(--glass)"/><path d="M334 266h6v18h-6zm17 0h5v18h-5zm12 0h5v18h-5zm16 0h5v18h-5z" fill="var(--leaf)"/>
+      <path d="M372 238v-28m-9 4h18m-15 5h12m-9 5h6" fill="none" stroke="var(--shade)" stroke-width="1.4"/>
+      <path d="M388 300v-72h62v72z" fill="var(--pink)"/><path d="M382 229l13-20h62v20z" fill="url(#rows)"/>
+      <path d="M397 240h13v20h-13zm30 0h13v20h-13zM397 274h13v26h-13zm30 0h13v26h-13z" fill="var(--white)"/><path d="M399 242h9v17h-9zm30 0h9v17h-9zM399 276h9v24h-9zm30 0h9v24h-9z" fill="var(--glass)"/>
+      <path d="M62 249h6v51h-6zM126 227h6v73h-6zM322 235h8v65h-8zM382 253h6v47h-6z" fill="var(--shade)" opacity=".14"/>
+      <path d="M280 128q8-8 13 0 6-8 13-1M262 146q6-6 10 0 5-6 10-1M398 150q6-6 10 0 5-6 10-1" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <div class="now"><h2>Lisbon</h2><b>23°</b>Sunny, feels like 25°<br>High 24°, low 16°</div>
+  </div>
+  <div class="hours">
+    <div class="headline">
+      <h1>Clear until Sunday, then the first rain of autumn.</h1>
+      <p class="soft">Hang the washing out now and it will be dry by dinner.</p>
+    </div>
+    <svg id="curve" viewBox="0 0 566 206" role="img" aria-label="Temperature through the day, from 16 degrees at six to 24 at two in the afternoon"></svg>
+  </div>
+</section>
+
+<section class="more">
+  <div class="days" id="days"><h3>Seven days</h3></div>
+  <div class="outside">
+    <h3>Outside now</h3>
+    <div class="measure"><div><b>Sunset 19:34</b><span class="soft">2 h 29 min of light left</span></div><svg viewBox="0 0 116 60" id="arc"></svg></div>
+    <div class="measure"><div><b>Tide 3.4 m</b><span class="soft">falling, low at 22:47</span></div><svg viewBox="0 0 116 60" id="tide"></svg></div>
+    <div class="measure"><div><b>Wind 14 km/h</b><span class="soft">north-west, gusts 26</span></div><svg viewBox="0 0 116 60" id="wind"></svg></div>
+    <div class="measure"><div><b>UV 2, low</b><span class="soft">peaked at 6 at midday</span></div><svg viewBox="0 0 116 60" id="uv"></svg></div>
+  </div>
+  <div class="radar">
+    <svg viewBox="0 0 256 400" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Rain radar: showers at sea off Peniche">
+      <path d="M193-64l-12 15-11 24-12 24-19 11-18 9-19 3 3 6 14 3 4 18-7 21-7 21-7 23-2 21-2 15-10 18-2 17-5 9 6 13-2 8 8 5h7l9-1 12 6 14-5h14l14-4 8-3 5-13 1-12 9-15 15-27 11-14 2 1-6 19 6 18-5 14-3 17-13 7 10 6-13 9-11 4-3 9-5-4-7-11-13 3-10 1 2 11 8 16 4 18-2 18-6 13 14-1 13-6 17-5 11-6 12-7 11-6 14 3 17 6 6 18-16-6-16-7-11-5 8 15 11 18 7 24 1 29-1 30h200V-64z" fill="var(--map-land)" stroke="var(--map-edge)" stroke-linejoin="round"/>
+      <path d="M210 132l34-33 28-38" fill="none" stroke="var(--map-sea)" stroke-width="4"/>
+      <g fill="none" stroke="var(--map-ring)" stroke-width="1" stroke-dasharray="2 4" opacity=".8"><circle cx="165" cy="215" r="67"/><circle cx="165" cy="215" r="134"/><circle cx="165" cy="215" r="200"/></g>
+      <g id="showers"></g>
+      <circle cx="165" cy="215" r="9" fill="var(--sun)" opacity=".35"/><circle cx="165" cy="215" r="4.5" fill="var(--sun)" stroke="var(--ink)" stroke-width="1.5"/>
+      <g fill="var(--ink)"><circle cx="100" cy="217" r="2"/><circle cx="101" cy="141" r="2"/><circle cx="109" cy="24" r="2"/><circle cx="223" cy="270" r="2"/></g>
+      <text x="175" y="211">Lisbon</text><text x="94" y="221" text-anchor="end">Cascais</text><text x="108" y="145">Ericeira</text><text x="116" y="28">Peniche</text><text x="216" y="264" text-anchor="middle">Setúbal</text>
+    </svg>
+    <p><b>Radar, 17:05</b><br>Showers off Peniche, heading nowhere near you.</p>
+  </div>
+</section>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="sunny" viewBox="0 0 28 28"><circle cx="14" cy="14" r="6" fill="var(--sun)"/><path d="M14 2v3m0 18v3M2 14h3m18 0h3M5.5 5.5l2.1 2.1m12.8 12.8l2.1 2.1m0-17l-2.1 2.1M7.6 20.4l-2.1 2.1" stroke="var(--sun)" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="cloudy" viewBox="0 0 28 28"><circle cx="10" cy="11" r="6" fill="var(--sun)"/><path d="M10 24a5 5 0 0 1-.5-10 7 7 0 0 1 13 1.5 4.3 4.3 0 0 1-.5 8.5z" fill="var(--cloud)"/></symbol>
+  <symbol id="rain" viewBox="0 0 28 28"><path d="M8 18a5 5 0 0 1-.5-10 7 7 0 0 1 13 1.5 4.3 4.3 0 0 1-.5 8.5z" fill="var(--cloud)"/><path d="M9.5 20.5l-1.5 4m6.5-4l-1.5 4m6.5-4l-1.5 4" stroke="var(--rain)" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="showers-later" viewBox="0 0 28 28"><circle cx="9" cy="9" r="5" fill="var(--sun)"/><path d="M10 20a4.5 4.5 0 0 1-.5-9 6.5 6.5 0 0 1 12 1.5 4 4 0 0 1-.5 7.5z" fill="var(--cloud)"/><path d="M12.5 22l-1 3m6-3l-1 3" stroke="var(--rain)" stroke-width="2.2" stroke-linecap="round"/></symbol>
+</svg>
+
+<script>
+  const byId = (id) => document.getElementById(id)
+  const smooth = (points) => points.map(([x, y], index) => {
+    if (!index) return `M${x} ${y}`
+    const [[farX, farY], [fromX, fromY], [nextX, nextY]] = [points[Math.max(0, index - 2)], points[index - 1], points[index + 1] ?? [x, y]]
+    return `C${[fromX + (x - farX) / 6, fromY + (y - farY) / 6, x - (nextX - fromX) / 6, y - (nextY - fromY) / 6, x, y].map((value) => value.toFixed(1))}`
+  }).join('')
+  const line = (d, color, width = 2, more = '') => `<path d="${d}" fill="none" stroke="var(--${color})" stroke-width="${width}" stroke-linecap="round" ${more}/>`
+  const word = (x, y, text, more = '') => `<text x="${x}" y="${y}" ${more}>${text}</text>`
+
+  const temperatures = [16.2, 16, 16.6, 17.8, 19.5, 21, 22.2, 23.1, 23.9, 24.2, 24, 23.1, 21.9, 20.5, 19.4, 18.5, 17.9, 17.4, 17.1]
+  const winds = [6, 6, 7, 9, 12, 14, 13, 10, 8, 7]
+  const across = (hour) => 14 + (hour - 6) * 29.9
+  const height = (degrees) => 128 - (degrees - 14) * 9
+  const points = temperatures.map((degrees, index) => [across(index + 6), height(degrees)])
+  const [now, floor] = [across(17 + 5 / 60), 150]
+  curve.innerHTML = `
+    <defs><linearGradient id="heat" x2="0" y2="1"><stop stop-color="var(--area)" stop-opacity=".55"/><stop offset="1" stop-color="var(--area)" stop-opacity=".04"/></linearGradient><clipPath id="past"><path d="M0 0h${now}v210H0z"/></clipPath></defs>
+    <path d="M0 14h${across(7.4)}v${floor - 14}H0zM${across(19.57)} 14H566v${floor - 14}H${across(19.57)}z" fill="var(--night)"/>
+    <path d="${smooth(points)}V${floor}H${points[0][0]}z" fill="url(#heat)"/>
+    ${line(smooth(points), 'warm', 3)}${line(`M0 ${floor}H566`, 'line', 1)}
+    ${word(across(7.4) + 6, 28, 'Sunrise 07:24', 'class="soft"')}${word(across(19.57) + 6, 28, 'Sunset 19:34', 'class="soft"')}
+    ${temperatures.map((degrees, index) => index % 2 ? '' : word(points[index][0], height(degrees) - 11, `${Math.round(degrees)}°`, 'text-anchor="middle" style="font-size:15px;font-weight:600"') + word(points[index][0], 168, String(index + 6).padStart(2, '0'), 'text-anchor="middle" class="soft"') +
+      `<path d="M-4-4l8 8m0-6v6h-6" transform="translate(${points[index][0] - 9} 190) scale(.9)" fill="none" stroke="var(--blue)" stroke-width="1.8"/>` + word(points[index][0], 195, winds[index / 2])).join('')}
+    ${line(`M${now} ${height(23)}V${floor}`, 'ink', 1.5)}<circle cx="${now}" cy="${height(23)}" r="6" fill="var(--page)" stroke="var(--ink)" stroke-width="3"/>
+    <path d="M${now - 17} 114h34a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-34a4 4 0 0 1-4-4v-14a4 4 0 0 1 4-4z" fill="var(--ink)"/>${word(now, 130, 'Now', 'text-anchor="middle" style="fill:var(--page);font-weight:600"')}`
+
+  const week = [['Today', 'sunny', 'Sunny', 0, 16, 24], ['Thu', 'cloudy', 'Some cloud', 5, 16, 22], ['Fri', 'sunny', 'Sunny', 0, 15, 25], ['Sat', 'sunny', 'Breezy', 0, 17, 23], ['Sun', 'cloudy', 'Cloudy later', 20, 16, 22], ['Mon', 'rain', 'Rain', 90, 14, 19], ['Tue', 'showers-later', 'Showers', 45, 13, 20]]
+  const [coldest, span] = [13, 12]
+  days.insertAdjacentHTML('beforeend', week.map(([day, icon, description, chance, low, high]) => `
+    <div class="day"><b>${day}</b><svg width="28" height="28"><use href="#${icon}"/></svg><span class="description">${description}</span><span class="wet">${chance ? `${chance}%` : ''}</span><span class="soft">${low}°</span>
+    <div class="bar"><i style="margin-left:${(low - coldest) / span * 100}%;width:${(high - low) / span * 100}%;--scale:${span / (high - low) * 100}%;--shift:${(low - coldest) / (span - (high - low)) * 100}%"></i></div><b>${high}°</b></div>`).join(''))
+
+  const sunAt = (share) => [58 - Math.cos(share * Math.PI) * 44, 50 - Math.sin(share * Math.PI) * 42]
+  const arcTo = (share) => `M${Array.from({ length: 25 }, (_, step) => sunAt(share * step / 24)).join('L')}`
+  arc.innerHTML = line(arcTo(1), 'line', 3) + line(arcTo(.805), 'sun', 3) + line('M2 50H114', 'soft', 1) + `<circle cx="${sunAt(.805)[0]}" cy="${sunAt(.805)[1]}" r="7" fill="var(--sun)" stroke="var(--page)" stroke-width="2.5"/>`
+  const sea = smooth(Array.from({ length: 32 }, (_, step) => [step * 4, 31 - 20 * Math.cos((step * 4 - 20) / 30 * Math.PI)]))
+  tide.innerHTML = `<path d="${sea}V60H0z" fill="var(--cold)" opacity=".28"/>${line(sea, 'cold', 2.5)}<path d="M82.5 11.5V60" stroke="var(--ink)" stroke-width="1.5"/><circle cx="82.5" cy="11.5" r="5" fill="var(--page)" stroke="var(--ink)" stroke-width="2.5"/>`
+  wind.innerHTML = `<g transform="translate(86 30)">${Array.from({ length: 24 }, (_, tick) => `<path d="M0-28v${tick % 6 ? 4 : 7}" transform="rotate(${tick * 15})" stroke="var(--${tick % 6 ? 'cloud' : 'ink'})" stroke-width="1.5"/>`).join('')}<path d="M0 17l-6-10h4v-24h4v24h4z" transform="rotate(-45)" fill="var(--blue)"/></g>${word(42, 14, 'NW', 'class="soft"')}`
+  uv.innerHTML = [0, 1, 1, 2, 4, 5, 6, 6, 5, 4, 2, 1].map((index, hour) => `<path d="M${hour * 9.7 + 2} ${54 - index * 7.5}h7v${index * 7.5 + 3}h-7z" fill="var(--${hour === 10 ? 'warm' : 'cloud-2'})"/>`).join('')
+
+  const blob = (x, y, size) => `M${Array.from({ length: 40 }, (_, step) => {
+    const angle = step / 40 * Math.PI * 2
+    const reach = size * (1 + .22 * Math.sin(angle * 2 + x) + .13 * Math.sin(angle * 3 + y) + .07 * Math.cos(angle * 7 + x))
+    return `${(x + Math.cos(angle) * reach).toFixed(1)} ${(y + Math.sin(angle) * reach * .75).toFixed(1)}`
+  }).join('L')}z`
+  const cells = [[34, 58, 28], [66, 84, 17], [18, 104, 20], [30, 14, 14], [50, 124, 9], [12, 150, 10], [74, 44, 8], [82, 108, 5], [36, 158, 5], [60, 20, 5], [68, 146, 3.5], [14, 178, 4]]
+  showers.innerHTML = [[1, '#7cc4f0', .6], [.66, '#3a93dc', .75], [.36, '#2f6fc4', .9], [.16, '#f4c542', 1]].map(([share, color, opacity]) =>
+    `<path d="${cells.filter(([, , size]) => size * share > 3).map(([x, y, size]) => blob(x, y, size * share)).join('')}" fill="${color}" opacity="${opacity}" />`).join('')
+</script>
+</html>

@@ -1,2 +1,182 @@
-<!doctype html><title>Fado mix · Tunes</title><link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎵</text></svg>"><link rel=stylesheet href=_page.css>
-<header><b>🎵 Tunes</b><span>Library</span><span>Radio</span></header><main><h2>Fado mix</h2></main>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Fado mix · Tunes</title>
+<link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><circle cx=%2232%22 cy=%2232%22 r=%2232%22 fill=%22%230d3a3d%22/><circle cx=%2232%22 cy=%2232%22 r=%2222%22 fill=%22none%22 stroke=%22%233f7472%22 stroke-width=%222%22/><circle cx=%2232%22 cy=%2232%22 r=%2213%22 fill=%22%23f59a52%22/><circle cx=%2232%22 cy=%2232%22 r=%223.5%22 fill=%22%230d3a3d%22/></svg>">
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #eef1e6; --text: #0d2f31; --quiet: #4c6665; --line: #d3dacb; --field: #e0e6d8; --on: #fbd9b9; --on-text: #6b2c06; --accent: #a4460c; --play: #0d3a3d; --play-text: #fdf3df; --bar: #0d3a3d; --bar-text: #fdf3df; --bar-quiet: #a9c4bd;
+  --poster: "Avenir Next Condensed", Bahnschrift, "Arial Narrow", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #0a2022; --text: #f6ecd9; --quiet: #9cb8b2; --line: #1d3a3b; --field: #143133; --on: #17393a; --on-text: #ffb777; --accent: #ffb777; --play: #f59a52; --play-text: #0a2022; --bar: #061617; }
+}
+* { box-sizing: border-box; margin: 0; }
+html { scrollbar-width: none; }
+body { display: grid; grid-template-rows: 58px minmax(0, 1fr) 78px; height: 100vh; overflow: hidden; background: var(--page); color: var(--text); font: 14px/1.45 "Helvetica Neue", "Segoe UI", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+svg { display: block; flex: none; }
+ol { list-style: none; padding: 0; }
+.poster, h1, h2, header, li b, .lyrics { font-family: var(--poster); font-stretch: condensed; }
+header { display: flex; align-items: center; gap: 28px; padding: 0 36px; font-size: 18px; font-weight: 600; white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: 9px; font-size: 27px; font-weight: 700; letter-spacing: -.01em; }
+header a { color: var(--quiet); }
+header .here { color: var(--text); text-decoration: underline; text-decoration-color: #f59a52; text-decoration-thickness: 3px; text-underline-offset: 7px; }
+.search { display: flex; align-items: center; gap: 9px; width: 230px; height: 34px; margin-left: auto; padding: 0 13px; border-radius: 17px; background: var(--field); color: var(--quiet); font: 13.500px/1 "Helvetica Neue", "Segoe UI", Arial, sans-serif; }
+.face { width: 34px; height: 34px; border-radius: 50%; background: #f59a52; color: #0a2022; font-size: 17px; line-height: 34px; text-align: center; }
+
+main { display: grid; grid-template-columns: 440px minmax(0, 1fr); gap: 0 44px; min-height: 0; overflow: hidden; padding: 12px 36px 0; }
+#card { width: 100%; aspect-ratio: 440 / 300; overflow: hidden; background: #f3a35f; }
+#card svg { width: 100%; height: 100%; }
+.about { min-width: 0; }
+.name { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0 16px; margin-top: 16px; }
+h1 { font-size: 62px; font-weight: 700; line-height: 1; letter-spacing: -.02em; white-space: nowrap; }
+.name p { color: var(--quiet); font-size: 14.500px; margin-top: 7px; grid-column: 1 / 3; }
+.buttons { display: flex; align-items: center; gap: 10px; }
+.buttons span { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 1.500px solid var(--line); }
+.buttons .play { width: 52px; height: 52px; border: 0; background: var(--play); color: var(--play-text); }
+.lyrics { margin-top: 22px; padding-top: 15px; border-top: 2px solid var(--text); }
+h2 { display: flex; justify-content: space-between; font-size: 16px; font-weight: 600; line-height: 1.2; margin-bottom: 9px; }
+h2 span { color: var(--quiet); font-weight: 400; }
+.lyrics p { font-size: 25px; font-weight: 600; line-height: 1.32; color: var(--quiet); }
+.lyrics .now { color: var(--accent); }
+.lyrics small { display: block; margin: 0 0 7px; font: 14px/1.4 "Helvetica Neue", "Segoe UI", Arial, sans-serif; }
+
+.songs { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.songs ol { flex: 1; display: grid; grid-auto-rows: minmax(39px, 52px); min-height: 0; overflow: hidden; }
+.songs li, .heads { display: grid; grid-template-columns: 34px minmax(0, 1.25fr) minmax(0, 1fr) 24px 42px; align-items: center; padding: 0 14px 0 6px; }
+.heads { flex: none; height: 32px; color: var(--quiet); font-size: 12.500px; border-bottom: 2px solid var(--text); }
+.heads span:last-child { grid-column: 5; text-align: right; }
+.songs li + li { border-top: 1px solid var(--line); }
+.songs i { color: var(--quiet); font-style: normal; font-size: 13px; text-align: center; padding-right: 8px; font-variant-numeric: tabular-nums; }
+.songs li b { font-size: 19px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.songs li span { color: var(--quiet); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.songs time { grid-column: 5; text-align: right; font-variant-numeric: tabular-nums; }
+.heart { grid-column: 4; width: 15px; height: 15px; fill: #f0843a; }
+.songs .on { background: var(--on); border-color: transparent; border-radius: 4px; }
+.songs .on b, .songs .on i, .songs .on time, .songs .on span { color: var(--on-text); }
+.songs .on + li { border-color: transparent; }
+.playing { width: 15px; height: 15px; margin-left: 5px; stroke: currentColor; stroke-width: 2.6; }
+
+footer { display: grid; grid-template-columns: 1fr minmax(0, 480px) 1fr; align-items: center; gap: 24px; padding: 0 36px; background: var(--bar); color: var(--bar-text); }
+.track { display: flex; align-items: center; gap: 13px; white-space: nowrap; min-width: 0; }
+.track b { display: block; font-size: 18px; font-weight: 600; line-height: 1.25; }
+.track span { color: var(--bar-quiet); font-size: 13px; }
+.keys { display: flex; align-items: center; justify-content: center; gap: 24px; }
+.keys em { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #f59a52; color: #0a2022; }
+.time { display: flex; align-items: center; gap: 11px; margin-top: 3px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--bar-quiet); }
+.time div, .volume div { position: relative; flex: 1; height: 4px; border-radius: 2px; background: #3a6462; }
+.time div::before { content: ""; position: absolute; inset: 0 64.7% 0 0; border-radius: 2px; background: #f59a52; }
+.time div::after { content: ""; position: absolute; left: 35.3%; top: -4px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #fdf3df; }
+.volume { display: flex; align-items: center; justify-content: flex-end; gap: 11px; color: var(--bar-quiet); }
+.volume div { flex: 0 0 92px; } .volume div::before { content: ""; position: absolute; inset: 0 32% 0 0; border-radius: 2px; background: var(--bar-text); }
+
+@media (max-width: 1040px) { main { grid-template-columns: 400px minmax(0, 1fr); gap: 0 32px; } footer { gap: 16px; } }
+@media (max-width: 900px) {
+  body { grid-template-rows: 50px minmax(0, 1fr) 68px; }
+  header, footer { padding: 0 24px; } header { gap: 22px; } .search { width: 180px; }
+  main { grid-template-columns: 304px minmax(0, 1fr); gap: 0 24px; padding: 6px 24px 0; }
+  h1 { font-size: 45px; } .name { margin-top: 12px; } .name p { font-size: 13px; margin-top: 4px; } .buttons span:not(.play) { display: none; } .buttons .play { width: 44px; height: 44px; }
+  .lyrics { margin-top: 12px; padding-top: 9px; } .lyrics p { font-size: 19px; line-height: 1.24; } .lyrics small { display: none; } h2 { margin-bottom: 5px; font-size: 15px; }
+  .songs li, .heads { grid-template-columns: 30px minmax(0, 1.300fr) minmax(0, 1fr) 40px; padding-right: 10px; } .heart { display: none; } .songs time, .heads span:last-child { grid-column: 4; } .songs li b { font-size: 17.500px; } .songs li span { font-size: 13px; }
+  footer { grid-template-columns: auto minmax(0, 1fr); gap: 30px; } .volume { display: none; }
+}
+@media (max-width: 640px) {
+  main { display: flex; flex-direction: column; padding: 0 28px; } .search { display: none; } .face { margin-left: auto; }
+  .lyrics { display: none; } .name { margin-top: 11px; } h1 { font-size: 48px; } .buttons span:not(.play) { display: grid; } .songs { flex: 1; margin-top: 7px; } .heads { height: 27px; }
+}
+</style>
+
+<header>
+  <div class="brand"><svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#0d3a3d"/><circle cx="32" cy="32" r="22" fill="none" stroke="#3f7472" stroke-width="2"/><circle cx="32" cy="32" r="13" fill="#f59a52"/><circle cx="32" cy="32" r="3.5" fill="#0d3a3d"/></svg>Tunes</div>
+  <a>Tonight</a><a class="here">Library</a><a>Radio</a>
+  <div class="search"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="6" cy="6" r="4.5"/><path d="m9.5 9.5 3.5 3.5"/></svg>Songs, voices, streets</div>
+  <div class="face">N</div>
+</header>
+
+<main>
+  <section class="about">
+    <div id="card">
+      <svg viewBox="0 0 440 300" role="img" aria-label="The cover of Fado mix, with the record half out of its sleeve">
+        <defs>
+          <linearGradient id="table" x2="1" y2="1"><stop stop-color="#f9b978"/><stop offset="1" stop-color="#e88743"/></linearGradient>
+          <linearGradient id="night" x2="0" y2="1"><stop stop-color="#0a2d33"/><stop offset=".6" stop-color="#17565a"/><stop offset="1" stop-color="#3f8a7e"/></linearGradient>
+          <radialGradient id="moon" cx=".38" cy=".34" r=".8"><stop stop-color="#ffe3b0"/><stop offset=".55" stop-color="#fbb765"/><stop offset="1" stop-color="#f08d45"/></radialGradient>
+          <radialGradient id="halo"><stop offset=".5" stop-color="#fbb765" stop-opacity=".5"/><stop offset="1" stop-color="#fbb765" stop-opacity="0"/></radialGradient>
+          <linearGradient id="wood" x2="1" y2=".7"><stop stop-color="#f6c274"/><stop offset=".5" stop-color="#dd8d3f"/><stop offset="1" stop-color="#a9541f"/></linearGradient>
+          <linearGradient id="shade" x2="1"><stop stop-color="#1c0d06" stop-opacity=".5"/><stop offset="1" stop-color="#1c0d06" stop-opacity="0"/></linearGradient>
+          <clipPath id="sleeve"><rect width="300" height="300"/></clipPath>
+        </defs>
+        <rect width="440" height="300" fill="url(#table)"/>
+        <ellipse cx="312" cy="162" rx="126" ry="132" fill="#5b2406" opacity=".32"/>
+        <g transform="translate(296 150)"><circle r="133" fill="#14171a"/><g fill="none" stroke="#33393d" stroke-width=".9"><circle r="56"/><circle r="61"/><circle r="66"/><circle r="71"/><circle r="76"/><circle r="81"/><circle r="86"/><circle r="91"/><circle r="96"/><circle r="101"/><circle r="106"/><circle r="111"/><circle r="116"/><circle r="121"/><circle r="126"/><circle r="131"/></g>
+          <path d="M0 0 62-118A133 133 0 0 1 112-72ZM0 0 112 72A133 133 0 0 1 72 112Z" fill="#fff" opacity=".1"/><path d="M0 0 84-103A133 133 0 0 1 100-88ZM0 0 98 90A133 133 0 0 1 86 101Z" fill="#fff" opacity=".14"/>
+          <circle r="48" fill="#fdf0d8"/><path d="M0-48A48 48 0 0 1 0 48Z" fill="#17565a"/><circle r="48" fill="none" stroke="#14171a" stroke-width="2"/><path d="M12-14H36M12-7H30M12 12H36M12 19H26" stroke="#fdf0d8" stroke-width="2"/><circle r="4" fill="#e88743"/></g>
+        <g clip-path="url(#sleeve)">
+          <rect width="300" height="300" fill="url(#night)"/>
+          <g fill="#fdf0d8"><circle cx="24" cy="146" r="1.3"/><circle cx="54" cy="172" r="1"/><circle cx="96" cy="134" r="1.2"/><circle cx="276" cy="30" r="1.4"/><circle cx="286" cy="86" r="1"/><circle cx="256" cy="14" r="1"/><circle cx="32" cy="190" r="1"/><circle cx="148" cy="18" r="1.2"/><circle cx="70" cy="122" r=".9"/></g>
+          <circle cx="196" cy="126" r="128" fill="url(#halo)"/><circle cx="196" cy="126" r="80" fill="url(#moon)"/><g fill="#e2823d" opacity=".34"><circle cx="230" cy="96" r="11"/><circle cx="246" cy="128" r="7"/><circle cx="218" cy="162" r="14"/><circle cx="168" cy="92" r="6"/></g>
+          <path d="M0 232 30 214 58 230V218L92 200 126 220V206H142V222L170 208 200 226 232 206 262 224V210L300 192V300H0Z" fill="#0f4448"/>
+          <path d="M214 214V188H218V180L230 168 242 180V188H246V222H214ZM228 168V158H232V168Z" fill="#0f4448"/>
+          <path d="M0 262 24 246 50 262V252L84 234 120 254 146 240 178 258V246L212 228 246 248 272 234 300 250V300H0Z" fill="#082a2e"/>
+          <g fill="#ffcf7d"><path d="M36 224h7v9h-7zM88 212h7v9h-7zM278 214h7v9h-7zM12 268h8v11h-8zM64 262h8v11h-8zM206 250h8v11h-8zM224 250h8v11h-8zM268 258h8v11h-8zM160 262h8v11h-8z"/></g><g fill="#f08d45"><path d="M190 230h7v9h-7zM30 268h8v11h-8zM284 270h8v11h-8z"/></g>
+          <g transform="translate(112 206) rotate(27)">
+            <g transform="translate(8 9)" fill="#041a1d" opacity=".45"><path id="body" d="M0-64C20-62 32-50 46-30 66-2 62 44 32 59 13 68-13 68-32 59-62 44-66-2-46-30-32-50-20-62 0-64Z"/></g>
+            <use href="#body" fill="#6e3212" transform="translate(3 3)"/><use href="#body" fill="url(#wood)" stroke="#46200d" stroke-width="2.6"/><path d="M0-58C18-56 29-45 42-27 60-1 57 40 30 54 12 62-12 62-30 54-57 40-60-1-42-27-29-45-18-56 0-58Z" fill="none" stroke="#fbe3b4" stroke-width="1.2"/>
+            <g fill="none" stroke="#a9541f" stroke-width=".7" opacity=".6"><path d="M-30-34C-34 0-34 30-28 52M-20-42C-22-10-22 40-18 58M20-42C22-10 22 40 18 58M30-34C34 0 34 30 28 52M-42-16C-46 6-44 30-38 44M42-16C46 6 44 30 38 44"/></g>
+            <path d="M-46-30C-32-50-20-62 0-64V65C-13 66-24 63-32 59-62 44-66-2-46-30Z" fill="#fff" opacity=".1"/>
+            <circle cy="-6" r="21" fill="#6e3212"/><circle cy="-6" r="19" fill="none" stroke="#fbe3b4" stroke-width="2.6" stroke-dasharray="2.6 2"/><circle cy="-6" r="15" fill="#1c0d06"/>
+            <path d="M-7-152H7V-22H-7Z" fill="#3a1a0e"/><path d="M-7 -141H7M-7 -132H7M-7 -124H7M-7 -117H7M-7 -110H7M-7 -103H7M-7 -97H7M-7 -92H7M-7 -87H7M-7 -82H7M-7 -78H7M-7 -74H7M-7 -70H7M-7 -67H7" stroke="#e8c483" stroke-width="1"/><g fill="#fdf0d8"><circle cy="-122" r="1.5"/><circle cy="-100" r="1.5"/><circle cy="-72" r="1.5"/></g>
+            <path d="M-8-150-11-168H11L8-150Z" fill="#6e3212"/><path d="M0-156-23-190A38 38 0 0 1 23-190Z" fill="#e8c483" stroke="#6e3212" stroke-width="1.2"/><g stroke="#8b5a22" stroke-width="2"><path d="M0-160 -19.1 -184.4"/><path d="M0-160 -12.1 -188.5"/><path d="M0-160 -4.3 -190.7"/><path d="M0-160 4.3 -190.7"/><path d="M0-160 12.1 -188.5"/><path d="M0-160 19.1 -184.4"/></g><g fill="#fdf0d8" stroke="#6e3212" stroke-width=".8"><circle cx="-20.9" cy="-186.8" r="2.6"/><circle cx="-13.3" cy="-191.3" r="2.6"/><circle cx="-4.7" cy="-193.7" r="2.6"/><circle cx="4.7" cy="-193.7" r="2.6"/><circle cx="13.3" cy="-191.3" r="2.6"/><circle cx="20.9" cy="-186.8" r="2.6"/></g>
+            <path d="M-15 32H15V36H-15Z" fill="#3a1a0e"/><path d="M-8 58H8L5 67H-5Z" fill="#e8c483"/>
+            <path d="M-5-152-5.5 34-3 60M-3-152-3.3 34-2 60M-1-152-1.1 34-.7 60M1-152 1.1 34 .7 60M3-152 3.3 34 2 60M5-152 5.5 34 3 60" fill="none" stroke="#fff6e2" stroke-width=".7"/>
+          </g>
+          <g fill="#fdf0d8" font-family="Avenir Next Condensed, Bahnschrift, Arial Narrow, sans-serif" font-weight="700" style="font-stretch:condensed"><text x="17" y="66" font-size="58" textLength="100" lengthAdjust="spacingAndGlyphs">FADO</text><text x="17" y="114" font-size="58" textLength="72" lengthAdjust="spacingAndGlyphs">MIX</text></g>
+          <path d="M0 0H300V300Z" fill="#fff" opacity=".045"/><path d="M290 0H300V300H290Z" fill="#041a1d" opacity=".22"/><path d="M0 0H300V1.200H1.200V300H0Z" fill="#fff" opacity=".3"/>
+        </g>
+        <path d="M300 0H322V300H300Z" fill="url(#shade)"/>
+      </svg>
+    </div>
+    <div class="name">
+      <h1>Fado mix</h1>
+      <div class="buttons"><span><svg width="18" height="17" fill="#f0843a" viewBox="0 0 16 16"><path d="M8 14C2.5 10 1.5 7.5 1.5 5.3 1.5 1.8 6 1 8 4.2 10 1 14.5 1.8 14.5 5.3 14.5 7.5 13.5 10 8 14Z"/></svg></span><span><svg width="18" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#shuffle"/></svg></span><span class="play"><svg width="18" height="20" fill="currentColor"><path d="M2 1h5v18H2zM11 1h5v18h-5z"/></svg></span></div>
+      <p>Twelve songs for a late kitchen. 42 min 32 s.</p>
+    </div>
+    <div class="lyrics">
+      <h2>O último elétrico<span>The last tram</span></h2>
+      <p>Passou o último elétrico</p>
+      <p class="now">e a rua ficou por dizer,</p>
+      <small>and the street was left unsaid,</small>
+      <p>acende a luz da janela,</p>
+      <p>que eu ainda sei descer.</p>
+    </div>
+  </section>
+  <section class="songs">
+    <div class="heads"><span></span><span>Song</span><span>Artist</span><span>Length</span></div>
+    <ol>
+      <li><i>1</i><b>Janela encostada</b><span>Rosa Maré</span><svg class="heart" viewBox="0 0 16 16"><path d="M8 14C2.5 10 1.5 7.5 1.5 5.3 1.5 1.8 6 1 8 4.2 10 1 14.5 1.8 14.5 5.3 14.5 7.5 13.5 10 8 14Z"/></svg><time>3:24</time></li>
+      <li><i>2</i><b>Rua sem pressa</b><span>Trio do Beco</span><time>2:58</time></li>
+      <li class=on><i><svg class="playing" viewBox="0 0 16 16"><path d="M2 14V6M6 14V2M10 14V8M14 14V4"/></svg></i><b>O último elétrico</b><span>Os Candeeiros</span><svg class="heart" viewBox="0 0 16 16"><path d="M8 14C2.5 10 1.5 7.5 1.5 5.3 1.5 1.8 6 1 8 4.2 10 1 14.5 1.8 14.5 5.3 14.5 7.5 13.5 10 8 14Z"/></svg><time>3:41</time></li>
+      <li><i>4</i><b>Sal na varanda</b><span>Rosa Maré</span><time>4:06</time></li>
+      <li><i>5</i><b>Andorinha de barro</b><span>Lume Brando</span><time>3:12</time></li>
+      <li><i>6</i><b>Doze cordas</b><span>Trio do Beco</span><svg class="heart" viewBox="0 0 16 16"><path d="M8 14C2.5 10 1.5 7.5 1.5 5.3 1.5 1.8 6 1 8 4.2 10 1 14.5 1.8 14.5 5.3 14.5 7.5 13.5 10 8 14Z"/></svg><time>2:47</time></li>
+      <li><i>7</i><b>Roupa ao vento</b><span>Zé da Colina</span><time>3:33</time></li>
+      <li><i>8</i><b>Carta do Barreiro</b><span>Os Candeeiros</span><time>3:55</time></li>
+      <li><i>9</i><b>Lua na calçada</b><span>Lume Brando</span><svg class="heart" viewBox="0 0 16 16"><path d="M8 14C2.5 10 1.5 7.5 1.5 5.3 1.5 1.8 6 1 8 4.2 10 1 14.5 1.8 14.5 5.3 14.5 7.5 13.5 10 8 14Z"/></svg><time>4:18</time></li>
+      <li><i>10</i><b>Água de abril</b><span>Rosa Maré</span><time>3:07</time></li>
+      <li><i>11</i><b>Fecha a porta devagar</b><span>Zé da Colina</span><time>3:29</time></li>
+      <li><i>12</i><b>Até ao cais</b><span>Noite de Cais</span><time>4:02</time></li>
+    </ol>
+  </section>
+</main>
+
+<footer>
+  <div class="track"><svg width="50" height="50" viewBox="0 0 50 50" aria-hidden="true"><path d="M0 0h50v50H0z" fill="#17565a"/><circle cx="31" cy="21" r="13" fill="#fbb765"/><path d="M0 40 9 34l9 6 10-7 11 7 11-6v16H0z" fill="#082a2e"/><g transform="rotate(27 18 34)"><path d="M16.5 6h3v22h-3z" fill="#3a1a0e"/><path d="M18 24c4 0 9 5 9 11s-4 9-9 9-9-3-9-9 5-11 9-11z" fill="#dd8d3f" stroke="#46200d"/><circle cx="18" cy="33" r="2.8" fill="#1c0d06"/></g></svg><div><b class="poster">O último elétrico</b><span>Os Candeeiros</span></div></div>
+  <div>
+    <div class="keys"><svg width="18" height="16" fill="none" stroke="#a9c4bd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><g id="shuffle"><path d="M1 3.500h3c4 0 5 9 9 9h3M1 12.500h3c1.8 0 2.9-1.6 3.9-3.500M9.8 6C10.6 4.6 11.6 3.5 13 3.500h3M14 1l2.5 2.500L14 6M14 10l2.5 2.500L14 15"/></g></svg><svg width="16" height="16" fill="currentColor"><path d="M1 1h2.500v14H1zM15 1v14L4.5 8z"/></svg><em><svg width="12" height="14" fill="currentColor"><path d="M1 0h3.500v14H1zM7.5 0H11v14H7.500z"/></svg></em><svg width="16" height="16" fill="currentColor"><path d="M12.5 1H15v14h-2.500zM1 1v14l10.5-7z"/></svg><svg width="18" height="16" fill="none" stroke="#a9c4bd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7V6a3 3 0 0 1 3-3h11M13.5.5 16 3l-2.5 2.500M16 9v1a3 3 0 0 1-3 3H2M4.5 15.5 2 13l2.5-2.5"/></svg></div>
+    <div class="time">1:18<div></div>3:41</div>
+  </div>
+  <div class="volume"><svg width="18" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M1 5.500h3L8 2v12l-4-3.500H1zM11 5.500c1.3 1.4 1.3 3.6 0 5M13.5 3c2.7 2.8 2.7 7.2 0 10"/></svg><div></div></div>
+</footer>
+</html>

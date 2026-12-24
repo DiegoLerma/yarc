@@ -1,8 +1,198 @@
-<!doctype html><title>Sprint board · Taskly</title><link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✅</text></svg>"><link rel=stylesheet href=_page.css><style>
-.cols{display:flex;gap:18px;padding:32px 40px}.col{flex:1;background:#ebe8e2;border-radius:14px;padding:14px}.col h4{margin:0 0 12px;color:#666;font-weight:600}
-.t{background:#fff;border-radius:10px;padding:12px 14px;margin-bottom:10px;box-shadow:0 1px 3px rgb(0 0 0/.08)}.t i{display:inline-block;margin-top:8px;padding:2px 8px;border-radius:99px;font:600 11px sans-serif;font-style:normal}
-.a{background:#dbeafe;color:#1d4ed8}.b{background:#dcfce7;color:#15803d}.c{background:#fde68a;color:#92400e}</style>
-<header><b>✅ Taskly</b><span>Board</span><span>Timeline</span></header><div class=cols>
-<div class=col><h4>To do</h4><div class=t>Onboarding emails<br><i class=a>Growth</i></div><div class=t>Pricing page copy<br><i class=c>Web</i></div><div class=t>Export to CSV<br><i class=b>App</i></div></div>
-<div class=col><h4>In progress</h4><div class=t>New sidebar icons<br><i class=c>Design</i></div><div class=t>Search speed-up<br><i class=b>App</i></div></div>
-<div class=col><h4>Done</h4><div class=t>Dark mode<br><i class=b>App</i></div><div class=t>Release notes<br><i class=a>Growth</i></div><div class=t>Logo refresh<br><i class=c>Design</i></div></div></div>
+<!doctype html>
+<html lang=en>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width">
+<title>Sprint board · Taskly</title>
+<link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%23d2402a%22/><path d=%22M8 17l5.5 5.5L24.5 10%22 fill=%22none%22 stroke=%22%23fff%22 stroke-width=%224.5%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/></svg>">
+<style>
+:root {
+  color-scheme: light dark;
+  --ink: #1d2133; --soft: #575c70; --bar: #fff; --line: #e5e6ec; --field: #f1f2f6; --card: #fff; --coral: #c93a25; --today: #b8321f; --shade: rgb(40 34 20/.13);
+  --todo: #f2eadd; --doing: #d9e9f6; --review: #fae7b8; --done: #d6ecdb;
+  --todo-strong: #b49a72; --doing-strong: #3b87c4; --review-strong: #dd9a18; --done-strong: #35945a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #f0f0f4; --soft: #b0b3c2; --bar: #171923; --line: #2b2e3c; --field: #242735; --card: rgb(255 255 255/.085); --coral: #cc402b; --today: #ff9c86; --shade: rgb(0 0 0/.25);
+    --todo: #2a2520; --doing: #17293a; --review: #332814; --done: #172e22;
+    --todo-strong: #b99f77; --doing-strong: #4c9ad8; --review-strong: #e3a52f; --done-strong: #46ab6d;
+  }
+  .cover { filter: brightness(.88) }
+}
+* { box-sizing: border-box; margin: 0 }
+body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: var(--bar); color: var(--ink); font: 14px/1.4 ui-rounded, "SF Pro Rounded", "Segoe UI Variable Text", "Segoe UI", sans-serif }
+a { color: inherit; text-decoration: none }
+.top, .tools, .heading, .people, footer, .lane header { display: flex; align-items: center }
+.top { gap: 22px; padding: 0 22px; height: 50px; border-bottom: 1px solid var(--line); color: var(--soft); font-weight: 500 }
+.logo { display: flex; align-items: center; gap: 9px; margin-right: 6px; color: var(--ink); font-size: 18px; font-weight: 750; letter-spacing: -.02em }
+.top [aria-current] { color: var(--ink); line-height: 50px; box-shadow: inset 0 -3px var(--coral) }
+.search { margin-left: auto; width: 210px; padding: 6px 12px; border-radius: 9px; background: var(--field); display: flex; justify-content: space-between; font-weight: 400 }
+.heading { gap: 28px; padding: 15px 22px 11px }
+h1 { font-size: 25px; line-height: 1.15; letter-spacing: -.025em; font-weight: 750; white-space: nowrap }
+.heading p { color: var(--soft); margin-top: 3px; white-space: nowrap }
+.progress { flex: 1; max-width: 400px; margin-left: auto; color: var(--soft); font-size: 13px }
+.progress b { color: var(--ink) }
+.progress div { display: flex; gap: 2px; height: 9px; margin-top: 6px }
+.progress i { border-radius: 3px }
+.tools { gap: 8px; padding: 0 22px 13px; white-space: nowrap }
+.tools > a { padding: 6px 12px; border-radius: 9px; background: var(--field); font-weight: 500; font-size: 13px }
+.tools > a svg { width: 9px; height: 9px; margin-left: 6px }
+.tools .new { margin-left: auto; background: var(--coral); color: #fff; font-weight: 650 }
+.face { border-radius: 50%; width: 25px; height: 25px; flex: none; display: block }
+.top .face { width: 29px; height: 29px }
+.people { margin-right: 8px }
+.people .face { width: 31px; height: 31px; border: 2px solid var(--bar); margin-left: -7px }
+.people .face:first-child { margin-left: -2px }
+.board { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(232px, 1fr); overflow: auto hidden; scrollbar-width: none }
+.lane { overflow: hidden auto; scrollbar-width: none; padding: 0 13px 20px; display: flex; flex-direction: column; gap: 9px }
+.lane header { position: sticky; top: 0; z-index: 1; gap: 9px; margin: 0 -13px -2px; padding: 13px 16px 9px; background: inherit }
+.lane h2 { font-size: 17px; font-weight: 750; letter-spacing: -.015em }
+.lane header span { margin-left: auto; color: var(--soft); font-weight: 650 }
+.lane header i { width: 10px; height: 10px; border-radius: 3px }
+.lane > a { padding: 7px 4px; color: var(--soft); font-weight: 600; font-size: 13px }
+.todo { background: var(--todo) } .doing { background: var(--doing) } .review { background: var(--review) } .done { background: var(--done) }
+i.todo { background: var(--todo-strong) } i.doing { background: var(--doing-strong) } i.review { background: var(--review-strong) } i.done { background: var(--done-strong) }
+article { flex: none; background: var(--card); border-radius: 12px; padding: 11px 12px 10px; overflow: hidden; box-shadow: 0 1px 2px var(--shade) }
+.cover { display: block; width: calc(100% + 24px); margin: -11px -12px 10px }
+h3 { font-size: 14px; line-height: 1.32; font-weight: 600; text-wrap: balance }
+footer { gap: 10px; margin-top: 9px; color: var(--soft); font-size: 12px; font-weight: 550; min-height: 25px }
+footer span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap }
+footer span svg { width: 13px; height: 13px }
+footer .faces { margin-left: auto; gap: 0 }
+.faces .face { width: 25px; height: 25px }
+.faces .face + .face { margin-left: -6px }
+footer .today { color: var(--today); font-weight: 700 }
+.tag { display: inline-block; border-radius: 6px; padding: 1px 7px 2px; margin-bottom: 6px; font-size: 11.5px; font-weight: 650; background: color-mix(in srgb, var(--tint) 17%, transparent); color: color-mix(in srgb, var(--tint) 66%, #000) }
+.design { --tint: #b02a86 } .app { --tint: #2463c9 } .print { --tint: #b4530c } .copy { --tint: #107a63 } .research { --tint: #6b50c0 }
+@media (prefers-color-scheme: dark) { .tag { background: color-mix(in srgb, var(--tint) 42%, transparent); color: color-mix(in srgb, var(--tint) 30%, #fff) } }
+@media (max-width: 1000px) { .top a:nth-of-type(n+4), .sort { display: none } .search { width: 170px } }
+@media (max-width: 640px) {
+  .search, .tools .due { display: none }
+  .top > .face { margin-left: auto }
+  .heading { display: block; padding-bottom: 14px }
+  .progress { margin: 12px 0 0; max-width: none }
+}
+@media (max-height: 640px) { .heading { padding-top: 11px } .tools { padding-bottom: 10px } }
+</style>
+
+<svg width=0 height=0 style=position:absolute>
+  <symbol id=mira viewBox="0 0 40 40"><path fill=#f7c0a6 d="M0 0h40v40H0z"/><path fill=#59271d d="M8 35V19C8 4 32 4 32 19v16z"/><path fill=#22756f d="M3 43c1-9 8-12 17-12s16 3 17 12z"/><path fill=#d99f7c d="M16 24h8v8c-1 3-7 3-8 0z"/><path fill=#f4c8a8 d="M12.5 17c0-10 15-10 15 0 0 7-3 11-7.5 11s-7.5-4-7.5-11z"/><path fill=#59271d d="M12 19c-1-13 17-13 16 0-2-1-4-3-5-6-2 3-6 5-11 6z"/><path fill=none stroke=#43211a stroke-linecap=round stroke-width=1.4 d="M17 19.2v.6M23 19.2v.6"/><path fill=none stroke=#b5583f stroke-linecap=round d="M17.5 23.5c1.5 1.4 3.5 1.4 5 0"/></symbol>
+  <symbol id=joost viewBox="0 0 40 40"><path fill=#a9cde6 d="M0 0h40v40H0z"/><path fill=#e9b23a d="M2 43c1-9 8-12 18-12s17 3 18 12z"/><path fill=#dfa283 d="M16 24h8v8c-1 3-7 3-8 0z"/><path fill=#f6cfb4 d="M12.3 16c0-9 15.4-9 15.4 0 0 8-3 12.5-7.7 12.5S12.3 24 12.3 16z"/><path fill=#c07a35 d="M12.3 18c1 3 3 3.5 7.7 3.5s6.7-.5 7.7-3.5c.5 8-3 12-7.7 12s-8.2-4-7.7-12z"/><path fill=#c98a42 d="M11.5 17C9 6 19 4 23 6c5 0 7 5 5.5 11-1-3-2-4.5-4-5-4 1-9 0-11 0-1 1-1.5 3-2 5z"/><path fill=none stroke=#3a3340 d="M13.5 17.5h5v3h-5zM21.5 17.5h5v3h-5zM18.5 18.5h3"/><path fill=none stroke=#fff3e6 stroke-linecap=round d="M17.8 24.3c1.4.9 3 .9 4.4 0"/></symbol>
+  <symbol id=ada viewBox="0 0 40 40"><path fill=#f5d06a d="M0 0h40v40H0z"/><circle cx=20 cy=6.5 r=5.5 fill=#241a1c /><path fill=#241a1c d="M10.5 19C8 5 32 5 29.5 19z"/><path fill=#c4405a d="M3 43c1-9 8-12 17-12s16 3 17 12z"/><path fill=#6e4028 d="M16 24h8v8c-1 3-7 3-8 0z"/><path fill=#8d5637 d="M12.5 17c0-9 15-9 15 0 0 7-3 11.5-7.5 11.5S12.5 24 12.5 17z"/><path fill=#241a1c d="M12 17c0-9 16-9 16 0-3-4-13-4-16 0z"/><path fill=none stroke=#1f1214 stroke-linecap=round stroke-width=1.4 d="M17 19v.6M23 19v.6"/><path fill=none stroke=#f3d9c9 stroke-linecap=round stroke-width=1.2 d="M17.3 23.3c1.6 1.5 3.8 1.5 5.4 0"/><circle cx=12.3 cy=22.5 r=1.1 fill=#ffe9a8 /><circle cx=27.7 cy=22.5 r=1.1 fill=#ffe9a8 /></symbol>
+  <symbol id=tomas viewBox="0 0 40 40"><path fill=#bcd9b4 d="M0 0h40v40H0z"/><path fill=#2b3a67 d="M2 43c1-9 8-12 18-12s17 3 18 12z"/><path fill=#f4efe4 d="M15 31l5 5 5-5-1-2h-8z"/><path fill=#b57a55 d="M16 24h8v7c-1 3-7 3-8 0z"/><path fill=#d69a72 d="M12.3 16c0-9 15.4-9 15.4 0 0 8-3 12.5-7.7 12.5S12.3 24 12.3 16z"/><path fill=#2a201e d="M11.8 18C10 8 15 5 21 5.5s9 5 7.2 12.5c-1-3-1.5-5-2.5-6-5 1-8 0-10-1-2 1.5-3 4-3.9 7z"/><path fill=#2a201e d="M15.5 23.7c2-1.9 3.5-1.6 4.5-.9 1-.7 2.5-1 4.5.9-2 .9-3.5.7-4.5.2-1 .5-2.5.7-4.5-.2z"/><path fill=none stroke=#2a1a16 stroke-linecap=round stroke-width=1.4 d="M17 18.5v.6M23 18.5v.6"/></symbol>
+  <symbol id=wen viewBox="0 0 40 40"><path fill=#c5c4ea d="M0 0h40v40H0z"/><path fill=#1c1b2a d="M9.5 27V17C9.5 3 30.5 3 30.5 17v10z"/><path fill=#e8714d d="M3 43c1-9 8-12 17-12s16 3 17 12z"/><path fill=#dba87f d="M16 24h8v8c-1 3-7 3-8 0z"/><path fill=#f5d2ae d="M12.8 17h14.4c.4 7-2.7 11.3-7.2 11.3S12.4 24 12.8 17z"/><path fill=#1c1b2a d="M11.5 18.5C11 7 29 7 28.5 18.5c-4-1.6-13-1.6-17 0z"/><path fill=none stroke=#1c1b2a stroke-linecap=round stroke-width=1.4 d="M17 20.3v.5M23 20.3v.5"/><path fill=none stroke=#b34f41 stroke-linecap=round d="M18 24.3c1.2.8 2.8.8 4 0"/></symbol>
+  <symbol id=date viewBox="0 0 14 14"><path fill=none stroke=currentColor stroke-width=1.4 stroke-linecap=round stroke-linejoin=round d="M2 3.5h10v8.7H2zM2 6.3h10M4.5 1.5v2M9.5 1.5v2"/></symbol>
+  <symbol id=talk viewBox="0 0 14 14"><path fill=none stroke=currentColor stroke-width=1.4 stroke-linejoin=round d="M2 2.5h10v7H6.5L4 12V9.5H2z"/></symbol>
+  <symbol id=list viewBox="0 0 14 14"><path fill=none stroke=currentColor stroke-width=1.4 stroke-linecap=round stroke-linejoin=round d="M2 7.5l3.2 3.2L12 3.5"/></symbol>
+  <symbol id=more viewBox="0 0 10 10"><path fill=none stroke=currentColor stroke-width=1.7 stroke-linecap=round stroke-linejoin=round d="M2 3.5l3 3 3-3"/></symbol>
+  <symbol id=ship viewBox="0 0 60 24"><path d="M2 14h56l-6 9H8zM9 8h38l3 5H9zM15 2h19l3 5H15zM38 0h5v7h-5z"/></symbol>
+</svg>
+
+<nav class=top>
+  <a class=logo href=#><svg width=24 height=24 viewBox="0 0 32 32"><rect width=32 height=32 rx=8 fill=#d2402a /><path d="M8 17l5.5 5.5L24.5 10" fill=none stroke=#fff stroke-width=4.5 stroke-linecap=round stroke-linejoin=round /></svg>Taskly</a>
+  <a href=# aria-current=page>Board</a><a href=#>Timeline</a><a href=#>Reports</a>
+  <span class=search>Search cards<span>/</span></span>
+  <svg class=face><use href=#mira /></svg>
+</nav>
+<div class=heading>
+  <div><h1>Winter timetable</h1><p>Sprint 14 · 16 to 29 September · Ternway Ferries</p></div>
+  <div class=progress><b>6 of 18 done</b>, four days to go
+    <div><i class=done style=flex:6></i><i class=review style=flex:3></i><i class=doing style=flex:4></i><i class=todo style=flex:5></i></div>
+  </div>
+</div>
+<div class=tools>
+  <span class=people><svg class=face><use href=#mira /></svg><svg class=face><use href=#joost /></svg><svg class=face><use href=#ada /></svg><svg class=face><use href=#tomas /></svg><svg class=face><use href=#wen /></svg></span>
+  <a href=#>Label<svg><use href=#more /></svg></a><a class=due href=#>Due date<svg><use href=#more /></svg></a><a class=sort href=#>Sorted by priority<svg><use href=#more /></svg></a>
+  <a class=new href=#>New card</a>
+</div>
+
+<main class=board>
+  <section class="lane todo">
+    <header><i class=todo></i><h2>To do</h2><span>5</span></header>
+    <article><b class="tag app">App</b><h3>Show the last boat home in bold, every day of the week</h3><footer><span><svg><use href=#date /></svg>Fri 25</span><span><svg><use href=#talk /></svg>3</span><span class=faces><svg class=face><use href=#ada /></svg></span></footer></article>
+    <article><b class="tag print">Print</b><h3>Large-print edition for the three ticket offices</h3><footer><span><svg><use href=#date /></svg>Mon 28</span><span><svg><use href=#list /></svg>0/4</span><span class=faces><svg class=face><use href=#tomas /></svg></span></footer></article>
+    <article>
+      <svg class=cover viewBox="0 0 250 88">
+        <defs><linearGradient id=storm x2=0 y2=1><stop stop-color=#2b3550 /><stop offset=1 stop-color=#7d93a8 /></linearGradient></defs><path fill=url(#storm) d="M0 0h250v88H0z"/>
+        <path fill=#3d4966 d="M0 0h250v20c-12 12-30 10-40 4-10 12-34 12-44 2-12 12-36 10-46-2-14 12-34 10-42 0-14 10-34 10-44 0-12 8-26 6-34-2z"/><path fill=#56647f d="M20 0h190c0 14-22 18-34 10-12 10-32 8-40 0-14 10-34 8-42-2-14 10-34 10-42 0-12 6-28 4-32-8z"/>
+        <path fill=#ffd766 d="M186 22h11l-7 13h9l-18 23 5-17h-9z"/>
+        <path stroke=#dbe6ee stroke-width=1.2 stroke-linecap=round opacity=.55 d="M22 30l-5 14M44 34l-5 14M66 28l-5 14M88 36l-5 14M150 32l-5 14M214 34l-5 14M236 30l-5 14M34 50l-4 11M58 52l-4 11M166 50l-4 11M226 50l-4 11"/>
+        <path fill=#4f7f97 d="M0 62q16-12 32 0t32 0 32 0 32 0 32 0 32 0 32 0 32 0v26H0z"/>
+        <g transform="rotate(12 118 62)"><circle cx=118 cy=25 r=13 fill=#ffe9a3 opacity=.28 /><path fill=#d2402a d="M114 30h8l5 28h-18z"/><path fill=#fff d="M112.5 39h11l1.5 9h-14z"/><path fill=#ffe9a3 d="M115 21h6v9h-6z"/><path fill=#1d2133 d="M113 29h10v2h-10zM114 19h8v2.5h-8z"/><rect x=98 y=56 width=40 height=11 rx=5.5 fill=#a82d1b /></g>
+        <path fill=#2f5f78 d="M0 72q14-9 28 0t28 0 28 0 28 0 28 0 28 0 28 0 28 0 28 0v16H0z"/><path fill=none stroke=#cfe2ea stroke-width=1.3 stroke-linecap=round opacity=.7 d="M12 79q5-4 10 0t10 0M70 82q5-4 10 0t10 0M150 80q5-4 10 0t10 0M206 83q5-4 10 0t10 0"/>
+      </svg>
+      <b class="tag copy">Copy</b><h3>Write the storm notice before we need it</h3><footer><span><svg><use href=#date /></svg>Mon 28</span><span><svg><use href=#talk /></svg>2</span><span class=faces><svg class=face><use href=#mira /></svg></span></footer></article>
+    <article><b class="tag research">Research</b><h3>Ask the crew which bus connections people miss</h3><footer><span><svg><use href=#date /></svg>Tue 29</span><span><svg><use href=#talk /></svg>5</span><span class=faces><svg class=face><use href=#wen /></svg><svg class=face><use href=#joost /></svg></span></footer></article>
+    <article><b class="tag print">Print</b><h3>Order forty frames for the pier shelters</h3><footer><span><svg><use href=#date /></svg>Tue 29</span><span class=faces><svg class=face><use href=#tomas /></svg></span></footer></article>
+    <a href=#>+ Add a card</a>
+  </section>
+
+  <section class="lane doing">
+    <header><i class=doing></i><h2>In progress</h2><span>4</span></header>
+    <article>
+      <svg class=cover viewBox="0 0 250 112">
+        <path fill=#8fcbdc d="M0 0h250v112H0z"/>
+        <path fill=#a6d8e3 d="M0 0h92c8 20-12 30-6 48s26 22 20 38-8 18-4 26H0zM250 0v74c-24 4-30-10-52-6s-28-14-24-30 26-14 28-38zM120 60c8-14 36-12 42 2s-6 26-22 26-28-14-20-28z"/>
+        <path fill=#c0e6ea d="M0 0h74c8 18-12 28-6 48s22 22 16 40-6 16-4 24H0zM250 0v58c-20 4-26-8-42-6s-22-10-18-20 20-14 24-32zM126 63c6-10 26-9 31 1s-5 19-16 19-21-10-15-20z"/>
+        <path fill=#f3e3ba d="M0 0h56c8 16-10 26-4 44s20 24 14 42-6 18-4 26H0zM250 0v45c-16 2-20-5-32-5s-14-8-10-14 14-14 18-26zM132 66c4-7 16-6 20 0s-3 12-10 12-14-5-10-12z"/>
+        <path fill=#a9c98c d="M0 0h46c6 14-10 26-4 42s18 26 13 42-6 20-4 28H0zM250 0v37c-12 1-16-4-24-4s-8-5-5-9 10-12 12-24zM136 68c3-4 9-4 12 0s-2 7-6 7-9-3-6-7z"/>
+        <path fill=#8fb674 d="M0 0h24c4 14-6 26-2 40s14 26 8 42-6 22-4 30H0zM250 0v22c-6 0-8-2-10-6s2-8 2-16z"/>
+        <path fill=none stroke=#fff stroke-width=2.2 stroke-dasharray="1 5" stroke-linecap=round d="M52 30c30-14 60 6 84 36M60 88c26 14 54 4 76-18M152 68c24-2 40-14 62-34"/>
+        <path fill=none stroke=#5aa8bf stroke-linecap=round d="M96 22q3-3 6 0t6 0M170 88q3-3 6 0t6 0M196 98q3-3 6 0t6 0M112 104q3-3 6 0t6 0M176 14q3-3 6 0t6 0"/>
+        <g fill=#d2402a stroke=#fff stroke-width=2><circle cx=50 cy=31 r=5 /><circle cx=58 cy=87 r=5 /><circle cx=142 cy=70 r=5 /><circle cx=217 cy=32 r=5 /></g>
+        <use href=#ship x=82 y=18 width=30 height=12 fill=#1d2133 />
+      </svg>
+      <b class="tag design">Design</b><h3>Map of the four piers, drawn to be read from a bench</h3><footer><span class=today><svg><use href=#date /></svg>Today</span><span><svg><use href=#list /></svg>3/5</span><span><svg><use href=#talk /></svg>4</span><span class=faces><svg class=face><use href=#joost /></svg></span></footer></article>
+    <article>
+      <svg class=cover viewBox="0 0 250 84" font-family='ui-monospace, "SF Mono", Consolas, monospace' font-size=13 font-weight=700>
+        <path fill=#14161f d="M0 0h250v84H0z"/><path fill=#1f2330 d="M10 9h230v19H10zM10 32h230v19H10zM10 55h230v19H10z"/>
+        <path stroke=#14161f d="M10 18.5h230M10 41.5h230M10 64.5h230"/>
+        <g fill=#ffcf5c><text x=18 y=23>TERN ISLE</text><text x=18 y=46>SKERRY POINT</text><text x=18 y=69>OLD MILL</text></g>
+        <g fill=#fff text-anchor=end><text x=232 y=23>6 min</text><text x=232 y=46>14 min</text><text x=232 y=69>29 min</text></g>
+      </svg>
+      <b class="tag app">App</b><h3>Count down to the next boat instead of showing the clock</h3><footer><span><svg><use href=#date /></svg>Thu 24</span><span><svg><use href=#list /></svg>2/6</span><span class=faces><svg class=face><use href=#ada /></svg><svg class=face><use href=#wen /></svg></span></footer></article>
+    <article><b class="tag copy">Copy</b><h3>Pier names in five languages, checked by people who live there</h3><footer><span><svg><use href=#date /></svg>Fri 25</span><span><svg><use href=#list /></svg>4/5</span><span class=faces><svg class=face><use href=#mira /></svg></span></footer></article>
+    <article><b class="tag print">Print</b><h3>Leave the test sheet in the rain for a night</h3><footer><span><svg><use href=#date /></svg>Fri 25</span><span><svg><use href=#talk /></svg>6</span><span class=faces><svg class=face><use href=#tomas /></svg></span></footer></article>
+    <a href=#>+ Add a card</a>
+  </section>
+
+  <section class="lane review">
+    <header><i class=review></i><h2>In review</h2><span>3</span></header>
+    <article>
+      <svg class=cover viewBox="0 0 250 134">
+        <defs><linearGradient id=dusk x2=0 y2=1><stop stop-color=#123a5a /><stop offset=.55 stop-color=#2f7f96 /><stop offset=1 stop-color=#f2b872 /></linearGradient><linearGradient id=sea x2=0 y2=1><stop stop-color=#e0a566 /><stop offset=.18 stop-color=#2a7288 /><stop offset=1 stop-color=#0f3149 /></linearGradient><linearGradient id=beam><stop stop-color=#fff1c4 stop-opacity=.75 /><stop offset=1 stop-color=#fff1c4 stop-opacity=0 /></linearGradient></defs>
+        <path fill=url(#dusk) d="M0 0h250v88H0z"/><path fill=url(#sea) d="M0 88h250v46H0z"/>
+        <g fill=#fff><circle cx=88 cy=14 r=1 /><circle cx=126 cy=26 r=.8 /><circle cx=166 cy=11 r=1.1 /><circle cx=206 cy=24 r=.8 /><circle cx=231 cy=10 r=1 /><circle cx=64 cy=34 r=.7 /></g>
+        <path fill=#1d5871 d="M118 88c14-12 30-9 42-16s30-4 42 2 30 4 48 4v10z"/>
+        <path fill=url(#beam) d="M36 38l150-26v38z"/>
+        <path fill=#0d2c42 d="M0 88V68c12-4 22 0 32 6s24 8 36 14z"/><path fill=#f4ead6 d="M31 44h10l3 34H28z"/><path fill=#d2402a d="M30 54h12l.8 9H29.2zM30 38h12v6H30zM33 32h6l3 6H30z"/><path fill=#ffe9a3 d="M33 38h6v6h-6z"/>
+        <g transform="translate(120 58)"><path fill=#f6efe0 d="M14 14h72l5 10H10zM24 4h38l5 9H24z"/><path fill=#d2402a d="M66-4h9v17h-9z"/><path fill=#0d2c42 d="M66-4h9v4h-9z"/><path fill=#fff d="M0 24h106l-10 14H10z"/><path fill=#17405c d="M4 30h98l-6 8H10z"/><path fill=#ffcf5c d="M18 17h6v4h-6zM28 17h6v4h-6zM38 17h6v4h-6zM48 17h6v4h-6zM58 17h6v4h-6zM68 17h6v4h-6zM78 17h6v4h-6zM30 7h6v4h-6zM40 7h6v4h-6zM50 7h6v4h-6z"/></g>
+        <path stroke=#ffd98a stroke-linecap=round stroke-width=1.6 opacity=.8 d="M138 101h20M168 101h26M146 107h34M190 108h10M152 114h18M160 121h10"/>
+        <path fill=none stroke=#8cc6cf stroke-linecap=round opacity=.6 d="M14 104q4-3 8 0t8 0M54 118q4-3 8 0t8 0M94 110q4-3 8 0t8 0M214 118q4-3 8 0t8 0M20 126q4-3 8 0t8 0"/>
+      </svg>
+      <b class="tag print">Print</b><h3>Shelter poster: “The last boat leaves at 23:10”</h3><footer><span><svg><use href=#date /></svg>Thu 24</span><span><svg><use href=#talk /></svg>9</span><span class=faces><svg class=face><use href=#joost /></svg><svg class=face><use href=#mira /></svg></span></footer></article>
+    <article>
+      <svg class=cover viewBox="0 0 250 88">
+        <path fill=#fbf3e2 d="M0 0h250v88H0z"/><rect x=17 y=14 width=62 height=60 rx=14 fill=#1f6f8b /><rect x=94 y=14 width=62 height=60 rx=14 fill=#d2402a /><rect x=171 y=14 width=62 height=60 rx=14 fill=#e2a01f />
+        <g fill=none stroke=#fff stroke-width=3 stroke-linecap=round stroke-linejoin=round><circle cx=34.5 cy=52 r=8.5 /><circle cx=61.5 cy=52 r=8.5 /><path d="M34.5 52l7-16h14l6 16M41.5 36l6.5 16 8-14M38 33h7M55.5 36l-1-5h5"/>
+        <path d="M107 32c6-2 6 4 8 12h27c0-12-8-19-17-19v19M117 50h23M121 50l-3 5M136 50l3 5"/><circle cx=117 cy=59 r=3.5 /><circle cx=140 cy=59 r=3.5 /></g>
+        <path fill=#fff d="M182 33c3 0 3 7 7 9h16l5-12c1-2 3-2 4 0l2 3 7 2c1 4-2 7-7 7l-2 8v13h-5l-1-10h-13l-2 10h-5V49c-5-2-8-9-6-16z"/><circle cx=214.5 cy=34.5 r=1.1 fill=#7a5208 />
+      </svg>
+      <b class="tag design">Design</b><h3>Bikes, prams and dogs get one icon each, no more</h3><footer><span><svg><use href=#date /></svg>Thu 24</span><span><svg><use href=#list /></svg>3/3</span><span class=faces><svg class=face><use href=#wen /></svg></span></footer></article>
+    <article><b class="tag app">App</b><h3>Every departure reads well aloud with a screen reader</h3><footer><span><svg><use href=#date /></svg>Fri 25</span><span><svg><use href=#talk /></svg>1</span><span class=faces><svg class=face><use href=#ada /></svg></span></footer></article>
+    <a href=#>+ Add a card</a>
+  </section>
+
+  <section class="lane done">
+    <header><i class=done></i><h2>Done</h2><span>6</span></header>
+    <article><b class="tag design">Design</b><h3>Merge the weekday and school-day tables into one</h3><footer><span><svg><use href=#list /></svg>4/4</span><span><svg><use href=#talk /></svg>12</span><span class=faces><svg class=face><use href=#wen /></svg></span></footer></article>
+    <article>
+      <svg class=cover viewBox="0 0 250 98"><path fill=#1f5c45 d="M0 0h250v98H0z"/><path stroke=#7fc3a0 stroke-width=.7 opacity=.75 d="M0 21h250M0 80h250M57 0v98M127 0v98M193 0v98"/><g fill=#fdf6e3 font-family='"Iowan Old Style", Cambria, serif' font-size=88 font-weight=700 text-anchor=middle style=font-variant-numeric:lining-nums><text x=57 y=80>1</text><text x=127 y=80>7</text><text x=193 y=80>4</text></g></svg>
+      <b class="tag design">Design</b><h3>Pick a typeface with 1s and 7s nobody mixes up</h3><footer><span><svg><use href=#list /></svg>2/2</span><span><svg><use href=#talk /></svg>8</span><span class=faces><svg class=face><use href=#joost /></svg></span></footer></article>
+    <article><b class="tag research">Research</b><h3>Ride every route once with a notebook</h3><footer><span><svg><use href=#list /></svg>4/4</span><span class=faces><svg class=face><use href=#mira /></svg><svg class=face><use href=#tomas /></svg></span></footer></article>
+    <article><b class="tag copy">Copy</b><h3>Get rid of all fourteen footnotes</h3><footer><span><svg><use href=#list /></svg>14/14</span><span><svg><use href=#talk /></svg>7</span><span class=faces><svg class=face><use href=#mira /></svg></span></footer></article>
+    <article><b class="tag research">Research</b><h3>Interview twelve commuters on the 06:40</h3><footer><span><svg><use href=#list /></svg>12/12</span><span class=faces><svg class=face><use href=#wen /></svg></span></footer></article>
+    <article><b class="tag app">App</b><h3>Load the timetable without a signal, halfway across</h3><footer><span><svg><use href=#list /></svg>5/5</span><span class=faces><svg class=face><use href=#ada /></svg></span></footer></article>
+  </section>
+</main>
+</html>

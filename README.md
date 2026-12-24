@@ -1,72 +1,70 @@
-<p align="center"><a href="https://yarc.app"><img src="docs/screenshots/banner.svg" width="100%" alt="The open-source Arc alternative. Your browser, your data, free to change ships: a fleet of browser boats where the Arc boat sinks and YARC's pirate boat sails in"></a></p>
+<p align="center"><a href="https://yarc.app"><img src="docs/screenshots/banner.svg" width="100%" alt="The open-source Arc alternative. Your browser, your data, free to change ships: in an evening harbour full of browser boats, Arc's old captain steps aboard YARC's pirate ship and brings his tabs"></a></p>
 
 <h1 align="center">YARC: an open-source Arc browser alternative</h1>
 
-<p align="center"><b>A free, open-source, Chromium-based browser for people who loved Arc.</b><br>
-Arc shut down on 22 December 2026. YARC keeps its vertical-tab sidebar, Spaces, the command bar and split view,
-runs your Chrome extensions, and brings your Arc tabs along in one step.</p>
+<p align="center"><b>For people who loved Arc: a free, Chromium-based browser that goes further.</b><br>
+Vertical tabs, Spaces, the command bar and split view, plus canvases, ad blocking and sync.<br>
+Arc shut down on 22 December 2026. YARC brings your Arc tabs along and runs your Chrome extensions.</p>
 
 <p align="center">
-<a href="https://yenebeb.github.io/yarc/download/?for=mac"><img src="docs/site/download/mac.svg" height="72" alt="Download for macOS, Apple silicon"></a>
-<a href="https://yenebeb.github.io/yarc/download/?for=windows"><img src="docs/site/download/windows.svg" height="72" alt="Download for Windows"></a>
-<a href="https://yenebeb.github.io/yarc/download/?for=linux"><img src="docs/site/download/linux.svg" height="72" alt="Download for Linux"></a><br>
+<a href="https://yenebeb.github.io/yarc/download/?for=mac"><img src="docs/site/download/mac.svg" width="240" alt="Download for macOS, Apple silicon"></a>
+<a href="https://yenebeb.github.io/yarc/download/?for=windows"><img src="docs/site/download/windows.svg" width="240" alt="Download for Windows"></a>
+<a href="https://yenebeb.github.io/yarc/download/?for=linux"><img src="docs/site/download/linux.svg" width="240" alt="Download for Linux"></a><br>
 <sub>Also for <a href="https://yenebeb.github.io/yarc/download/?for=mac-intel">Intel Macs</a>, <a href="https://yenebeb.github.io/yarc/download/?for=windows-arm">Windows on Arm</a> and <a href="https://yenebeb.github.io/yarc/download/?for=deb">Debian and Ubuntu (.deb)</a> · <a href="https://github.com/yenebeb/yarc/releases/latest">All files</a></sub><br><br>
-<a href="https://yarc.app">Website</a> · <a href="#moving-from-arc">Moving from Arc</a> · <a href="#features">Features</a> · <a href="#how-yarc-is-built">How it's built</a> · <a href="#contributing">Contributing</a>
+<a href="https://yarc.app">Website</a> · <a href="#moving-from-arc">Moving&nbsp;from&nbsp;Arc</a> · <a href="#features">Features</a> · <a href="#how-yarc-is-built">How&nbsp;it's&nbsp;built</a> · <a href="#contributing">Contributing</a>
 </p>
 
-![YARC's start page on the Sea: slow waves behind the sidebar with favorites, a pinned tab, a canvas and Today tabs](docs/screenshots/start-page.webp)
+<p><a href="docs/screenshots/start-page.webp"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/start-page-still.webp"><img width="100%" src="docs/screenshots/start-page.webp" alt="YARC's start page: behind the search field a day passes over a harbour, from morning to sunset to a night with lit windows and a lighthouse, beside the sidebar with favorites, a folder, a pinned tab, a canvas and Today tabs"></picture></a></p>
 
-<table>
-<tr>
-<td width="33%" align="center"><b>Nothing collected</b><br>No telemetry, no account, no YARC servers. Nothing is counted or reported, not even crashes.</td>
-<td width="33%" align="center"><b>Sync on your terms</b><br>End-to-end encrypted, through Google Drive, OneDrive, Dropbox, iCloud Drive, your own server or your own network.</td>
-<td width="33%" align="center"><b>Free to go</b><br>Open source under GPL-3.0. <i>Export Everything</i> hands it all back in one folder.</td>
-</tr>
-</table>
+<p><picture><source media="(max-width: 500px)" srcset="docs/screenshots/readme/nothing-phone.svg"><img src="docs/screenshots/readme/nothing.svg" width="56" align="left" alt=""></picture><b>Nothing collected</b><br>
+No telemetry, no account, no YARC servers. Nothing is counted or reported, not even crashes.<br clear="all"></p>
+
+<p><picture><source media="(max-width: 500px)" srcset="docs/screenshots/readme/sync-phone.svg"><img src="docs/screenshots/readme/sync.svg" width="56" align="left" alt=""></picture><b>Sync on your terms</b><br>
+End-to-end encrypted, through your cloud drive, your own server or your own network.<br clear="all"></p>
+
+<p><picture><source media="(max-width: 500px)" srcset="docs/screenshots/readme/free-phone.svg"><img src="docs/screenshots/readme/free.svg" width="56" align="left" alt=""></picture><b>Free to go</b><br>
+Open source under GPL-3.0. <i>Export Everything</i> hands it all back in one folder.<br clear="all"></p>
 
 <p align="center"><sub>YARC only goes online by itself to check for updates and to refresh its ad-blocking lists.<br>
 An independent project, not affiliated with The Browser Company.</sub></p>
 
 ## Features
 
-<table>
-<tr>
-<td width="50%" valign="top">
-<img src="docs/screenshots/spaces.gif" alt="Switching from the Personal space to the Work space">
-<h3>Spaces</h3>
-Each space has its own color, and its own profile with separate logins, history and extensions. Swipe on the sidebar, or press <code>Ctrl+1–9</code> (<code>Alt+1–9</code> on Windows), to switch. Drag the icons at the bottom to put your spaces in order.
-</td>
-<td width="50%" valign="top">
-<a href="docs/screenshots/split-view.gif"><img src="docs/screenshots/split-view.png" alt="Two tabs side by side in split view"></a>
-<h3>Split view</h3>
-Drag a tab onto the page. Up to four tabs, side by side or stacked. <a href="docs/screenshots/split-view.gif">Watch it ▸</a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<a href="docs/screenshots/peek.gif"><img src="docs/screenshots/peek.png" alt="A link from a favorite open in Peek, a card over the page"></a>
-<h3>Peek</h3>
-Links from pinned tabs and favorites to other sites open in a card over the page. Shift-click any link to peek it too. <code>Esc</code> closes it, <code>⌘O</code> keeps it as a tab. <a href="docs/screenshots/peek.gif">Watch it ▸</a>
-</td>
-<td width="50%" valign="top">
-<img src="docs/screenshots/command-bar.gif" alt="Typing in the command bar to switch to an open tab">
-<h3>Command bar</h3>
+### Spaces
+
+Each space has its own color or landscape, and its own profile with separate logins, history and extensions. Swipe on the sidebar, click an icon at the bottom or press <code>Ctrl+1–9</code> (<code>Alt+1–9</code> on Windows) to switch. Drag the icons to put your spaces in order.
+
+<p><a href="docs/screenshots/spaces.webp"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/spaces-still.webp"><img width="100%" src="docs/screenshots/spaces.webp" alt="Clicking the icons at the bottom of the sidebar to go from the Personal space to Work, to Reading and back: each has its own landscape, favorites and tabs"></picture></a></p>
+
+### Split view
+
+Drag a tab onto the page. Up to four tabs, side by side or stacked.
+
+<p><a href="docs/screenshots/split-view.webp"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/split-view-still.webp"><img width="100%" src="docs/screenshots/split-view.webp" alt="Dragging a tab from the sidebar onto a mailbox: the story in that tab opens beside the letters, in split view"></picture></a></p>
+
+### Peek
+
+Links from pinned tabs and favorites to other sites open in a card over the page. Shift-click any link to peek it too. <code>Esc</code> closes it, <code>⌘O</code> keeps it as a tab.
+
+<p><a href="docs/screenshots/peek.webp"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/peek-still.webp"><img width="100%" src="docs/screenshots/peek.webp" alt="Clicking a link in a favorite, which opens in Peek, a card over the page, and closing it again, in the dark theme at night"></picture></a></p>
+
+### Command bar
+
 <code>⌘T</code> opens a tab, searches, switches to an open tab or runs a command.
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<img src="docs/screenshots/canvases.gif" alt="Capturing part of a page to a canvas, then pressing play to see it live">
-<h3>Canvases</h3>
+
+<p><a href="docs/screenshots/command-bar.webp"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/command-bar-still.webp"><img width="100%" src="docs/screenshots/command-bar.webp" alt="Typing a few letters in the command bar to switch to an open tab, and again to go back"></picture></a></p>
+
+### Canvases
+
 <code>⌘⇧2</code> captures part of a page onto a board in your sidebar; ▶ shows a capture live. An alternative to Arc's Easels that works on Windows and Linux too.
-</td>
-<td width="50%" valign="top">
-<img src="docs/screenshots/floating-player.png" alt="A video floating over the page after leaving its tab">
-<h3>Floating player</h3>
+
+<p><a href="docs/screenshots/canvases.webp"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/canvases-still.webp"><img width="100%" src="docs/screenshots/canvases.webp" alt="Capturing the weather from a page to a canvas full of plans for a trip, then pressing play on a clock there to see it live"></picture></a></p>
+
+### Floating player
+
 Leave a tab while its video plays and it keeps going in a small player in front of all your apps.
-</td>
-</tr>
-</table>
+
+<p><img width="100%" src="docs/screenshots/floating-player.webp" alt="A film playing in a small player over the notes in another tab, with its buttons under the pointer"></p>
 
 ### And
 
@@ -119,9 +117,11 @@ YARC checks for a new version at startup and every hour (turn it off in **Settin
 
 ## Moving from Arc
 
+<p><picture><img src="docs/screenshots/readme/moving.svg" width="100%" height="100" alt=""></picture></p>
+
 Import your Arc spaces, tabs and history into YARC in one step.
 
-> **Arc closed on 22 December 2026, and the import still works.** Arc no longer opens, but its files stay on disk, and that is all YARC reads.
+**Arc closed on 22 December 2026, and the import still works.** Arc no longer opens, but its files stay on disk, and that is all YARC reads.
 
 1. Install YARC.
 2. Press `⌘T` and run **Import from Arc**.
@@ -204,6 +204,8 @@ In the sidebar, after `F6`: the arrow keys move between tabs, `←` and `→` cl
 
 ## How YARC is built
 
+<p><picture><img src="docs/screenshots/readme/built.svg" width="100%" height="100" alt=""></picture></p>
+
 ### Why Electron
 
 YARC is [Electron](https://www.electronjs.org/): Chromium with an app around it. For a browser made by one person, that buys the things that matter most:
@@ -238,13 +240,20 @@ Contributing with an AI assistant is welcome on the same terms. You answer for w
 
 YARC is one person's spare-time project, so every hand on deck counts. Pick where to come aboard:
 
-| | You want to… | Go to |
-|:-:|---|---|
-| 🛟 | **Report a leak:** something is broken | [Bug report](https://github.com/yenebeb/yarc/issues/new?template=bug.yml) |
-| 🧭 | **Chart a course:** a feature you miss from Arc, or a new idea | [Ideas](https://github.com/yenebeb/yarc/discussions/categories/ideas) |
-| ⚓ | **Ask in the harbour:** how do I…? | [Q&A](https://github.com/yenebeb/yarc/discussions/categories/q-a) |
-| 💎 | **Show your treasure:** Bends, setups, tools you made | [Show and tell](https://github.com/yenebeb/yarc/discussions/categories/show-and-tell) |
-| 🌊 | **Talk on deck:** anything else | [General](https://github.com/yenebeb/yarc/discussions/categories/general) |
+<p><a href="https://github.com/yenebeb/yarc/issues/new?template=bug.yml"><img src="docs/screenshots/readme/bug.svg" width="48" height="54" align="left" alt=""><b>Bug report</b></a><br>
+Report a leak: something is broken</p>
+
+<p><a href="https://github.com/yenebeb/yarc/discussions/categories/ideas"><img src="docs/screenshots/readme/ideas.svg" width="48" height="54" align="left" alt=""><b>Ideas</b></a><br>
+Chart a course: a feature you miss from Arc, or a new idea</p>
+
+<p><a href="https://github.com/yenebeb/yarc/discussions/categories/q-a"><img src="docs/screenshots/readme/qa.svg" width="48" height="54" align="left" alt=""><b>Q&amp;A</b></a><br>
+Ask in the harbour: how do I…?</p>
+
+<p><a href="https://github.com/yenebeb/yarc/discussions/categories/show-and-tell"><img src="docs/screenshots/readme/show.svg" width="48" height="54" align="left" alt=""><b>Show and tell</b></a><br>
+Show your treasure: Bends, setups, tools you made</p>
+
+<p><a href="https://github.com/yenebeb/yarc/discussions/categories/general"><img src="docs/screenshots/readme/general.svg" width="48" height="54" align="left" alt=""><b>General</b></a><br>
+Talk on deck: anything else</p>
 
 Upvotes in Ideas are the stars YARC steers by: the ideas with the most are built first, and one that's going to be built becomes an issue.
 
@@ -322,3 +331,10 @@ One person, in their spare time. YARC is independent and not affiliated with The
 ## License
 
 [GPL-3.0-or-later](LICENSE). See [NOTICE](NOTICE) for the Arc trademark.
+
+<br>
+
+<p><picture><img src="docs/screenshots/readme/first-light.svg" width="100%" height="240" alt="Sunrise over the same harbour: YARC lies at anchor, and on the pier her pirate keeps watch while Arc's old captain drinks his coffee"></picture></p>
+
+<p align="center"><b>There's room on board.</b><br>
+<a href="https://github.com/yenebeb/yarc/releases/latest">Download&nbsp;YARC</a> · <a href="#moving-from-arc">Bring&nbsp;your&nbsp;Arc&nbsp;tabs</a> · <a href="https://github.com/yenebeb/yarc/discussions">Say&nbsp;hello</a></p>
