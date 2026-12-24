@@ -1,6 +1,7 @@
 // Everything YARC runs inside a web page. In isolated worlds: the page's scripts can't see or replace them, though they share the DOM.
-import type { WebContents } from 'electron'
+import type { WebContents, WebFrameMain } from 'electron'
 import { PRACTICE_EVENT, PRACTICE_VIEW, type PracticeView } from '../../shared/practice'
+import type { TypedText } from './typed-text'
 import { isPracticeUrl } from './ui-origin'
 
 const MEDIA_WORLD = 1099
@@ -107,6 +108,24 @@ export const skipMedia = (wc: WebContents, seconds: number) =>
 /** Whether the site answered with no page at all. Not the size alone: a service worker's answer has none. */
 export const sentNothing = (wc: WebContents): Promise<boolean> =>
   wc.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: "performance.getEntriesByType('navigation')[0]?.decodedBodySize === 0 && !document.body?.hasChildNodes()" }])
+
+// Both async, because Electron throws at once for a page or frame whose process is gone.
+async function askEveryFrame<T>(wc: WebContents, code: string): Promise<(T | undefined)[]> {
+  const ask = async (frame: WebFrameMain) => (await frame.executeJavaScript(code)) as T
+  return Promise.all(wc.mainFrame.framesInSubtree.map((frame) => ask(frame).catch(() => undefined)))
+}
+
+// Electron offers a frame no isolated world, so a page can fake this answer: it may only decide about that page itself.
+export async function typedTextIn(wc: WebContents): Promise<TypedText> {
+  const { FIND_TYPED_TEXT } = await import('./typed-text')
+  const answers = await askEveryFrame<TypedText>(wc, FIND_TYPED_TEXT)
+  return { text: answers.some((typed) => typed?.text), password: answers.some((typed) => typed?.password) }
+}
+
+export const leaveFullScreenAndPictureInPicture = (wc: WebContents): Promise<unknown> =>
+  askEveryFrame(wc, 'if (document.fullscreenElement) void document.exitFullscreen(); if (document.pictureInPictureElement) void document.exitPictureInPicture()')
+
+export const stopFrames = (wc: WebContents): Promise<unknown> => askEveryFrame(wc, 'if (window !== top) stop()')
 
 export const selectedText = (wc: WebContents): Promise<string> => wc.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: 'getSelection().toString()' }])
 

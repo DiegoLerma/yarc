@@ -344,6 +344,7 @@ export async function dispatch(browser: Browser, action: Action): Promise<void> 
   await perform(browser, action)
   const step = browser.sidebarUndo.remember(before)
   if (action.type === 'clearToday') return sayClearToday(browser, step)
+  if (action.type === 'close') return (await browser.keepingClosedPage)?.offerUndo(action.id, step)
   const said = SAYS_IT_CAN_BE_UNDONE[action.type]
   if (step !== undefined && said) browser.toast(said, { press: { kind: 'undo', step } })
 }
@@ -397,7 +398,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'showStart':
       return browser.tabs.showStart()
     case 'unload':
-      return browser.tabs.unload(action.id)
+      browser.tabs.unload(action.id)
+      return (await browser.keepingClosedPage)?.offerUndo(action.id)
     case 'mute':
       return toggleMute(browser, browser.live.get(action.id))
     case 'openDespiteCertificate':

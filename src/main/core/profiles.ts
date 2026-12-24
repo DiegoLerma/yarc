@@ -244,9 +244,18 @@ export class Profiles {
     rmSync(file, { force: true })
   }
 
+  mayNotify(id: ID, url: string): boolean {
+    const site = permissionOrigin(url)
+    return !!site && this.decisions(id).answer(site, 'notifications') === true
+  }
+
   hasActiveMediaGrant(wcId: number, now = Date.now()): boolean {
     const grantedAt = this.activeMediaPages.get(wcId)
     return grantedAt !== undefined && now - grantedAt < MEDIA_VETO_MS
+  }
+
+  mayStillCapture(wcId: number): boolean {
+    return this.activeMediaPages.has(wcId)
   }
 
   renewMediaGrant(wcId: number, now = Date.now()): void {

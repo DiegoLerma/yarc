@@ -10,6 +10,7 @@ const MAX_SHOWN = 3
 const ACTION_LABELS: Partial<Record<ToastPress['kind'], string>> = {
   openPopup: 'Open',
   undo: 'Undo',
+  activate: 'Undo',
   downloadAgain: 'Try Again',
   adblockOn: 'Undo',
   aiHintsOn: 'Undo'

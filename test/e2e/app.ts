@@ -79,6 +79,10 @@ try { const audio = new AudioContext(); const tone = audio.createOscillator(); c
 const video = document.getElementById('v'); video.srcObject = new MediaStream(tracks); video.play()
 </script>`
 
+// The note copies every letter into defaultValue, as React does.
+const WRITING_PAGE = `<!doctype html><title>Writing</title><div role="textbox" aria-label="Reply" contenteditable style="min-height:60px"></div>
+<textarea aria-label="Note" oninput="this.defaultValue = this.value"></textarea><input type="search" aria-label="Search"><input type="password" aria-label="Password">`
+
 const TINY_PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex')
 
 /** How long /slow-redirect-elsewhere waits before it redirects: longer than the agent's own wait for a page. */
@@ -164,6 +168,8 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
     if (req.url === '/with-favicon') return res.end('<!doctype html><title>With favicon</title><link rel="icon" href="/favicon.png"><h1>with-favicon</h1>')
     if (req.url === '/without-favicon') return res.end('<!doctype html><title>Without favicon</title><link rel="icon" href="/no-icon"><h1>without-favicon</h1>')
     if (req.url === '/with-an-ad') return res.end('<!doctype html><title>With an ad</title><img src="/advert.png"><img src="/favicon.png">')
+    if (req.url?.startsWith('/writing')) return res.end(WRITING_PAGE)
+    if (req.url === '/comments-of-another-site') return res.end(`<!doctype html><title>Comments</title><iframe src="${otherSite()}/writing" width="600" height="300"></iframe>`)
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${otherSite()}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
     if (req.url === '/agent-new-tab')
       return res.end(

@@ -20,11 +20,12 @@ import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateO
 import { wireChromeWebStoreTab } from './chrome-web-store'
 import { createExternalGestureTracker, isMainFrameExternalNav, openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
-import { consumeExternalDebuggerInputEvent } from './page-devtools'
-import { sentNothing } from './page-scripts'
+import { consumeExternalDebuggerInputEvent, withDebugger } from './page-devtools'
+import { leaveFullScreenAndPictureInPicture, sentNothing, stopFrames, typedTextIn } from './page-scripts'
 import { perf } from './perf'
 import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, STOPPABLE_MESSAGES, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
 import type { SiteDecisions } from './site-permissions'
+import type { TypedText } from './typed-text'
 import { googleSignInAgent, userAgentFor, yarcAgent } from './useragent'
 import { DARK_WINDOW_BG } from './window'
 
@@ -35,6 +36,7 @@ export interface SleepingSnapshot {
   index: number
   url: string
   profileId: ID
+  mayHoldText?: boolean
 }
 
 export interface TabHost {
@@ -77,6 +79,8 @@ const WHEEL_ZOOM_STEP_MS = 50
 const ABORTED = -3
 /** Electron's error for a load that ended without a page and without failing: a download, Stop, or a server with nothing to show. */
 const NO_PAGE = -2
+// For input.code: an input method hides input.key.
+const LETTER_OR_DIGIT = /^(Key|Digit)/
 
 /** For a page a site opened itself: Chromium already made its webContents, with the opener's preferences. */
 export function adoptedTabView(options: BrowserWindowConstructorOptions): WebContentsView {
@@ -109,6 +113,7 @@ export class LiveTab {
   /** Chromium says it doesn't respond, also after Wait put its card away. */
   hung = false
   playing = false
+  mayHoldText = false
   private lastClick = 0
   private lastActivation = 0
   private lastUnrequestedPopup = 0
@@ -148,7 +153,24 @@ export class LiveTab {
     const index = this.wc.navigationHistory.getActiveIndex()
     const current = index >= 0 && index < entries.length ? entries[index] : undefined
     if (!current?.url || !/^https?:/i.test(current.url)) return undefined
-    return { entries, index, url: withoutSignIn(current.url), profileId: this.profileId }
+    return { entries, index, url: withoutSignIn(current.url), profileId: this.profileId, mayHoldText: this.mayHoldText }
+  }
+
+  async lookForText(): Promise<TypedText | undefined> {
+    if (!this.mayHoldText) return undefined
+    const typed = await typedTextIn(this.wc).catch(() => undefined)
+    this.mayHoldText = !!typed?.text
+    return typed
+  }
+
+  async putAway(): Promise<TypedText | undefined> {
+    await leaveFullScreenAndPictureInPicture(this.wc).catch(() => {})
+    return this.lookForText()
+  }
+
+  // Chromium takes a frozen page for hidden, so never freeze one in sight.
+  setFrozen(frozen: boolean): Promise<void> {
+    return withDebugger(this.wc, () => this.wc.debugger.sendCommand('Page.setWebLifecycleState', { state: frozen ? 'frozen' : 'active' }))
   }
 
   get destroyed(): boolean {
@@ -304,6 +326,12 @@ export class LiveTab {
     this.wc.stop()
   }
 
+  stopWithFrames(): void {
+    this.stop()
+    // Electron's stop() leaves out the frames of other sites.
+    void stopFrames(this.wc).catch(() => {})
+  }
+
   reload(ignoreCache = false): void {
     // Chromium has nothing to reload while no page has come.
     if (this.neverLoaded) return void this.load(this.askedUrl)
@@ -433,6 +461,7 @@ export class LiveTab {
       this.signInWhileLoading = undefined
       this.goingTo = undefined
       this.hung = false
+      this.mayHoldText = false
       this.latestFaviconRequest++
       // Chromium doesn't always name the icon again for a page it kept, after Back.
       if (this.faviconsBySite.has(originOf(url))) this.showFavicon()
@@ -459,7 +488,11 @@ export class LiveTab {
       this.goingTo = details.url
       this.setPlaying(false)
     })
-    wc.on('before-input-event', (e, input) => this.host.onTabInput(this, e, input))
+    // Not 'input-event': Electron sends the tab none for typing in a frame of another site.
+    wc.on('before-input-event', (event, input) => {
+      this.host.onTabInput(this, event, input)
+      if (input.type === 'keyDown' && !event.defaultPrevented && LETTER_OR_DIGIT.test(input.code)) this.mayHoldText = true
+    })
     wc.on('login', (event, { url }, { isProxy }, callback) => {
       const signIn = this.signInWhileLoading
       if (!signIn || isProxy || originOf(url) !== signIn.site) return

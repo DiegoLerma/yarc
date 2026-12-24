@@ -103,8 +103,8 @@ export class LittleWindow implements TabHost {
   }
 
   expired(now: number, hours: number): boolean {
-    const audible = !!this.tab && !this.tab.destroyed && this.tab.info().audible
-    return littleExpired({ inFront: this.win.isFocused(), audible, lastActive: this.lastActive }, now, hours)
+    const inUse = !!this.tab && !this.tab.destroyed && (this.tab.mayHoldText || this.tab.info().audible)
+    return littleExpired({ inFront: this.win.isFocused(), inUse, lastActive: this.lastActive }, now, hours)
   }
 
   discard(): void {

@@ -145,6 +145,7 @@ export class Spaces {
       const profile = this.browser.store.profile(space.profileId)
       for (const favorite of profile?.favorites ?? []) this.browser.dropLive(favorite.id)
       this.browser.state.profiles = this.browser.state.profiles.filter((other) => other.id !== space.profileId)
+      this.browser.closedPages?.endAll()
       void this.browser.profiles.remove(space.profileId)
       this.browser.historySync?.profilesChanged()
     }
