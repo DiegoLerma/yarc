@@ -528,6 +528,8 @@ test('an incognito window opens at night and says what is forgotten, kept and st
 
   await app.evaluate(() => (globalThis as any).incognito.window.win.setContentSize(520, 360))
   await expect.poll(() => start.evaluate(() => [innerWidth, innerHeight])).toEqual([520, 360])
+  // Chromium can report the new window size before the note fits inside it and scrolls on its own.
+  await expect(about).toBeInViewport({ ratio: 1 })
   const passwords = about.getByText('Extensions are off here, so your password manager is too.')
   await passwords.scrollIntoViewIfNeeded()
   await expect(passwords).toBeInViewport({ ratio: 1 })
