@@ -532,7 +532,12 @@ test("a space's Sea background is drawn beside the sidebar until it's turned off
   await expect(ui.locator('.start-surface .sea')).toHaveCSS('background-image', /rgb\(205, 196, 251\)/)
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(1)
 
-  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.hide())
+  await app.evaluate(() => {
+    const win = (globalThis as any).arcBrowser.window.win
+    // Keep the hidden renderer responsive so we can see YARC pause the waves itself.
+    win.webContents.setBackgroundThrottling(false)
+    win.hide()
+  })
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(0)
 })
 
