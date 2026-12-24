@@ -144,6 +144,7 @@ test('in a Little Window, F11 fills the screen with it, Ctrl+P prints its page a
     const { wc } = (globalThis as any).arcBrowser.openLittles()[0].liveTab
     wc.print = () => (globalThis as any).printed.push(wc.getTitle())
   })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.openLittles()[0].liveTab.wc.getTitle())).toBe('Page little')
 
   await pressInLittleWindow('F11')
   await expect.poll(littleFillsTheScreen).toBe(true)

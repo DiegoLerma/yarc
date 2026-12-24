@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { LittleOp, LittleState } from '../../shared/ipc'
-import { arc, dispatch, displayHost, isMac } from './api'
+import { arc, dispatch, isMac } from './api'
 import { FindBar } from './FindBar'
+import { HostName, NotSecure } from './HostName'
 import { Icon } from './icons'
 import { ProblemCard, takeStep } from './PageProblems'
 import './styles.css'
@@ -24,8 +25,9 @@ function SiteName({ state }: { state?: LittleState }) {
       </button>
       <div className="little-host">
         {state?.loading ? <span className="spinner" role="progressbar" aria-label="Loading" /> : null}
-        <button onClick={() => void arc.little('editAddress')} title={state?.url}>
-          {state ? displayHost(state.url) : ''}
+        <button onClick={() => void arc.little('editAddress')} title={state?.notSecure ? `Not secure: ${state.url}` : state?.url}>
+          {state?.notSecure && <NotSecure />}
+          {state && <HostName url={state.url} site={state.site} />}
         </button>
       </div>
       <button className="icon-btn" onClick={() => void arc.little('copyUrl')} title={`Copy URL (${isMac ? '⇧⌘C' : 'Ctrl+Shift+C'})`}>

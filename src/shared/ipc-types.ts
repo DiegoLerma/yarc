@@ -1,4 +1,5 @@
 import type { PageProblem } from './page-problems'
+import type { ShownSite } from './types'
 
 export interface HistoryRow {
   url: string
@@ -19,6 +20,8 @@ export interface HistoryDevice {
 
 export interface LittleState {
   url: string
+  site?: ShownSite
+  notSecure?: boolean
   title: string
   favicon?: string
   loading: boolean

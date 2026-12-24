@@ -1,0 +1,33 @@
+.urlbar .host,
+.host-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.host-name {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+  font-weight: 500;
+}
+
+/* Right to left puts the … at the front. */
+.host-name:has(bdi) {
+  direction: rtl;
+}
+
+.host-name bdi {
+  font-weight: 400;
+}
+
+.host-name b {
+  font-weight: 600;
+}
+
+.not-secure {
+  flex: none;
+  font-size: var(--type-sm);
+  font-weight: 400;
+  white-space: nowrap;
+}

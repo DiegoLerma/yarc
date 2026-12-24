@@ -69,6 +69,11 @@
   font-size: var(--type-sm);
 }
 
+/* A host is cut at its front. */
+.result .s:has(bdi) {
+  direction: rtl;
+}
+
 .result .hint {
   font-size: var(--type-xs);
   color: var(--text-3);
@@ -95,7 +100,7 @@
   align-items: center;
   gap: var(--spacing-xl);
   flex: none;
-  padding: 0 var(--spacing-3xl);
+  padding: 0 var(--spacing-3xl) 0 var(--spacing-5xl);
   height: 64px;
   position: relative;
 }
@@ -103,7 +108,7 @@
 .command:has(.results, .worth-knowing) .field::after {
   content: '';
   position: absolute;
-  left: 52px;
+  left: 60px;
   right: 22px;
   bottom: 0;
   border-bottom: 1px solid var(--panel-line);

@@ -1,4 +1,4 @@
-import type { DropTarget } from '../../shared/actions'
+import type { Action, DropTarget } from '../../shared/actions'
 import { paneIds, removeFromSplits, splitOf, todayInsertIndex } from '../../shared/split'
 import { containsNode, findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceItems, stripKind, walkPinned } from '../../shared/tree'
 import type { ArchivedTab, ID, PersistedState, PinnedNode, PinnedTab, Space, SplitAt, TabItem } from '../../shared/types'
@@ -8,8 +8,10 @@ import { MAX_ARCHIVE, newId } from '../core/store'
 import type { LiveTab, SleepingSnapshot } from '../core/tab'
 import { PutAwayTabs } from './put-away'
 import { HiddenTabs, isUnderMemoryPressure } from './hidden-tabs'
-import { NETWORK_FOLDER_REFUSED, resolveInput } from './typed-address'
+import { addsHttps, NETWORK_FOLDER_REFUSED, resolveInput } from './typed-address'
 import { inAnyView, shownInSpace, stateForView, viewFromState } from './window-state'
+
+type OpenIn = NonNullable<Extract<Action, { type: 'open' }>['where']>
 
 interface ClosedTab {
   archived: ArchivedTab
@@ -80,21 +82,24 @@ export class Tabs {
     return item
   }
 
-  open(input: string, where: 'tab' | 'current' | 'split' | 'background' | 'little' = 'tab', opts: { splitAt?: SplitAt; openerId?: ID } = {}): void {
+  open(input: string, where: OpenIn = 'tab', opts: { splitAt?: SplitAt; openerId?: ID; addedHttps?: boolean } = {}): void {
     const url = resolveInput(input, this.browser.state.settings.searchEngine)
     if (!url) return this.browser.toast(NETWORK_FOLDER_REFUSED)
-    if (where === 'little') return void this.browser.openLittle(url)
-    if (where === 'current') {
-      const tab = this.browser.activeTab()
-      if (tab) return void tab.load(url)
-      where = 'tab'
+    const tab = this.openPage(url, where, opts)
+    if (opts.addedHttps || addsHttps(input)) tab?.offerWithoutHttps(url)
+  }
+
+  private openPage(url: string, where: OpenIn, { splitAt, openerId }: { splitAt?: SplitAt; openerId?: ID }): LiveTab | undefined {
+    if (where === 'little') return this.browser.openLittle(url).liveTab
+    const current = where === 'current' ? this.browser.activeTab() : undefined
+    if (current) {
+      void current.load(url)
+      return current
     }
-    if (where === 'split') {
-      const item = this.newTab(url, { activate: false })
-      return this.browser.splits.splitWith(item.id, opts.splitAt)
-    }
-    const item = this.newTab(url, { activate: where === 'tab', openerId: opts.openerId })
+    const item = this.newTab(url, { activate: where === 'tab' || where === 'current', openerId })
+    if (where === 'split') this.browser.splits.splitWith(item.id, splitAt)
     if (where === 'background') this.browser.liveInBackground(item)
+    return this.browser.live.get(item.id)
   }
 
   nextActiveAfter(space: Space, closedId: ID, splitPartner?: ID): ID | undefined {

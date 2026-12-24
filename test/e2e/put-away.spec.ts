@@ -117,7 +117,9 @@ test('a space tells only of its own tabs, in every window that shows it', async 
   await dispatch({ type: 'switchSpace', id: personal })
   await expect(line(ui)).toBeVisible()
   await selectInNewWindow(inFront)
-  const newWindow = app.windows().find((page) => page !== ui && page.url().includes('index.html'))!
+  const otherSidebars = () => app.windows().filter((page) => page !== ui && page.url().includes('index.html'))
+  await expect.poll(() => otherSidebars().length).toBe(1)
+  const [newWindow] = otherSidebars()
   await expect(line(newWindow)).toBeVisible()
   await line(newWindow).hover()
   await line(newWindow).getByRole('button', { name: 'Hide' }).click()

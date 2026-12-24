@@ -21,10 +21,11 @@ import { COMMAND_ACTIONS, toggleMute } from './commands'
 import { littleBarColor, littleBounds, littleExpired } from './little-layout'
 import { buildContextMenu, installPageFirstKeys } from './menus'
 import { runPageAction, savePage, zoomPage } from './page-actions'
-import { resolveInput } from './typed-address'
+import { addsHttps, resolveInput } from './typed-address'
 import type { PermissionQueue } from '../core/permission-queue'
 import type { ProfileRuntime } from '../core/profiles'
 import { PromptView } from '../core/prompt-view'
+import { shownSite } from '../core/shown-site'
 import { LiveTab, type OpenDisposition, type TabHost } from '../core/tab'
 import { uiWindow } from '../core/ui-view'
 
@@ -167,11 +168,13 @@ export class LittleWindow implements TabHost {
 
   private push(): void {
     if (!this.tab || this.tab.destroyed || this.win.isDestroyed()) return
-    const { title, favicon, loading, problem, canGoBack } = this.tab.info()
+    const { title, favicon, loading, problem, canGoBack, notSecure } = this.tab.info()
     const spaceColor = this.browser.store.activeSpace.color
     const spaces = this.browser.state.spaces.filter((s) => s.profileId === this.profile.id)
     const state: LittleState = {
       url: this.url,
+      site: shownSite(this.url),
+      notSecure: !this.wantedUrl && notSecure,
       title: this.browser.incognito ? INCOGNITO_TITLE : title,
       favicon,
       loading,
@@ -224,10 +227,13 @@ export class LittleWindow implements TabHost {
         if (!url) return
         this.wantedUrl = url
         this.showField(undefined)
+        if (addsHttps(action.url)) tab.offerWithoutHttps(url)
         return void tab.load(url)
       }
       case 'openDespiteCertificate':
         return tab.openDespiteCertificate(action.refusedCertificate)
+      case 'openWithoutHttps':
+        return tab.openWithoutHttps()
       case 'waitForPage':
         return tab.waitForPage()
       case 'close':

@@ -15,6 +15,7 @@ import {
   openTab,
   otherSite,
   pageWithUrl,
+  publicSite,
   restart,
   scratchFolder,
   serveDownload,
@@ -33,6 +34,34 @@ const addressField = async () => (await sidebar()).locator('.urlbar .host')
 const today = async () => (await space()).today.map((tab) => tab.url)
 const historyHere = () => app.evaluate(() => (globalThis as any).arcBrowser.profiles.history((globalThis as any).arcBrowser.space.profileId).recent().map((visit: { url: string }) => visit.url) as string[])
 const downloaded = async (name: string) => expect((await toasts()).getByRole('button', { name: `Downloaded ${name}` })).toBeVisible()
+
+test('the address keeps the part that says whose site it is in sight, in a wide window, a narrow one and the sidebar', async () => {
+  const lookalike = publicSite('www.paypal.com.secure-account-verification.customer-support.help-centre.shop.test')
+  await openTab(`${lookalike}/sign-in`)
+  const field = await addressField()
+  const owner = field.locator('b')
+  await expect(owner).toHaveText(new URL(publicSite()).host)
+  await expect(owner).toBeInViewport({ ratio: 1 })
+  await expect(field).toHaveAccessibleName(`Address: ${new URL(lookalike).host}, not secure`)
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setSize(640, 600))
+  await expect.poll(() => field.evaluate(() => innerWidth)).toBeLessThan(660)
+  await expect(owner).toBeInViewport({ ratio: 1 })
+
+  await dispatch({ type: 'settings', patch: { addressInSidebar: true, sidebarWidth: 300 } })
+  await expect((await sidebar()).locator('.sidebar .urlbar')).toBeVisible()
+  await expect(owner).toBeInViewport({ ratio: 1 })
+})
+
+test('a page says it isn’t secure when others on the network can read along, one on this computer doesn’t', async () => {
+  await openTab(`${publicSite()}/forum`)
+  const field = await addressField()
+  await expect(field).toHaveAccessibleName(`Address: ${new URL(publicSite()).host}, not secure`)
+
+  await openTab('/one')
+
+  await expect(field).toHaveAccessibleName(`Address: ${new URL(base).host}`)
+})
 
 test('typing the address of a file downloads it once and goes back to the tab before it', async () => {
   const folder = await downloadsGoToNewFolder()
@@ -119,7 +148,7 @@ test('a page that is stopped before it comes stays stopped until it is reloaded'
   // This page takes 3 s, longer than YARC waits before it tries a page again.
   await openTab('/agent-slow-page')
   await dispatch({ type: 'activate', id: stopped })
-  await expect(await addressField()).toHaveText('127.0.0.1')
+  await expect(await addressField()).toHaveText(new URL(base).host)
   expect(requestsFor('/hangs-once')).toBe(1)
 
   await toolbar.getByTitle(/^Reload/).click()
@@ -165,7 +194,7 @@ test('while a new tab waits for its page, the address field shows the address an
 
   await dispatch({ type: 'open', url: `${otherSite()}/never-loads`, where: 'tab' })
 
-  await expect(await addressField()).toHaveText('localhost')
+  await expect(await addressField()).toHaveText(new URL(otherSite()).host)
   await (await addressField()).click()
   await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.window.overlayMode)).toMatchObject({ kind: 'command', initial: `${otherSite()}/never-loads` })
 })

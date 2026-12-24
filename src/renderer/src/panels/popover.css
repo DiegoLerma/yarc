@@ -42,6 +42,13 @@
   white-space: nowrap;
 }
 
+/* These name a site, and its end says whose it is. */
+.popover-title,
+.popover-row.action .popover-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .popover-row.action {
   padding-left: var(--spacing-md);
   gap: var(--spacing-lg);

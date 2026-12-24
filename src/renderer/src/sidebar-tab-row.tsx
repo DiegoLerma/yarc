@@ -249,8 +249,7 @@ export const TabRow = memo(function TabRow({
             title="Listed as written by AI"
             onClick={(event) => {
               event.stopPropagation()
-              const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
-              dispatch({ type: 'aiHintsPopover', id: item.id, anchor: { x, y, width, height } })
+              dispatch({ type: 'aiHintsPopover', id: item.id, anchor: event.currentTarget.getBoundingClientRect().toJSON() })
             }}
           >
             AI

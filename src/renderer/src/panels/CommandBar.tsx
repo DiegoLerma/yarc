@@ -137,7 +137,7 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
       return
     }
     if (result.kind === 'archive' && result.target) return dispatch({ type: 'archiveRestore', id: result.target })
-    dispatch({ type: 'open', url: result.url ?? result.title, where: alt ? 'split' : target, splitAt: target === 'split' ? mode.splitAt : undefined })
+    dispatch({ type: 'open', url: result.url ?? result.title, addedHttps: result.addedHttps, where: alt ? 'split' : target, splitAt: target === 'split' ? mode.splitAt : undefined })
   }
 
   const remove = (removed: SearchResult) => {
@@ -340,7 +340,7 @@ function ResultRow({
   const icon = result.kind === 'history' && result.favicon ? undefined : KIND_ICON[result.kind]
   const isTab = isTabResult(result)
   const hint = isTab && opensBeside ? 'Open Beside' : hintFor(result, activeSpaceId)
-  const subtitle = isTab ? '' : result.kind === 'history' && result.url ? `— ${displayHost(result.url)}` : result.subtitle
+  const subtitle = isTab ? '' : result.kind === 'history' && result.url ? <bdi>— {displayHost(result.url)}</bdi> : result.subtitle
   return (
     <div
       id={id}

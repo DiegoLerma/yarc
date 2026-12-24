@@ -110,7 +110,7 @@ export class FloatingPlayer {
     const tab = this.tab
     if (!tab || !this.ready || !this.controls || this.controls.webContents.isDestroyed()) return
     const info = tab.info()
-    const state: FloatState = { url: info.url, title: info.title, playing: tab.playing, muted: info.muted }
+    const state: FloatState = { url: info.url, site: info.site, title: info.title, playing: tab.playing, muted: info.muted }
     this.controls.webContents.send(IPC.float, state)
   }
 

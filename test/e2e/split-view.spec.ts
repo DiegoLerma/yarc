@@ -236,7 +236,7 @@ test('in a narrow pane no button covers another: Reload reloads, Copy URL is the
     const parts = await bar.locator('button:visible, .host').evaluateAll((shown) => shown.map((part) => part.getBoundingClientRect()).map(({ left, right }) => ({ left, right })))
     parts.sort((one, other) => one.left - other.left)
     for (const [index, part] of parts.slice(1).entries()) expect(part.left, `the bar at ${width} px`).toBeGreaterThanOrEqual(parts[index].right)
-    expect(await bar.locator('.host').evaluate((host) => host.clientWidth > 40 && host.scrollWidth > host.clientWidth), `the address at ${width} px`).toBe(true)
+    expect(await bar.locator('.host-name').evaluate((host) => host.clientWidth > 40 && host.scrollWidth > host.clientWidth), `the address at ${width} px`).toBe(true)
     await bar.getByTitle('Reload').click()
   }
   await expect(bar.getByTitle('Copy URL')).toBeHidden()

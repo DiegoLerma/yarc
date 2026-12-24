@@ -72,14 +72,14 @@
 .favorite {
   height: var(--tile-height);
   border-radius: var(--radius-lg);
-  background: var(--tile);
+  background: var(--hover);
   display: grid;
   place-items: center;
   position: relative;
 }
 
 .favorite:hover {
-  background: color-mix(in oklab, var(--tile) 50%, var(--active));
+  background: color-mix(in oklab, var(--hover) 50%, var(--active));
 }
 
 .favorite.active {
@@ -89,8 +89,8 @@
 
 .favorite img,
 .favorite .letter {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: var(--radius-xs);
 }
 
@@ -274,7 +274,8 @@
 }
 
 .divider {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto;
   align-items: center;
   gap: var(--spacing-sm);
   height: 26px;
@@ -285,23 +286,31 @@
 }
 
 .divider hr {
-  flex: 1;
+  grid-area: 1 / 1 / auto / -1;
+  width: 100%;
+  margin: 0;
   border: 0;
   border-top: 1px solid var(--line);
 }
 
+.sidebar:hover .divider hr:not(:only-child),
+.divider:has(button:is(.armed, :focus-visible)) hr {
+  grid-column-end: 2;
+}
+
 .divider button {
+  grid-area: 1 / 2;
   opacity: 0;
   padding: var(--spacing-3xs) var(--spacing-xs);
   border-radius: var(--radius-sm);
   color: var(--text-2);
-  transition: opacity var(--duration-fade);
 }
 
 .sidebar:hover .divider button,
 .divider button.armed,
 .divider button:focus-visible {
   opacity: 1;
+  transition: opacity var(--duration-fade);
 }
 
 .divider button:hover {

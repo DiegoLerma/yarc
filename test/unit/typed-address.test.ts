@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { getDomain } from 'tldts-experimental'
-import { isNetworkFolder, resolveInput, toUrl, unlikelyAddress } from '../../src/main/features/typed-address.ts'
+import { addsHttps, isNetworkFolder, resolveInput, toUrl, unlikelyAddress } from '../../src/main/features/typed-address.ts'
 import { SEARCH_ENGINES } from '../../src/shared/url.ts'
 
 const opens = (addresses: Record<string, string>) => {
@@ -22,6 +22,11 @@ test('a typed address, site name or localhost opens', () => {
     '192.168.1.10/admin': 'http://192.168.1.10/admin',
     'about:blank': 'about:blank'
   })
+})
+
+test('https:// is put in front of a site name, not of an address that says how to open it', () => {
+  for (const typed of ['github.com', ' printer.lan/status ']) assert.equal(addsHttps(typed), true, typed)
+  for (const typed of ['https://github.com', 'http://github.com', 'localhost:5173', '192.168.1.10', 'cats and dogs', 'about:blank']) assert.equal(addsHttps(typed), false, typed)
 })
 
 test('typed words that are not an address are searched with the chosen search engine', () => {

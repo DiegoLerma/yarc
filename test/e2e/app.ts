@@ -66,6 +66,8 @@ export const serveFeed = (posts: string[]) => {
 
 /** `base` under another name: the same server, but another site to the browser. */
 export const otherSite = () => base.replace('127.0.0.1', 'localhost')
+/** The same server again, by a name from the internet instead of one of this computer's own. */
+export const publicSite = (host = 'shop.test') => base.replace('127.0.0.1', host)
 
 const page = (name: string) =>
   `<!doctype html><title>Page ${name}</title><h1>${name}</h1>` +
@@ -263,7 +265,7 @@ function newUserData(): string {
 
 // Pages and search suggestions from the internet make results differ from run to run, and Chromium's spell-check dictionary download
 // has crashed the app while saving (SpellcheckHunspellDictionary, Linux CI). Only the test's own server answers.
-const OFFLINE = '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'
+const OFFLINE = '--host-resolver-rules=MAP *shop.test 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'
 
 /** `startWithin`: how long starting may take, for the warm-up; tests keep Playwright's defaults and 10 s for the window. */
 async function launch(env: Record<string, string> = {}, profileFolder = userData, startWithin?: number, extraArgs: string[] = []): Promise<ElectronApplication> {

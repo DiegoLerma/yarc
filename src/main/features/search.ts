@@ -11,7 +11,7 @@ import { searchSuggestions } from '../net/outbound'
 import { canRun } from './can-run'
 import { withFavicons } from './history-rows'
 import { arrange, historyCandidates, rememberedAs, rowKey, wasPicked, type Candidate } from './search-rank'
-import { isNetworkFolder, NETWORK_FOLDER_REFUSED, toUrl, unlikelyAddress } from './typed-address'
+import { addsHttps, isNetworkFolder, NETWORK_FOLDER_REFUSED, toUrl, unlikelyAddress } from './typed-address'
 
 export function search(browser: Browser, raw: string): SearchResult[] {
   const query = raw.trim()
@@ -86,7 +86,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
     return isOrdinarySearch ? row : { ...row, rememberAs: rememberedAs(row) }
   })
   const unlikely = unlikelyAddress(query)
-  if (unlikely) rows.splice(rows.findIndex((row) => row.id === typed.id) + 1, 0, addressRow(unlikely))
+  if (unlikely) rows.splice(rows.findIndex((row) => row.id === typed.id) + 1, 0, { ...addressRow(unlikely), addedHttps: true })
   return rows
 }
 
@@ -106,7 +106,7 @@ function typedRow(query: string, engineName: string): SearchResult {
   if (isNetworkFolder(query)) return { ...addressRow(query), subtitle: NETWORK_FOLDER_REFUSED }
   const url = toUrl(query)
   if (!url) return { kind: 'suggestion', id: `search:${query}`, title: query, subtitle: `Search ${engineName}`, url: query }
-  return /^file:/i.test(url) ? { ...addressRow(url), title: query, subtitle: 'Open File' } : addressRow(url)
+  return /^file:/i.test(url) ? { ...addressRow(url), title: query, subtitle: 'Open File' } : { ...addressRow(url), addedHttps: addsHttps(query) }
 }
 
 export async function suggest(browser: Browser, query: string): Promise<string[]> {
