@@ -6,6 +6,10 @@
   -webkit-app-region: no-drag;
 }
 
+.start-surface .harbour::after {
+  content: none;
+}
+
 .start-search {
   position: absolute;
   height: 64px;

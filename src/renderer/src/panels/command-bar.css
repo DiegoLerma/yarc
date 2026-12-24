@@ -100,7 +100,7 @@
   position: relative;
 }
 
-.command .field::after {
+.command:has(.results, .worth-knowing) .field::after {
   content: '';
   position: absolute;
   left: 52px;

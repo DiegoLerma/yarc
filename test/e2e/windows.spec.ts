@@ -428,6 +428,17 @@ test('on macOS, a Little Window can move its page into a new main window after t
   await expect.poll(windowCount).toBe(1)
 })
 
+async function pageOfIncognito(fragment: string): Promise<Page> {
+  let found: Page | undefined
+  await expect
+    .poll(async () => {
+      for (const page of app.windows()) if (page.url().includes(fragment) && (await page.evaluate(async () => (await (globalThis as any).arc.getState()).incognito))) found = page
+      return !!found
+    })
+    .toBe(true)
+  return found!
+}
+
 test('windows are told apart by the page each one shows, and an incognito one keeps its page to itself', async () => {
   const titles = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle()).sort())
   const suffix = process.platform === 'darwin' ? '' : ' – YARC'
@@ -448,4 +459,29 @@ test('windows are told apart by the page each one shows, and an incognito one ke
 
   await app.evaluate((_electron, url) => (globalThis as any).incognito.activeTab().wc.mainFrame.executeJavaScript(`void open('${url}', '_blank', 'width=420,height=520')`, true), `${base}/secret-popup`)
   await expect.poll(titles).toContain(`Incognito – Not Secure – ${new URL(base).host}`)
+})
+
+test('an incognito window opens at night and says what is forgotten, kept and still visible, instead of tips', async () => {
+  await app.evaluate(() => void ((globalThis as any).incognito = (globalThis as any).arcBrowser.openIncognito()))
+  const start = await pageOfIncognito('index.html')
+  const about = start.getByRole('region', { name: 'About this incognito window' })
+  await expect(about.getByRole('term')).toHaveText(['Forgotten when you close this window', 'Kept', 'Still visible'])
+  await expect(about.getByRole('definition')).toHaveText(['History, cookies and sign-ins', 'Files you download', 'To the sites you visit and to your network'])
+  await expect(start.locator('.harbour[data-night]')).toBeVisible()
+
+  const commandBar = (await pageOfIncognito('overlay.html')).getByRole('dialog', { name: 'Command Bar' })
+  await expect(commandBar).toBeVisible()
+  await expect(commandBar.getByText('Worth knowing')).toHaveCount(0)
+  await app.evaluate(() => (globalThis as any).incognito.setOverlay({ kind: 'none' }))
+  await expect(start.locator('.start-search')).toBeVisible()
+
+  await app.evaluate(() => (globalThis as any).incognito.window.win.setContentSize(520, 360))
+  await expect.poll(() => start.evaluate(() => [innerWidth, innerHeight])).toEqual([520, 360])
+  const passwords = about.getByText('Extensions are off here, so your password manager is too.')
+  await passwords.scrollIntoViewIfNeeded()
+  await expect(passwords).toBeInViewport({ ratio: 1 })
+  await expect(start.getByRole('button', { name: 'Explore YARC' })).toHaveCount(0)
+
+  await app.evaluate((_electron, url) => void (globalThis as any).incognito.tabs.newTab(url), `${base}/a-page`)
+  await expect(about).toHaveCount(0)
 })

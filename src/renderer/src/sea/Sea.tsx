@@ -1,22 +1,19 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useReducer, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useReducer, useRef, type CSSProperties, type ReactNode } from 'react'
 import type { Rect, Space } from '../../../shared/types'
 import { cx } from '../api'
+import { lazyPanel } from '../lazy-panel'
 import type { useSeaNow } from './useSeaNow'
 import { BIG_DIPPER, LITTLE_DIPPER, NORTH_STAR, SEA_DRAWN_HEIGHT, STAR_STAGGER_SECONDS, STARS, WAVES, wavePath, wavePhase, type Disc, type SeaView } from '../../../shared/sea'
 import { endFade, showScene, type Scene } from './scene-stack'
 import { seaPalette } from './sea-palette'
 import './sea.css'
 
-const Harbour = lazy(() => import('./Harbour'))
+const Harbour = lazyPanel(() => import('./Harbour'), (scene) => scene.default)
 
 export function SpaceLandscape({ space, sea, moving, home, sidebar }: { space: Space; sea: ReturnType<typeof useSeaNow>; moving: boolean; home?: Rect; sidebar: number }) {
   if (space.background === 'sea') return <Sea view={sea.view} moving={moving} water={space.color} sky={space.color2} sidebar={sidebar} />
   if (space.background !== 'harbour') return null
-  return (
-    <Suspense fallback={null}>
-      <Harbour clock={sea.clock} localDay={sea.localDay} moving={moving} home={home} sidebar={sidebar} />
-    </Suspense>
-  )
+  return <Harbour clock={sea.clock} localDay={sea.localDay} moving={moving} home={home} sidebar={sidebar} />
 }
 
 export function SceneFade({ id, background, children }: { id: string | undefined; background?: Space['background']; children: ReactNode }) {

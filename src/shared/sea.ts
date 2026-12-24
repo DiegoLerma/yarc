@@ -155,6 +155,8 @@ export function seaNow(followsSun: boolean, fixedHour?: number, now = new Date()
 /** Tests, previews and recordings draw the sea just after a fixed day's sunrise. */
 export const STILL_HOUR = 7.6
 
+export const INCOGNITO_HOUR = 23
+
 export const STARS: [left: number, top: number][] = [
   [6.6, 7.5], [16.6, 16.5], [25.8, 5.5], [36.6, 12.3], [47, 3.8], [57.3, 18.8], [62.5, 5.5],
   [89.8, 5], [94.8, 20], [10.9, 27.5], [75.5, 34], [85.2, 32.5], [29.7, 31.3], [54.7, 37.5]

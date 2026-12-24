@@ -139,6 +139,7 @@ An animated sea behind the start page and any space whose background is Sea (`sr
 - **Favicons on light spaces** get `--favicon-edge`, a half-pixel dark halo: pages follow the system's appearance, so with macOS in dark mode a site like GitHub serves a white favicon that vanishes on a light tile.
 - **Frost.** On a Sea or Harbour space the sidebar sits on `--sea-frost`, white-lilac at 72%: about as light as a colour background, with no `backdrop-filter`; at night it is `--sea-frost-night`, the night blue at 72%. The revealed sidebar puts the frost over `--panel`, since a page is under it.
 - **The start surface** (`StartSurface.tsx`) shows the search field in the command bar’s exact position when no tab is open. It draws its own sea only on a Colour background. Explore YARC sits in the bottom right. It opens tips and links on request and closes on Escape or a click outside. The × hides the invitation across restarts (`Settings.startSurfaceHidden`).
+- **An incognito window's start surface** is the harbour at night whatever the clock says (`INCOGNITO_HOUR`), without motion, and says in place of the tips what is forgotten, kept and still visible (`IncognitoNote.tsx`). Every line there has to be true: change it with what incognito does.
 
 ## Gallery backgrounds
 

@@ -46,7 +46,7 @@ import { afterEvent, startTour, type TourEvent, type TourProgress } from '../sha
 import { routeFor } from '../shared/link-routes'
 import { addressAfterNavigation, hostOf, originOf, withoutSignIn } from '../shared/url'
 import { galleryDay } from '../shared/gallery'
-import { appearanceOf, seaNow, STILL_HOUR, themeForSpace } from '../shared/sea'
+import { appearanceOf, INCOGNITO_HOUR, seaNow, STILL_HOUR, themeForSpace } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
 import { AiHints } from './features/ai-hints'
@@ -165,7 +165,7 @@ export class Browser implements TabHost {
   closedPages: ClosedPages | undefined
   keepingClosedPage: Promise<ClosedPages> | undefined
   private onBattery = false
-  readonly seaHour = process.env.YARC_TEST ? Number(process.env.YARC_SEA_HOUR ?? STILL_HOUR) : undefined
+  readonly seaHour: number | undefined
   readonly canvases = new Canvases(this)
   readonly devtools = new DockedDevtools(
     (tab) => this.inWin(this.winOf(tab), () => this.relayout()),
@@ -219,6 +219,7 @@ export class Browser implements TabHost {
   /** Pass `main` for an incognito window: state and history in memory, no extensions, all gone when it closes. */
   constructor(main?: Browser, favicons?: FaviconCache) {
     this.main = main
+    this.seaHour = main ? INCOGNITO_HOUR : process.env.YARC_TEST ? Number(process.env.YARC_SEA_HOUR ?? STILL_HOUR) : undefined
     this.extensions = new Extensions(this)
     this.profiles = new Profiles((runtime) => this.onProfileCreated(runtime), !!main, () => this.syncPrompts())
     this.sleeping = new Map(this.profiles.tabHistories?.kept)
