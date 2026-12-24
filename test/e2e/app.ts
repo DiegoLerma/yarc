@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Action } from '../../src/shared/actions'
 import type { AppState } from '../../src/shared/types'
-import { screenOfThisWorker } from './screen'
+import { CORNER, screenOfThisWorker } from './screen'
 
 export let app: ElectronApplication
 export let base = ''
@@ -270,7 +270,8 @@ async function whereTheAppIs(): Promise<string> {
 
 /** Playwright's global setup. The first launches on a fresh CI machine read Electron and its libraries from disk: four at once took over 10 s to show a window (Ubuntu CI), so one launch goes first. */
 export async function warmUp(): Promise<void> {
-  await launch({}, newUserData(), 60_000)
+  const launched = await launch({}, newUserData(), 60_000)
+  if (await screenOfThisWorker()) expect(await launched.evaluate(({ screen }) => screen.getCursorScreenPoint()), 'the pointer lies out of the way of the windows').toEqual(CORNER)
   await closeEverything()
 }
 
