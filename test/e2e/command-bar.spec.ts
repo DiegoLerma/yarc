@@ -333,6 +333,18 @@ test('Explore YARC leaves search usable in the smallest window', async () => {
   await expect(tips).toBeHidden()
 })
 
+test('the start page’s search field stays at 35% of the window’s height when the window shrinks just as the sidebar opens', async () => {
+  const start = await sidebar()
+  await dispatch({ type: 'toggleSidebar' })
+  await resizeWindow(1000, 700)
+  await expect.poll(() => start.evaluate(() => innerHeight)).toBe(700)
+
+  await dispatch({ type: 'toggleSidebar' })
+  await resizeWindow(900, 500)
+
+  await expect.poll(async () => (await start.locator('.start-search').boundingBox())?.y).toBeCloseTo(500 * 0.35, 0)
+})
+
 test('once the system has said that another browser opens links, the command bar offers to make YARC the default', async () => {
   await app.evaluate(({ app: electronApp }) => {
     electronApp.getApplicationNameForProtocol = () => 'Another Browser'

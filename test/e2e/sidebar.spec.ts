@@ -136,22 +136,18 @@ test('on Windows and Linux, a toolbar shares the strip with the native window bu
   await expect.poll(async () => (await back.boundingBox())?.x, 'back moves up beside the sidebar toggle').toBeLessThan(200)
 
   await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(800, 600))
-  const clearOfButtons = async () => {
-    const lastNav = (await ui.locator('.toolbar .nav-buttons button').last().boundingBox())!
-    const field = (await ui.locator('.toolbar .urlbar').boundingBox())!
-    const windowsButtonsStart = 800 - 140
-    return field.x > lastNav.x + lastNav.width && field.x + field.width < windowsButtonsStart
-  }
-  await expect.poll(clearOfButtons, 'in a narrow window the address fits between the nav buttons and Windows’ buttons').toBe(true)
+  const addressFitsIn = (windowWidth: number) =>
+    ui.evaluate((windowsButtonsStart) => {
+      const lastNav = [...document.querySelectorAll('.toolbar .nav-buttons button')].at(-1)!.getBoundingClientRect()
+      const address = document.querySelector('.toolbar .urlbar')!
+      const { left, right } = address.getBoundingClientRect()
+      return left > lastNav.right && right < windowsButtonsStart && address.scrollWidth <= address.clientWidth
+    }, windowWidth - 140)
+  await expect.poll(() => addressFitsIn(800), 'in a narrow window the address fits between the nav buttons and Windows’ buttons').toBe(true)
 
   await dispatch({ type: 'toggleSidebar' })
   await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(520, 600))
-  await expect.poll(async () => {
-    const lastNav = (await ui.locator('.toolbar .nav-buttons button').last().boundingBox())!
-    const field = (await ui.locator('.toolbar .urlbar').boundingBox())!
-    const overflows = await ui.locator('.toolbar .urlbar').evaluate((element) => element.scrollWidth > element.clientWidth)
-    return field.x > lastNav.x + lastNav.width && !overflows && field.x + field.width < 520 - 140
-  }, 'at the narrowest window the whole address, with its buttons, fits between the nav buttons and Windows’ buttons').toBe(true)
+  await expect.poll(() => addressFitsIn(520), 'at the narrowest window the whole address, with its buttons, fits between the nav buttons and Windows’ buttons').toBe(true)
 
   await captureNextMenu('appMenu')
   await ui.getByRole('button', { name: 'Menu', exact: true }).click()

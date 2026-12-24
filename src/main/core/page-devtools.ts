@@ -1,5 +1,6 @@
 // What YARC and attached chrome.debugger extensions ask of a page through the DevTools protocol.
 import { WebContentsView, type WebContents } from 'electron'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { axSecretCandidates, domAttribute, nodeHasSecretAttributes, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, type AgentPick, type AxNode, type DescribedDomNode } from '../../shared/agent'
 import { LIVE_SECRET_PREAMBLE, SECRET_DESCENDANT_SELECTOR } from '../../shared/agent-secrets'
 import { logError } from './log'
@@ -7,18 +8,53 @@ import { zapTargetAt } from './page-scripts'
 
 /** Past this many CSS pixels a screenshot outgrows the GPU's largest texture. */
 const MAX_PAGE_HEIGHT = 12000
+const PICTURE_ATTEMPTS = 50
+const ASK_AGAIN_MS = 100
+
+async function screenshot(wc: WebContents, area: { clip: object; captureBeyondViewport?: boolean }): Promise<Buffer> {
+  const { data } = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png', ...area })
+  return Buffer.from(data, 'base64')
+}
+
+async function whenDrawn<Picture>(wc: WebContents, takePicture: () => Promise<Picture>): Promise<Picture> {
+  const stop = new AbortController()
+  const stopped = new Promise<never>((_resolve, reject) => stop.signal.addEventListener('abort', () => reject(stop.signal.reason)))
+  const pageLeft = () => stop.abort(new Error('The page went away before its picture was taken.'))
+  wc.once('did-navigate', pageLeft)
+  wc.once('render-process-gone', pageLeft)
+  try {
+    return await Promise.race([askUntilNotRefused(takePicture, stop.signal), stopped])
+  } finally {
+    wc.off('did-navigate', pageLeft)
+    wc.off('render-process-gone', pageLeft)
+    stop.abort()
+  }
+}
+
+/** Chromium refuses a picture of the first page after a start until it has drawn. */
+async function askUntilNotRefused<Picture>(takePicture: () => Promise<Picture>, signal: AbortSignal): Promise<Picture> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await takePicture()
+    } catch (err) {
+      if (attempt === PICTURE_ATTEMPTS || !String(err).includes('Unable to capture screenshot')) throw err
+      await sleep(ASK_AGAIN_MS, undefined, { signal })
+    }
+  }
+}
 
 /** `capturePage` only sees what's on screen; DevTools' protocol lays the whole page out for one shot. */
 export function wholePage(wc: WebContents): Promise<{ png: Buffer; width: number; height: number } | undefined> {
-  return withDebugger(wc, async () => {
+  const takePicture = async () => {
     const { cssContentSize: content } = await wc.debugger.sendCommand('Page.getLayoutMetrics')
     const width = Math.ceil(content.width)
     const height = Math.min(Math.ceil(content.height), MAX_PAGE_HEIGHT)
     const clip = { x: 0, y: 0, width, height, scale: 1 }
-    const { data } = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip })
+    const png = await screenshot(wc, { clip, captureBeyondViewport: true })
     const zoom = wc.getZoomFactor()
-    return { png: Buffer.from(data, 'base64'), width: Math.round(width * zoom), height: Math.round(height * zoom) }
-  }).catch((err) => {
+    return { png, width: Math.round(width * zoom), height: Math.round(height * zoom) }
+  }
+  return withDebugger(wc, () => whenDrawn(wc, takePicture)).catch((err) => {
     logError('canvas: whole page', err)
     return undefined
   })
@@ -410,15 +446,15 @@ export function elementAt(wc: WebContents, x: number, y: number): Promise<AgentP
 
 /** One image pixel per CSS pixel, whatever the screen's scale. */
 export function viewportShot(wc: WebContents): Promise<Buffer> {
-  return withDebugger(wc, async () => {
+  const takePicture = async () => {
     const { cssVisualViewport: view } = await wc.debugger.sendCommand('Page.getLayoutMetrics')
     const { result } = await wc.debugger.sendCommand('Runtime.evaluate', { expression: 'devicePixelRatio', returnByValue: true })
     // The clip's scale multiplies the screen's scale factor but not the page's zoom, which devicePixelRatio includes. A page can set devicePixelRatio itself: a value no screen has is ignored.
     const screenScale = Number(result.value) / wc.getZoomFactor()
     const clip = { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight, scale: screenScale >= 0.5 && screenScale <= 5 ? 1 / screenScale : 1 }
-    const { data } = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png', clip })
-    return Buffer.from(data, 'base64')
-  })
+    return screenshot(wc, { clip })
+  }
+  return withDebugger(wc, () => whenDrawn(wc, takePicture))
 }
 
 /** `metrics`: the parameters of Emulation.setDeviceMetricsOverride. False when the debugger couldn't attach. */

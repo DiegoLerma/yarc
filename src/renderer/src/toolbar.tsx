@@ -5,6 +5,7 @@ import { ExtensionBar } from './ExtensionBar'
 import { escapeToPage } from './focus-areas'
 import { Icon } from './icons'
 import { findTab } from './sidebar-tree'
+import { useWindowSize } from './window-size'
 
 const ADDRESS_MAX_WIDTH = 520
 const ADDRESS_MIN_WIDTH = 160
@@ -26,7 +27,7 @@ export function Toolbar({ state }: { state: AppState }) {
   const [navEnd, setNavEnd] = useState(0)
   useLayoutEffect(() => setNavEnd(nav.current?.getBoundingClientRect().right ?? 0))
   const { content } = state.layout
-  const end = window.innerWidth - CAPTION_BUTTONS_WIDTH - ADDRESS_GAP
+  const end = useWindowSize().width - CAPTION_BUTTONS_WIDTH - ADDRESS_GAP
   const pinnedLeft = state.settings.sidebarVisible && !state.settings.sidebarRight
   const navOverPage = pinnedLeft && end - content.x >= NAV_WIDTH + ADDRESS_GAP + ADDRESS_MIN_WIDTH
   const start = navEnd + ADDRESS_GAP

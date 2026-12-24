@@ -229,8 +229,9 @@ test('an AI app’s screenshot of a zoomed page has one pixel per CSS pixel, so 
   const agent = await connectApp()
   await shareSpace('act')
   const tabId = await openTab('/agent-zoomed')
+  const widthBeforeZoom = await inActiveTab<number>('innerWidth')
   await dispatch({ type: 'zoom', delta: 1 })
-  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.activeTab().wc.getZoomFactor() as number)).toBeGreaterThan(1)
+  await expect.poll(() => inActiveTab<number>('innerWidth'), 'the page itself has zoomed').toBeLessThan(widthBeforeZoom)
   const page = await pageWithUrl('/agent-zoomed')
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button style="position: fixed; left: 100px; top: 80px; width: 60px; height: 40px" onclick="this.textContent = \'Clicked\'">Target</button>'))
 

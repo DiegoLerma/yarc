@@ -3,15 +3,22 @@ import type { OverlayMode } from '../../shared/types'
 import { arc, dispatch } from './api'
 import { Icon } from './icons'
 
-let lastQuery = ''
+interface Count {
+  active: number
+  matches: number
+}
 
-arc.onFind(({ step }) => {
-  if (step && lastQuery) dispatch({ type: 'find', query: lastQuery, step })
+let lastQuery = ''
+let lastCount: Count | undefined
+
+arc.onFind(({ step, matches, active = 0 }) => {
+  if (!step) lastCount = matches === undefined ? undefined : { active, matches }
+  else if (lastQuery) dispatch({ type: 'find', query: lastQuery, step })
 })
 
 export function FindBar({ request }: { request?: OverlayMode }) {
   const [query, setQuery] = useState(lastQuery)
-  const [count, setCount] = useState<{ active: number; matches: number }>()
+  const [count, setCount] = useState<Count>()
   const input = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -19,11 +26,17 @@ export function FindBar({ request }: { request?: OverlayMode }) {
     input.current?.select()
   }, [request])
 
+  // F3 opens the bar and looks at once, so the page can answer before the bar is drawn.
   useEffect(() => {
-    return arc.onFind((found) => {
-      if (found.step) input.current?.focus()
-      else setCount(found.matches === undefined ? undefined : { active: found.active ?? 0, matches: found.matches })
+    setCount(lastCount)
+    const stopListening = arc.onFind(({ step }) => {
+      if (step) input.current?.focus()
+      else setCount(lastCount)
     })
+    return () => {
+      stopListening()
+      lastCount = undefined
+    }
   }, [])
 
   return (

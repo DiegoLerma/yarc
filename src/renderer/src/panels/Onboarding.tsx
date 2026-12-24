@@ -5,6 +5,7 @@ import type { AppState, ImportChoice } from '../../../shared/types'
 import { cx, dispatch, isMac } from '../api'
 import { Icon } from '../icons'
 import Harbour from '../sea/Harbour'
+import { useWindowSize } from '../window-size'
 import wordmarkY from './wordmark-y.svg'
 import './onboarding.css'
 
@@ -40,7 +41,7 @@ export function Onboarding({ state, screen }: { state: AppState; screen: Onboard
         localDay={1}
         moving={false}
         sidebar={0}
-        home={{ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }}
+        home={{ x: 0, y: 0, ...useWindowSize() }}
       />
       <div className="onboarding-drag" />
       {screen === 'hello' ? <Hello /> : null}

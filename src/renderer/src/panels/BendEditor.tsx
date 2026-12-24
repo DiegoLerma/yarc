@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { BendEditing, BendEditorTab, BendOp } from '../../../shared/bend-views'
 import { bendSites, validBend, type Bend } from '../../../shared/bends'
 import type { AppState, OverlayMode, Rect } from '../../../shared/types'
-import { activeSpace, arc, cx, dispatch } from '../api'
+import { activeSpace, cx, dispatch } from '../api'
 import { Icon } from '../icons'
 import { BendCode } from './BendCode'
 import { holdToSeeOriginal, SpaceChoiceRow } from './bend-controls'
@@ -45,7 +45,7 @@ function useDraft(saved: Bend): { bend: Bend; change: (changes: Partial<Bend>) =
   const latest = useRef(draft)
   const unsent = useRef<Partial<Bend>>({})
   const sending = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const onTheirWay = useRef(0)
+  const notSeenBack = useRef<Partial<Bend>>({})
   latest.current = draft
   // Only the parts that changed are sent, so what main got from elsewhere meanwhile, a sync for one, isn't written over by this copy.
   const sendNow = () => {
@@ -54,18 +54,20 @@ function useDraft(saved: Bend): { bend: Bend; change: (changes: Partial<Bend>) =
     sending.current = undefined
     const changed = Object.fromEntries(Object.entries(unsent.current).map(([part, value]) => [part, value ?? null]))
     unsent.current = {}
-    onTheirWay.current++
-    void arc.dispatch({ type: 'bend', op: 'save', bend: { ...changed, id: saved.id } }).finally(() => onTheirWay.current--)
+    dispatch({ type: 'bend', op: 'save', bend: { ...changed, id: saved.id } })
   }
   // Main trims a Bend, so its copy must not replace a name whose last space is still waiting for the next letter.
   useEffect(() => {
-    const allSent = sending.current === undefined && onTheirWay.current === 0
-    if (allSent && JSON.stringify(saved) !== JSON.stringify(validBend(latest.current))) setDraft(saved)
+    const merged = { ...saved, ...notSeenBack.current }
+    const asMainKeepsIt = JSON.stringify(validBend(merged))
+    if (asMainKeepsIt === JSON.stringify(saved)) notSeenBack.current = {}
+    if (asMainKeepsIt !== JSON.stringify(validBend(latest.current))) setDraft(merged)
   }, [saved])
   useEffect(() => sendNow, [])
   const change = (changes: Partial<Bend>) => {
     latest.current = { ...latest.current, ...changes }
     unsent.current = { ...unsent.current, ...changes }
+    notSeenBack.current = { ...notSeenBack.current, ...changes }
     setDraft(latest.current)
     sending.current ??= setTimeout(sendNow, SEND_EVERY_MS)
   }

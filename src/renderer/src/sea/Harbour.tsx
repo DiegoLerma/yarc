@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from '
 import { commandBarPlace } from '../../../shared/command-bar-place'
 import { BIG_DIPPER, LITTLE_DIPPER, type SunClock } from '../../../shared/sea'
 import type { Rect } from '../../../shared/types'
+import { useWindowSize } from '../window-size'
 import { fleet, harbourAt, HEIGHT, POLARIS, skyHeight, sunScale, WIDTH, type Boat, type HarbourView } from './harbour-clock'
 import './harbour.css'
 
@@ -56,7 +57,7 @@ function NorthernSky({ light }: { light: number }) {
 }
 
 function Sky({ view, content }: { view: HarbourView; content: Rect }) {
-  const bar = commandBarPlace({ size: { width: window.innerWidth, height: window.innerHeight }, content })
+  const bar = commandBarPlace({ size: useWindowSize(), content })
   const top = skyHeight(view, content.width - bar.x - bar.width, content.width)
   return <>
     {view.sunIsUp && view.sunDisc > 0 && <img alt="" className="harbour-sun" src={art('sun')}

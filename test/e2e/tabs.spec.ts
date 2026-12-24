@@ -269,6 +269,24 @@ test('find in page counts the matches and steps through them, forward and back, 
   await expect(count).toHaveText('1/3')
 })
 
+test('Find in Page shows its count when the page answers before the bar is drawn', async () => {
+  await openTab('/findpage')
+  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
+  const bar = (await overlay()).locator('.findbar')
+  await bar.getByPlaceholder('Find in page').fill('findme')
+  await expect(bar.locator('.count')).toHaveText('1/3')
+  await bar.getByTitle('Close').click()
+  await expect(bar).toHaveCount(0)
+
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.window.sendToOverlay('arc:find', { matches: 3, active: 2 })
+    browser.setOverlay({ kind: 'find' })
+  })
+
+  await expect(bar.locator('.count')).toHaveText('2/3')
+})
+
 test('Find in Page opens with the words it had, and F3 with its bar closed opens it and goes on from the last match', async () => {
   await openTab('/findpage')
   await dispatch({ type: 'overlay', mode: { kind: 'find' } })
@@ -494,6 +512,25 @@ test('Whole Page captures the full length of a page, past what is on screen', as
   expect(image.height).toBeGreaterThan(tab.view.height)
   expect(image.height / image.width).toBeGreaterThan(2)
   expect(tab.attached, 'the debugger it borrows is let go').toBe(false)
+})
+
+test('Whole Page gives no picture when the page moves on before it is taken', async () => {
+  await openTab('/before-moving-on')
+
+  await app.evaluate((_electron, elsewhere) => {
+    const browser = (globalThis as any).arcBrowser
+    const tab = browser.activeTab()
+    const send = tab.wc.debugger.sendCommand.bind(tab.wc.debugger)
+    // As Chromium answers for a page that hasn't drawn yet.
+    tab.wc.debugger.sendCommand = async (method: string, params: object) => {
+      if (method !== 'Page.captureScreenshot' || tab.wc.getURL() === elsewhere) return send(method, params)
+      tab.load(elsewhere)
+      throw new Error('Unable to capture screenshot')
+    }
+    return browser.canvases.capture(tab, { x: 0, y: 0, width: 10, height: 10 }, 'copy', true)
+  }, `${base}/moved-on`)
+
+  await expect((await toasts()).locator('.toast').last()).toContainText('Couldn’t capture this page')
 })
 
 test('the menu of a page offers to print it, saves it to a file and shows its source in a new tab, which it still shows after a restart', async () => {
