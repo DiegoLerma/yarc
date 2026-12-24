@@ -3,7 +3,7 @@ import logo from '../../../../build/icon.svg'
 import { APP_ICON_MODES, dayIcon, DYNAMIC_ICON_SLOTS, formatSlotTime, msUntilNextSlot, slotForDate } from '../../../shared/day-cycle'
 import { cleanMatch } from '../../../shared/link-routes'
 import { permissionLabel, siteName, type SitePermissionRow } from '../../../shared/permissions'
-import { THEMES } from '../../../shared/settings'
+import { themeChoices } from '../../../shared/settings'
 import { findSettings, isOffered, SETTINGS_SECTIONS, type FoundSetting } from '../../../shared/settings-list'
 import { SIDEBAR_WIDTH, type AppState, type OverlayMode, type Profile, type SearchEngine, type SettingsSection as Section } from '../../../shared/types'
 import { SEARCH_ENGINES } from '../../../shared/url'
@@ -258,7 +258,7 @@ function General({ state, liveSlot }: { state: AppState; liveSlot: number }) {
       </Group>
       <Group title="Appearance">
         <Row {...rowText('theme')}>
-          <Choice className="set-seg" label="Theme" value={settings.theme} options={THEMES} onChange={(theme) => patch({ theme })} />
+          <Choice className="set-seg set-theme" label="Theme" value={settings.theme} options={themeChoices(state.incognito)} onChange={(theme) => patch({ theme })} />
         </Row>
         <Row {...rowText('appIcon')}>
           <Choice className="set-seg" label="App icon" value={settings.appIcon} options={APP_ICON_MODES} onChange={(appIcon) => patch({ appIcon })} />

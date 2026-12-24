@@ -512,6 +512,29 @@ test('windows are told apart by the page each one shows, and an incognito one ke
   await expect.poll(titles).toContain(`Incognito – Not Secure – ${new URL(base).host}`)
 })
 
+test('an incognito landscape can match YARC again after choosing its own theme', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  await app.evaluate((_electron, url) => void ((globalThis as any).incognito = (globalThis as any).arcBrowser.openIncognito(url)), `${base}/private`)
+  const frame = await pageOfIncognito('index.html')
+  // Playwright otherwise reports Light even when Electron has switched to Dark.
+  await frame.emulateMedia({ colorScheme: null })
+  await app.evaluate(async () => {
+    const browser = (globalThis as any).incognito
+    await browser.dispatch({ type: 'updateSpace', id: browser.space.id, background: 'harbour' })
+    browser.setOverlay({ kind: 'settings', section: 'general' })
+  })
+  const settings = await pageOfIncognito('overlay.html')
+  const themes = settings.getByRole('radiogroup', { name: 'Theme' })
+  await themes.getByRole('radio', { name: 'Light' }).click()
+  await expect(frame.locator('html')).toHaveAttribute('data-appearance', 'light')
+
+  await themes.getByRole('radio', { name: 'Match YARC' }).click()
+  await expect(frame.locator('html')).toHaveAttribute('data-appearance', 'dark')
+
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
+  await expect(frame.locator('html')).toHaveAttribute('data-appearance', 'light')
+})
+
 test('an incognito window opens at night and says what is forgotten, kept and still visible, instead of tips', async () => {
   await app.evaluate(() => void ((globalThis as any).incognito = (globalThis as any).arcBrowser.openIncognito()))
   const start = await pageOfIncognito('index.html')

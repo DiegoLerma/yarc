@@ -18,6 +18,8 @@ Tokens are CSS custom properties in `src/renderer/src/tokens.css`: light on `:ro
 
 `useSpaceTheme` (`src/renderer/src/api.ts`) writes the space's colours to `--space` and `--space-2`. If a Colour space has its own appearance, `applyAppearance` uses it for `data-appearance`. Otherwise it follows the browser theme (Light, Dark or System).
 
+In incognito, the automatic choice is **Match YARC**. It follows the main browser's theme, including changes while the window is open. It follows the computer when the main browser uses System. Choosing Light or Dark in incognito leaves the main browser alone.
+
 | Token | Light | Dark |
 |---|---|---|
 | `--bg` | space 26% into `#f4f2fb` | space 22% into `#1b1a20` |

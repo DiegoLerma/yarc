@@ -1176,6 +1176,10 @@
     max-width: 100%;
   }
 
+  .settings .set-theme button {
+    padding-inline: var(--spacing-sm);
+  }
+
   .settings .set-place {
     flex-wrap: nowrap;
   }

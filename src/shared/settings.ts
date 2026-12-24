@@ -4,11 +4,15 @@ import { validRoutes } from './link-routes.ts'
 import type { Settings } from './types.ts'
 import { SEARCH_ENGINES } from './url.ts'
 
-export const THEMES = [
+const THEMES = [
   { value: 'system', label: 'System' },
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' }
 ] as const satisfies readonly { value: Settings['theme']; label: string }[]
+
+// Electron reports the main browser's colour scheme to every window, including incognito.
+const INCOGNITO_THEMES = THEMES.map((theme) => theme.value === 'system' ? { ...theme, label: 'Match YARC' } : theme)
+export const themeChoices = (incognito: boolean) => incognito ? INCOGNITO_THEMES : THEMES
 
 const ENUMS: Partial<Record<keyof Settings, readonly string[]>> = {
   theme: THEMES.map((theme) => theme.value),
