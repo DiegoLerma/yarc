@@ -127,7 +127,8 @@ test('starting fresh says so and leaves out what Arc keeps, and skipping the tou
 })
 
 test('leaving the welcome with Escape before it asked anything keeps its questions for the command bar', async () => {
-  await welcome()
+  const welcomed = await welcome()
+  await expect(welcomed.getByRole('button', { name: "Let's Go" })).toBeFocused()
 
   await app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }))
 
