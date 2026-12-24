@@ -184,7 +184,7 @@ test('Save Page As saves the page, and Rename Tab opens the tab’s name for typ
   await name.fill('Quarterly report')
   await name.press('Enter')
 
-  await expect((await sidebar()).locator('.row.active .title')).toHaveText('Quarterly report')
+  await expect((await sidebar()).getByRole('treeitem', { selected: true }).locator('.title')).toHaveText('Quarterly report')
   expect(await activeTabId()).toBe(id)
 })
 
