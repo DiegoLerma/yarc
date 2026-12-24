@@ -98,6 +98,10 @@ body.sea-space .toolbar {
   color: var(--text-2);
 }
 
+.kbd:empty {
+  display: none;
+}
+
 .split-handle {
   position: absolute;
   cursor: col-resize;
@@ -235,6 +239,7 @@ select::picker(select) {
   place-items: center;
   border-radius: var(--radius-md);
   background: var(--panel);
+  animation: pop-in-place var(--duration-pop) var(--ease);
 }
 
 .peek-card .spinner {

@@ -62,6 +62,17 @@ test('the crescent lights the water all night, then fades before the sun appears
   assert.equal(at(7).solar, 1)
 })
 
+test('the sun comes up gradually and is behind the hills before it fades', () => {
+  const hillTops = 600
+  const topOfTheSun = (hours: number) => at(hours).lightY - 84 * sunScale(at(hours))
+  assert.equal(at(7).sunDisc, 0)
+  assert.ok(at(7.15).sunDisc > 0 && at(7.15).sunDisc < 1)
+  assert.equal(at(8).sunDisc, 1)
+  assert.equal(at(17.75).sunDisc, 1)
+  assert.ok(topOfTheSun(17) < hillTops)
+  for (let minute = 17 * 60 + 46; minute < 19 * 60; minute++) assert.ok(at(minute / 60).sunDisc < 1 && topOfTheSun(minute / 60) > hillTops)
+})
+
 test('the moored boats and text switch colours as dawn and dusk take over', () => {
   assert.equal(at(6).nightArt, true)
   assert.equal(at(6.5).nightArt, false)

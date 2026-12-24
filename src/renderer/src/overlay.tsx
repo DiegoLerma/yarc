@@ -290,7 +290,7 @@ function SplitDropZones({ state, overlayInWindow }: { state: AppState; overlayIn
         >
           <span className="split-drop-tab">
             <Favicon url={dragged.url} favicon={state.live[dragged.id]?.favicon ?? dragged.favicon} />
-            <span>{state.live[dragged.id]?.title || dragged.title || displayHost(dragged.url)}</span>
+            <span>{tabTitle(dragged, state.live[dragged.id]?.title) || displayHost(dragged.url)}</span>
           </span>
         </div>
       ) : full ? (

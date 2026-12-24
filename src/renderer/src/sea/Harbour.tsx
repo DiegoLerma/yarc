@@ -114,6 +114,7 @@ export default function Harbour({ clock, localDay, moving, home, sidebar }: Prop
       </div>}
       <div className="harbour-scene">
         <Plate view={view} layer="sky" />
+        {!home && <Plate view={view} layer="bay" />}
         {home && <div className="harbour-details" data-moving={play || undefined}>
           <Sky view={view} content={home} />
           <Plate view={view} layer="bay" />
