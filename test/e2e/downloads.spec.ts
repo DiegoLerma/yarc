@@ -8,11 +8,13 @@ import {
   captureNextMenu,
   capturedMenuLabels,
   chooseFromCapturedMenu,
+  closeOverlay,
   dispatch,
   downloadsGoToNewFolder,
   hits,
   openTab,
   overlay,
+  pageWithUrl,
   question,
   scratchFolder,
   serveDownload,
@@ -187,6 +189,115 @@ test('the computer shutting down is not held up by a download', async () => {
   })
 
   await closed
+})
+
+const photos = [1, 2, 3, 4, 5, 6].map((photo) => `photo-${photo}.jpg`)
+const servePhotos = () => photos.forEach((photo) => serveDownload(photo, `picture of ${photo}`))
+const wantsToSaveSeveral = async () => (await pageWithUrl('prompt.html')).getByRole('alertdialog', { name: `${new URL(base).host} wants to download several files` })
+const savedPhotos = (folder: string) => readdirSync(folder).filter((name) => name.endsWith('.jpg'))
+/** Which of the photos the site sends first isn't always the same. */
+const threeSavedAndThreeWaiting = (folder: string) => expect.poll(() => [savedPhotos(folder).length, readdirSync(folder).filter((name) => name.endsWith('.jpg.yarcdownload')).length]).toEqual([3, 3])
+
+for (const [what, list] of [
+  ['six invoices clicked one after another', '/invoices'],
+  ['six invoices that each open a page that starts the file', '/invoices-that-start-by-themselves']
+]) {
+  test(`${what} are all saved without a question, each under a name of its own`, async () => {
+    const folder = await downloadsGoToNewFolder()
+    const months = ['january', 'february', 'march', 'april', 'may', 'june']
+    months.forEach((month) => serveDownload(`${month}/invoice.pdf`, `invoice of ${month}`))
+    const invoices = await openTab(list)
+    const page = await pageWithUrl(list)
+
+    for (const month of months) {
+      await dispatch({ type: 'activate', id: invoices })
+      await page.getByRole('link', { name: month, exact: true }).click()
+      await expect.poll(async () => (await state()).downloads.length).toBe(months.indexOf(month) + 1)
+    }
+
+    await expect.poll(async () => (await state()).downloads.map((download) => download.state)).toEqual(months.map(() => 'completed'))
+    expect(readdirSync(folder).map((name) => readFileSync(join(folder, name), 'utf8')).sort()).toEqual(months.map((month) => `invoice of ${month}`).sort())
+  })
+}
+
+test('two files of the same name that come at the same moment are both kept', async () => {
+  const folder = await downloadsGoToNewFolder()
+  serveDownload('may/invoice.pdf', 'invoice of may')
+  serveDownload('june/invoice.pdf', 'invoice of june')
+  await openTab('/invoices')
+
+  await app.evaluate((_electron, site) => {
+    const { session } = (globalThis as any).arcBrowser.activeTab().wc
+    for (const month of ['may', 'june']) session.downloadURL(`${site}/${month}/invoice.pdf`)
+  }, base)
+
+  await expect.poll(async () => (await state()).downloads.map((download) => download.state)).toEqual(['completed', 'completed'])
+  expect(readdirSync(folder).map((name) => readFileSync(join(folder, name), 'utf8')).sort()).toEqual(['invoice of june', 'invoice of may'])
+})
+
+test('a site that saves many files by itself has to ask, and Allow saves those that waited and is remembered', async () => {
+  const folder = await downloadsGoToNewFolder()
+  servePhotos()
+  await openTab('/album')
+  const asked = await wantsToSaveSeveral()
+  await threeSavedAndThreeWaiting(folder)
+  await expect(asked).toBeVisible()
+
+  await asked.getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => readdirSync(folder)).toEqual(photos)
+  expect(photos.map((photo) => readFileSync(join(folder, photo), 'utf8'))).toEqual(photos.map((photo) => `picture of ${photo}`))
+  await expect((await toasts()).getByText(/^Downloading \d more files? from/)).toBeVisible()
+
+  await dispatch({ type: 'reload' })
+  await expect.poll(async () => (await state()).downloads.filter((download) => download.state === 'completed').length).toBe(12)
+
+  await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'sites' } })
+  const allowed = (await overlay()).locator('.set-row', { hasText: 'Several downloads' })
+  await allowed.getByRole('button', { name: 'Forget' }).click()
+  await expect(allowed).toHaveCount(0)
+  await closeOverlay()
+  await dispatch({ type: 'reload' })
+  await expect(await wantsToSaveSeveral()).toBeVisible()
+})
+
+test('a site in a Little Window has to ask before it saves many files too', async () => {
+  const folder = await downloadsGoToNewFolder()
+  servePhotos()
+
+  await dispatch({ type: 'littleArc', url: `${base}/album` })
+
+  await expect(await wantsToSaveSeveral()).toBeVisible()
+  await threeSavedAndThreeWaiting(folder)
+})
+
+test('Not Now throws away the files that waited and says how many', async () => {
+  const folder = await downloadsGoToNewFolder()
+  servePhotos()
+  serveDownloadInHalves('photo-6.jpg', TWO_MEGABYTES)
+  await openTab('/album')
+  const asked = await wantsToSaveSeveral()
+  await threeSavedAndThreeWaiting(folder)
+
+  await asked.getByRole('button', { name: 'Not Now' }).click()
+
+  await expect((await toasts()).getByText(`Didn’t download 3 more files from ${new URL(base).host}`)).toBeVisible()
+  await expect.poll(() => readdirSync(folder)).toHaveLength(3)
+  expect((await state()).downloads.map((download) => download.filename).sort()).toEqual(savedPhotos(folder))
+})
+
+test('quitting while a site waits for an answer leaves nothing of its files behind', async () => {
+  const folder = await downloadsGoToNewFolder()
+  servePhotos()
+  await openTab('/album')
+  await expect(await wantsToSaveSeveral()).toBeVisible()
+  await threeSavedAndThreeWaiting(folder)
+  const saved = savedPhotos(folder)
+  const closed = app.waitForEvent('close')
+
+  await quit()
+
+  await closed
+  expect(readdirSync(folder)).toEqual(saved)
 })
 
 test('Save Link As and Save Image As ask where to put the file, and cancelling leaves no trace', async () => {

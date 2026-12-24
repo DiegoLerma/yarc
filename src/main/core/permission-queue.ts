@@ -85,10 +85,10 @@ export class PermissionQueue {
     this.onChange()
   }
 
-  cancel(wcId: number): void {
-    const gone = this.pending.filter((p) => p.wcId === wcId)
+  cancel(wcId: number, except?: string): void {
+    const gone = this.pending.filter((p) => p.wcId === wcId && p.permission !== except)
     if (!gone.length) return
-    this.pending = this.pending.filter((p) => p.wcId !== wcId)
+    this.pending = this.pending.filter((p) => !gone.includes(p))
     for (const req of gone) for (const cb of req.callbacks) cb(false)
     this.onChange()
   }

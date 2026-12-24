@@ -124,6 +124,9 @@ export class LiveTab {
   mayHoldText = false
   /** Set while nobody has looked at this tab yet: its page makes no sound, and what starts to play waits. */
   private unseen?: { muted: boolean; heldMedia: boolean }
+  openedBy?: WebContents
+  /** The click is also for the first file this tab saves. */
+  openedByClick = false
   private lastClick = 0
   private lastActivation = 0
   private lastUnrequestedPopup = 0

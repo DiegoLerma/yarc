@@ -1,4 +1,4 @@
-export type PromptIcon = 'bell' | 'camera' | 'mic' | 'location' | 'clipboard' | 'screen' | 'device'
+export type PromptIcon = 'bell' | 'camera' | 'mic' | 'location' | 'clipboard' | 'screen' | 'device' | 'download'
 
 export interface PermissionPrompt {
   id: string
@@ -29,6 +29,8 @@ interface PromptText {
   wants: string
 }
 
+export const SEVERAL_DOWNLOADS = 'several-downloads'
+
 const PERMISSIONS: Record<string, PromptText & { label: string }> = {
   notifications: { label: 'Notifications', icon: 'bell', wants: 'send you notifications' },
   'media:video': { label: 'Camera', icon: 'camera', wants: 'access your camera' },
@@ -42,7 +44,8 @@ const PERMISSIONS: Record<string, PromptText & { label: string }> = {
   hid: { label: 'HID devices', icon: 'device', wants: 'connect to HID devices' },
   serial: { label: 'Serial ports', icon: 'device', wants: 'connect to serial ports' },
   usb: { label: 'USB devices', icon: 'device', wants: 'connect to USB devices' },
-  'window-management': { label: 'Window management', icon: 'screen', wants: 'manage windows on all your displays' }
+  'window-management': { label: 'Window management', icon: 'screen', wants: 'manage windows on all your displays' },
+  [SEVERAL_DOWNLOADS]: { label: 'Several downloads', icon: 'download', wants: 'download several files' }
 }
 
 const EXTERNAL_APPS: Record<string, string> = {

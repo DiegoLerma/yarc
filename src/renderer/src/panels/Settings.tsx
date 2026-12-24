@@ -444,7 +444,7 @@ function SitePermissions({ state }: { state: AppState }) {
   return (
     <>
       <p className="set-note">
-        What you told sites that asked for notifications, your camera, microphone or location. Each profile keeps its own answers. Not Now
+        What you told sites that asked for something, such as your camera or saving several files. Each profile keeps its own answers. Not Now
         lasts until the page loads again; after three of them the site can’t ask for a week. Forget an answer to be asked again.
       </p>
       {!any && (

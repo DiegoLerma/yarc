@@ -189,7 +189,7 @@ export class Browser implements TabHost {
   recordingShortcut = false
   readonly downloads = new DownloadList({
     toast: (text, downloadId) => (downloadId ? this.toastOfDownload(text, downloadId) : this.toast(text)),
-    startedByPage: (page) => [...this.live.values()].some((tab) => tab.wc === page && !tab.userActivated),
+    pageToAsk: (page) => this.pageToAskAboutDownloads(page),
     closeOpenedForDownload: (page) => this.closeOpenedForDownload(page),
     changed: () => this.emitSoon(),
     progressed: () => this.emitSlowly(),
@@ -671,7 +671,7 @@ export class Browser implements TabHost {
   }
 
   private onProfileCreated(runtime: ProfileRuntime): void {
-    this.downloads.watch(runtime.session, runtime.id)
+    this.downloads.watch(runtime, this.profiles)
     this.sharePicker.answerFor(runtime.session)
     this.adblock.attach(runtime.session)
     if (!this.incognito) void this.extensions.setup(runtime)
@@ -1897,9 +1897,12 @@ export class Browser implements TabHost {
     this.lastFaviconPrune = Date.now()
     const referenced: string[] = [...this.sidebarUndo.referencedFavicons()]
     for (const item of itemsWithFavicon(this.state)) if (item.favicon) referenced.push(item.favicon)
-    const tabs = [...this.live.values(), ...this.openLittles().map((little) => little.liveTab), ...this.wins.map((window) => window.peek?.tab)]
-    for (const tab of tabs) if (tab) referenced.push(...tab.faviconsBySite.values())
+    for (const tab of this.allTabs()) referenced.push(...tab.faviconsBySite.values())
     this.favicons.prune(referenced)
+  }
+
+  private allTabs(): LiveTab[] {
+    return [...this.live.values(), ...this.openLittles().map((little) => little.liveTab), ...this.wins.map((window) => window.peek?.tab)].filter((tab) => tab !== undefined)
   }
 
   onTabChanged(tab: LiveTab, change: TabChange): void {
@@ -1964,6 +1967,14 @@ export class Browser implements TabHost {
       else if (peekWindow) this.inWin(peekWindow, () => this.closePeek())
       else if (findItem(this.state, tab.itemId)?.loc.kind === 'today') this.inWin(this.winOf(tab), () => this.tabs.close(tab.itemId, false))
     })
+  }
+
+  private pageToAskAboutDownloads(page: WebContents): WebContents | undefined {
+    const tab = this.allTabs().find((open) => open.wc === page)
+    if (!tab || tab.userActivated) return undefined
+    if (!tab.openedByClick) return tab.waitsForFirstPage ? tab.openedBy : page
+    tab.openedByClick = false
+    return undefined
   }
 
   private recordHistory(tab: LiveTab, { url, title, navigated, restored }: TabChange): void {
@@ -2049,6 +2060,8 @@ export class Browser implements TabHost {
     } else {
       tab = new LiveTab(this, item.id, opener.profileId, opener.session, address)
     }
+    tab.openedBy = opener.wc
+    tab.openedByClick = opener.userActivated
     tab.stayQuietUntilSeen()
     this.live.set(item.id, tab)
     this.extensions.addTab(tab, this.window.win)

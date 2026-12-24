@@ -419,6 +419,7 @@ Triggered from a local test page (`Notification.requestPermission()`, `getUserMe
     - Allow sticks across restarts. Camera and microphone are separate answers.
     - Not Now (and Escape) refuses that page until it loads again (2026-12-23; before, the site stayed refused until YARC quit). After three Not Nows, also across launches, the site isn't asked for a week and is refused meanwhile, like Chrome's embargo.
     - Settings > Site Permissions lists each site's answers, Not Now included. You can switch Allow / Block there, or Forget an answer so the site asks again. "Always allow" for external app links on `https:` sites is stored and managed here too.
+  - **Several downloads (2026-12-24):** a page that starts more than three files by itself within ten seconds asks: "album.test wants to download several files". What the person clicked never counts, nor the file that the tab a click opened starts. The files wait in the downloads folder as `<name>.yarcdownload` until the answer (`core/download-list.ts`): Allow gives them their name, Not Now removes them.
   - **Frames:** like Chrome, a frame from another site can't ask for notifications. Meet inside Gmail used to ask on every launch.
   - **Background tabs:** a request from a tab that isn't on screen waits until the tab is shown.
   - **Hidden for now:** full-window panels (command bar, settings, library) hide the prompt until they close. There's no site-info button by the URL field yet; answers are changed in Settings.

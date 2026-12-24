@@ -34,7 +34,8 @@ const downloadsInHalves = new Map<string, DownloadInHalves>()
 const launchedApps: ElectronApplication[] = []
 const profileFolders: string[] = []
 
-export const serveDownload = (name: string, body: string) => downloads.set(`/${name}`, body)
+/** Saved under the last part of `path`. */
+export const serveDownload = (path: string, body: string) => downloads.set(`/${path}`, body)
 
 /** A download whose second half waits until the test sends it, or cuts every connection that asks for it. */
 export function serveDownloadInHalves(name: string, body: string): { sendTheRest: () => void; cutTheConnection: () => void } {
@@ -97,6 +98,16 @@ loading.play().catch(({ name }) => happened.push(name)); for (const name of ['pl
 // The note copies every letter into defaultValue, as React does.
 const WRITING_PAGE = `<!doctype html><title>Writing</title><div role="textbox" aria-label="Reply" contenteditable style="min-height:60px"></div>
 <textarea aria-label="Note" oninput="this.defaultValue = this.value"></textarea><input type="search" aria-label="Search"><input type="password" aria-label="Password">`
+
+/** Every link opens a tab of its own, as on many sites that make invoices; under `/waits` that tab says so first and then starts the file by itself. */
+const invoicesPage = (under = '') => `<!doctype html><title>Invoices</title>${['january', 'february', 'march', 'april', 'may', 'june'].map((month) => `<p><a target="_blank" href="${under}/${month}/invoice.pdf">${month}</a></p>`).join('')}`
+const invoiceStarts = (address: string) => `<!doctype html><title>Your invoice is on its way</title><script>onload = () => setTimeout(() => location.assign('${address}'))</script>`
+
+/** Saves four photos at once by itself, and two more by going to their addresses. */
+const ALBUM_PAGE = `<!doctype html><title>Album</title><h1>Harbour</h1><script>
+for (const photo of [1, 2, 3, 4]) { const link = document.createElement('a'); link.href = '/photo-' + photo + '.jpg'; link.download = ''; link.click() }
+for (const photo of [5, 6]) setTimeout(() => location.assign('/photo-' + photo + '.jpg'), (photo - 4) * 400)
+</script>`
 
 const TINY_PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex')
 
@@ -182,7 +193,7 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
     if (inHalves) return sendFirstHalf(inHalves, res)
     const offered = downloads.get(req.url ?? '')
     if (offered !== undefined) {
-      res.setHeader('content-disposition', `attachment; filename="${req.url!.slice(1)}"`)
+      res.setHeader('content-disposition', `attachment; filename="${req.url!.split('/').at(-1)}"`)
       return res.end(offered)
     }
     const emptyAnswer = /^\/empty-(\d+)$/.exec(req.url ?? '')
@@ -210,6 +221,10 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
       const name = req.url.slice(1)
       return res.end(`<!doctype html><title>Page ${name}</title><body style="height:4000px"><h1>${name}</h1><a id="next" href="/tall-next">next</a><div style="margin-top:2400px">bottom</div></body>`)
     }
+    if (req.url === '/invoices') return res.end(invoicesPage())
+    if (req.url === '/invoices-that-start-by-themselves') return res.end(invoicesPage('/waits'))
+    if (req.url?.startsWith('/waits/')) return res.end(invoiceStarts(req.url.slice('/waits'.length)))
+    if (req.url === '/album') return res.end(ALBUM_PAGE)
     if (req.url === '/with-favicon') return res.end('<!doctype html><title>With favicon</title><link rel="icon" href="/favicon.png"><h1>with-favicon</h1>')
     if (req.url === '/without-favicon') return res.end('<!doctype html><title>Without favicon</title><link rel="icon" href="/no-icon"><h1>without-favicon</h1>')
     if (req.url === '/with-an-ad') return res.end('<!doctype html><title>With an ad</title><img src="/advert.png"><img src="/favicon.png">')

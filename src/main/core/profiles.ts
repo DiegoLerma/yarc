@@ -14,7 +14,7 @@ import { swipeToNavigate } from './swipe-nav'
 import { TabHistories } from './tab-histories'
 import { servePractice } from './ui-origin'
 import { CHROME_IDENTITY_URLS, clientHintsFor, userAgentFor } from './useragent'
-import { externalSchemeOf, PERMISSION_KEYS, permissionOrigin } from '../../shared/permissions'
+import { externalSchemeOf, PERMISSION_KEYS, permissionOrigin, SEVERAL_DOWNLOADS } from '../../shared/permissions'
 import type { ID } from '../../shared/types'
 import { originOf } from '../../shared/url'
 
@@ -318,21 +318,25 @@ export class Profiles {
     })
   }
 
+  askForSeveralDownloads(profileId: ID, page: WebContents, origin: string, answered: (allowed: boolean) => void): void {
+    this.cancelRequestsOnLeave(page)
+    this.permissionQueue.request({ profileId, wcId: page.id, origin, permission: SEVERAL_DOWNLOADS }, answered)
+  }
+
   private cancelRequestsOnLeave(wc: WebContents): void {
     if (this.watched.has(wc)) return
     this.watched.add(wc)
     const id = wc.id
     wc.on('did-start-navigation', (details) => {
-      if (details.isMainFrame && !details.isSameDocument) this.permissionQueue.cancel(id)
+      // The address of the next file starts one too, and the page stays.
+      if (details.isMainFrame && !details.isSameDocument) this.permissionQueue.cancel(id, SEVERAL_DOWNLOADS)
     })
     wc.on('did-navigate', () => this.pageLeft(id))
-    wc.once('destroyed', () => {
-      this.pageLeft(id)
-      this.permissionQueue.cancel(id)
-    })
+    wc.once('destroyed', () => this.pageLeft(id))
   }
 
   private pageLeft(wcId: number): void {
+    this.permissionQueue.cancel(wcId)
     this.activeMediaPages.delete(wcId)
     for (const decisions of this.siteDecisions.values()) decisions.pageLeft(wcId)
   }

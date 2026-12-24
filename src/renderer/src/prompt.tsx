@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { promptText, siteName, type PermissionPrompt } from '../../shared/permissions'
+import { promptText, SEVERAL_DOWNLOADS, siteName, type PermissionPrompt } from '../../shared/permissions'
 import { arc } from './api'
 import { Icon } from './icons'
 import './styles.css'
@@ -35,7 +35,7 @@ function App() {
     box.current.focus()
   }, [prompt?.id, prompt?.arrowX])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!prompt) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -51,6 +51,7 @@ function App() {
   const { icon, wants } = promptText(prompt.permission, prompt.mediaTypes)
   const answer = (a: 'allow' | 'deny') => void arc.prompt({ kind: 'answer', id: prompt.id, answer: a })
   const site = siteName(prompt.origin)
+  const question = prompt.permission === SEVERAL_DOWNLOADS ? `${site} wants to ${wants}` : `Allow ${site} to ${wants}?`
   const arrow = prompt.arrowX !== undefined
 
   return (
@@ -59,7 +60,7 @@ function App() {
       ref={box}
       className="perm"
       role="alertdialog"
-      aria-label={`Allow ${site} to ${wants}?`}
+      aria-label={question}
       tabIndex={-1}
       style={{ transformOrigin: arrow ? `${prompt.arrowX! - MARGIN}px 0` : '0 0' }}
     >
@@ -73,9 +74,7 @@ function App() {
         <span className="perm-icon">
           <Icon name={icon} size={19} stroke={1.8} />
         </span>
-        <p className="perm-text">
-          Allow {site} to {wants}?
-        </p>
+        <p className="perm-text">{question}</p>
       </div>
       <div className="perm-buttons">
         <button onClick={() => answer('deny')}>Not Now</button>
