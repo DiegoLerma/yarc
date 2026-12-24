@@ -460,6 +460,7 @@ test('the revealed sidebar uses the same dark landscape gradient as the frame ov
   await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
   await expect(ui.locator('body')).toHaveClass(/\bsea-space\b/)
   const frame = await ui.locator('body').evaluate((body) => getComputedStyle(body).backgroundImage)
+  expect(frame).toContain('radial-gradient')
   await revealHiddenSidebar()
   const floating = await overlay()
   await expect(floating.locator('.sidebar.floating')).toBeVisible()
