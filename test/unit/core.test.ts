@@ -122,11 +122,14 @@ test('a space lists its favorites first, then its pinned tabs, then Today', () =
   assert.deepEqual(spaceItems(s, s.spaces[1]).map((i) => i.id), ['t3'])
 })
 
-test('a pinned tab has not left its saved page when only a hash or a trailing slash differs', () => {
+test('a pinned tab has not left its saved page when only a hash, a trailing slash or a name and password differ', () => {
   const item = { id: 'x', url: '', title: '', lastActive: 0, savedUrl: 'https://x.example/app' }
   assert.equal(isAwayFromSaved(item, 'https://x.example/app/#inbox'), false)
   assert.equal(isAwayFromSaved(item, 'https://x.example/app/settings'), true)
   assert.equal(isAwayFromSaved({ ...item, savedUrl: undefined }, 'https://y.example'), false)
+  const withPassword = 'https://name:secret@x.example/app'
+  assert.equal(isAwayFromSaved({ ...item, savedUrl: withPassword }, 'https://x.example/app'), false)
+  assert.equal(isAwayFromSaved({ ...item, url: withPassword, savedUrl: withPassword }), false)
 })
 
 test('a tab showing a page’s source keeps its view-source address as it navigates', () => {

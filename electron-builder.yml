@@ -92,7 +92,7 @@ mac:
   # Release builds: re-signed with CI's self-signed certificate instead (scripts/mac-sign.mjs).
   sign: ./scripts/mac-sign.mjs
   # The hardened runtime blocks DYLD_INSERT_LIBRARIES and other code injection. Its exceptions
-  # (V8's JIT, frameworks without a Team ID, camera and microphone) are in the entitlements.
+  # (V8's JIT, frameworks without a Team ID, camera, microphone and location) are in the entitlements.
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
@@ -114,9 +114,11 @@ mac:
       role: Editor
       rank: Owner
   extendInfo:
-    # Shown by macOS when a website asks for the camera/microphone via YARC.
+    # Shown by macOS when a website asks for the camera, microphone or location via YARC.
     NSCameraUsageDescription: Websites you visit in YARC can ask to use your camera.
     NSMicrophoneUsageDescription: Websites you visit in YARC can ask to use your microphone.
+    NSLocationUsageDescription: Websites you visit in YARC can ask for your location.
+    NSLocationWhenInUseUsageDescription: Websites you visit in YARC can ask for your location.
 
 dmg:
   artifactName: YARC-${version}-${arch}.${ext}

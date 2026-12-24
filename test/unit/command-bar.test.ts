@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { History } from '../../src/main/core/history.ts'
-import { arrange, historyCandidates, searchedFor, type Candidate } from '../../src/main/features/search-rank.ts'
+import type { LearnedPick } from '../../src/main/core/picks.ts'
+import { arrange, historyCandidates, rememberedAs, searchedFor, type Candidate } from '../../src/main/features/search-rank.ts'
 import { BINDINGS } from '../../src/shared/keymap.ts'
 import { commandBarRows } from '../../src/shared/command-bar-rows.ts'
 import type { SearchResult } from '../../src/shared/types.ts'
@@ -12,14 +13,15 @@ const DAY = 864e5
 
 const command = (title: string): Candidate => ({ source: 'command', result: { kind: 'command', id: `cmd:${title}`, title } })
 
-const openTab = (title: string, url: string): Candidate => ({
+const openTab = (title: string, url: string, visitCount = 1): Candidate => ({
   source: 'tab',
   result: { kind: 'tab', id: `tab:${url}`, title, url },
-  loaded: true
+  loaded: true,
+  visitCount
 })
 
 function visited(url: string, title: string, { visits = 1, daysAgo = 1 } = {}): Candidate {
-  return { source: 'history', result: { kind: 'history', id: `hist:${url}`, title, url }, visitCount: visits, lastVisit: NOW - daysAgo * DAY }
+  return { source: 'history', result: { kind: 'history', id: `hist:${url}`, title, url }, visitCount: visits, lastVisit: NOW - daysAgo * DAY, addresses: [url] }
 }
 
 const canvasNamed = (title: string): Candidate => ({
@@ -30,9 +32,14 @@ const canvasNamed = (title: string): Candidate => ({
 const archived = (title: string, url: string): Candidate => ({ source: 'archive', result: { kind: 'archive', id: `arch:${url}`, title, url } })
 
 /** The rows the bar shows for `typed`, by title; the search for what was typed reads `Search "…"`. */
-function typeInBar(typed: string, everything: Candidate[]): string[] {
+function typeInBar(typed: string, everything: Candidate[], picks?: LearnedPick[]): string[] {
   const searchRow: SearchResult = { kind: 'suggestion', id: `search:${typed}`, title: typed, url: typed, subtitle: 'Search Google' }
-  return arrange(typed, searchRow, everything, NOW).map((row) => (row === searchRow ? `Search "${typed}"` : row.title))
+  return arrange(typed, searchRow, everything, NOW, picks).map((row) => (row.id === searchRow.id ? `Search "${typed}"` : row.title))
+}
+
+function typeAddress(typed: string, everything: Candidate[], picks?: LearnedPick[]): string[] {
+  const address: SearchResult = { kind: 'url', id: `url:https://${typed}`, title: `Open ${typed}`, url: `https://${typed}` }
+  return arrange(typed, address, everything, NOW, picks).map((row) => row.title)
 }
 
 describe('the top hit, above the search for what was typed', () => {
@@ -155,7 +162,8 @@ describe('the top hit, above the search for what was typed', () => {
       source: 'history',
       result: { kind: 'pastSearch', id: 'past:https://github.com/', title: 'https://github.com/', url: 'https://github.com/' },
       visitCount: 10,
-      lastVisit: NOW - DAY
+      lastVisit: NOW - DAY,
+      addresses: ['https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2F']
     }
     const rows = typeInBar('git', [
       visited('https://notes.example/cheatsheet', 'Git commands cheatsheet', { visits: 500 }),
@@ -163,6 +171,156 @@ describe('the top hit, above the search for what was typed', () => {
       visited('https://github.com/yenebeb/yarc', 'yarc', { visits: 5 })
     ])
     assert.equal(rows[0], 'yarc')
+  })
+})
+
+describe('where Enter goes', () => {
+  test('a page seen once last week doesn’t take Enter from the search, one seen once today or four times this year does', () => {
+    const planning = (use: { visits?: number; daysAgo: number }) => typeInBar('plan', [visited('https://planning.example/poker', 'Poker', use)])[0]
+    assert.equal(planning({ visits: 1, daysAgo: 7 }), 'Search "plan"')
+    assert.equal(planning({ visits: 1, daysAgo: 0 }), 'Poker')
+    assert.equal(planning({ visits: 4, daysAgo: 200 }), 'Poker')
+  })
+
+  test('typing on after a site’s dot and slash completes to the page of it that is used most', () => {
+    const github = [visited('https://github.com/', 'GitHub', { visits: 30 }), visited('https://github.com/acme/app', 'acme/app', { visits: 20 }), visited('https://github.com/acme/old', 'acme/old', { visits: 5 })]
+    assert.equal(typeInBar('github.', github)[0], 'GitHub')
+    assert.deepEqual(typeAddress('github.com/ac', github), ['acme/app', 'Open github.com/ac', 'acme/old'])
+    assert.equal(typeAddress('localhost', [visited('http://localhost:3000/', 'My app', { visits: 9 })])[0], 'My app')
+  })
+
+  test('an address that was visited itself stays what Enter opens, with or without its last slash', () => {
+    for (const app of ['https://github.com/acme/app', 'https://github.com/acme/app/']) {
+      const pages = [visited('https://github.com/acme/app/pulls', 'Pull requests', { visits: 90 }), visited(app, 'acme/app', { visits: 2 })]
+      assert.equal(typeAddress('github.com/acme/app', pages)[0], 'Open github.com/acme/app')
+      assert.equal(typeAddress('github.com', pages)[0], 'Open github.com')
+    }
+  })
+
+  test('an address that was visited stays what Enter opens, and a site’s name completes to the site, also when it is visited more often with something after a question mark', () => {
+    const entry = (url: string, title: string, visitCount: number) => ({ url, title, visitCount, lastVisit: NOW })
+    const entries = [entry('https://shop.example/orders?page=1', 'Orders', 9), entry('https://shop.example/orders', 'Orders', 2), entry('https://shop.example/?from=mail', 'Shop', 3), entry('https://shop.example/', 'Shop', 1)]
+    const pages = historyCandidates(entries, 'shop')
+    assert.deepEqual(typeAddress('shop.example/orders', pages), ['Open shop.example/orders', 'Orders'])
+    assert.equal(typeInBar('shop', pages)[0], 'Shop')
+  })
+
+  test('a whole address or one with a path only gives way to a page visited often, not to one seen once today', () => {
+    const longer: [typed: string, url: string][] = [['repo.example/acme/app', 'https://repo.example/acme/app/pull/408'], ['repo.example/acme/app/pull/40', 'https://repo.example/acme/app/pull/408'], ['192.168.1.1', 'http://192.168.1.10/'], ['localhost', 'http://localhost:3000/']]
+    for (const [typed, url] of longer) {
+      for (const page of [(visits: number) => visited(url, 'Longer', { visits, daysAgo: 0 }), (visits: number) => openTab('Longer', url, visits)]) {
+        assert.deepEqual([typeAddress(typed, [page(1)])[0], typeAddress(typed, [page(4)])[0]], [`Open ${typed}`, 'Longer'])
+      }
+    }
+    assert.equal(typeAddress('github.co', [visited('https://github.com/', 'GitHub'), visited('https://github.com/acme/app', 'acme/app', { visits: 20 })])[0], 'acme/app')
+  })
+
+  test('the tab that shows exactly the typed address is what Enter goes to, not one with a longer address that is used more', () => {
+    const tabs = [openTab('Pull request 408', 'https://repo.example/acme/app/pull/408', 90), { ...openTab('Pull request 40', 'https://repo.example/acme/app/pull/40'), loaded: false } as Candidate]
+    assert.equal(typeAddress('repo.example/acme/app/pull/40', tabs)[0], 'Pull request 40')
+    assert.equal(typeAddress('repo.example/acme/app/pull/4', tabs)[0], 'Pull request 408')
+  })
+
+  test('a typed site goes to a tab that is open on it when the site always leads to a longer address', () => {
+    const chat = openTab('Acme chat', 'https://chat.example/client/T1/C2')
+    assert.equal(typeAddress('chat.example', [chat])[0], 'Acme chat')
+    assert.equal(typeAddress('chat.example', [chat, visited('https://chat.example/', 'Chat')])[0], 'Open chat.example')
+    assert.equal(typeAddress('chat.example/client', [chat])[0], 'Open chat.example/client')
+  })
+
+  test('an address visited itself stays what Enter opens, however many busier pages are below it', () => {
+    const typedForVisited = { 'https://repo.example/Acme': 'repo.example/Acme', 'https://www.repo.example/acme/': 'repo.example/acme', 'http://repo.example/acme': 'repo.example/acme/' }
+    for (const [address, typed] of Object.entries(typedForVisited)) {
+      const history = new History(undefined, NOW)
+      history.visit(address, 'Acme', NOW)
+      for (let visit = 0; visit < 1200; visit++) history.visit(`https://repo.example/${typed.split('/')[1]}/app/${visit % 300}`, 'App', NOW)
+      assert.equal(typeAddress(typed, historyCandidates(history.search(typed), typed))[0], `Open ${typed}`)
+    }
+  })
+
+  test('an address visited itself stays what Enter opens when a tab shows the same page with something after the question mark', () => {
+    const [plain, readme] = ['', '?tab=readme'].map((search) => ({ url: `https://repo.example/acme${search}`, title: 'Acme', visitCount: 9, lastVisit: NOW }))
+    const pages = historyCandidates([readme, plain], 'repo.example/acme', new Set([readme.url]))
+    assert.equal(typeAddress('repo.example/acme', [openTab('Acme', readme.url, 9), ...pages])[0], 'Open repo.example/acme')
+  })
+})
+
+describe('rows picked before', () => {
+  const roadmaps = [visited('https://docs.example/roadmap', 'Roadmap of the team', { visits: 50 }), visited('https://board.example/7', 'Launch roadmap')]
+  const board = (forSameText: boolean): LearnedPick => ({ target: 'https://board.example/7', forSameText })
+
+  test('the row picked for a text comes first for it, above the search, and for the text typed longer or shorter', () => {
+    assert.deepEqual(typeInBar('roadmap', roadmaps), ['Search "roadmap"', 'Roadmap of the team', 'Launch roadmap'])
+    assert.deepEqual(typeInBar('roadmap', roadmaps, [board(true)]), ['Launch roadmap', 'Search "roadmap"', 'Roadmap of the team'])
+    assert.equal(typeInBar('road', roadmaps, [board(false)])[0], 'Launch roadmap')
+  })
+
+  test('a picked page is known by its address, whether it is open in a tab, closed or archived', () => {
+    for (const row of [openTab('Launch roadmap', 'https://board.example/7'), archived('Launch roadmap', 'https://board.example/7')]) {
+      assert.equal(typeInBar('roadmap', [roadmaps[0], row], [board(true)])[0], 'Launch roadmap')
+    }
+  })
+
+  test('a picked tab still comes first when it shows another page than then, and its page does once it is closed', () => {
+    const inbox = openTab('Inbox', 'https://mail.example/inbox').result
+    const history = new History(undefined, NOW)
+    history.picks.learn('mail', rememberedAs(inbox)!, NOW)
+    const visitedInbox = visited('https://mail.example/inbox', 'Inbox', { visits: 30 })
+    const tabNow: Candidate = { source: 'tab', loaded: true, visitCount: 1, result: { ...inbox, title: 'Lunch on Friday?', url: 'https://mail.example/7' } }
+    const first = (everything: Candidate[]) => typeInBar('mail', everything, history.picks.matching('mail'))[0]
+    assert.equal(first([visitedInbox, tabNow]), 'Lunch on Friday?')
+    assert.equal(first([visitedInbox]), 'Inbox')
+  })
+
+  test('a picked tab that went to another site isn’t first any more, and is again once it is back', () => {
+    const picks: LearnedPick[] = [
+      { target: 'tab:work', forSameText: true },
+      { target: 'https://git.example/', forSameText: true }
+    ]
+    const workTab = (title: string, url: string): Candidate => ({ source: 'tab', result: { kind: 'tab', id: 'tab:work', title, url }, loaded: true, visitCount: 1 })
+    const site = visited('https://git.example/', 'Git', { visits: 30 })
+    const article = workTab('Writing digital notes', 'https://articles.example/git-notes?ref=git')
+    assert.equal(typeInBar('git', [article, site], picks)[0], 'Git')
+    assert.equal(typeInBar('git', [article], picks)[0], 'Search "git"')
+    assert.equal(typeInBar('git', [workTab('Issues', 'https://git.example/issues'), site], picks)[0], 'Issues')
+  })
+
+  test('what is picked for a letter or a word doesn’t take the search for more words that start with it', () => {
+    const rice = 'https://food.example/rice'
+    const pages = [visited('https://nytimes.example/', 'The New York Times', { visits: 30 }), visited(rice, 'How to cook rice', { daysAgo: 20 })]
+    const history = new History(undefined, NOW)
+    history.picks.learn('n', ['https://nytimes.example/'], NOW)
+    history.picks.learn('how to cook', [rice], NOW)
+    const first = (typed: string) => typeInBar(typed, pages, history.picks.matching(typed))[0]
+    assert.deepEqual(['new york', 'new\u3000york times', 'how to cook rice'].map(first), ['Search "new york"', 'Search "new\u3000york times"', 'Search "how to cook rice"'])
+    assert.deepEqual(['new', 'how', 'how to', 'how  to cook'].map(first), ['The New York Times', 'How to cook rice', 'How to cook rice', 'How to cook rice'])
+  })
+
+  test('a command comes first only for exactly the text it was picked for', () => {
+    const everything = [command('Reload Page'), ...roadmaps]
+    assert.equal(typeInBar('page', everything, [{ target: 'cmd:Reload Page', forSameText: true }])[0], 'Reload Page')
+    assert.equal(typeInBar('pag', everything, [{ target: 'cmd:Reload Page', forSameText: false }])[0], 'Search "pag"')
+  })
+
+  test('the search picked over a page comes first for exactly that text', () => {
+    const news = [visited('https://news.example/', 'News', { visits: 40 })]
+    assert.equal(typeInBar('news', news, [{ target: 'as typed', forSameText: true }])[0], 'Search "news"')
+    assert.equal(typeInBar('new', news, [{ target: 'as typed', forSameText: false }])[0], 'News')
+  })
+
+  test('a whole address opens as typed, whatever was picked for its first letters', () => {
+    const pages = [visited('https://github.com/acme/app', 'acme/app', { visits: 20 })]
+    assert.equal(typeAddress('github.com', pages, [{ target: 'https://github.com/acme/app', forSameText: false }])[0], 'Open github.com')
+  })
+
+  test('the address as typed, picked over the page it was completed to, comes first for exactly that text', () => {
+    const pages = [visited('https://github.com/acme/app', 'acme/app', { visits: 20 })]
+    assert.equal(typeAddress('github.com/acme', pages, [{ target: 'as typed', forSameText: true }])[0], 'Open github.com/acme')
+    assert.equal(typeAddress('github.com/acm', pages, [{ target: 'as typed', forSameText: false }])[0], 'acme/app')
+  })
+
+  test('a picked page that no longer has what is typed isn’t offered', () => {
+    assert.deepEqual(typeInBar('roadster', roadmaps, [board(false)]), ['Search "roadster"'])
   })
 })
 
@@ -175,6 +333,19 @@ describe('what the bar shows once the search engine has answered', () => {
   test('its suggestions come after what matches here, and before what only has the typed letters in order', () => {
     const everything = [command('Settings'), visited('https://example.com/', 'Sttn weekly')]
     assert.deepEqual(rowsFor('sttn', everything, ['sttn radio', 'sttn news']), ['Search "sttn"', 'Sttn weekly', 'sttn radio', 'sttn news', 'Settings'])
+  })
+
+  test('the row Enter goes to is the same before and after they come', () => {
+    const everything = [command('Settings'), visited('https://example.com/', 'Example'), openTab('Restaurant list', 'https://eat.example/')]
+    const firstRow = (typed: string, suggestions: string[], picks?: LearnedPick[]) => {
+      const searchRow: SearchResult = { kind: 'suggestion', id: `search:${typed}`, title: typed, url: typed }
+      return commandBarRows(typed, arrange(typed, searchRow, everything, NOW, picks), suggestions)[0].title
+    }
+    const pickedSettings: LearnedPick[] = [{ target: 'cmd:Settings', forSameText: true }]
+    const firstRows: [typed: string, first: string, picks?: LearnedPick[]][] = [['stg', 'stg'], ['stg', 'Settings', pickedSettings], ['exam', 'Example'], ['rest', 'Restaurant list'], ['zebra', 'zebra']]
+    for (const [typed, first, picks] of firstRows) {
+      assert.deepEqual([firstRow(typed, [], picks), firstRow(typed, [`${typed} one`, `${typed} two`], picks)], [first, first])
+    }
   })
 
   test('for three letters, matches on letters in order show only when nothing else does', () => {
@@ -247,6 +418,21 @@ describe('the order of the other rows', () => {
       visited('https://b.example/docs', 'Docs: yesterday', { visits: 10, daysAgo: 1 })
     ])
     assert.deepEqual(rows, ['Search "docs"', 'Docs: yesterday', 'Docs: last spring'])
+  })
+
+  test('the page opened every week comes before pages seen once, wherever their names have what was typed', () => {
+    const rows = typeInBar('roadmap', [
+      visited('https://a.example/1', 'Roadmap: how to write one', { daysAgo: 20 }),
+      visited('https://b.example/2', 'Roadmap examples', { daysAgo: 40 }),
+      visited('https://docs.example/7', 'Team roadmap', { visits: 30, daysAgo: 5 })
+    ])
+    assert.deepEqual(rows, ['Search "roadmap"', 'Team roadmap', 'Roadmap: how to write one', 'Roadmap examples'])
+  })
+
+  test('a command with the typed letters only inside a word gives way to the search engine’s suggestions', () => {
+    const searchRow: SearchResult = { kind: 'suggestion', id: 'search:ing', title: 'ing', url: 'ing' }
+    const rows = commandBarRows('ing', arrange('ing', searchRow, [command('Settings'), visited('https://example.com/', 'Morning news')], NOW), ['ing bank'])
+    assert.deepEqual(rows.map((row) => row.title), ['ing', 'Morning news', 'ing bank'])
   })
 
   test('archived tabs come after history', () => {
@@ -330,6 +516,38 @@ describe('searches made before', () => {
   })
 })
 
+describe('one page, one row', () => {
+  const orders = (search: string, visits: number) => ({ url: `https://shop.example/orders${search}`, title: 'Orders', visitCount: visits, lastVisit: NOW - 9 * DAY })
+  const addresses = (candidates: Candidate[]) => candidates.map((candidate) => candidate.result.url)
+
+  test('a page under addresses that differ after the question mark is one row, as used as all of them together', () => {
+    const [row, ...others] = historyCandidates([orders('', 3), orders('?page=2', 2), orders('?utm_source=mail', 1)], 'orders')
+    assert.deepEqual([row.result.url, row.source === 'history' && row.visitCount, others], ['https://shop.example/orders', 6, []])
+  })
+
+  test('typing what comes after the question mark finds the page under that address', () => {
+    const history = new History(undefined, NOW)
+    for (const page of ['1', '1', '2']) history.visit(`https://shop.example/orders?page=${page}`, 'Orders', NOW - DAY)
+    assert.deepEqual(addresses(historyCandidates(history.search('orders'), 'orders')), ['https://shop.example/orders?page=1'])
+    assert.deepEqual(addresses(historyCandidates(history.search('page=2'), 'page=2')), ['https://shop.example/orders?page=2'])
+  })
+
+  test('pages that share an address before the question mark but not a name each keep their row', () => {
+    const videos = ['Cats', 'Dogs'].map((title) => ({ url: `https://video.example/watch?v=${title}`, title, visitCount: 1, lastVisit: NOW }))
+    assert.equal(historyCandidates(videos, 'video').length, 2)
+  })
+
+  test('pages without a name each keep their row', () => {
+    const files = ['1', '2'].map((id) => ({ url: `https://files.example/get?id=${id}`, title: '', visitCount: 1, lastVisit: NOW }))
+    assert.deepEqual(addresses(historyCandidates(files, 'files')), files.map((file) => file.url))
+  })
+
+  test('a page that is open in a tab isn’t there again under another address', () => {
+    assert.deepEqual(addresses(historyCandidates([orders('', 3), orders('?page=2', 2)], 'orders', new Set(['https://shop.example/orders?page=2']))), [])
+    assert.deepEqual(addresses(historyCandidates([orders('', 3)], 'shop.example/orders', new Set(['https://shop.example/orders']))), [])
+  })
+})
+
 describe('what history the bar is given', () => {
   function historyOf(pages: { url: string; title: string; visits?: number }[]): History {
     const history = new History(undefined, NOW)
@@ -352,6 +570,15 @@ describe('what history the bar is given', () => {
     const busier = Array.from({ length: 600 }, (_, n) => ({ url: `https://login.example/online/${n}`, title: 'Sign in', visits: 3 }))
     const history = historyOf([...busier, { url: 'https://linear.app/', title: 'Linear' }])
     assert.ok(urlsFound(history, 'lin').includes('https://linear.app/'))
+  })
+
+  test('finds a picked page among many busier ones, also when its address doesn’t start with what was typed', () => {
+    const busier = Array.from({ length: 600 }, (_, index) => ({ url: `https://wiki.example/${index}`, title: `Our roadmap ${index}`, visits: 3 }))
+    const history = historyOf([...busier, { url: 'https://board.example/7', title: 'Launch roadmap' }])
+    const besidesBusier = (typed: string) => urlsFound(history, typed).filter((url) => !busier.some((page) => page.url === url))
+    assert.deepEqual(besidesBusier('roadmap'), [])
+    history.picks.learn('Road', ['https://board.example/7'], NOW)
+    for (const typed of ['roadmap', 'road', 'ro']) assert.deepEqual(besidesBusier(typed), ['https://board.example/7'], `found for "${typed}"`)
   })
 
   test('takes % and _ in what was typed literally', () => {

@@ -269,6 +269,41 @@ test('find in page counts the matches and steps through them, forward and back, 
   await expect(count).toHaveText('1/3')
 })
 
+test('Find in Page opens with the words it had, and F3 with its bar closed opens it and goes on from the last match', async () => {
+  await openTab('/findpage')
+  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
+  const bar = (await overlay()).locator('.findbar')
+  const words = bar.getByPlaceholder('Find in page')
+  const count = bar.locator('.count')
+  const closeBar = async () => {
+    await bar.getByTitle('Close').click()
+    await expect(bar).toHaveCount(0)
+  }
+  const pressFindNext = (...held: string[]) => (process.platform === 'darwin' ? pressInActiveTab('G', ['meta', ...held]) : pressInActiveTab('F3', held))
+  await words.fill('findme')
+  await expect(count).toHaveText('1/3')
+
+  await closeBar()
+  await pressFindNext()
+  await expect(count).toHaveText('2/3')
+  await expect(words).toBeFocused()
+
+  await closeBar()
+  await pressFindNext('shift')
+  await expect(count).toHaveText('1/3')
+
+  await closeBar()
+  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
+  await expect(words).toHaveValue('findme')
+  await words.press('Enter')
+  await expect(count).toHaveText('2/3')
+
+  await closeBar()
+  await openTab('/findme')
+  await pressFindNext()
+  await expect(count).toHaveText('1/4')
+})
+
 test('the find bar counts the page under it, after switching tabs, waking one and following a link, and goes where there is no page', async () => {
   const four = await openTab('/findme')
   const three = await openTab('/other')

@@ -18,6 +18,7 @@ import {
   openTab,
   overlay,
   overlayKind,
+  pageWithUrl,
   pressInActiveTab,
   scratchFolder,
   sidebar,
@@ -122,6 +123,39 @@ test('F11 fills the screen, and F11 again gives the window back', async () => {
 
   await pressInActiveTab('F11', [])
   await expect.poll(fillsTheScreen).toBe(false)
+})
+
+test('in a Little Window, F11 fills the screen with it, Ctrl+P prints its page and Ctrl+U shows its source in a tab', async () => {
+  test.skip(process.platform === 'darwin', notOnMac)
+  await openTab('/in-the-main-window')
+  await notePrintedPages()
+  await dispatch({ type: 'littleArc', url: `${base}/little` })
+  await pageWithUrl('/little')
+  const littleFillsTheScreen = () => app.evaluate(() => (globalThis as any).arcBrowser.openLittles()[0].win.isFullScreen() as boolean)
+  const pressInLittleWindow = (keyCode: string, modifiers: string[] = []) =>
+    app.evaluate((_electron, input) => (globalThis as any).arcBrowser.openLittles()[0].liveTab.wc.sendInputEvent(input), { type: 'keyDown', keyCode, modifiers })
+  const bringLittleWindowToFront = () =>
+    app.evaluate(() => {
+      const { win } = (globalThis as any).arcBrowser.openLittles()[0]
+      win.focus()
+      return win.isFocused() as boolean
+    })
+  await app.evaluate(() => {
+    const { wc } = (globalThis as any).arcBrowser.openLittles()[0].liveTab
+    wc.print = () => (globalThis as any).printed.push(wc.getTitle())
+  })
+
+  await pressInLittleWindow('F11')
+  await expect.poll(littleFillsTheScreen).toBe(true)
+  await pressInLittleWindow('F11')
+  await expect.poll(littleFillsTheScreen).toBe(false)
+  expect(await fillsTheScreen()).toBe(false)
+
+  await expect.poll(bringLittleWindowToFront).toBe(true)
+  await pressInLittleWindow('P', ['control'])
+  await expect.poll(printedPages).toEqual(['Page little'])
+  await pressInLittleWindow('U', ['control'])
+  await expect.poll(async () => (await space()).today.map((tab) => tab.url)).toContain(`view-source:${base}/little`)
 })
 
 test('the command bar finds everyday commands by the words people type, and offers those for a page only when one is open', async () => {

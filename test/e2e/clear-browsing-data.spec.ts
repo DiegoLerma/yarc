@@ -189,3 +189,16 @@ test('an incognito window doesn’t offer to clear anything, and says why', asyn
   await said('An incognito window clears everything when it closes')
   await expect(panels!.getByRole('dialog', { name: 'Clear Browsing Data' })).toHaveCount(0)
 })
+
+test('the arrow keys choose how far back to clear, and Tab steps over the whole choice at once', async () => {
+  const clearing = await openSheet()
+  const range = (name: string) => clearing.getByRole('radio', { name })
+  await expect(range('Last hour')).toBeFocused()
+
+  await range('Last hour').press('End')
+  await expect(range('All time')).toBeFocused()
+  await expect(range('All time')).toBeChecked()
+
+  await range('All time').press('Tab')
+  await expect(clearing.getByRole('checkbox', { name: 'History' })).toBeFocused()
+})

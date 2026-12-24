@@ -517,6 +517,14 @@ test('the quietest text on a panel has 4.5:1 contrast over every scene, by day a
   expect(lowest.filter(({ ratio }) => ratio < 4.5)).toEqual([])
 })
 
+const hideWindowWithoutBlur = () =>
+  app.evaluate(() => {
+    const win = (globalThis as any).arcBrowser.window.win
+    // Keep the hidden renderer responsive so we can see YARC pause the waves itself.
+    win.webContents.setBackgroundThrottling(false)
+    win.removeAllListeners('blur').hide()
+  })
+
 test("a space's Sea background is drawn beside the sidebar until it's turned off, then the start surface shows the sea; its waves move while the window is in front, and stop once it is hidden", async () => {
   const ui = await sidebar()
   const { id } = await space()
@@ -532,12 +540,7 @@ test("a space's Sea background is drawn beside the sidebar until it's turned off
   await expect(ui.locator('.start-surface .sea')).toHaveCSS('background-image', /rgb\(205, 196, 251\)/)
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(1)
 
-  await app.evaluate(() => {
-    const win = (globalThis as any).arcBrowser.window.win
-    // Keep the hidden renderer responsive so we can see YARC pause the waves itself.
-    win.webContents.setBackgroundThrottling(false)
-    win.hide()
-  })
+  await hideWindowWithoutBlur()
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(0)
 })
 

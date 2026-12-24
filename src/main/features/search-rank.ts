@@ -1,6 +1,7 @@
 import { foldText } from '../../shared/text.ts'
 import type { SearchResult } from '../../shared/types'
 import type { HistoryEntry } from '../core/history'
+import type { LearnedPick } from '../core/picks'
 
 export const Match = {
   none: 0,
@@ -70,6 +71,7 @@ export function matchText(text: string, query: string): Match {
 }
 
 export const bareUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/i, '')
+const foldAddress = (address = ''): string => foldText(bareUrl(address)).replace(/\/$/, '')
 
 export function searchedFor(url: string): string | undefined {
   const u = URL.parse(url)
@@ -86,34 +88,35 @@ export function searchedFor(url: string): string | undefined {
   return u.searchParams.get('q')?.trim() || undefined
 }
 
-/** A search engine's results pages become the searches, once each. */
-export function historyCandidates(entries: HistoryEntry[], query: string): Candidate[] {
-  const pages: Candidate[] = []
-  const searches = new Map<string, Extract<Candidate, { source: 'history' }>>()
-  for (const h of entries) {
-    const searched = searchedFor(h.url)
-    if (!searched) {
-      const result: SearchResult = { kind: 'history', id: `hist:${h.url}`, title: h.title || h.url, subtitle: h.url, url: h.url }
-      pages.push({ source: 'history', result, visitCount: h.visitCount, lastVisit: h.lastVisit })
-      continue
-    }
-    const key = searched.toLowerCase()
-    const alreadyTheSecondRow = key === query.toLowerCase()
-    if (alreadyTheSecondRow) continue
-    const known = searches.get(key)
+export function rowKey({ url, title }: { url: string; title: string }): string {
+  const searched = searchedFor(url)
+  if (searched) return `past:${searched.toLowerCase()}`
+  if (!title) return url
+  const address = URL.parse(url)
+  const withoutQuery = address ? address.host + address.pathname : url
+  return `${title} ${withoutQuery}`
+}
+
+export function historyCandidates(entries: HistoryEntry[], query: string, openUrls = new Set<string | undefined>()): Candidate[] {
+  const rows = new Map<string, HistoryCandidate>()
+  const alreadyShown = new Set([`past:${query.toLowerCase()}`, ...entries.filter((entry) => openUrls.has(entry.url)).map(rowKey)])
+  for (const entry of entries) {
+    const { url, title, visitCount, lastVisit } = entry
+    const key = rowKey(entry)
+    const known = rows.get(key)
     if (known) {
-      known.visitCount += h.visitCount
-      known.lastVisit = Math.max(known.lastVisit, h.lastVisit)
-    } else {
-      searches.set(key, {
-        source: 'history',
-        result: { kind: 'pastSearch', id: `past:${key}`, title: searched, url: searched },
-        visitCount: h.visitCount,
-        lastVisit: h.lastVisit
-      })
+      known.visitCount += visitCount
+      known.lastVisit = Math.max(known.lastVisit, lastVisit)
+      known.addresses.push(url)
+    } else if (!alreadyShown.has(key) || (foldAddress(url) === foldAddress(query) && !openUrls.has(url))) {
+      const searched = searchedFor(url)
+      const result: SearchResult = searched
+        ? { kind: 'pastSearch', id: key, title: searched, url: searched }
+        : { kind: 'history', id: `hist:${url}`, title: title || url, subtitle: url, url }
+      rows.set(key, { source: 'history', result, visitCount, lastVisit, addresses: [url] })
     }
   }
-  return [...pages, ...searches.values()]
+  return [...rows.values()]
 }
 
 const DAY = 864e5
@@ -125,10 +128,18 @@ export function frecency(visitCount: number, lastVisit: number, now: number): nu
   return Math.log2(1 + visitCount) * recency
 }
 
+interface HistoryCandidate {
+  source: 'history'
+  result: SearchResult
+  visitCount: number
+  lastVisit: number
+  addresses: string[]
+}
+
 export type Candidate =
   | { source: 'command'; result: SearchResult; alias?: string }
-  | { source: 'tab'; result: SearchResult; loaded: boolean }
-  | { source: 'history'; result: SearchResult; visitCount: number; lastVisit: number }
+  | { source: 'tab'; result: SearchResult; loaded: boolean; visitCount: number }
+  | HistoryCandidate
   | { source: 'archive'; result: SearchResult }
   | { source: 'canvas'; result: SearchResult }
   | { source: 'settings'; result: SearchResult; names: string }
@@ -136,8 +147,14 @@ export type Candidate =
 interface Ranked {
   candidate: Candidate
   match: Match
+  matched: string
   score: number
 }
+
+type RankedHistory = Ranked & { candidate: HistoryCandidate }
+
+const isFromHistory = (row: Ranked): row is RankedHistory => row.candidate.source === 'history'
+const isPage = (row: Ranked): row is RankedHistory => isFromHistory(row) && row.candidate.result.kind === 'history'
 
 function bestMatch(result: SearchResult, query: ParsedQuery, alias?: string): { match: Match; length: number; matched: string } {
   const titleMatch = matchParsed(result.title, query)
@@ -184,12 +201,14 @@ function isCommandTopHit(match: Match, matched: string, query: ParsedQuery): boo
 function rankSettingsSection(candidate: Extract<Candidate, { source: 'settings' }>, query: ParsedQuery): Ranked | undefined {
   const maySaySettingsToo = query.hasSpace
   const match = matchParsed(maySaySettingsToo ? `${candidate.result.title} ${candidate.names}` : candidate.names, query)
-  return match < Match.words ? undefined : { candidate, match, score: JUST_BELOW_MATCHING_WORDS + match }
+  return match < Match.words ? undefined : { candidate, match, matched: '', score: JUST_BELOW_MATCHING_WORDS + match }
 }
 
 function rankOne(candidate: Candidate, query: ParsedQuery, now: number): Ranked | undefined {
   if (candidate.source === 'settings') return rankSettingsSection(candidate, query)
-  const { match, length, matched } = bestMatch(candidate.result, query, aliasOf(candidate))
+  const best = bestMatch(candidate.result, query, aliasOf(candidate))
+  const { length, matched } = best
+  const match = candidate.source === 'command' && best.match === Match.inside ? Match.letters : best.match
   if (match === Match.none) return undefined
   const coverage = Math.min(1, query.rawLength / Math.max(1, length))
   let within = 0
@@ -212,54 +231,95 @@ function rankOne(candidate: Candidate, query: ParsedQuery, now: number): Ranked 
     case 'archive':
       within = 0
   }
-  return { candidate, match, score: match * 1000 + within }
+  return { candidate, match, matched, score: match * 1000 + within }
 }
 
-function rankParsed(candidates: Candidate[], query: ParsedQuery, now: number): Candidate[] {
+function scoreByUse({ candidate, match }: RankedHistory, now: number): number {
+  return Math.min(match, Match.words) * 1000 + (match + frecency(candidate.visitCount, candidate.lastVisit, now)) * 25
+}
+
+function sortHistoryInItsPlaces(ranked: Ranked[], now: number): Ranked[] {
+  const mostUsedFirst = ranked.filter(isFromHistory).sort((first, second) => scoreByUse(second, now) - scoreByUse(first, now))
+  return ranked.map((row) => (isFromHistory(row) ? mostUsedFirst.shift()! : row))
+}
+
+function rankAll(candidates: Candidate[], query: ParsedQuery, now: number): Ranked[] {
   if (!query.text) return []
-  const matched: Ranked[] = []
-  for (const candidate of candidates) {
-    const ranked = rankOne(candidate, query, now)
-    if (ranked) matched.push(ranked)
+  const ranked = candidates.map((candidate) => rankOne(candidate, query, now)).filter((row) => row !== undefined)
+  ranked.sort((first, second) => second.score - first.score)
+  return sortHistoryInItsPlaces(ranked, now)
+}
+
+const VISITED_OFTEN = 4
+
+function addressesIn(candidate: Candidate): (string | undefined)[] {
+  if (candidate.source === 'history') return candidate.addresses
+  return candidate.source === 'tab' ? [candidate.result.url] : []
+}
+
+function topHit(candidates: Candidate[], ranked: Ranked[], query: ParsedQuery, typed: SearchResult, now: number): SearchResult | undefined {
+  const pages = ranked.filter(isPage)
+  const isAddress = typed.kind === 'url'
+  const address = foldAddress(typed.url)
+  const visited = isAddress ? candidates.flatMap(addressesIn).map(foldAddress) : []
+  const wasVisitedItself = visited.includes(address)
+  const isOnTypedSite = (page: string) => !address.includes('/') && page.startsWith(`${address}/`)
+  const isVisitedSite = visited.some(isOnTypedSite)
+  const mayComplete = !query.hasSpace && !wasVisitedItself && !isVisitedSite
+  const isInUse = ({ visitCount, lastVisit }: HistoryCandidate) => visitCount >= VISITED_OFTEN || (!isAddress && now - lastVisit < 3 * DAY)
+  const best = ranked.find((row) => {
+    const { candidate, match, matched } = row
+    if (candidate.source === 'command') return isCommandTopHit(match, matched, query)
+    if (candidate.source === 'tab' && isAddress && foldAddress(candidate.result.url) !== address) {
+      return match === Match.start && !wasVisitedItself && (candidate.visitCount >= VISITED_OFTEN || isOnTypedSite(foldAddress(candidate.result.url)))
+    }
+    if (candidate.source === 'tab' || candidate.source === 'canvas') return match === Match.start
+    return mayComplete && isPage(row) && isInUse(row.candidate) && foldText(bareUrl(row.candidate.result.url ?? '')).startsWith(query.text)
+  })
+  const typesPathToo = query.text.includes('/')
+  if (!best || !isPage(best) || typesPathToo) return best?.candidate.result
+  const homepage = pages.find(({ candidate }) => (!isAddress || isInUse(candidate)) && candidate.addresses.some((page) => isRootOf(page, best.candidate.result.url)))
+  return (homepage ?? best).candidate.result
+}
+
+const AS_TYPED = 'as typed'
+
+export function rememberedAs({ id, kind, url }: SearchResult): string[] | undefined {
+  if (kind === 'url' || id.startsWith('search:')) return [AS_TYPED]
+  if (kind === 'suggestion' || kind === 'pastSearch') return undefined
+  if (!url) return [id]
+  return id.startsWith('tab:') ? [id, url] : [url]
+}
+
+export const wasPicked = ({ target }: LearnedPick, row: SearchResult): boolean => !!rememberedAs(row)?.includes(target)
+
+const haveSameHost = (page: string, other = ''): boolean => URL.parse(page)?.host === URL.parse(other)?.host
+
+function rowPickedBefore(picks: LearnedPick[], typed: SearchResult, ranked: Ranked[]): SearchResult | undefined {
+  for (const pick of picks) {
+    if (pick.forSameText && pick.target === AS_TYPED) return typed
+    const found = ranked.find(({ candidate: { result }, match }) => {
+      const countsForOtherText = match >= Match.words && result.kind !== 'command' && typed.kind !== 'url'
+      const wentToAnotherSite = !!result.url && !picks.some(({ target }) => haveSameHost(target, result.url))
+      return wasPicked(pick, result) && !wentToAnotherSite && (pick.forSameText || countsForOtherText)
+    })
+    if (found) return found.candidate.result
   }
-  matched.sort((first, second) => second.score - first.score)
-  return matched.map(({ candidate, match }) => (match === Match.letters ? { ...candidate, result: { ...candidate.result, lettersOnly: true } } : candidate))
+  return undefined
 }
 
-export function rank(candidates: Candidate[], query: string, now = Date.now()): Candidate[] {
-  return rankParsed(candidates, parseQuery(query), now)
-}
-
-function isTopHitParsed(candidate: Candidate, query: ParsedQuery, typedUrl: boolean): boolean {
-  if (!query.text) return false
-  const { result } = candidate
-  if (candidate.source === 'command') {
-    const { match, matched } = bestMatch(result, query, candidate.alias)
-    return isCommandTopHit(match, matched, query)
-  }
-  if (candidate.source === 'tab' || candidate.source === 'canvas') return bestMatch(result, query).match === Match.start
-  if (candidate.source !== 'history' || typedUrl || result.kind === 'pastSearch' || !result.url || query.hasSpace) return false
-  return foldText(bareUrl(result.url)).startsWith(query.text)
-}
-
-/** Above "Search for …". */
-export function isTopHit(candidate: Candidate, query: string, typedUrl: boolean): boolean {
-  return isTopHitParsed(candidate, parseQuery(query), typedUrl)
-}
+const MOST_ROWS = 20
 
 /** The renderer adds the search engine's suggestions after these. */
-export function arrange(query: string, typed: SearchResult, candidates: Candidate[], now = Date.now(), limit = 20): SearchResult[] {
+export function arrange(query: string, typed: SearchResult, candidates: Candidate[], now = Date.now(), picks: LearnedPick[] = []): SearchResult[] {
   const parsed = parseQuery(query)
-  const ranked = rankParsed(candidates, parsed, now)
-  const best = ranked.find((item) => isTopHitParsed(item, parsed, typed.kind === 'url'))
-  if (!best) return [typed, ...ranked.map((item) => item.result)].slice(0, limit)
-  // Typing a site's name completes to the site itself when it was visited, not to its busiest page.
-  const top =
-    (best.source === 'history' &&
-      ranked.find((item) => item.source === 'history' && isTopHitParsed(item, parsed, false) && isRootOf(item.result.url, best.result.url))) ||
-    best
-  const rest = ranked.filter((item) => item !== top).map((item) => item.result)
-  return [top.result, typed, ...rest].slice(0, limit)
+  const ranked = rankAll(candidates, parsed, now)
+  const picked = rowPickedBefore(picks, typed, ranked)
+  const top: SearchResult = picked ? { ...picked, pickedBefore: true } : (topHit(candidates, ranked, parsed, typed, now) ?? typed)
+  const others = ranked
+    .filter(({ candidate: { source, result } }) => source === 'tab' || !result.url || result.url !== typed.url)
+    .map(({ candidate, match }): SearchResult => (match === Match.letters ? { ...candidate.result, lettersOnly: true } : candidate.result))
+  return [top, ...[typed, ...others].filter((row) => row.id !== top.id)].slice(0, MOST_ROWS)
 }
 
 function isRootOf(url: string | undefined, page: string | undefined): boolean {

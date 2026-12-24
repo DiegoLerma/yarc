@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { base, dispatch, downloadsGoToNewFolder, hits, openTab, overlay, pageWithUrl, restart, serveDownload, useApp } from './app'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { app, base, dispatch, downloadsGoToNewFolder, hits, openTab, overlay, pageWithUrl, restart, serveDownload, useApp } from './app'
 
 useApp()
 
@@ -39,4 +39,20 @@ test('Not Now lasts until the page loads again: the site may then ask again, and
   await expect(camera).toContainText('Camera · not now')
   await camera.getByRole('button', { name: 'Forget' }).click()
   await expect(camera).toHaveCount(0)
+})
+
+test('the buttons of the screen picker sit together at its right, clear of its edges', async () => {
+  await app.evaluate(() =>
+    (globalThis as any).arcBrowser.setOverlay({ kind: 'share-picker', id: 'asked', site: 'meet.example', sources: [{ id: 'screen:1', name: 'Screen 1', screen: true }], systemAudio: false })
+  )
+  const picker = (await overlay()).getByRole('dialog', { name: 'Choose what to share with meet.example' })
+  const measure = async (part: Locator) => (await part.boundingBox())!
+
+  const card = await measure(picker)
+  const cancel = await measure(picker.getByRole('button', { name: 'Cancel' }))
+  const share = await measure(picker.getByRole('button', { name: 'Share' }))
+
+  expect(cancel.x).toBeGreaterThan(card.x + card.width / 2)
+  expect(card.x + card.width - (share.x + share.width)).toBeGreaterThan(10)
+  expect(card.y + card.height - (share.y + share.height)).toBeGreaterThan(10)
 })

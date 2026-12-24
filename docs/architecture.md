@@ -89,6 +89,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 | What happens on a command, shortcut or UI action | `dispatch` / `runCommand` in `features/commands.ts`, and whether one is offered in `features/can-run.ts`; action types in `src/shared/actions.ts` |
 | Opening, closing, archiving, pinning, moving tabs | `features/tabs.ts` (`browser.tabs`) |
 | What typed text is: an address, a file or a search | `features/typed-address.ts`; search engines and where their suggestions come from in `src/shared/url.ts` |
+| The command bar's rows | `features/search.ts` (where they come from; loaded when the bar first opens), `features/search-rank.ts` (their order), `core/history-search.ts` (pages in the history), `core/picks.ts` (what it learned from the rows you pick), `src/renderer/src/panels/CommandBar.tsx` |
 | Where F6 goes, and Escape from the sidebar | `features/focus-areas.ts` (pages, the UI, a hidden sidebar), `src/renderer/src/focus-areas.ts` (sidebar and address inside the UI); arrow keys in the sidebar in `src/renderer/src/roving-group.tsx` |
 | Split view | `features/splits.ts` (`browser.splits`), layout maths in `src/shared/split.ts` |
 | Find in page | `features/page-search.ts` (one per window), the bar in `src/renderer/src/FindBar.tsx` |
@@ -98,6 +99,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 | A question before something that can't be taken back | `features/questions.ts` (the questions), `browser.ask`, `core/question-view.ts` (its own view over the window), `src/renderer/src/question.tsx` (the card) |
 | Quitting while files download | `before-quit` in `index.ts`, `browser.mayQuit` (also before an update's restart); which downloads run, and stopping them, in `core/download-list.ts` |
 | What a tab says when its page can't load, crashed or hangs | `src/shared/page-problems.ts` (which problem, its words and buttons), `core/tab.ts` (when; a hanging page's process is ended before its tab goes anywhere), `src/renderer/src/PageProblems.tsx` (the card, drawn by the window where the page would be, and loading again once the connection is back), `core/certificate-exceptions.ts` (Open Anyway on a bad certificate) |
+| A name and password in an address (`https://name:secret@site`) | `withoutSignIn` in `src/shared/url.ts` (the address as it is shown and stored), `core/tab.ts` (keeps them until the page comes and answers the site) |
 | Undoing a change to the sidebar | `src/shared/sidebar-undo.ts` (what a step is, taking it back), `features/sidebar-undo.ts` (`browser.sidebarUndo`: the steps), `UNDOABLE` in `features/commands.ts` (which actions) |
 | A call the UI makes and waits for | `src/main/ipc.ts`, channel in `src/shared/ipc.ts`, exposed in `src/preload/ui.ts`, typed in `src/renderer/src/api.ts` |
 | A message a web page sends | `PAGE_IPC` in `src/shared/ipc.ts`, handler through `core/page-ipc.ts`, sender in `src/preload/` |

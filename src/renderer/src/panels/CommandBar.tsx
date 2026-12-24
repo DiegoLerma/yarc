@@ -4,7 +4,7 @@ import { WORTH_KNOWING } from '../../../shared/get-started'
 import type { CommandId } from '../../../shared/keymap'
 import { matchSiteSearch, siteSearchUrl, type SiteSearch } from '../../../shared/site-search'
 import type { AppState, OverlayMode, SearchResult, SettingsSection } from '../../../shared/types'
-import { arc, cx, dispatch, displayHost, shortcutLabel } from '../api'
+import { arc, cx, dispatch, displayHost, isMac, shortcutLabel } from '../api'
 import { Favicon, Icon, type IconName } from '../icons'
 import { usePointerMoved } from '../pointer-moved'
 import './command-bar.css'
@@ -23,6 +23,15 @@ const KIND_ICON: Partial<Record<SearchResult['kind'], IconName>> = {
   canvas: 'canvas'
 }
 
+const REMOVE_KEYS = isMac ? '⌥⌘⌫' : 'Shift+Delete'
+// ⇧⌫ on a Mac only deletes a letter: its ⌫ is the key other keyboards call Backspace.
+const removesRow = ({ key, shiftKey, altKey, metaKey }: React.KeyboardEvent) => (key === 'Delete' && shiftKey) || (isMac && key === 'Backspace' && altKey && metaKey)
+const isAsTyped = ({ id }: SearchResult) => /^(search|url):/.test(id)
+const asTypedFirst = (rows: SearchResult[]) => [...rows.filter(isAsTyped).map((row) => ({ ...row, rememberAs: undefined })), ...rows.filter((row) => !isAsTyped(row))]
+const isHistoryRow = ({ kind }: SearchResult) => kind === 'history' || kind === 'pastSearch'
+const canRemove = (result: SearchResult) => isHistoryRow(result) || (!!result.pickedBefore && !isAsTyped(result))
+const ignoreSecondClick = (event: React.MouseEvent) => event.detail > 1 && event.stopPropagation()
+
 const isTabResult = (result: SearchResult) => result.kind === 'tab' || result.kind === 'pinned' || result.kind === 'favorite'
 
 export function CommandBar({ state, mode, close }: { state: AppState; mode: Extract<OverlayMode, { kind: 'command' }>; close: () => void }) {
@@ -31,8 +40,10 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [sel, setSel] = useState(0)
   const [suffix, setSuffix] = useState('')
+  const [removedTitle, setRemovedTitle] = useState('')
   const [site, setSite] = useState<{ site: SiteSearch; backspaceRestores: string }>()
   const [completing, setCompleting] = useState(false)
+  const [pasted, setPasted] = useState(false)
   const pickedLowerRow = useRef(false)
   const submitToken = useRef(0)
   const input = useRef<HTMLInputElement>(null)
@@ -74,8 +85,8 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
       const words = query.trim()
       return words ? [{ kind: 'suggestion', id: 'site', title: words, subtitle: `Search ${site.site.name}`, url: siteSearchUrl(site.site, words) } satisfies SearchResult] : []
     }
-    return local ? commandBarRows(local.query, local.items, suggestions) : []
-  }, [local, suggestions, site, query])
+    return local ? commandBarRows(local.query, pasted ? asTypedFirst(local.items) : local.items, suggestions) : []
+  }, [local, suggestions, site, query, pasted])
 
   const tabSite = site ? undefined : matchSiteSearch(query)
 
@@ -99,6 +110,7 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
 
   const run = (result: SearchResult | undefined, alt = false) => {
     submitToken.current += 1
+    if (result?.rememberAs) dispatch({ type: 'rememberPick', typed: query, targets: result.rememberAs })
     if (!result) {
       const url = site ? `https://${site.site.keyword}` : query.trim() ? query : ''
       if (url) dispatch({ type: 'open', url, where: alt ? 'split' : target, splitAt: target === 'split' ? mode.splitAt : undefined })
@@ -126,6 +138,14 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
     }
     if (result.kind === 'archive' && result.target) return dispatch({ type: 'archiveRestore', id: result.target })
     dispatch({ type: 'open', url: result.url ?? result.title, where: alt ? 'split' : target, splitAt: target === 'split' ? mode.splitAt : undefined })
+  }
+
+  const remove = (removed: SearchResult) => {
+    dispatch({ type: 'removeSuggestion', typed: query, row: removed })
+    setCompleting(false)
+    setRemovedTitle(removed.title)
+    setLocal((shown) => shown && { ...shown, items: shown.items.filter((result) => result.id !== removed.id) })
+    setSel((selected) => Math.min(selected, results.length - 2))
   }
 
   const hideGetStarted = () => {
@@ -166,12 +186,15 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
           onChange={(event) => {
             const value = event.target.value
             const { inputType, isComposing } = event.nativeEvent as InputEvent
-            const typed = !isComposing && inputType?.startsWith('insert')
+            const isPaste = !!inputType?.startsWith('insertFrom')
+            const typed = !isComposing && !isPaste && inputType?.startsWith('insert')
             const shown = query + suffix
             const typedThroughCompletion = typed && suffix && shown.toLowerCase().startsWith(value.toLowerCase())
+            const tookCompletionBack = !typed && !isPaste && suffix && value === query
             submitToken.current += 1
-            setSel(0)
+            setSel(tookCompletionBack ? results.findIndex(isAsTyped) : 0)
             setCompleting(typed)
+            setPasted(isPaste)
             setSuffix(typedThroughCompletion ? shown.slice(value.length) : '')
             setQuery(value)
           }}
@@ -209,6 +232,9 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
             } else if (event.key === 'ArrowUp') {
               event.preventDefault()
               setSel((selected) => Math.max(0, selected - 1))
+            } else if (removesRow(event) && results[sel] && canRemove(results[sel])) {
+              event.preventDefault()
+              remove(results[sel])
             } else if (event.key === 'Enter') {
               event.preventDefault()
               const split = event.shiftKey
@@ -217,7 +243,7 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
               void arc
                 .search(query)
                 .then((found) => {
-                  if (submitToken.current === token) run(found[0], split)
+                  if (submitToken.current === token) run((pasted ? asTypedFirst(found) : found)[0], split)
                 })
                 .catch(() => {
                   if (submitToken.current === token) run(undefined, split)
@@ -252,11 +278,15 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
                 opensBeside={target === 'split'}
                 onHover={() => pointerMoved() && setSel(index)}
                 onClick={(event) => run(result, event.shiftKey)}
+                onRemove={canRemove(result) ? () => remove(result) : undefined}
               />
             </Fragment>
           ))}
         </div>
       ) : null}
+      <span className="only-spoken" role="status">
+        {removedTitle && `${removedTitle} removed`}
+      </span>
       {!query && !site ? <WorthKnowing /> : null}
     </div>
   )
@@ -295,7 +325,8 @@ function ResultRow({
   activeSpaceId,
   opensBeside,
   onHover,
-  onClick
+  onClick,
+  onRemove
 }: {
   id: string
   result: SearchResult
@@ -304,8 +335,9 @@ function ResultRow({
   opensBeside: boolean
   onHover: () => void
   onClick: (event: React.MouseEvent) => void
+  onRemove?: () => void
 }) {
-  const icon = KIND_ICON[result.kind]
+  const icon = result.kind === 'history' && result.favicon ? undefined : KIND_ICON[result.kind]
   const isTab = isTabResult(result)
   const hint = isTab && opensBeside ? 'Open Beside' : hintFor(result, activeSpaceId)
   const subtitle = isTab ? '' : result.kind === 'history' && result.url ? `— ${displayHost(result.url)}` : result.subtitle
@@ -315,6 +347,8 @@ function ResultRow({
       className={cx('result', selected && 'sel')}
       role="option"
       aria-selected={selected}
+      aria-keyshortcuts={onRemove && (isMac ? 'Alt+Meta+Backspace' : 'Shift+Delete')}
+      onClickCapture={ignoreSecondClick}
       onMouseMove={selected ? undefined : onHover}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
@@ -329,6 +363,20 @@ function ResultRow({
         <span className="go">
           <Icon name="forward" size={14} />
         </span>
+      ) : null}
+      {onRemove ? (
+        <button
+          type="button"
+          className="go remove"
+          tabIndex={-1}
+          title={`Remove from ${isHistoryRow(result) ? 'History' : 'Suggestions'} (${REMOVE_KEYS})`}
+          onClick={(event) => {
+            event.stopPropagation()
+            onRemove()
+          }}
+        >
+          <Icon name="x" size={14} />
+        </button>
       ) : null}
     </div>
   )

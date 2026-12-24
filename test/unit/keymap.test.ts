@@ -195,6 +195,11 @@ test('Ctrl+Alt with a letter that moved is a shortcut; AltGr with a symbol is ty
   assert.equal(commandForInput(press('KeyQ', { key: '@', control: true, alt: true }), windows, { reload: ['Ctrl+Alt+Q'] }), undefined)
 })
 
+test('on a Russian, Greek or Hebrew keyboard Ctrl+Alt with a letter is a shortcut, and on a Polish one AltGr still types', () => {
+  for (const letter of ['т', 'ν', 'מ']) assert.equal(commandForInput(press('KeyN', { key: letter, control: true, alt: true }), windows), 'littleArc', letter)
+  for (const letter of ['ń', 'µ', '€']) assert.equal(commandForInput(press('KeyN', { key: letter, control: true, alt: true }), windows), undefined, letter)
+})
+
 test('Ctrl+H shows the history on Windows and Linux, and Ctrl+Y is left to the page to redo', () => {
   assert.equal(commandForInput(press('KeyH', { key: 'h', ...control }), windows), 'history')
   assert.equal(commandForInput(press('KeyY', { key: 'y', ...control }), windows), undefined)

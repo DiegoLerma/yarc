@@ -2,7 +2,7 @@ import { app, dialog, shell, type BaseWindow, type DownloadItem, type NativeImag
 import { existsSync } from 'node:fs'
 import { basename, join, parse } from 'node:path'
 import type { DownloadItemInfo, ID } from '../../shared/types'
-import { hostOf } from '../../shared/url'
+import { hostOf, withoutSignIn } from '../../shared/url'
 import { DownloadBurst, isDangerous, markFromInternet, savingProblem, TimeLeft } from './downloads'
 import { newId } from './store'
 
@@ -54,7 +54,7 @@ export class DownloadList {
         id: newId(),
         filename: item.getFilename(),
         path: '',
-        url: item.getURL(),
+        url: withoutSignIn(item.getURL()),
         state: 'progressing',
         received: 0,
         total: 0,

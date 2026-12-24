@@ -107,6 +107,8 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
       if (hits.filter((hit) => hit === '/hangs-on-wake').length === 2) return
     }
     if (req.url === '/no-icon') return void res.writeHead(404).end()
+    const signIn = `Basic ${Buffer.from('bob:se cret').toString('base64')}`
+    if (req.url === '/for-bob' && req.headers.authorization !== signIn) return void res.writeHead(401, { 'www-authenticate': 'Basic realm="Staging"' }).end()
     if (req.url === '/down-once' && hits.filter((hit) => hit === '/down-once').length === 1) return void req.socket.destroy()
     if (req.url === '/down-on-wake') {
       res.setHeader('cache-control', 'no-store')

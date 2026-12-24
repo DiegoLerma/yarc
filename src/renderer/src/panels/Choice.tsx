@@ -19,10 +19,11 @@ interface ChoiceProps<Value> {
   value: Value
   options: readonly Option<Value>[]
   onChange: (value: Value) => void
+  autoFocus?: boolean
   children?: ReactNode
 }
 
-export function Choice<Value>({ className, label, value, options, onChange, children }: ChoiceProps<Value>) {
+export function Choice<Value>({ className, label, value, options, onChange, autoFocus, children }: ChoiceProps<Value>) {
   const chosen = options.findIndex((option) => option.value === value)
   const chooseByKey = (event: KeyboardEvent<HTMLButtonElement>, from: number) => {
     const radios = [...event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role=radio]')]
@@ -43,6 +44,7 @@ export function Choice<Value>({ className, label, value, options, onChange, chil
           role="radio"
           aria-checked={index === chosen}
           tabIndex={index === Math.max(chosen, 0) ? 0 : -1}
+          autoFocus={autoFocus && index === chosen}
           className={cx(option.className, index === chosen && 'on')}
           style={option.style}
           title={option.title}

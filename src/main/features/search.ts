@@ -6,9 +6,11 @@ import { spaceCanvases, spaceItems, tabTitle } from '../../shared/tree'
 import type { SearchResult, TabItem } from '../../shared/types'
 import { SEARCH_ENGINES } from '../../shared/url'
 import type { Browser } from '../browser'
+import type { History } from '../core/history'
 import { searchSuggestions } from '../net/outbound'
 import { canRun } from './can-run'
-import { arrange, historyCandidates, type Candidate } from './search-rank'
+import { withFavicons } from './history-rows'
+import { arrange, historyCandidates, rememberedAs, rowKey, wasPicked, type Candidate } from './search-rank'
 import { isNetworkFolder, NETWORK_FOLDER_REFUSED, toUrl, unlikelyAddress } from './typed-address'
 
 export function search(browser: Browser, raw: string): SearchResult[] {
@@ -30,7 +32,15 @@ export function search(browser: Browser, raw: string): SearchResult[] {
   })
   if (!query) return [...recentTabsOffScreen(browser).slice(0, MAX_ROWS).map(tabResult), ...getStarted(browser)]
 
-  const tabs = spaceItems(state, active).map((item): Candidate => ({ source: 'tab', result: tabResult(item), loaded: browser.live.has(item.id) }))
+  const { history } = browser.profiles.get(active.profileId)
+  const picks = history.picks.matching(query)
+  const onScreen = tabsOnScreen(browser)
+  const wasPickedBefore = (row: SearchResult) => picks.some((pick) => wasPicked(pick, row))
+  const found = history.search(query)
+  const visitCounts = new Map(found.map(({ url, visitCount }) => [url, visitCount]))
+  const tabs = spaceItems(state, active)
+    .map((item) => ({ source: 'tab' as const, result: tabResult(item), loaded: browser.live.has(item.id), visitCount: visitCounts.get(item.url) ?? 0 }))
+    .filter(({ result }) => !onScreen.has(result.target) || wasPickedBefore(result))
 
   const typed = typedRow(query, SEARCH_ENGINES[state.settings.searchEngine].name)
 
@@ -58,14 +68,12 @@ export function search(browser: Browser, raw: string): SearchResult[] {
     result: { kind: 'canvas', id: `canvas:${canvas.id}`, title: canvas.name, subtitle: 'Canvas', target: canvas.id, spaceId: active.id }
   }))
 
-  const history = historyCandidates(browser.profiles.get(active.profileId).history.search(query), query)
-
-  const openUrls = new Set([typed.url, ...tabs.map((tab) => tab.result.url)])
+  const openUrls = new Set(tabs.map((tab) => tab.result.url))
   const spaceIds = new Set(state.spaces.map((space) => space.id))
   const candidates: Candidate[] = [...commands, ...tabs, ...canvases, ...sections]
-  for (const entry of history) {
-    if (!entry.result.url || !openUrls.has(entry.result.url)) candidates.push(entry)
-  }
+  const pickedUrls = new Set(picks.map((pick) => pick.target))
+  const pickedPagesFirst = found.sort((first, second) => Number(pickedUrls.has(second.url)) - Number(pickedUrls.has(first.url)))
+  candidates.push(...historyCandidates(pickedPagesFirst, query, openUrls))
   for (const archived of state.archive) {
     if ((archived.spaceId !== active.id && spaceIds.has(archived.spaceId)) || (archived.url && openUrls.has(archived.url))) continue
     candidates.push({
@@ -73,10 +81,23 @@ export function search(browser: Browser, raw: string): SearchResult[] {
       result: { kind: 'archive', id: `arch:${archived.id}`, title: archived.title, subtitle: `Archived · ${archived.url}`, url: archived.url, favicon: archived.favicon, target: archived.id }
     })
   }
-  const rows = arrange(query, typed, candidates)
+  const rows = withFavicons(browser, arrange(query, typed, candidates, Date.now(), picks)).map((row, index) => {
+    const isOrdinarySearch = index === 0 && !row.pickedBefore && row.id === typed.id
+    return isOrdinarySearch ? row : { ...row, rememberAs: rememberedAs(row) }
+  })
   const unlikely = unlikelyAddress(query)
-  if (unlikely) rows.splice(rows.indexOf(typed) + 1, 0, addressRow(unlikely))
+  if (unlikely) rows.splice(rows.findIndex((row) => row.id === typed.id) + 1, 0, addressRow(unlikely))
   return rows
+}
+
+export function removeSuggestion(history: History, typed: string, row: SearchResult): void {
+  row.rememberAs?.forEach((target) => history.picks.forget(target))
+  if (row.kind !== 'history' && row.kind !== 'pastSearch') return
+  const found = history.search(typed, Number.MAX_SAFE_INTEGER)
+  const page = found.find((entry) => entry.url === row.url) ?? { url: row.url ?? '', title: row.title }
+  const key = row.kind === 'pastSearch' ? row.id : rowKey(page)
+  const inThatRow = found.filter((entry) => rowKey(entry) === key)
+  history.deleteUrl(...inThatRow.map((entry) => entry.url))
 }
 
 const addressRow = (url: string): SearchResult => ({ kind: 'url', id: `url:${url}`, title: url, subtitle: 'Open URL', url })
@@ -95,11 +116,13 @@ export async function suggest(browser: Browser, query: string): Promise<string[]
   return searchSuggestions(browser.store.state.settings.searchEngine, q, browser.incognito ? browser.profiles.get(browser.space.profileId).session : undefined)
 }
 
+const tabsOnScreen = (browser: Browser) => new Set<string | undefined>(browser.cur.layout.views.map((view) => view.id))
+
 function recentTabsOffScreen(browser: Browser): TabItem[] {
   const { mru } = browser.tabs
   const recency = new Map(mru.map((id, index) => [id, index]))
   const position = (item: TabItem) => recency.get(item.id) ?? (browser.live.has(item.id) ? mru.length : mru.length + 1)
-  const onScreen = new Set(browser.cur.layout.views.map((view) => view.id))
+  const onScreen = tabsOnScreen(browser)
   return spaceItems(browser.store.state, browser.store.activeSpace)
     .filter((item) => !onScreen.has(item.id))
     .sort((first, second) => position(first) - position(second) || second.lastActive - first.lastActive)

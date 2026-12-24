@@ -54,7 +54,8 @@ export function popupOptions(session: Session, extra?: BrowserWindowConstructorO
 }
 
 /** Never the page's own title: a popup has no address bar to check. */
-export function popupTitle(url: string): string {
+export function popupTitle(url: string, incognito = false): string {
+  if (incognito) return `Incognito – ${popupTitle(url)}`
   const parsed = URL.parse(url)
   if (parsed?.protocol === 'https:') return parsed.host
   if (parsed?.protocol === 'http:') return `Not Secure – ${parsed.host}`
@@ -105,7 +106,7 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
       return
     }
     const url = wc.getURL()
-    if (url && urlAllowed(url)) win.setTitle(popupTitle(url))
+    if (url && urlAllowed(url)) win.setTitle(popupTitle(url, !session.isPersistent()))
   }
   wc.on('input-event', (_event, input) => {
     if (isActivationInput(input)) lastActivation = Date.now()

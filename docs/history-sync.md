@@ -138,8 +138,8 @@ history: those were made here). The flag is set once every chunk could be read; 
 tried once per launch.
 
 **What's not synced:** incognito windows (they are a separate `Browser` whose `Profiles` never
-reach the sync code; `History(undefined)` lives in memory), Today tabs, canvases, extensions and
-site permissions.
+reach the sync code; `History(undefined)` lives in memory), what the command bar learned from the
+rows you pick (`core/picks.ts`), Today tabs, canvases, extensions and site permissions.
 
 ## Spaces, pinned tabs and settings
 

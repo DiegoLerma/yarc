@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { Component, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { themeForSpace } from '../../shared/sea'
 import { useSeaNow } from './sea/useSeaNow'
 import { createRoot } from 'react-dom/client'
@@ -19,8 +19,21 @@ import { useSpaceMotion } from './space-motion'
 import { TitleBar } from './title-bar'
 import './styles.css'
 
-function lazyPanel<M, P>(load: () => Promise<M>, pick: (panelModule: M) => ComponentType<P>) {
-  return lazy(() => load().then((panelModule) => ({ default: pick(panelModule) })))
+// React's lazy() needs a Suspense, and what follows its fallback, even an empty one, waits 300 ms.
+function lazyPanel<Module, Props extends object>(load: () => Promise<Module>, pick: (panelModule: Module) => ComponentType<Props>) {
+  let loaded: ComponentType<Props> | undefined
+  return function LazyPanel(props: Props) {
+    const [Panel, setPanel] = useState(() => loaded)
+    useEffect(() => {
+      if (Panel) return
+      const failWhileDrawing = (error: unknown) =>
+        setPanel(() => {
+          throw error
+        })
+      load().then((panelModule) => setPanel(() => (loaded = pick(panelModule))), failWhileDrawing)
+    }, [])
+    return Panel && <Panel {...props} />
+  }
 }
 
 const AdblockPopover = lazyPanel(() => import('./panels/AdblockPopover'), (panelModule) => panelModule.AdblockPopover)
@@ -84,7 +97,7 @@ function App() {
   const freshOnEachOpen = `${mode.kind}-${opened}`
   return (
     <PanelBoundary key={showsPeekingSidebar(mode) ? 'sidebar' : freshOnEachOpen} panel={mode.kind}>
-      <Suspense fallback={null}>{renderOverlay(state, mode, freshOnEachOpen, sea.galleryDay)}</Suspense>
+      {renderOverlay(state, mode, freshOnEachOpen, sea.galleryDay)}
     </PanelBoundary>
   )
 }
@@ -121,7 +134,7 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
       )
     case 'extensions': {
       const list = <ExtensionsPopover key={freshOnEachOpen} state={state} profileId={mode.profileId} hiddenPins={mode.hiddenPins} anchor={mode.anchor} close={close} />
-      return mode.overSidebar ? <PeekingSidebar state={state} above={<Suspense fallback={null}>{list}</Suspense>} /> : list
+      return mode.overSidebar ? <PeekingSidebar state={state} above={list} /> : list
     }
     case 'adblock':
       return <AdblockPopover key={freshOnEachOpen} state={state} itemId={mode.itemId} anchor={mode.anchor} close={close} />

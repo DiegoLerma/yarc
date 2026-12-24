@@ -3,9 +3,13 @@ import { CLEAR_RANGES, counted, type Clearable, type ClearKind, type ClearRange 
 import type { AppState } from '../../../shared/types'
 import { activeSpace, arc } from '../api'
 import { Icon } from '../icons'
+import { Choice } from './Choice'
+import { Dialog } from './Dialog'
 import { formatBytes } from './util'
 import './panels.css'
 import './clear-data.css'
+
+const RANGES = CLEAR_RANGES.map(({ id, name }) => ({ value: id, label: name }))
 
 export function ClearData({ state, close }: { state: AppState; close: () => void }) {
   const [range, setRange] = useState<ClearRange>('hour')
@@ -36,7 +40,7 @@ export function ClearData({ state, close }: { state: AppState; close: () => void
   }
 
   return (
-    <div className="panel sheet clear-data" role="dialog" aria-label="Clear Browsing Data">
+    <Dialog className="panel sheet clear-data" aria-label="Clear Browsing Data">
       <header>
         <span className="spacer">Clear Browsing Data</span>
         <button className="icon-btn" title="Close" onClick={close}>
@@ -45,13 +49,7 @@ export function ClearData({ state, close }: { state: AppState; close: () => void
       </header>
       <div className="body">
         {severalProfiles && <p className="note">From the profile “{profile?.name}”. Your other profiles keep theirs.</p>}
-        <div className="clear-ranges" role="radiogroup" aria-label="How far back">
-          {CLEAR_RANGES.map(({ id, name }) => (
-            <button key={id} role="radio" aria-checked={range === id} autoFocus={range === id} onClick={() => setRange(id)}>
-              {name}
-            </button>
-          ))}
-        </div>
+        <Choice className="clear-ranges" label="How far back" value={range} options={RANGES} onChange={setRange} autoFocus />
         <div className="clear-kinds">
           {kinds.map(({ id, name, hint, amount }) => (
             <label key={id}>
@@ -77,6 +75,6 @@ export function ClearData({ state, close }: { state: AppState; close: () => void
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   )
 }

@@ -4,6 +4,7 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import type { SyncRecord, SyncRecordKind } from '../../shared/sync'
 import { foldedOrNull } from '../../shared/text.ts'
 import { containsLike, HistorySearchIndex } from './history-search.ts'
+import { CommandBarPicks } from './picks.ts'
 
 export interface HistoryEntry {
   url: string
@@ -21,6 +22,7 @@ export interface ImportedVisit {
 }
 
 const KEEP_FOR = 365 * 864e5
+const KEEP_PICKS_FOR = 90 * 864e5
 
 export interface Outbox {
   records: DistributiveOmit<SyncRecord, 'seq'>[]
@@ -72,6 +74,7 @@ export class History {
   private readonly visitUrlStmt: StatementSync
   private readonly visitRowStmt: StatementSync
   private readonly setTitleStmt: StatementSync
+  readonly picks: CommandBarPicks
   onChange: (() => void) | undefined
 
   /** Without a folder (incognito), it lives in memory. */
@@ -97,6 +100,7 @@ export class History {
     )
     this.visitRowStmt = this.db.prepare('INSERT OR IGNORE INTO visits (url, time) VALUES (?, ?)')
     this.setTitleStmt = this.db.prepare('UPDATE urls SET title = ?, fold_title = ? WHERE url = ? AND title != ?')
+    this.picks = new CommandBarPicks(this.db)
   }
 
   private prepareTables(now: number): HistorySearchIndex {
@@ -114,6 +118,8 @@ export class History {
       CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY, url TEXT NOT NULL, time INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS visits_time ON visits(time);
       CREATE INDEX IF NOT EXISTS urls_last ON urls(last_visit);
+      CREATE TABLE IF NOT EXISTS picks (typed TEXT NOT NULL, target TEXT NOT NULL, uses REAL NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (typed, target));
+      CREATE INDEX IF NOT EXISTS picks_target ON picks(target);
     `)
     const columns = this.db.prepare('PRAGMA table_info(visits)').all() as { name: string }[]
     // synced: 0 = made here and not in the sync folder yet, 1 = in the folder (sent, or received from another device).
@@ -162,6 +168,8 @@ export class History {
     const before = now - KEEP_FOR
     this.db.prepare('DELETE FROM visits WHERE time < ?').run(before)
     this.db.prepare('DELETE FROM urls WHERE last_visit < ? AND url NOT IN (SELECT url FROM visits)').run(before)
+    // An older YARC, which people may go back to, deletes pages without what was picked for them.
+    this.db.prepare("DELETE FROM picks WHERE last < ? OR (target LIKE 'http%' AND target NOT IN (SELECT url FROM urls))").run(now - KEEP_PICKS_FOR)
   }
 
   /** Never earlier than anything merged from another device, so a change made here after seeing its deletion sorts after it even if this clock runs behind. */
@@ -239,22 +247,24 @@ export class History {
     return added
   }
 
-  deleteUrl(url: string): void {
+  deleteUrl(...urls: string[]): void {
     this.transaction(() => {
-      this.db.prepare('DELETE FROM visits WHERE url = ?').run(url)
-      this.db.prepare('DELETE FROM urls WHERE url = ?').run(url)
-      if (!this.linked) return
-      const time = this.now()
-      this.tombstone(url, time)
-      this.db.prepare(`DELETE FROM sync_events WHERE kind = 'title' AND url = ?`).run(url)
-      this.queue('delete', url, '', time)
+      for (const url of urls) {
+        this.db.prepare('DELETE FROM visits WHERE url = ?').run(url)
+        this.removePage(url)
+        if (!this.linked) continue
+        const time = this.now()
+        this.tombstone(url, time)
+        this.db.prepare(`DELETE FROM sync_events WHERE kind = 'title' AND url = ?`).run(url)
+        this.queue('delete', url, '', time)
+      }
     })
     this.onChange?.()
   }
 
   clear(): void {
     this.transaction(() => {
-      this.db.exec('DELETE FROM visits; DELETE FROM urls;')
+      this.db.exec('DELETE FROM picks; DELETE FROM visits; DELETE FROM urls;')
       if (!this.linked) return
       const time = this.now()
       this.tombstone(CLEAR, time)
@@ -416,6 +426,7 @@ export class History {
           case 'clear':
             this.tombstone(CLEAR, removedUntil(record.time))
             this.db.prepare('DELETE FROM visits WHERE time <= ?').run(removedUntil(record.time))
+            this.db.prepare('DELETE FROM picks WHERE last <= ?').run(removedUntil(record.time))
             this.refreshAllUrls()
             break
           case 'clear-since':
@@ -462,12 +473,18 @@ export class History {
   private removeVisits(since: number, until: number): void {
     const pages = this.db.prepare('SELECT DISTINCT url FROM visits WHERE time BETWEEN ? AND ?').all(since, until) as { url: string }[]
     this.db.prepare('DELETE FROM visits WHERE time BETWEEN ? AND ?').run(since, until)
+    this.db.prepare('DELETE FROM picks WHERE last BETWEEN ? AND ?').run(since, until)
     for (const page of pages) this.refreshUrl(page.url)
+  }
+
+  private removePage(url: string): void {
+    this.db.prepare('DELETE FROM urls WHERE url = ?').run(url)
+    this.picks.forget(url)
   }
 
   private refreshUrl(url: string): void {
     const row = this.db.prepare('SELECT COUNT(*) AS count, MAX(time) AS last FROM visits WHERE url = ?').get(url) as { count: number; last: number | null }
-    if (row.count === 0) this.db.prepare('DELETE FROM urls WHERE url = ?').run(url)
+    if (row.count === 0) this.removePage(url)
     else this.db.prepare('UPDATE urls SET visit_count = ?, last_visit = ? WHERE url = ?').run(row.count, row.last, url)
   }
 

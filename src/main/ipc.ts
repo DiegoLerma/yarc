@@ -12,7 +12,6 @@ import { isLiveCard } from './features/capture-live'
 import { clearable, clearData } from './features/clear-data'
 import { floatingPlayerOf } from './features/floating-player'
 import { withFavicons } from './features/history-rows'
-import { search, suggest } from './features/search'
 
 type Sent = { sender: WebContents }
 
@@ -40,8 +39,11 @@ export function registerIpc(browsers: Iterable<Browser>): void {
   handleUi(IPC.action, (event, action: Action) => (littleAsking(event) ?? browserOf(event)).dispatch(action))
   handleUi(IPC.getState, (event) => browserOf(event).snapshotFor(event.sender))
   handleUi(IPC.getOverlay, (event) => browserOf(event).window.overlayMode)
-  handleUi(IPC.search, (event, query: string) => timed('search', () => search(browserOf(event), String(query))))
-  handleUi(IPC.suggest, (event, query: string) => suggest(browserOf(event), String(query)))
+  handleUi(IPC.search, async (event, query: string) => {
+    const { search } = await import('./features/search')
+    return timed('search', () => search(browserOf(event), String(query)))
+  })
+  handleUi(IPC.suggest, async (event, query: string) => (await import('./features/search')).suggest(browserOf(event), String(query)))
   handleUi(IPC.history, (event, query: string, offset: number, device?: string) => {
     const browser = browserOf(event)
     const fromDevice = typeof device === 'string' ? device : undefined

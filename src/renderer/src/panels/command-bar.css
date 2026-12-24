@@ -178,6 +178,15 @@
   color: var(--space-strong);
 }
 
+.command .result:not(:hover) .remove {
+  display: none;
+}
+
+.command .result.sel .remove:not(:hover) {
+  background: none;
+  color: var(--on-dark);
+}
+
 .command .field .target {
   font-size: var(--type-xs);
   color: var(--text-3);
