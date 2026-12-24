@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { SPACE_COLORS } from '../../src/shared/colors'
 import { findFolder } from '../../src/shared/tree'
 import type { ID } from '../../src/shared/types'
@@ -31,6 +31,84 @@ async function doubleClick(text: string): Promise<void> {
     { x: Math.round(box.x + 8), y: Math.round(box.y + box.height / 2) }
   )
 }
+
+/** What moves is done with it, and a movement from here on is still where it starts when the test looks. */
+const holdMovement = (ui: Page) =>
+  ui.evaluate(() => {
+    for (const row of document.querySelectorAll('.scroll .row')) for (const animation of row.getAnimations()) animation.finish()
+    for (const duration of ['--duration-slide', '--duration-fade']) document.documentElement.style.setProperty(duration, '1000s')
+  })
+
+const distanceFromPlace = (row: Locator) => row.evaluate((element) => parseFloat(getComputedStyle(element).translate.split(' ')[1] ?? '0'))
+
+test('a closed tab is gone at once while the rows under it slide up, and a new one fades in while they make room', async () => {
+  for (const path of ['/lowest', '/middle', '/top']) await openTab(path)
+  const ui = await sidebar()
+  const rows = ui.getByRole('tree', { name: 'Today' }).getByRole('treeitem')
+  const [top, lowest] = ['top', 'lowest'].map((name) => rows.filter({ hasText: name }))
+  const rowAndGap = await rows.evaluateAll(([first, second]: HTMLElement[]) => second.offsetTop - first.offsetTop)
+  await holdMovement(ui)
+
+  await dispatch({ type: 'close', id: (await space()).today[1].id })
+
+  await expect(rows).toHaveText([/top/, /lowest/])
+  expect(await distanceFromPlace(top)).toBe(0)
+  expect(await distanceFromPlace(lowest)).toBeCloseTo(rowAndGap, 0)
+
+  await dispatch({ type: 'open', url: `${base}/newest`, where: 'tab' })
+
+  await expect(rows).toHaveCount(3)
+  expect(await rows.first().evaluate((element) => Number(getComputedStyle(element).opacity))).toBeLessThan(0.1)
+  expect(await distanceFromPlace(top)).toBeCloseTo(-rowAndGap, 0)
+  expect(await distanceFromPlace(lowest), 'it goes on from where it was').toBeCloseTo(0, 0)
+})
+
+test('with Reduce Motion the rows under a closed tab are in their new places at once', async () => {
+  await dispatch({ type: 'settings', patch: { reduceMotion: true } })
+  for (const path of ['/lowest', '/middle', '/top']) await openTab(path)
+  const ui = await sidebar()
+  await holdMovement(ui)
+
+  await dispatch({ type: 'close', id: (await space()).today[1].id })
+
+  const rows = ui.getByRole('tree', { name: 'Today' }).getByRole('treeitem')
+  await expect(rows).toHaveText([/top/, /lowest/])
+  expect(await distanceFromPlace(rows.last())).toBe(0)
+})
+
+test('choosing the last tab while its row still slides brings its real place into view', async () => {
+  const { last } = await openTabsPastTheEdge()
+  const ui = await sidebar()
+  const lastRow = ui.locator('.row', { hasText: 'Page tab-last' })
+  await holdMovement(ui)
+  await dispatch({ type: 'close', id: (await space()).today.at(-2)!.id })
+  const slide = await lastRow.evaluateHandle((row) => row.animate({ translate: ['0 -42px', '0 0'] }, 1_000_000))
+
+  await dispatch({ type: 'activate', id: last })
+  await expect.poll(() => ui.locator('.scroll').evaluate((list) => list.scrollHeight - list.clientHeight - list.scrollTop)).toBeLessThan(1)
+  await slide.evaluate((animation) => animation.finish())
+
+  await expect(lastRow).toBeInViewport({ ratio: 1 })
+})
+
+test('clicking a close button again and again, without moving the pointer, closes one tab after another', async () => {
+  for (const path of ['/fifth', '/fourth', '/third', '/second', '/first']) await openTab(path)
+  const ui = await sidebar()
+  const rows = ui.getByRole('tree', { name: 'Today' }).getByRole('treeitem')
+  await rows.nth(1).hover()
+  const button = (await rows.nth(1).locator('.close').boundingBox())!
+  await ui.mouse.move(button.x + button.width / 2, button.y + 2)
+  await holdMovement(ui)
+
+  for (const left of [4, 3, 2]) {
+    await ui.mouse.down()
+    await ui.mouse.up()
+    await expect(rows).toHaveCount(left)
+  }
+
+  await expect(rows).toHaveText([/first/, /fifth/])
+  await expect(rows.first()).toHaveAttribute('aria-selected', 'true')
+})
 
 test('switching to a tab past the edge of the sidebar brings its row into view, and only the side with more tabs fades out', async () => {
   const { first, last } = await openTabsPastTheEdge()

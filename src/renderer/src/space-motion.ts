@@ -14,7 +14,7 @@ const FROSTED = '.toolbar, .sidebar:not(.floating)'
 
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name)
 
-function easeFrom(element: Element, from: Keyframe, duration: '--duration-space' | '--duration-slide'): void {
+export function easeFrom(element: Element, from: Keyframe, duration: '--duration-space' | '--duration-slide' | '--duration-fade'): void {
   element.animate([from, {}], { duration: parseFloat(token(duration)) * 1000, easing: token('--ease') })
 }
 
