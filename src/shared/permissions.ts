@@ -5,6 +5,7 @@ export interface PermissionPrompt {
   origin: string
   permission: string
   mediaTypes?: ('video' | 'audio')[]
+  appearance?: 'light' | 'dark'
   /** Where the arrow points, in px from the view's left edge; absent = a free-floating prompt without one. */
   arrowX?: number
 }

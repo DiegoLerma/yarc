@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { promptText, siteName, type PermissionPrompt } from '../../shared/permissions'
-import { arc } from './api'
+import { arc, useAppearance } from './api'
 import { Icon } from './icons'
 import './styles.css'
 import './prompt.css'
@@ -12,6 +12,7 @@ const ARM_DELAY_MS = 600
 
 function App() {
   const [prompt, setPrompt] = useState<PermissionPrompt | null>(null)
+  useAppearance(prompt?.appearance)
   // Allow starts disabled, so a click meant for the page can't land on it.
   const [armed, setArmed] = useState(false)
   const box = useRef<HTMLDivElement>(null)

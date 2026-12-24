@@ -51,7 +51,7 @@ The palette offered for a space is `SPACE_PALETTE` in `src/shared/colors.ts`: Vi
 Three surfaces keep their own colours:
 
 - Settings adds `--set-*` tokens for its controls (`panels/settings.css`); the Library uses them too.
-- The permission prompt uses neutral `--perm-*` greys and ignores the space (`prompt.css`).
+- The permission prompt follows its window’s light or dark appearance and uses neutral `--perm-*` greys (`prompt.css`).
 - A canvas has the shared tokens but colours itself with its own (`--canvas-accent` `#6d5dfc`, dark `#8b7eff`, `--canvas-line`, `--canvas-hover`) and has its own light/dark switch (`canvas.css`).
 
 ## Type

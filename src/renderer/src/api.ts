@@ -90,6 +90,13 @@ function applyAppearance(): void {
 applyAppearance()
 systemDark.addEventListener('change', applyAppearance)
 
+export function useAppearance(appearance: Space['appearance']): void {
+  useLayoutEffect(() => {
+    spaceAppearance = appearance
+    applyAppearance()
+  }, [appearance])
+}
+
 export function useSpaceTheme(theme: SpaceTheme | undefined): void {
   useLayoutEffect(() => {
     if (!theme?.color) return
@@ -100,10 +107,7 @@ export function useSpaceTheme(theme: SpaceTheme | undefined): void {
     document.documentElement.dataset.scene = theme?.scene ?? ''
     document.body.classList.toggle('sea-space', Boolean(theme?.scene))
   }, [theme?.scene])
-  useLayoutEffect(() => {
-    spaceAppearance = theme?.appearance
-    applyAppearance()
-  }, [theme?.appearance])
+  useAppearance(theme?.appearance)
 }
 
 export function cx(...names: (string | false | null | undefined)[]): string {

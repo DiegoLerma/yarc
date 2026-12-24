@@ -882,7 +882,7 @@ export class Browser implements TabHost {
   }
 
   syncTheme(): void {
-    nativeTheme.themeSource = this.state.settings.theme
+    if (!this.incognito) nativeTheme.themeSource = this.state.settings.theme
     this.syncWindowThemes()
   }
 
