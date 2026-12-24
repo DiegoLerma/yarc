@@ -71,7 +71,7 @@ Leave a tab while its video plays and it keeps going in a small player in front 
 - **Little Window:** links from other apps open in a small window. Close it, or keep the page with **Open in** *your space*.
 - **Pinned tabs** remember their page; `⌘W` only unloads them.
 - **Live folders** fill themselves with your GitHub pull requests or any RSS feed, fetched with your own login.
-- **Today tabs** archive themselves after 12 hours (or 24 hours, 7 days, 30 days, never).
+- **Today tabs** archive themselves after 12 hours (or 24 hours, 7 days, 30 days, never). The sidebar says how many were put away and brings them back.
 - **Ads and trackers** are blocked out of the box.
 - **Chrome extensions** from the Chrome Web Store, per profile, Manifest V3 ad blockers included.
 - **Tested extensions:** uBlock Origin Lite and Dark Reader work. 1Password fills logins: on macOS unlocked by its desktop app, on Windows signed in to the extension itself (its desktop app doesn't accept YARC yet). Bitwarden installs and opens; filling a login hasn't been checked yet.

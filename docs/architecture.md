@@ -88,6 +88,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 |---|---|
 | What happens on a command, shortcut or UI action | `dispatch` / `runCommand` in `features/commands.ts`, and whether one is offered in `features/can-run.ts`; action types in `src/shared/actions.ts` |
 | Opening, closing, archiving, pinning, moving tabs | `features/tabs.ts` (`browser.tabs`) |
+| Tabs YARC archived by itself: the sidebar's line, bringing them back | `features/put-away.ts` (`browser.tabs.putAway`) |
 | What typed text is: an address, a file or a search | `features/typed-address.ts`; search engines and where their suggestions come from in `src/shared/url.ts` |
 | The command bar's rows | `features/search.ts` (where they come from; loaded when the bar first opens), `features/search-rank.ts` (their order), `core/history-search.ts` (pages in the history), `core/picks.ts` (what it learned from the rows you pick), `src/renderer/src/panels/CommandBar.tsx` |
 | Where F6 goes, and Escape from the sidebar | `features/focus-areas.ts` (pages, the UI, a hidden sidebar), `src/renderer/src/focus-areas.ts` (sidebar and address inside the UI); arrow keys in the sidebar in `src/renderer/src/roving-group.tsx` |

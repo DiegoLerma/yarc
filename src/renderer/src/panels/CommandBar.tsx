@@ -60,7 +60,7 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
     []
   )
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     input.current?.focus()
     if (mode.editCurrent) input.current?.select()
   }, [mode.editCurrent])

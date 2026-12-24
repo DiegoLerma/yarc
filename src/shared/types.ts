@@ -119,6 +119,17 @@ export interface ArchivedTab {
   spaceId: ID
   archivedAt: number
   closedByHand?: boolean
+  /** Only on a Today tab YARC archived by itself (src/main/features/put-away.ts). */
+  putAway?: PutAway
+}
+
+export interface PutAway {
+  itemId: ID
+  /** The Today tab that came after it, which may be put away too. */
+  nextId?: ID
+  savedTitle?: string
+  /** Going to this many other tabs in its space, with the sidebar in sight, takes it off the sidebar's line. */
+  visitsLeft: number
 }
 
 export type SearchEngine = 'google' | 'duckduckgo' | 'bing' | 'kagi' | 'brave'
@@ -343,6 +354,8 @@ export interface AppState extends PersistedState {
   newTabOpen: boolean
   /** A second Clear in this space will also close tabs currently in use. */
   clearTodayArmed?: boolean
+  /** This space's Today tabs that YARC archived by itself, while the sidebar still says so. */
+  putAway: TabItem[]
   /** The window is in front and its start surface shows, so the sea's waves move. */
   galleryPhotos?: string[]
   seaMoving: boolean
