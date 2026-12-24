@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { AGENT_DEFAULT_PORT } from '../../shared/agent.ts'
 import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors.ts'
-import { readSavedFile, writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
+import { pruneAbandonedTemps, readSavedFile, writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
 import type { FaviconCache } from './favicon-cache.ts'
 import { perf, timed } from './perf.ts'
 import { SIDE_PANEL_WIDTH } from '../../shared/side-panel-layout.ts'
@@ -218,18 +218,4 @@ function pruneBackups(file: string): void {
     .filter((name) => name.startsWith(prefix))
     .sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)))
   for (const old of backups.slice(3)) rmSync(join(dir, old), { force: true })
-}
-
-/** An abrupt exit during an async save leaves `state.json.<pid>.<n>.tmp` behind. */
-function pruneAbandonedTemps(file: string): void {
-  const dir = dirname(file)
-  if (!existsSync(dir)) return
-  const prefix = `${basename(file)}.`
-  try {
-    for (const name of readdirSync(dir)) {
-      if (name.startsWith(prefix) && name.endsWith('.tmp')) rmSync(join(dir, name), { force: true })
-    }
-  } catch (err) {
-    console.warn('[store] could not remove old temp file', err)
-  }
 }

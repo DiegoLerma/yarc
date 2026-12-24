@@ -161,6 +161,10 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
     }
     res.setHeader('content-type', 'text/html')
     if (req.url === '/own-404') res.statusCode = 404
+    if (req.url === '/news') {
+      res.setHeader('cache-control', 'no-cache')
+      return res.end(page(`edition ${hits.filter((hit) => hit === '/news').length}`))
+    }
     if (req.url?.startsWith('/tall-')) {
       const name = req.url.slice(1)
       return res.end(`<!doctype html><title>Page ${name}</title><body style="height:4000px"><h1>${name}</h1><a id="next" href="/tall-next">next</a><div style="margin-top:2400px">bottom</div></body>`)

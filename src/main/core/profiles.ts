@@ -1,4 +1,4 @@
-import { app, safeStorage, session, type ClearDataOptions, type OnBeforeSendHeadersListenerDetails, type Session, type WebContents } from 'electron'
+import { app, safeStorage, session, webContents, type ClearDataOptions, type NavigationHistory, type OnBeforeSendHeadersListenerDetails, type Session, type WebContents } from 'electron'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { writeFileAtomic } from './atomic-file'
@@ -11,6 +11,7 @@ import { SessionCookies, type Cipher } from './session-cookies'
 import { SiteDecisions } from './site-permissions'
 import { spellingLanguages } from './spelling-languages'
 import { swipeToNavigate } from './swipe-nav'
+import { TabHistories } from './tab-histories'
 import { servePractice } from './ui-origin'
 import { CHROME_IDENTITY_URLS, clientHintsFor, userAgentFor } from './useragent'
 import { externalSchemeOf, PERMISSION_KEYS, permissionOrigin } from '../../shared/permissions'
@@ -43,6 +44,11 @@ function cookieCipher(): Cipher | undefined {
   return { encrypt: (text) => safeStorage.encryptString(text), decrypt: (data) => safeStorage.decryptString(data) }
 }
 
+// Not `clear()`: Electron ignores it while the page is being reloaded.
+function forgetPagesAround(history: NavigationHistory): void {
+  for (let index = history.length() - 1; index >= 0; index--) history.removeEntryAtIndex(index)
+}
+
 export class Profiles {
   private runtimes = new Map<ID, ProfileRuntime>()
   readonly permissionQueue: PermissionQueue
@@ -53,6 +59,7 @@ export class Profiles {
   private spellChecked = new WeakSet<Session>()
   /** Opened on their own too: history sync reads every profile's history without starting its session. */
   private histories = new Map<ID, History>()
+  readonly tabHistories: TabHistories | undefined
 
   constructor(
     private onCreated: (rt: ProfileRuntime) => void,
@@ -60,6 +67,7 @@ export class Profiles {
     onPermissionsChanged: () => void = () => {}
   ) {
     this.permissionQueue = new PermissionQueue((id) => this.decisions(id), onPermissionsChanged)
+    this.tabHistories = incognito ? undefined : new TabHistories(join(app.getPath('userData'), 'tab-histories.json'))
   }
 
   static partition(id: ID): string {
@@ -167,6 +175,12 @@ export class Profiles {
     return opened
   }
 
+  forgetBackAndForward(id: ID): void {
+    const cleared = this.sessionOf(id)
+    for (const page of webContents.getAllWebContents()) if (page.session === cleared) forgetPagesAround(page.navigationHistory)
+    this.tabHistories?.forgetProfile(id)
+  }
+
   cacheSize(id: ID): Promise<number> {
     return this.sessionOf(id).getCacheSize()
   }
@@ -199,6 +213,7 @@ export class Profiles {
     const rt = this.runtimes.get(id)
     this.runtimes.delete(id)
     if (this.incognito) return void (await rt?.session.clearData())
+    this.tabHistories?.forgetProfile(id)
     rmSync(this.permissionsFile(id), { force: true })
     this.forgetSessionCookies(id)
     Profiles.markDeleted(id)
@@ -270,6 +285,7 @@ export class Profiles {
   closeAll(): void {
     runEvery([...this.histories.values()].map((history) => () => history.close()))
     for (const kept of this.sessionCookies.values()) kept.save()
+    this.tabHistories?.flush()
   }
 
   private permissions(ses: Session, profileId: ID): void {

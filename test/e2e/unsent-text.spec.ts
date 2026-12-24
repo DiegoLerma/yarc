@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { app, base, dispatch, mod, openTab, pageWithUrl, pressInActiveTab, restart, space, state, toasts, useApp } from './app'
+import { app, base, dispatch, mod, openTab, pageWithUrl, pressInActiveTab, restart, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -141,6 +141,21 @@ test('closing a page you are writing in says so, and Undo gives it back with the
   await expect(field(page, 'Reply')).toHaveText(DRAFT)
   await expect(field(page, 'Reply')).toBeFocused()
   expect(await page.evaluate(() => getSelection()!.focusOffset)).toBe(DRAFT.lastIndexOf(' ') + 1)
+})
+
+test('a page Undo gives back can still go Back, also after a restart', async () => {
+  const id = await openTab('/one')
+  await app.evaluate((_electron, url) => (globalThis as any).arcBrowser.activeTab().load(url), `${base}/writing`)
+  await write(await pageWithUrl('/writing'), 'Reply')
+  await dispatch({ type: 'close', id })
+  await (await closedWhileWriting()).getByRole('button', { name: 'Undo' }).click()
+  const back = async () => (await sidebar()).getByRole('button', { name: /^Back/ })
+  await expect(await back()).toBeEnabled()
+
+  await restart()
+
+  await (await back()).click()
+  await expect((await pageWithUrl('/one')).locator('h1')).toHaveText('one')
 })
 
 test('a page closed with text in it makes no sound, and has its sound again once reopened', async () => {

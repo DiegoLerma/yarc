@@ -15,7 +15,7 @@ interface ClosedPage {
   timer: NodeJS.Timeout
 }
 
-type ClosedPagesBrowser = Pick<Browser, 'live' | 'devtools' | 'forgetSleep' | 'resumeIn' | 'toast'>
+type ClosedPagesBrowser = Pick<Browser, 'live' | 'devtools' | 'forgetSleep' | 'profiles' | 'resumeIn' | 'toast'>
 
 export class ClosedPages {
   private readonly pages = new Map<ID, ClosedPage>()
@@ -61,6 +61,7 @@ export class ClosedPages {
     item.url = tab.address
     this.browser.forgetSleep(item.id)
     this.browser.live.set(item.id, tab)
+    this.browser.profiles.tabHistories?.tabChanged(tab)
     return tab
   }
 

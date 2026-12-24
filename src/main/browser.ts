@@ -161,7 +161,7 @@ export class Browser implements TabHost {
   cur!: WindowSession
   private reportedLost: WindowSession | undefined
   readonly live = new Map<ID, LiveTab>()
-  private readonly sleeping = new Map<ID, SleepingSnapshot>()
+  private readonly sleeping: Map<ID, SleepingSnapshot>
   closedPages: ClosedPages | undefined
   keepingClosedPage: Promise<ClosedPages> | undefined
   private onBattery = false
@@ -221,6 +221,7 @@ export class Browser implements TabHost {
     this.main = main
     this.extensions = new Extensions(this)
     this.profiles = new Profiles((runtime) => this.onProfileCreated(runtime), !!main, () => this.syncPrompts())
+    this.sleeping = new Map(this.profiles.tabHistories?.kept)
     if (main) {
       this.favicons = undefined
       this.store = new Store(undefined, incognitoState(main.state.settings))
@@ -1072,10 +1073,12 @@ export class Browser implements TabHost {
 
   wakeFrom(id: ID, snapshot: SleepingSnapshot): void {
     this.sleeping.set(id, snapshot)
+    this.profiles.tabHistories?.keep(id, snapshot)
   }
 
   forgetSleep(id: ID): void {
     this.sleeping.delete(id)
+    this.profiles.tabHistories?.forget(id)
     this.closedPages?.end(id)
   }
 
@@ -1083,8 +1086,15 @@ export class Browser implements TabHost {
     return !!(this.live.get(id) ?? this.sleeping.get(id))?.mayHoldText
   }
 
+  forgetBackAndForward(profileId: ID): void {
+    for (const [id, page] of this.sleeping) if (page.profileId === profileId) this.sleeping.set(id, { ...page, entries: [page.entries[page.index]], index: 0 })
+    this.tabs.forgetClosedPages(profileId)
+    this.profiles.forgetBackAndForward(profileId)
+    this.emitSoon()
+  }
+
   pruneSleeping(): void {
-    for (const id of this.sleeping.keys()) if (!findItem(this.state, id)) this.sleeping.delete(id)
+    for (const id of this.sleeping.keys()) if (!findItem(this.state, id)) this.forgetSleep(id)
   }
 
   sleepLive(id: ID): boolean {
@@ -1092,7 +1102,7 @@ export class Browser implements TabHost {
     if (!tab || tab.destroyed) return false
     const snapshot = tab.captureSnapshot()
     this.destroyLive(id)
-    if (snapshot) this.sleeping.set(id, snapshot)
+    if (snapshot) this.wakeFrom(id, snapshot)
     else this.sleeping.delete(id)
     return true
   }
@@ -1900,6 +1910,7 @@ export class Browser implements TabHost {
       item.url = url
       persist = true
     }
+    if (change.url) this.profiles.tabHistories?.tabChanged(tab)
     if (change.title && change.title !== item.title) {
       item.title = change.title
       this.recordHistory(tab, (history) => history.setTitle(tab.address, change.title!))

@@ -38,7 +38,7 @@ beforeEach(() => {
   mock.timers.enable({ apis: ['setTimeout'] })
   told = []
   live = new Map()
-  closed = new ClosedPages({ live: live as never, devtools: { close: () => {} } as never, forgetSleep: () => {}, resumeIn: (_window, run) => run(), toast: (_text, { press } = {}) => void told.push(press) })
+  closed = new ClosedPages({ live: live as never, devtools: { close: () => {} } as never, profiles: {} as never, forgetSleep: () => {}, resumeIn: (_window, run) => run(), toast: (_text, { press } = {}) => void told.push(press) })
 })
 
 describe('pages closed with text typed in them', () => {

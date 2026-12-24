@@ -58,6 +58,7 @@ export class Tabs {
     space.today.unshift(item)
     tab.itemId = item.id
     this.browser.live.set(item.id, tab)
+    this.browser.profiles.tabHistories?.tabChanged(tab)
     return item.id
   }
 
@@ -149,6 +150,10 @@ export class Tabs {
     this.closedTabs = []
     this.browser.closedPages?.endAll()
     this.browser.changed()
+  }
+
+  forgetClosedPages(profileId: ID): void {
+    for (const closed of this.closedTabs) if (closed.page?.profileId === profileId) closed.page = undefined
   }
 
   /** A closed tab that is back in the sidebar is no longer in the archive, or waiting to be reopened. */

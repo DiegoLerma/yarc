@@ -143,7 +143,8 @@ export class LiveTab {
     this.view.setBorderRadius(8)
     this.openerCanWrite = !!this.wc.opener
     this.wire()
-    if (restore) void this.restore(restore)
+    if (restore?.entries[restore.index].pageState) void this.restore(restore)
+    else if (restore) this.restoreFromLastRun(restore)
     else if (url) void this.load(url)
   }
 
@@ -251,6 +252,17 @@ export class LiveTab {
       this.restoring = false
     }
     if (this.restoredUrl === snapshot.url) this.restoredUrl = undefined
+  }
+
+  private restoreFromLastRun({ entries, index, url }: SleepingSnapshot): void {
+    if (googleSignInAgent(url, this.session.getUserAgent())) return void this.load(url)
+    this.wantedUrl = url
+    this.restoredUrl = url
+    this.wc.navigationHistory.restore({ entries, index }).catch(({ errno }: { errno?: number }) => {
+      if (errno !== ABORTED && !this.wc.isDestroyed()) void this.load(url)
+    })
+    // Replaces the load above, which Chromium answers from its cache: the page as it was in the last run.
+    this.wc.reload()
   }
 
   /** The page a navigation is on its way to, until it arrives. */

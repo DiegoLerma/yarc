@@ -89,6 +89,8 @@ async function fillProfile() {
       const topics = ['sailing', 'browsers', 'gardening', 'typography', 'cycling', 'astronomy', 'baking', 'chess']
       const iconOf = (number) => (number % 2 ? undefined : favicon)
       const added = Array.from({ length: tabs }, (_unused, number) => Object.assign(browser.tabs.newTab(`${base}/tab-${number}`, { activate: false }), { title: `Tab ${number}`, favicon: iconOf(number) }))
+      const sixteenPagesAround = (url) => Array.from({ length: 16 }, (_unused, number) => ({ url: number === 10 ? url : `${url}/page-${number}?from=a-list-of-links`, title: `Page ${number} of a tab in daily use` }))
+      for (const { id, url } of added) browser.wakeFrom(id, { entries: sixteenPagesAround(url), index: 10, url, profileId: space.profileId })
       for (let number = 0; number < archive; number++) browser.tabs.archive({ url: `${base}/archived-${number}`, title: `Archived page ${number}`, favicon: iconOf(number) }, space.id)
       browser.profiles.get(space.profileId).history.import(
         Array.from({ length: history }, (_unused, number) => ({

@@ -1,6 +1,6 @@
-import { closeSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs'
 import { mkdir, open, rm } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 
 const READ_ATTEMPTS = 10
 const READ_AGAIN_MS = 100
@@ -84,5 +84,19 @@ export async function writeFileAtomicAsync(file: string, data: string | Buffer):
     return true
   } finally {
     if (createdTemp && !renamed) await rm(tempFile, { force: true }).catch((err) => console.warn('[atomic-file] could not remove temp file', err))
+  }
+}
+
+/** An abrupt exit during an async save leaves `<file>.<pid>.<n>.tmp` behind. */
+export function pruneAbandonedTemps(file: string): void {
+  const dir = dirname(file)
+  if (!existsSync(dir)) return
+  const prefix = `${basename(file)}.`
+  try {
+    for (const name of readdirSync(dir)) {
+      if (name.startsWith(prefix) && name.endsWith('.tmp')) rmSync(join(dir, name), { force: true })
+    }
+  } catch (err) {
+    console.warn('[atomic-file] could not remove old temp file', err)
   }
 }
