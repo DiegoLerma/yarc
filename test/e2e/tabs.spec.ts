@@ -432,6 +432,7 @@ test('a page cannot make itself an area that drags the window', async () => {
 
 test('Whole Page captures the full length of a page, past what is on screen', async () => {
   await openTab(`data:text/html,${encodeURIComponent('<!doctype html><title>Long page</title><body style="margin:0"><div style="height:3000px;background:linear-gradient(red,blue)"></div>')}`)
+  await expect.poll(() => inActiveTab('performance.getEntriesByType("paint").length'), 'the page has painted').toBeGreaterThan(0)
 
   await app.evaluate(({ clipboard }) => {
     const browser = (globalThis as any).arcBrowser
