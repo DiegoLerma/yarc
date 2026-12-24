@@ -195,6 +195,9 @@ export class Spaces {
       space.background = action.background || undefined
       space.gallery = space.background === 'gallery' ? action.gallery ?? space.gallery : undefined
     }
+    if (action.background !== undefined || action.appearance !== undefined || action.color !== undefined || action.color2 !== undefined) {
+      this.browser.syncWindowThemes(space.id)
+    }
     if (action.profileId && action.profileId !== space.profileId && this.browser.store.profile(action.profileId)) {
       for (const item of spaceItems(this.browser.state, space)) this.browser.dropLive(item.id)
       space.profileId = action.profileId

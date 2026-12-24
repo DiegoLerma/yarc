@@ -46,6 +46,11 @@ export class ToastView {
     this.view.webContents.send(IPC.toast, toast)
   }
 
+  setTheme(theme: ToastMessage['theme']): void {
+    for (const toast of this.waiting) toast.theme = theme
+    if (this.ready && this.view && !this.view.webContents.isDestroyed()) this.view.webContents.send(IPC.toast, { theme })
+  }
+
   place(pageArea: Rectangle): void {
     this.setArea(pageArea)
     this.fit()

@@ -878,12 +878,19 @@ export class Browser implements TabHost {
   }
 
   syncTheme(): void {
-    const { theme } = this.state.settings
-    nativeTheme.themeSource = theme
+    nativeTheme.themeSource = this.state.settings.theme
+    this.syncWindowThemes()
+  }
+
+  syncWindowThemes(spaceId?: ID): void {
     for (const window of this.wins) {
       if (!window.open) continue
       const space = window === this.cur ? this.space : this.store.space(spaceOf(this.state, window.view))
-      if (space) window.main.setAppearance(appearanceOf(space, theme))
+      if (!space || (spaceId !== undefined && space.id !== spaceId)) continue
+      const theme = themeForSpace(space, this.state.settings.theme)
+      window.main.setAppearance(theme.appearance)
+      window.main.questions?.setTheme(theme)
+      window.main.toasts?.setTheme(theme)
     }
   }
 

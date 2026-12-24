@@ -137,6 +137,20 @@ test('the same toast twice is one card', async () => {
   await expect(cards(page)).toHaveText(['Copied', 'Sent after the second one'])
 })
 
+test('a toast follows the new theme without starting its time over', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  const page = await firstToastOnAStoppedClock('Copied')
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await app.context().clock.runFor(TOAST_MS - 100)
+
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
+
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'light')
+  await expect(cards(page)).toHaveText(['Copied'])
+  await app.context().clock.runFor(200)
+  await expect(cards(page)).toHaveCount(0)
+})
+
 test('a toast stays while the pointer is over it, and goes once the pointer leaves', async () => {
   const page = await firstToastOnAStoppedClock('Read me slowly')
   await cards(page).hover()

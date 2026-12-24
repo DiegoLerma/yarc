@@ -48,6 +48,12 @@ export class QuestionView {
     })
   }
 
+  setTheme(theme: AskedQuestion['theme']): void {
+    if (!this.asking) return
+    this.asking.question.theme = theme
+    if (this.shown && this.view && !this.view.webContents.isDestroyed()) this.view.webContents.send(IPC.question, this.asking.question)
+  }
+
   raise(): void {
     if (this.shown && this.view) this.win.contentView.addChildView(this.view)
   }

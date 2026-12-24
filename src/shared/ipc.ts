@@ -194,7 +194,8 @@ export interface ArcApi {
   /** A toast sent before this screen listened, while it would still show. */
   onState(cb: (s: IncomingAppState) => void): () => void
   onOverlay(cb: (m: OverlayMode) => void): () => void
-  onToast(cb: (toast: ToastMessage) => void): () => void
+  /** A theme alone updates the stack without restarting the cards' timers. */
+  onToast(cb: (message: ToastMessage | { theme: SpaceTheme }) => void): () => void
   toast(op: ToastOp): Promise<void>
   onToastRoom(cb: (pageWidth: number) => void): () => void
   /** The question to show, or null once it is answered. */

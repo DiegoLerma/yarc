@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  answerQuestion,
   app,
   base,
   captureNextMenu,
@@ -348,16 +349,43 @@ test('a tab selected in a new window moves there, the first window shows a still
   expect(await app.evaluate(() => (globalThis as any).arcBrowser.mirror.subs.size), 'no window is sent stills of it any more').toBe(0)
 })
 
+test('a question follows a theme change in another window and still takes its answer', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  const personal = await space()
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#1d4ed8', profileId: personal.profileId })
+  const tab = await openTab('/reading')
+  // The dispatch waits for the answer.
+  await app.evaluate((_electron, id) => void (globalThis as any).arcBrowser.dispatch({ type: 'deleteSpace', id, ask: true }), personal.id)
+  const card = await pageWithUrl('question.html')
+  await expect(card.getByRole('alertdialog')).toContainText(personal.name)
+  await expect(card.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await selectInNewWindow(tab)
+
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
+
+  await expect(card.locator('html')).toHaveAttribute('data-appearance', 'light')
+  await expect(card.getByRole('alertdialog')).toContainText(personal.name)
+  await answerQuestion('Delete')
+  await expect.poll(async () => (await state()).spaces.map((entry) => entry.name)).toEqual(['Work'])
+})
+
 test('changing the theme updates the window buttons in the background and keeps a Colour space’s own appearance', async () => {
   test.skip(process.platform === 'darwin', 'macOS draws its own traffic lights')
   await dispatch({ type: 'settings', patch: { theme: 'dark' } })
   const personal = await space()
-  await dispatch({ type: 'updateSpace', id: personal.id, background: '' })
-  await selectInNewWindow(await openTab('/reading'))
-  await dispatch({ type: 'createSpace', name: 'Work', color: '#1d4ed8', appearance: 'dark', profileId: personal.profileId })
+  await dispatch({ type: 'updateSpace', id: personal.id, background: 'harbour', appearance: 'light' })
+  const tab = await openTab('/reading')
+  await selectInNewWindow(tab)
   const darkCaptions = () => app.evaluate(() => (globalThis as any).arcBrowser.wins.map((window: any) => window.main.captionDark))
   await expect.poll(darkCaptions).toEqual([true, true])
 
+  await dispatch({ type: 'updateSpace', id: personal.id, background: '' })
+  await expect.poll(darkCaptions).toEqual([false, false])
+  await dispatch({ type: 'updateSpace', id: personal.id, appearance: '' })
+  await expect.poll(darkCaptions).toEqual([true, true])
+  await expect.poll(() => whereShown(tab)).toEqual(['still', 'live'])
+
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#1d4ed8', appearance: 'dark', profileId: personal.profileId })
   await dispatch({ type: 'settings', patch: { theme: 'light' } })
 
   await expect((await pageOfWindow('index.html', 'main', 0)).locator('html')).toHaveAttribute('data-appearance', 'light')
