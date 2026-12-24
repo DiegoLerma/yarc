@@ -6,6 +6,7 @@ import { withoutSignIn } from '../../shared/url'
 import type { Browser } from '../browser'
 import { MAX_ARCHIVE, newId } from '../core/store'
 import type { LiveTab, SleepingSnapshot } from '../core/tab'
+import { PutAwayTabs } from './put-away'
 import { HiddenTabs, isUnderMemoryPressure } from './hidden-tabs'
 import { NETWORK_FOLDER_REFUSED, resolveInput } from './typed-address'
 import { inAnyView, shownInSpace, stateForView, viewFromState } from './window-state'
@@ -16,6 +17,7 @@ interface ClosedTab {
   page?: SleepingSnapshot
 }
 
+const ARCHIVABLE = /^https?:/
 const MAX_CLOSED_PAGES = 10
 const CLEAR_ARM_MS = 10_000
 
@@ -43,10 +45,12 @@ export class Tabs {
   private closedTabs: ClosedTab[] = []
   private clearArmed?: ClearArmed
   readonly hidden = new HiddenTabs()
+  readonly putAway: PutAwayTabs
   private readonly browser: Browser
 
   constructor(browser: Browser) {
     this.browser = browser
+    this.putAway = new PutAwayTabs(browser)
   }
 
   used(id: ID): void {
@@ -132,8 +136,8 @@ export class Tabs {
   }
 
   archive(item: Pick<TabItem, 'url' | 'title' | 'favicon'>, spaceId: ID, closedByHand?: boolean): ArchivedTab {
-    const archived = { id: newId(), url: item.url, title: item.title, favicon: item.favicon, spaceId, archivedAt: Date.now(), closedByHand }
-    if (!/^https?:/.test(item.url)) return archived
+    const archived: ArchivedTab = { id: newId(), url: item.url, title: item.title, favicon: item.favicon, spaceId, archivedAt: Date.now(), closedByHand }
+    if (!ARCHIVABLE.test(item.url)) return archived
     this.browser.state.archive.unshift(archived)
     if (this.browser.state.archive.length > MAX_ARCHIVE) this.browser.state.archive.length = MAX_ARCHIVE
     return archived
@@ -149,6 +153,7 @@ export class Tabs {
     this.browser.state.archive = []
     this.closedTabs = []
     this.browser.closedPages?.endAll()
+    this.browser.pruneSleeping()
     this.browser.changed()
   }
 
@@ -156,10 +161,10 @@ export class Tabs {
     for (const closed of this.closedTabs) if (closed.page?.profileId === profileId) closed.page = undefined
   }
 
-  /** A closed tab that is back in the sidebar is no longer in the archive, or waiting to be reopened. */
+  /** A tab that is back in the sidebar is no longer in the archive, or waiting to be reopened. */
   cameBack(id: ID): void {
-    const closed = this.closedTabs.find(({ itemId }) => itemId === id)
-    if (closed) this.takeFromArchive(closed.archived.id, id)
+    const archived = this.closedTabs.find(({ itemId }) => itemId === id)?.archived ?? this.browser.state.archive.find(({ putAway }) => putAway?.itemId === id)
+    if (archived) this.takeFromArchive(archived.id, id)
   }
 
   private takeFromArchive(archivedId: ID, itemId: ID): void {
@@ -170,8 +175,9 @@ export class Tabs {
   }
 
   private bringBack(archived: ArchivedTab): void {
-    const id = this.closedTabs.find((closed) => closed.archived.id === archived.id)?.itemId
+    const id = this.closedTabs.find((closed) => closed.archived.id === archived.id)?.itemId ?? archived.putAway?.itemId
     const item = this.newTab(archived.url, { id, title: archived.title, activate: false, spaceId: this.browser.store.space(archived.spaceId)?.id })
+    item.savedTitle = archived.putAway?.savedTitle
     this.takeFromArchive(archived.id, item.id)
     this.browser.activate(item.id)
   }
@@ -186,6 +192,7 @@ export class Tabs {
     this.browser.state.archive = this.browser.state.archive.filter((tab) => !cleared.has(tab.id))
     this.closedTabs = this.closedTabs.filter((closed) => !cleared.has(closed.archived.id))
     this.browser.closedPages?.endAll()
+    this.browser.pruneSleeping()
     this.browser.changed()
   }
 
@@ -200,15 +207,10 @@ export class Tabs {
     let any = false
     this.browser.captureCurrent()
     for (const space of this.browser.state.spaces) {
-      const keep: TabItem[] = []
-      for (const item of space.today) {
-        if (!this.shownOrPlaying(item.id) && !this.browser.mayHoldText(item.id) && item.lastActive < cutoff) {
-          this.archive(item, space.id)
-          this.browser.dropLive(item.id)
-          any = true
-        } else keep.push(item)
-      }
-      space.today = keep
+      const unused = space.today.filter((item) => item.lastActive < cutoff && ARCHIVABLE.test(item.url) && !this.shownOrPlaying(item.id) && !this.browser.mayHoldText(item.id))
+      if (!unused.length) continue
+      this.putAway.add(unused, space)
+      any = true
     }
     if (any) this.browser.changed()
   }

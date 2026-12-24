@@ -593,6 +593,12 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.downloads.clearFinished()
     case 'archiveRestore':
       return browser.tabs.restoreArchived(action.id)
+    case 'bringBackPutAway':
+      return browser.tabs.putAway.bringBack(action.id)
+    case 'bringBackAllPutAway':
+      return browser.tabs.putAway.bringAllBack()
+    case 'hidePutAway':
+      return browser.tabs.putAway.hideLine()
     case 'syncPickFolder':
       return (browser.main ?? browser).historySync?.pickFolder()
     case 'syncICloud':

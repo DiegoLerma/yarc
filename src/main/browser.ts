@@ -817,6 +817,7 @@ export class Browser implements TabHost {
       tabDrag: window.tabDrag,
       newTabOpen: mode.kind === 'command' && (mode.target ?? 'tab') === 'tab',
       clearTodayArmed: this.tabs.isClearArmed(windowState, window) || undefined,
+      putAway: this.tabs.putAway.onTheLine(windowState.activeSpaceId),
       seaMoving: !this.state.settings.reduceMotion && !pauseHarbour && isInFront && this.seaShows(window, mode),
       seaHour: this.seaHour,
       sidebarEntrance: this.sidebarEntrance(window, mode),
@@ -1096,7 +1097,8 @@ export class Browser implements TabHost {
   }
 
   pruneSleeping(): void {
-    for (const id of this.sleeping.keys()) if (!findItem(this.state, id)) this.forgetSleep(id)
+    const putAway = new Set(this.tabs.putAway.itemIdsWithPage())
+    for (const id of this.sleeping.keys()) if (!putAway.has(id) && !findItem(this.state, id)) this.forgetSleep(id)
   }
 
   sleepLive(id: ID): boolean {
@@ -1188,6 +1190,7 @@ export class Browser implements TabHost {
       space = this.store.space(found.loc.spaceId) ?? space
     }
     this.state.activeSpaceId = space.id
+    if (space.activeItemId !== id && this.sidebarInSight) this.tabs.putAway.countVisit(space.id)
     space.activeItemId = id
     found.item.lastActive = now
     this.tabs.used(id)
@@ -1232,8 +1235,12 @@ export class Browser implements TabHost {
     this.changed()
   }
 
+  private get sidebarInSight(): boolean {
+    return this.state.settings.sidebarVisible || showsPeekingSidebar(this.window.overlayMode)
+  }
+
   private syncTrafficLights(): void {
-    this.window.setTrafficLights(this.state.settings.sidebarVisible || showsPeekingSidebar(this.window.overlayMode), trafficLightsAt(this.frame()))
+    this.window.setTrafficLights(this.sidebarInSight, trafficLightsAt(this.frame()))
   }
 
   private peekArea(): Rect {

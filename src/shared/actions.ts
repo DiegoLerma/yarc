@@ -123,6 +123,10 @@ export type Action =
   | { type: 'downloadCancel'; id: ID }
   | { type: 'downloadsClear' }
   | { type: 'archiveRestore'; id: ID }
+  /** Tabs YARC archived by itself, back in their place in Today. */
+  | { type: 'bringBackPutAway'; id: ID }
+  | { type: 'bringBackAllPutAway' }
+  | { type: 'hidePutAway' }
   | { type: 'archiveClear'; ask?: boolean }
   /** `keepOverlay`: from the welcome screen, which stays open for its other steps. */
   | { type: 'import'; source: 'arc' | 'zen' | 'chrome' | 'bookmarks'; path?: string; keepOverlay?: boolean }
