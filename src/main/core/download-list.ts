@@ -1,5 +1,6 @@
 import { app, dialog, shell, type BaseWindow, type DownloadItem, type NativeImage, type Session, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import { basename, join, parse } from 'node:path'
 import type { DownloadItemInfo, ID } from '../../shared/types'
 import { hostOf, withoutSignIn } from '../../shared/url'
@@ -102,13 +103,35 @@ export class DownloadList {
       if (state !== 'completed') return void this.startOver.set(info.id, startOver)
       markFromInternet(info.path, info.url)
       this.host.finished?.(info.path, unasked)
-      void app.getFileIcon(info.path).then((icon) => this.icons.set(info.id, icon), () => undefined)
+      this.fetchIcon(info)
     })
   }
 
   saveAs(page: WebContents, url: string, nameToSuggest?: string): void {
     this.addressesToAskWhere.set(url, nameToSuggest)
     page.downloadURL(url)
+  }
+
+  /** For a file YARC made itself. Resolves to what kept it from being saved, if anything did. */
+  async keep(path: string, madeFrom: string, contents: Buffer): Promise<string | undefined> {
+    const problem = savingProblem(path, contents.length)
+    if (problem) return problem
+    try {
+      await writeFile(path, contents)
+    } catch {
+      return 'the file is open in another app or can’t be changed'
+    }
+    const size = contents.length
+    const info: DownloadItemInfo = { id: newId(), filename: basename(path), path, url: withoutSignIn(madeFrom), state: 'completed', received: size, total: size, startedAt: Date.now() }
+    this.items.unshift(info)
+    this.fetchIcon(info)
+    this.host.toast(`Saved ${info.filename}`, info.id)
+    this.host.changed()
+    return undefined
+  }
+
+  private fetchIcon({ id, path }: DownloadItemInfo): void {
+    void app.getFileIcon(path).then((icon) => this.icons.set(id, icon), () => undefined)
   }
 
   private unfinishedItem(id: ID): DownloadItem | undefined {

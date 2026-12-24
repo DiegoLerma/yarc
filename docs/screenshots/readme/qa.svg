@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 45" width="40" height="45">
+<defs>
+<linearGradient id="sky-light" x2="0" y2=".78"><stop stop-color="#16234f"/><stop offset=".4" stop-color="#3a4680"/><stop offset=".75" stop-color="#8b678e"/><stop offset="1" stop-color="#f0a07a"/></linearGradient>
+<linearGradient id="sea-light" x2="0" y2="1"><stop stop-color="#a0708a"/><stop offset=".3" stop-color="#47507f"/><stop offset="1" stop-color="#1b3558"/></linearGradient>
+<linearGradient id="brass" x2="0" y2="1"><stop stop-color="#ffe0a1"/><stop offset=".5" stop-color="#d79a5c"/><stop offset="1" stop-color="#8a4f45"/></linearGradient>
+<clipPath id="porthole"><circle cx="20" cy="20" r="19.5"/></clipPath>
+<radialGradient id="glow"><stop stop-color="#ffe6a8" stop-opacity=".9"/><stop offset=".35" stop-color="#ffbf7a" stop-opacity=".45"/><stop offset="1" stop-color="#ff8a55" stop-opacity="0"/></radialGradient>
+</defs>
+<g clip-path="url(#porthole)">
+<g id="sky"><rect width="40" height="40" fill="url(#sky-light)"/><circle cx="20" cy="31.2" r="20" fill="url(#glow)"/></g>
+<g id="sea"><rect y="31.2" width="40" height="8.8" fill="url(#sea-light)"/><path d="M15.1 32.1q5.1-.7 10.1 0-5.1.7-10.1 0Zm2.4 2q4-.7 8 0-4 .7-8 0Zm0 1.9q5.4-.7 10.7 0-5.4.7-10.7 0Zm-.8 2q4.5-.7 9.1 0-4.5.7-9.1 0Zm0 1.9q3.5-.7 7 0-3.5.7-7 0Z" fill="#fff0bf" opacity=".8"/></g>
+<g id="anchor" transform="translate(20 12.6) scale(.46)"><g transform="translate(1 1)"><path d="M0-4V40M-9 6H9M-18 26q2 15 18 16 16-1 18-16" fill="none" stroke="#1d1a3a" stroke-width="8.4" stroke-linecap="round"/><path d="M-23.5 31L-17 19l6.5 11Zm47 0L17 19 10.5 30Z" fill="#1d1a3a"/><circle cy="-8" r="4.8" fill="none" stroke="#1d1a3a" stroke-width="6.4"/></g><path d="M0-4V40M-9 6H9M-18 26q2 15 18 16 16-1 18-16" fill="none" stroke="#ffd08a" stroke-width="5.8" stroke-linecap="round"/><path d="M-23.5 31L-17 19l6.5 11Zm47 0L17 19 10.5 30Z" fill="#ffd08a"/><circle cy="-8" r="4.8" fill="none" stroke="#ffd08a" stroke-width="4"/><path d="M-1.6-2V38M-9 5H8M-18 27.5Q-15 38-3 40" fill="none" stroke="#fff6dc" stroke-width="1.8" stroke-linecap="round"/></g></g>
+<g id="rim"><circle cx="20" cy="20" r="19.4" fill="none" stroke="url(#brass)" stroke-width="1.2"/></g>
+</svg>

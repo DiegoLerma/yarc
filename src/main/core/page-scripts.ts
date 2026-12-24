@@ -125,6 +125,16 @@ export async function typedTextIn(wc: WebContents): Promise<TypedText> {
 export const leaveFullScreenAndPictureInPicture = (wc: WebContents): Promise<unknown> =>
   askEveryFrame(wc, 'if (document.fullscreenElement) void document.exitFullscreen(); if (document.pictureInPictureElement) void document.exitPictureInPicture()')
 
+export async function holdMedia(wc: WebContents): Promise<void> {
+  const { HOLD_MEDIA } = await import('./media-scripts')
+  await askEveryFrame(wc, HOLD_MEDIA)
+}
+
+export async function playHeldMedia(wc: WebContents): Promise<void> {
+  const { PLAY_HELD_MEDIA } = await import('./media-scripts')
+  await askEveryFrame(wc, PLAY_HELD_MEDIA)
+}
+
 export const stopFrames = (wc: WebContents): Promise<unknown> => askEveryFrame(wc, 'if (window !== top) stop()')
 
 export const selectedText = (wc: WebContents): Promise<string> => wc.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: 'getSelection().toString()' }])

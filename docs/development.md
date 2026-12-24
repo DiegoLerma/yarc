@@ -120,14 +120,32 @@ Before opening a PR, run `pnpm typecheck && pnpm test && pnpm test:e2e`. `main` 
 
 ## README pictures
 
-The GIFs and screenshots in `docs/screenshots` are recorded from the real app, on demo pages in [`scripts/readme-media/site`](../scripts/readme-media/site) served under invented `.test` domains. On a Mac, with Pillow installed (`pip3 install pillow`):
+The clips and screenshots in `docs/screenshots` are filmed in the real app, on demo pages in [`scripts/readme-media/site`](../scripts/readme-media/site) served under invented `.test` domains, in a profile that is thrown away. With ffmpeg, Python 3, Pillow and NumPy installed (`pip3 install pillow numpy`):
 
 ```bash
 pnpm build
-node scripts/readme-media/record.mjs          # or name some: spaces command split peek canvases hero little floating
-python3 scripts/readme-media/make.py
+node scripts/readme-media/record.mjs          # or name some: start-page spaces split-view peek command-bar canvases floating-player
 ```
 
-Leave the window alone while it records: macOS stops redrawing a covered window.
+Every clip is a short scene in `scenes.mjs` that reads like a script: `film.press('.space-dot[title="Work"]')`, `film.wait(1.3)`. The camera (`film.mjs`, with `film-camera.mjs` in the app's main process, `film-page.mjs` in every page and `film-table.mjs` where the frames are put together) stops the app's clock and draws it one frame at a time, so a clip is smooth however slow the computer is, and nothing on your screen gets in it. All pictures have the address in the sidebar and no bar across the top.
 
-The picture a shared link shows to the repository (`docs/screenshots/social-preview.png`) is drawn from the icon and `split-view.png`, on any platform: `pnpm exec electron scripts/social-preview.mjs`. GitHub has no API for a repository's social preview, so upload the file by hand under **Settings › General › Social preview** after it changes.
+What a scene can ask of `film`:
+
+- `press`, `moveTo` and `grab` take a selector (and the `text` it must hold) or a point in the window. `moveTo` carries what was grabbed, `drop` lets it go.
+- `act(change)` asks something of the app between two frames; what then moves starts in the next one. `cut(change)` does it off camera, with ten seconds passing unseen. After every step the camera waits until no page loads or changes any more; `openSlowly` films the waiting too.
+- `wait(seconds, during)` films, and calls `during` before every frame with the share of the time that has passed. `mix(share, change)` leaves that much of the picture from before the change over the next frame.
+- `still(name)` writes the window as it is now.
+
+These move with film time: CSS transitions and animations, `element.animate()`, drawings that move inside an `<img>`, the caret, `Date`, `setInterval`, timers of 0.4 s and longer, and a web page's `requestAnimationFrame`. A demo page can also define `window.filmTime(seconds)`. These go on by themselves, so look twice at them: shorter timers (filmed once they are done), `<video>`, animated GIFs, SVG's `<animate>`, smooth scrolling, and what the main process moves or times itself.
+
+A clip is an animated WebP, because GitHub plays no video in a README; keep it under 2 MB (the start page: 4.5 MB), and all that the README loads at once under 10 MB. `develop.mjs` makes the files a page shows from what was filmed, `webp.py` writes the animated ones, and `frame.py` puts the README's frame round every picture: a strip of the banner's evening sky with a brass line. Beside every clip is a `<name>-still.webp`, a moment of the clip that its scene picks with `film.still()`: people who asked their system for less motion see it instead.
+
+In the README every picture takes the full width, under the words about it. Don't float one beside them: GitHub breaks words anywhere, so on a tablet or in a narrow window the text next to a picture falls apart into a column of single letters.
+
+The pictures of yarc.app are made the same way, without the frame: `record.mjs --site=<folder>` writes them there and leaves `docs/screenshots` alone, the README's clips as MP4, WebM and a poster, stills as WebP, and the ones only the site has (`siteScenes`: `little-window`, `site-demo`, `sidebar`, `agents-working`, `bend-editor`, `tour-player`).
+
+Look at every picture before you commit it. So far they have only been filmed on Windows: on a Mac the camera draws the traffic lights itself, and neither that nor the rest has been tried there.
+
+The picture a shared link shows to the repository (`docs/screenshots/social-preview.png`) is the banner's evening, words and ship beside the window in `split-view-still.webp`, drawn on any platform with `pnpm exec electron scripts/social-preview.mjs`. GitHub has no API for a repository's social preview, so upload the file by hand under **Settings › General › Social preview** after it changes.
+
+The download buttons (`docs/site/download/`, also on the website) and the README's drawings (`docs/screenshots/readme/`) are SVGs in the banner's colours: still, letters as outlines, at most about 25 KB each. The two strips and the sunrise have no size of their own, so a phone shows their middle at full height: 324 of the 838 px on a phone 390 px wide, 294 on one of 360. Keep what matters between x 274 and 564. A promise's `-phone` picture has more of nothing below it, so its words keep to their own column there.

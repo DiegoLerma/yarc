@@ -159,7 +159,7 @@ test('in a Little Window, F11 fills the screen with it, Ctrl+P prints its page a
 })
 
 test('the command bar finds everyday commands by the words people type, and offers those for a page only when one is open', async () => {
-  const forPages = { print: 'Print', 'save page': 'Save Page As', 'view source': 'View Page Source', mute: 'Mute / Unmute Tab', 'rename tab': 'Rename Tab', screenshot: 'Capture to Canvas' }
+  const forPages = { print: 'Print', 'save page': 'Save Page As', 'save as pdf': 'Save as PDF', 'view source': 'View Page Source', mute: 'Mute / Unmute Tab', 'rename tab': 'Rename Tab', screenshot: 'Capture to Canvas' }
   expect(await rowsFor('private window')).toContain('New Incognito Window')
   expect(await rowsFor('full screen')).toContain('Full Screen')
   for (const [words, command] of Object.entries(forPages)) expect(await rowsFor(words), `${words}, with no page`).not.toContain(command)

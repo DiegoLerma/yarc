@@ -1,3 +1,225 @@
-<!doctype html><title>Inbox · Mailbox</title><link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✉️</text></svg>"><link rel=stylesheet href=_page.css><style>
-ul{list-style:none;margin:24px 40px;padding:0;background:#fff;border-radius:12px}li{display:flex;gap:16px;padding:14px 18px;border-bottom:1px solid #eee}li b{width:140px}li span{color:#888}</style>
-<header><b>✉️ Mailbox</b><span>Inbox</span><span>Sent</span></header><ul><li><b>Ana</b>Dinner on Friday? <span>— the place in Alfama</span></li><li><b>Tram 28</b>Your day pass <span>— valid until Sunday</span></li><li><b>Hotel Lumen</b>Booking confirmed <span>— 3 nights</span></li></ul>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Inbox · Mailbox</title>
+<link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%2214%22 fill=%22%23b8301d%22/><path d=%22M10 20h44v27H10z%22 fill=%22%23fff6ea%22/><path d=%22M10 20l22 17 22-17%22 fill=%22none%22 stroke=%22%23b8301d%22 stroke-width=%224%22/><path d=%22M10 51h44%22 stroke=%22%23f3b43f%22 stroke-width=%224%22/></svg>">
+<style>
+:root {
+  color-scheme: light dark;
+  --side: #b02a18; --side-text: #fff4ec; --side-on: #8e1d0e; --compose: #fff6ea; --compose-text: #8e1d0e;
+  --list: #faf7f2; --reader: #fff; --text: #221a18; --quiet: #6b5f5a; --line: #ebe4da; --field: #f0eae1; --open: #fbe3d8; --mark: #c43a22;
+  --ticket: #fdf3e4; --ticket-line: #cfbfa6; --bars: #221a18;
+  --sky-top: #a9d3ea; --sky-mid: #fbdca8; --sky-low: #ff9e6d; --far: #b3697a; --near: #7c4164; --water-top: #f59a78; --water-low: #3f6d8e; --hull: #e4592f; --cabin: #fffaf0; --pane: #35597a;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --side: #3d120c; --side-text: #f8ddd2; --side-on: #6d2115; --compose: #f4b9a4; --compose-text: #3d120c;
+    --list: #1b1716; --reader: #141110; --text: #f4ece4; --quiet: #ada099; --line: #2f2825; --field: #2a2422; --open: #3d231c; --mark: #ff8466;
+    --ticket: #2b2220; --ticket-line: #5d4c45; --bars: #f4ece4;
+    --sky-top: #1b2348; --sky-mid: #6b3f6d; --sky-low: #e2725a; --far: #4a2b54; --near: #2b1a3c; --water-top: #b4576a; --water-low: #14203f; --hull: #c94a26; --cabin: #e8dccb; --pane: #ffd27d;
+  }
+}
+* { box-sizing: border-box; margin: 0; }
+html { scrollbar-width: none; }
+body { display: grid; grid-template-columns: 190px 318px minmax(0, 1fr); height: 100vh; overflow: hidden; background: var(--reader); color: var(--text); font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+ul { list-style: none; padding: 0; }
+svg { flex: none; }
+.icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+nav { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 16px 12px; background: var(--side); color: var(--side-text); }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; font: 700 21px/1.2 var(--serif); }
+.compose { display: flex; align-items: center; gap: 9px; height: 38px; margin: 20px 0 16px; padding: 0 13px; border-radius: 19px; background: var(--compose); color: var(--compose-text); font-weight: 600; }
+nav li { display: flex; align-items: center; gap: 11px; height: 33px; padding: 0 10px; border-radius: 8px; font-weight: 500; white-space: nowrap; }
+nav li.on { background: var(--side-on); font-weight: 600; }
+nav li b { margin-left: auto; font-size: 12px; font-weight: 600; }
+nav h2 { margin: 20px 10px 6px; font-size: 12px; font-weight: 600; opacity: .85; }
+nav li em { width: 10px; height: 10px; margin: 0 4px; border-radius: 3px; }
+.stamps { margin: auto 6px 14px; }
+.owner { padding: 12px 10px 0; border-top: 1px solid rgb(255 255 255 / .22); font-size: 12px; line-height: 1.5; }
+.owner b { display: block; font-size: 13px; }
+
+.list { min-height: 0; overflow: hidden; background: var(--list); border-right: 1px solid var(--line); }
+.list header { padding: 16px 16px 6px; }
+.list h1 { display: flex; align-items: baseline; justify-content: space-between; font: 700 24px/1.2 var(--serif); }
+.list h1 span { font: 500 12.5px/1 -apple-system, "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--quiet); }
+.search { display: flex; align-items: center; gap: 8px; height: 34px; margin-top: 12px; padding: 0 11px; border-radius: 9px; background: var(--field); color: var(--quiet); }
+.search .icon { width: 15px; height: 15px; }
+.list h3 { padding: 11px 16px 5px; color: var(--quiet); font-size: 12px; font-weight: 600; }
+.list li { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 0 11px; padding: 9px 16px 10px; line-height: 1.42; }
+.list li + li::before { content: ""; position: absolute; top: 0; left: 61px; right: 16px; height: 1px; background: var(--line); }
+.list i { grid-row: 1 / 4; width: 34px; height: 34px; margin-top: 2px; border-radius: 50%; color: #fff; font: 600 15px/34px var(--serif); text-align: center; }
+.list i svg { display: block; width: 34px; height: 34px; }
+.list b { font-weight: 500; }
+.list time { color: var(--quiet); font-size: 12px; }
+.list p, .list li span { grid-column: 2 / 4; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.list li span { color: var(--quiet); font-size: 13px; }
+.list li .clip { width: 12px; height: 12px; margin-left: 5px; vertical-align: -1px; color: var(--quiet); fill: none; stroke: currentColor; stroke-width: 1.7; }
+.list .unread b, .list .unread p { font-weight: 700; }
+.list .unread::after { content: ""; position: absolute; left: 5px; top: 22px; width: 7px; height: 7px; border-radius: 50%; background: var(--mark); }
+.list .open { background: var(--open); box-shadow: inset 3px 0 var(--mark); }
+.list .open + li::before { display: none; }
+.list .open b, .list .open p { font-weight: 600; }
+.list .open span, .list .open time { color: var(--text); }
+
+article { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.tools { display: flex; align-items: center; gap: 20px; flex: none; height: 52px; padding: 0 36px; border-bottom: 1px solid var(--line); color: var(--quiet); font-size: 12.5px; }
+.tools span { margin-left: auto; }
+.letter { flex: 1; min-height: 0; overflow: hidden; padding: 24px 36px 0; }
+.letter h2 { font: 700 27px/1.2 var(--serif); letter-spacing: -.01em; }
+.from { display: grid; grid-template-columns: 40px 1fr auto; gap: 0 12px; align-items: center; margin: 14px 0 16px; line-height: 1.4; }
+.from svg { grid-row: 1 / 3; width: 40px; height: 40px; border-radius: 50%; background: #17365c; }
+.from span, .from time { color: var(--quiet); font-size: 12.5px; }
+.from time { grid-row: 1; grid-column: 3; }
+.letter > p { max-width: 460px; margin: 0 0 14px; font-size: 14.5px; line-height: 1.55; }
+#card { display: flex; flex-direction: column; width: 100%; max-width: 460px; height: 300px; margin: 0 0 16px; overflow: hidden; background: var(--ticket); color: var(--text); }
+#card .view { width: 100%; height: 156px; }
+.stub { flex: 1; display: grid; grid-template-columns: 1fr 78px; min-height: 0; }
+.trip { display: grid; grid-template-columns: auto 1fr auto; align-content: center; gap: 0 12px; padding: 0 20px; }
+.trip strong { font: 700 27px/1.1 var(--serif); font-variant-numeric: lining-nums; }
+.trip small { font-size: 12.5px; }
+.trip .way { align-self: center; text-align: center; font-size: 12px; color: var(--quiet); border-bottom: 2px dotted var(--mark); padding-bottom: 3px; margin-bottom: 4px; white-space: nowrap; }
+.trip small:nth-of-type(2) { grid-column: 3; text-align: right; }
+.trip dl { grid-column: 1 / 4; display: flex; justify-content: space-between; gap: 12px; margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--ticket-line); font-size: 12.5px; line-height: 1.4; white-space: nowrap; }
+.trip dt { color: var(--quiet); font-size: 11.5px; } .trip dd { font-weight: 600; margin: 0; }
+.code { display: grid; place-items: center; border-left: 2px dashed var(--ticket-line); }
+.files { display: flex; gap: 10px; margin-bottom: 20px; }
+.files div { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px 0 9px; border: 1px solid var(--line); border-radius: 9px; font-size: 12.5px; line-height: 1.35; white-space: nowrap; }
+.files b { display: block; font-weight: 600; } .files span { color: var(--quiet); }
+.reply { display: flex; align-items: center; gap: 12px; flex: none; height: 46px; margin: 0 36px 20px; padding: 0 8px 0 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--quiet); white-space: nowrap; overflow: hidden; }
+.reply b { margin-left: auto; padding: 6px 12px; border-radius: 8px; background: var(--field); color: var(--text); font-size: 12.5px; font-weight: 500; }
+
+@media (max-width: 960px) {
+  body { grid-template-columns: 56px 246px minmax(0, 1fr); }
+  nav { align-items: center; padding: 14px 0; } nav li { width: 38px; justify-content: center; padding: 0; margin: 2px 0; } nav li span, nav li b, nav h2, nav .labels, .compose span, .brand span, .stamps, .owner { display: none; }
+  .brand { padding: 0; } .compose { width: 38px; padding: 0; justify-content: center; margin: 16px 0 12px; }
+  .list header { padding: 14px 14px 4px; } .list li { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 14px 9px 16px; } .list i { display: none; } .list p, .list li span { grid-column: 1 / 3; } .list li + li::before { left: 16px; } .list h3 { padding: 9px 16px 4px; }
+  .tools { padding: 0 22px; height: 44px; gap: 17px; } .letter { padding: 14px 22px 0; } .letter h2 { font-size: 21px; } .from { margin: 9px 0 10px; } .letter > p { font-size: 13.5px; margin-bottom: 10px; }
+  .trip { padding: 0 16px; } .stub { grid-template-columns: 1fr 62px; } .reply { margin: 0 22px 14px; } .trip .boat { display: none; }
+}
+@media (max-width: 640px) {
+  body { grid-template: 221px minmax(0, 1fr) / 56px minmax(0, 1fr); }
+  nav { grid-row: 1 / 3; } .reply, .letter > .after { display: none; } .list { border-right: 0; border-bottom: 1px solid var(--line); } .list header { padding-top: 12px; } .search { display: none; } .list h1 { font-size: 21px; }
+  .letter > p { font-size: 14px; } .letter h2 { font-size: 23px; } .trip .boat { display: block; }
+}
+@media (max-height: 800px) { .after + .after { display: none; } }
+@media (max-height: 735px) { .letter > .after { display: none; } }
+@media (max-height: 640px) { .reply { display: none; } #card .view { height: 142px; } #card { height: 276px; margin-bottom: 12px; } }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="inbox" viewBox="0 0 18 18"><path d="M2 10 4.5 3h9L16 10v5H2zM2 10h4l1 2h4l1-2h4"/></symbol>
+  <symbol id="star" viewBox="0 0 18 18"><path d="m9 2 2.1 4.5 4.9.6-3.6 3.4.9 4.900L9 13l-4.3 2.4.9-4.900L2 7.100l4.9-.600z"/></symbol>
+  <symbol id="clock" viewBox="0 0 18 18"><circle cx="9" cy="9" r="6.7"/><path d="M9 5v4.200l2.8 1.6"/></symbol>
+  <symbol id="sent" viewBox="0 0 18 18"><path d="M16 2 2 7.500l5.5 2.700L10.5 16zM7.5 10.2 16 2"/></symbol>
+  <symbol id="draft" viewBox="0 0 18 18"><path d="M11.5 3.5 14.5 6.5 6.5 14.5 3 15l.5-3.500zM9.7 5.300l3 3"/></symbol>
+  <symbol id="archive" viewBox="0 0 18 18"><path d="M2 3h14v3.500H2zM3.2 6.500V15h11.600V6.500M7 9.700h4"/></symbol>
+  <symbol id="bin" viewBox="0 0 18 18"><path d="M3 4.800h12M7 4.500V2.500h4v2M4.3 4.8 5 15.500h8l.7-10.700M7.5 8v4.500M10.5 8v4.5"/></symbol>
+  <symbol id="reply" viewBox="0 0 18 18"><path d="M7 3.5 2.5 8 7 12.500M2.5 8H10c3.5 0 5.5 2.2 5.5 6"/></symbol>
+  <symbol id="forward" viewBox="0 0 18 18"><path d="M11 3.5 15.5 8 11 12.500M15.5 8H8c-3.5 0-5.5 2.2-5.5 6"/></symbol>
+  <symbol id="search" viewBox="0 0 18 18"><circle cx="8" cy="8" r="5.2"/><path d="m12 12 4 4"/></symbol>
+  <symbol id="clip" viewBox="0 0 12 12"><path d="M10 5.5 6 9.500a2.5 2.5 0 0 1-3.5-3.500L6.8 1.800a1.6 1.6 0 0 1 2.3 2.300L5 8.2"/></symbol>
+  <symbol id="swallow" viewBox="0 0 34 34"><path d="M20 14C15 9 10 7 5 8c5 2 8 5 10 9-3 3-6 4-10 5 4 1 8 1 11-1 3 3 6 5 11 6-2-3-4-5-5-8 2-1 3-3 6-4-3-1-5-1-8-1z"/></symbol>
+</svg>
+
+<nav>
+  <div class="brand"><svg width="30" height="26" viewBox="0 0 30 26" aria-hidden="true"><path d="M1 3h28v20H1z" fill="#fff6ea"/><path d="m1 3 14 11.500L29 3" fill="none" stroke="#b02a18" stroke-width="2.6"/><path d="M1 21h28v3H1z" fill="#f3b43f"/></svg><span>Mailbox</span></div>
+  <div class="compose"><svg class="icon"><use href="#draft"/></svg><span>Write a letter</span></div>
+  <ul>
+    <li class="on"><svg class="icon"><use href="#inbox"/></svg><span>Inbox</span><b>3</b></li>
+    <li><svg class="icon"><use href="#star"/></svg><span>Starred</span></li>
+    <li><svg class="icon"><use href="#clock"/></svg><span>Snoozed</span><b>2</b></li>
+    <li><svg class="icon"><use href="#sent"/></svg><span>Sent</span></li>
+    <li><svg class="icon"><use href="#draft"/></svg><span>Drafts</span><b>1</b></li>
+    <li><svg class="icon"><use href="#archive"/></svg><span>Archive</span></li>
+    <li><svg class="icon"><use href="#bin"/></svg><span>Bin</span></li>
+  </ul>
+  <h2>Labels</h2>
+  <ul class="labels">
+    <li><em style="background:#f3b43f"></em>Lisbon<b>14</b></li><li><em style="background:#8fd0c4"></em>House<b>6</b></li><li><em style="background:#f6c9b8"></em>Reading<b>22</b></li><li><em style="background:#a9c4f2"></em>Receipts<b>31</b></li>
+  </ul>
+  <svg class="stamps" viewBox="0 0 154 104" aria-hidden="true">
+    <g transform="rotate(-7 50 60)"><path d="M8 18H84V100H8Z" fill="#fff6ea"/><path d="M8 18H84V100H8Z" fill="none" stroke="var(--side)" stroke-width="5" stroke-dasharray="0 8" stroke-linecap="round"/><path d="M16 26H76V92H16Z" fill="#2c7f8c"/><circle cx="56" cy="46" r="11" fill="#f3b43f"/><path d="M16 74C26 66 36 66 46 74S66 82 76 74V92H16Z" fill="#17365c"/><path d="M34 74 38 50 42 74ZM30 74H46L43 80H33Z" fill="#fff6ea"/></g>
+    <g transform="rotate(6 116 50)"><path d="M88 14H146V84H88Z" fill="#fff6ea"/><path d="M88 14H146V84H88Z" fill="none" stroke="var(--side)" stroke-width="5" stroke-dasharray="0 8" stroke-linecap="round"/><path d="M95 21H139V77H95Z" fill="#f3b43f"/><use href="#swallow" x="98" y="28" width="38" height="38" fill="#17365c"/></g>
+    <g fill="none" stroke="var(--side-text)" stroke-width="1.6" opacity=".75"><path d="M70 12a24 24 0 1 0 24 36"/><path d="M78 24c8-5 12 5 20 0s12 5 20 0M80 33c8-5 12 5 20 0s12 5 20 0"/></g>
+  </svg>
+  <div class="owner"><b>Nora Lind</b>nora@mailbox.test</div>
+</nav>
+
+<section class="list">
+  <header><h1>Inbox<span>3 unread</span></h1><div class="search"><svg class="icon"><use href="#search"/></svg>Search 1,206 letters</div></header>
+    <h3>Today</h3>
+    <ul>
+      <li class="open"><i style="background:#17365c"><svg viewBox="0 0 34 34"><use href="#swallow" fill="#fff"/></svg></i><b>Andorinha Ferries</b><time>09:41</time><p>Your crossing on Saturday, 18:10<svg class="clip"><use href="#clip"/></svg></p><span>Two adults and a bicycle, Belém to Porto Brandão.</span></li>
+      <li class="unread"><i style="background:#8a5a00">A</i><b>Ana</b><time>09:12</time><p>Dinner on Friday?</p><span>The place in Alfama has a table at eight. Shall I take it?</span></li>
+      <li><i style="background:#4a3a78"><svg viewBox="0 0 34 34"><path d="M9 25V12l8-5 8 5v13z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M15 25v-6h4v6" fill="#ffd37a"/></svg></i><b>Hotel Lumen</b><time>08:30</time><p>Booking confirmed, 3 nights</p><span>Friday 25 to Monday 28 September. Room 31 looks over the river.</span></li>
+    </ul>
+    <h3>Yesterday</h3>
+    <ul>
+      <li class="unread"><i style="background:#2f6146"><svg viewBox="0 0 34 34"><path d="M6 25 14 11l5 8 3-4 6 10z" fill="#fff"/></svg></i><b>Trailhead</b><time>18:04</time><p>New story: Golden hour on the Tagus</p><span>Take the orange ferry south and be on the wall by seven.</span></li>
+      <li><i style="background:#8c5a12"><svg viewBox="0 0 34 34"><path d="M9 9h16v14H9z" fill="none" stroke="#fff" stroke-width="2"/><path d="M9 17h16M17 9v8M11 26h12" stroke="#fff" stroke-width="2"/></svg></i><b>Tram 28</b><time>15:20</time><p>Your day pass<svg class="clip"><use href="#clip"/></svg></p><span>Valid until Sunday. Hold the code up to the yellow reader.</span></li>
+      <li><i style="background:#1f5f7a">P</i><b>Papa</b><time>11:47</time><p>Re: The tomatoes</p><span>Watered. The basil looks offended, everyone else is fine.</span></li>
+    </ul>
+    <h3>Monday</h3>
+    <ul>
+      <li class="unread"><i style="background:#7a2f55">L</i><b>Livraria Sete</b><time>16:32</time><p>Your book is in</p><span>A Field Guide to Swifts is behind the counter until the 30th.</span></li>
+      <li><i style="background:#3b5a2a">B</i><b>Bea Novak</b><time>13:08</time><p>Photos from the workshop<svg class="clip"><use href="#clip"/></svg></p><span>38 pictures, at least two of them in focus.</span></li>
+      <li><i style="background:#374151"><svg viewBox="0 0 34 34"><path d="M9 24v-7M15 24V11M21 24v-9M27 24V8" stroke="#fff" stroke-width="3"/></svg></i><b>Tally</b><time>10:15</time><p>Ana shared “Trip budget” with you</p><span>Flights, beds, trams and a line that just says pastries.</span></li>
+      <li><i style="background:#6a4b16">M</i><b>Marek</b><time>09:02</time><p>Keys</p><span>Left them with the neighbour, second floor, green door.</span></li>
+    </ul>
+</section>
+
+<article>
+  <div class="tools"><svg class="icon"><use href="#reply"/></svg><svg class="icon"><use href="#forward"/></svg><svg class="icon"><use href="#archive"/></svg><svg class="icon"><use href="#clock"/></svg><svg class="icon"><use href="#bin"/></svg><span>1 of 148</span></div>
+  <div class="letter">
+    <h2>Your crossing on Saturday, 18:10</h2>
+    <div class="from"><svg viewBox="0 0 34 34"><use href="#swallow" fill="#fff"/></svg><b>Andorinha Ferries</b><time>Wed 23 Sep, 09:41</time><span>tickets@andorinha.test, to me</span></div>
+    <p>Hello Nora, you’re both on the boat. The sun sets just after half past seven, so sit on the right going over and bring a jacket for the way back.</p>
+    <div id="card">
+      <svg class="view" viewBox="0 0 460 156" preserveAspectRatio="xMidYMid slice" role="img" aria-label="A ferry crossing the river at sunset">
+        <defs>
+          <linearGradient id="sky" y2="1" x2="0"><stop style="stop-color:var(--sky-top)"/><stop offset=".62" style="stop-color:var(--sky-mid)"/><stop offset="1" style="stop-color:var(--sky-low)"/></linearGradient>
+          <linearGradient id="water" y2="1" x2="0"><stop style="stop-color:var(--water-top)"/><stop offset=".85" style="stop-color:var(--water-low)"/></linearGradient>
+          <radialGradient id="halo"><stop stop-color="#fff3c9" stop-opacity=".95"/><stop offset=".3" stop-color="#ffe09a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd27d" stop-opacity="0"/></radialGradient>
+        </defs>
+        <rect width="460" height="98" fill="url(#sky)"/>
+        <g fill="#fff" opacity=".45"><path d="M22 30c18-6 30-4 46-3 14-6 34-5 44 3 12 1 20 2 26 5H10c2-3 6-4 12-5zM300 22c12-5 24-4 34-2 12-4 28-3 36 3 10 0 18 1 24 4H288c2-3 6-4 12-5z"/></g>
+        <circle cx="372" cy="74" r="74" fill="url(#halo)"/><circle cx="372" cy="74" r="15" fill="#fff6d8"/>
+        <path d="M0 80C24 70 50 74 78 68 110 62 140 72 176 70 220 66 260 78 300 80 350 82 410 76 460 72V100H0Z" style="fill:var(--far)"/>
+        <g fill="none" style="stroke:var(--near)"><path d="M0 84H226" stroke-width="2.6"/><path d="M48 38V98M146 38V98" stroke-width="3.4"/><path d="M0 62C16 58 34 50 48 39 76 84 118 84 146 39 166 62 196 78 226 83" stroke-width="1.5"/><path d="M62 57V84M76 68V84M90 73V84M104 73V84M118 68V84M132 57V84M34 48V84M20 55V84M162 54V84M178 65V84M194 73V84" stroke-width=".8"/></g>
+        <path d="M330 92C350 84 372 87 396 82 420 78 440 82 460 79V100H330Z" style="fill:var(--near)"/><path d="M414 82V72H420V80M426 80V68L431 64 436 68V80" style="fill:var(--near)"/>
+        <rect y="96" width="460" height="60" fill="url(#water)"/>
+        <g stroke="#fff3c9" stroke-linecap="round" stroke-width="2.2"><path d="M352 101H392M360 107H386M348 114H398M364 121H382M356 129H390M366 137H380" opacity=".9"/><path d="M20 106H44M70 118H92M28 132H58M424 118H446M410 142H440M96 146H120" opacity=".4"/></g>
+        <g transform="translate(118 40)">
+          <path d="M-8 82C30 78 60 88 100 83 140 79 180 88 214 82 206 92 160 96 100 95 50 96 4 92-8 82Z" fill="#fff" opacity=".5"/><path d="M8 84H190L178 104C150 110 60 110 30 104Z" fill="#17202e" opacity=".22"/>
+          <path d="M0 56H198C194 70 186 80 176 84H24C12 80 4 70 0 56Z" style="fill:var(--hull)"/><path d="M5 68H193L190 73H8Z" fill="#fff6ea"/><path d="M14 80H186C183 82 180 83 176 84H24C20 83 17 82 14 80Z" fill="#5c1f16" opacity=".6"/>
+          <path d="M14 32H184V56H14Z" style="fill:var(--cabin)"/><path d="M10 29H188V33H10Z" fill="#17365c"/><path d="M14 52H184V56H14Z" fill="#17202e" opacity=".12"/>
+          <path d="M22 38h14v9H22zM40 38h14v9H40zM58 38h14v9H58zM76 38h14v9H76zM112 38h14v9h-14zM130 38h14v9h-14zM148 38h14v9h-14zM166 38h12v9h-12z" style="fill:var(--pane)"/><path d="M94 37H108V56H94Z" fill="#17365c"/>
+          <path d="M34 11H150V29H34Z" style="fill:var(--cabin)"/><path d="M30 8H156V12H30Z" fill="#17365c"/><path d="M42 16h12v8H42zM58 16h12v8H58zM74 16h12v8H74zM90 16h12v8H90z" style="fill:var(--pane)"/>
+          <path d="M108-8H140V8H108Z" style="fill:var(--cabin)"/><path d="M105-11H144V-7H105Z" fill="#17365c"/><path d="M118-4H138V3H118Z" style="fill:var(--pane)"/><path d="M58-14H78L80 8H56Z" style="fill:var(--hull)"/><path d="M58-14H78L78.6-7H57.400Z" fill="#17202e"/>
+          <path d="M124-11V-28M124-24 138-18M124-24H112" stroke="#17202e" stroke-width="1.5" fill="none"/><path d="M112-24V-15L124-19V-24Z" fill="#f3b43f"/>
+          <path d="M152 29V19H184V29M160 19V29M168 19V29M176 19V29M10 29V19H34M18 19V29M26 19V29" stroke="#17365c" stroke-width="1.3" fill="none"/>
+          <g fill="#17202e"><path d="M161 28V21.500a2.3 2.3 0 0 1 4.6 0V28ZM171 28V20.500a2.3 2.3 0 0 1 4.6 0V28ZM20 28V21a2.3 2.3 0 0 1 4.6 0V28Z"/><circle cx="163.3" cy="17" r="2"/><circle cx="173.3" cy="16" r="2"/><circle cx="22.3" cy="16.6" r="2"/></g>
+                  </g>
+        <g fill="none" style="stroke:var(--near)" stroke-width="1.7" stroke-linecap="round"><path d="M300 24c4-4 7-4 9 0 3-4 7-4 10-1M330 39c3-3 5-3 7 0 2-3 5-3 7-1M322 14c2.5-2.5 4.5-2.5 6 0 2-2.5 4.5-2.5 6-.5"/></g>
+      </svg>
+      <div class="stub">
+        <div class="trip">
+          <strong>18:10</strong><span class="way">20 min</span><strong>18:30</strong>
+          <small>Belém</small><small>Porto Brandão</small>
+          <dl><div><dt>Saturday</dt><dd>26 September</dd></div><div><dt>Travelling</dt><dd>2 adults, 1 bicycle</dd></div><div class="boat"><dt>Boat</dt><dd>Maré Alta</dd></div></dl>
+        </div>
+        <div class="code"><svg width="38" height="112" viewBox="0 0 38 112" preserveAspectRatio="none" aria-hidden="true"><path style="fill:var(--bars)" d="M0 0H38V1.5H0ZM0 4.5H38V6H0ZM0 9H38V10.5H0ZM0 12H38V13.5H0ZM0 16.5H38V20.5H0ZM0 22.5H38V24H0ZM0 25.5H38V27H0ZM0 29H38V30.5H0ZM0 32H38V33.5H0ZM0 35H38V36.5H0ZM0 38.5H38V40H0ZM0 41.5H38V43H0ZM0 45H38V47.5H0ZM0 50.5H38V52H0ZM0 53.5H38V56H0ZM0 59H38V60.5H0ZM0 63.5H38V67.5H0ZM0 69H38V70.5H0ZM0 72H38V74.5H0ZM0 77.5H38V80H0ZM0 81.5H38V84H0ZM0 87H38V88.5H0ZM0 91.5H38V95.5H0ZM0 97H38V98.5H0ZM0 100.5H38V102H0ZM0 103.5H38V107.5H0ZM0 109.5H38V112H0Z"/></svg></div>
+      </div>
+    </div>
+    <div class="files">
+      <div><svg width="26" height="32" viewBox="0 0 26 32" aria-hidden="true"><path d="M2 1h15l7 7v23H2z" fill="#c43a22"/><path d="M17 1v7h7z" fill="#f2a48f"/><path d="M6 14h13M6 19h13M6 24h8" stroke="#fff" stroke-width="2"/></svg><p><b>Tickets AF-4082.pdf</b><span>184 KB</span></p></div>
+      <div><svg width="28" height="30" viewBox="0 0 28 30" aria-hidden="true"><path d="M1 4h26v25H1z" fill="#fdf3e4" stroke="#17365c" stroke-width="2"/><path d="M1 4h26v7H1z" fill="#17365c"/><path d="M8 1v6M20 1v6" stroke="#f3b43f" stroke-width="2.4"/><path d="M17 18h6v6h-6z" fill="#c43a22"/></svg><p><b>Add to calendar</b><span>Sat 26 Sep</span></p></div>
+    </div>
+    <p class="after">You paid €15.50: two tickets at €6.50 and €2.50 for the bicycle. The last boat home leaves Porto Brandão at 23:15, and it does not wait.</p>
+    <p class="after">Boa viagem,<br>the crew at the Belém jetty</p>
+  </div>
+  <div class="reply"><svg class="icon"><use href="#reply"/></svg>Reply to Andorinha Ferries<b>Thank you!</b></div>
+</article>
+</html>

@@ -4,7 +4,7 @@ import { matches } from '../../shared/keymap'
 import type { Browser } from '../browser'
 import { buildContextMenu } from './menus'
 import type { ProfileRuntime } from '../core/profiles'
-import { LiveTab, type OpenDisposition, type TabHost } from '../core/tab'
+import { LiveTab, type OpenDisposition, type TabChange, type TabHost } from '../core/tab'
 
 export class Peek implements TabHost {
   readonly tab: LiveTab
@@ -35,7 +35,7 @@ export class Peek implements TabHost {
     this.tab.destroy()
   }
 
-  onTabChanged = (tab: LiveTab, change: { url?: string; navigated?: boolean }) => this.browser.onPeekChanged(tab, change)
+  onTabChanged = (tab: LiveTab, change: TabChange) => this.browser.onPeekChanged(tab, change)
   onTabProblem = (tab: LiveTab) => this.browser.onPeekProblem(tab)
   storeFavicon = (dataUrl: string) => this.browser.storeFavicon(dataUrl)
   onFoundInPage = (tab: LiveTab, result: Result) => this.browser.onFoundInPage(tab, result)

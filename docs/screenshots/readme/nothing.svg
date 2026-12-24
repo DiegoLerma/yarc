@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 84.6" width="64" height="84.6">
+<defs>
+<linearGradient id="sky-light" x2="0" y2="1"><stop stop-color="#16234f"/><stop offset=".4" stop-color="#3a4680"/><stop offset=".75" stop-color="#8b678e"/><stop offset="1" stop-color="#f0a07a"/></linearGradient>
+<linearGradient id="brass" x2="0" y2="1"><stop stop-color="#ffe0a1"/><stop offset=".5" stop-color="#d79a5c"/><stop offset="1" stop-color="#8a4f45"/></linearGradient>
+<clipPath id="porthole"><circle cx="32" cy="32" r="31.5"/></clipPath>
+<radialGradient id="glow"><stop stop-color="#ffe6a8" stop-opacity=".9"/><stop offset=".35" stop-color="#ffbf7a" stop-opacity=".45"/><stop offset="1" stop-color="#ff8a55" stop-opacity="0"/></radialGradient>
+<linearGradient id="velvet" x2="0" y2="1"><stop stop-color="#8454e8"/><stop offset=".6" stop-color="#5a35a6"/><stop offset="1" stop-color="#3a2270"/></linearGradient>
+</defs>
+<g clip-path="url(#porthole)">
+<g id="sky"><rect width="64" height="64" fill="url(#sky-light)"/><circle cx="32" cy="30" r="32" fill="url(#glow)"/></g>
+<g id="curtains">
+<g id="half"><path d="M0 12H31.5C30 26 30.5 42 33 64H0V12Z" fill="url(#velvet)"/><path d="M8 13C9 30 8 46 5 64h6c2-18 2-34 1.5-51Zm9 0c1 17 1 33 0 51h5.5c.5-18 0-36-1.5-51Zm9 0c.5 15 1 33 2 51h4.5c-2-20-2.5-36-2-51Z" fill="#2f1a63" opacity=".5"/><path d="M14.5 13c1 17 .5 33-1 51M24 13c1 17 1.5 33 1.5 51" fill="none" stroke="#c3a4ff" opacity=".55"/></g><use href="#half" transform="translate(64) scale(-1 1)"/></g>
+<g id="gap"><path d="M31.2 14C30 28 30.5 44 32 60.5 33.5 44 34 28 32.8 14Z" fill="#ffd890" opacity=".9"/></g>
+<g id="rod"><path d="M2 11.5H62" fill="none" stroke="#6b3a4c" stroke-width="4"/><path d="M2 10.6H62" fill="none" stroke="#ffd08a" stroke-width="1.6"/><path d="M5.9 12.5a2.1 2.1 0 0 1 4.2 0 2.1 2.1 0 0 1 -4.2 0m7.5 0a2.1 2.1 0 0 1 4.2 0 2.1 2.1 0 0 1 -4.2 0m7.5 0a2.1 2.1 0 0 1 4.2 0 2.1 2.1 0 0 1 -4.2 0m6.5 0a2.1 2.1 0 0 1 4.2 0 2.1 2.1 0 0 1 -4.2 0m5 0a2.1 2.1 0 0 1 4.2 0 2.1 2.1 0 0 1 -4.2 0m6.5 0a2.1 2.1 0 0 1 4.2 0 2.1 2.1 0 0 1 -4.2 0m7.5 0a2.1 2.1 0 0 1 4.2 0 2.1 2.1 0 0 1 -4.2 0m7.5 0a2.1 2.1 0 0 1 4.2 0 2.1 2.1 0 0 1 -4.2 0" fill="none" stroke="#ffc55f" stroke-width="1.3"/></g></g>
+<g id="rim"><circle cx="32" cy="32" r="31.4" fill="none" stroke="url(#brass)" stroke-width="1.2"/></g>
+</svg>

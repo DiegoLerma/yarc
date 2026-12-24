@@ -92,6 +92,7 @@ So a feature that needs a new privilege has to add that function, and the pull r
 | The command bar's rows | `features/search.ts` (where they come from; loaded when the bar first opens), `features/search-rank.ts` (their order), `core/history-search.ts` (pages in the history), `core/picks.ts` (what it learned from the rows you pick), `src/renderer/src/panels/CommandBar.tsx` |
 | Where F6 goes, and Escape from the sidebar | `features/focus-areas.ts` (pages, the UI, a hidden sidebar), `src/renderer/src/focus-areas.ts` (sidebar and address inside the UI); arrow keys in the sidebar in `src/renderer/src/roving-group.tsx` |
 | Split view | `features/splits.ts` (`browser.splits`), layout maths in `src/shared/split.ts` |
+| Saving what a tab shows as a web page or a PDF | `features/save-page.ts` (the dialog, what is said; loaded on first use), `core/page-pdf.ts` (making the PDF), `keep` in `core/download-list.ts` (writing it, its row in Downloads) |
 | Find in page | `features/page-search.ts` (one per window), the bar in `src/renderer/src/FindBar.tsx` |
 | Spaces and folders | `features/spaces.ts` (`browser.spaces`) |
 | What's New, spotlights, boards | `features/whats-new.ts` (`browser.whatsNew`) |
@@ -103,7 +104,8 @@ So a feature that needs a new privilege has to add that function, and the pull r
 | Undoing a change to the sidebar | `src/shared/sidebar-undo.ts` (what a step is, taking it back), `features/sidebar-undo.ts` (`browser.sidebarUndo`: the steps), `UNDOABLE` in `features/commands.ts` (which actions) |
 | A call the UI makes and waits for | `src/main/ipc.ts`, channel in `src/shared/ipc.ts`, exposed in `src/preload/ui.ts`, typed in `src/renderer/src/api.ts` |
 | A message a web page sends | `PAGE_IPC` in `src/shared/ipc.ts`, handler through `core/page-ipc.ts`, sender in `src/preload/` |
-| A script YARC runs in a page | `core/page-scripts.ts` (isolated worlds; also what YARC asks Chromium's PDF viewer: zoom, save), `core/page-devtools.ts` (DevTools protocol) |
+| A script YARC runs in a page | `core/page-scripts.ts` (isolated worlds; also what YARC asks Chromium's PDF viewer: zoom, save), with the ones for video and sound in `core/media-scripts.ts`; `core/page-devtools.ts` (DevTools protocol) |
+| A tab opened in the background: silent, its video and sound waiting for the first look | `stayQuietUntilSeen` and `seen` in `core/tab.ts`; `features/media.ts` knows which tabs are in sight |
 | Bends: what a page gets, the library, the screens | `features/bends.ts` (with `bend-screens.ts`, `bend-files.ts`, `bend-boosts.ts`), format in `src/shared/bends.ts`; files in `core/bend-store.ts`; reaching a page in `core/page-bends.ts` and `src/preload/bends.ts` (`docs/bends.md`) |
 | What AI apps can do over MCP | `features/agent.ts` with `agent-tools.ts`, `agent-organise.ts`, `agent-bends.ts`, `agent-approvals.ts`; rules in `src/shared/agent.ts`, `src/shared/agent-scope.ts`, `src/shared/agent-secrets.ts`; the server in `net/agent-server.ts`; a page through `core/page-devtools.ts` and `core/page-control.ts`; the bar in `core/agent-bar-view.ts` (`docs/agents.md`) |
 | A request YARC makes itself | `net/outbound.ts`; updates in `update/`, sync in `sync/` |

@@ -1,6 +1,293 @@
-<!doctype html><title>Golden hour on the Tagus · Trailhead</title><link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🥾</text></svg>"><link rel=stylesheet href=_page.css><style>
-#card{width:460px;height:300px;position:relative;background:linear-gradient(#ffb36b,#ff7a59 45%,#c2456b 75%,#5a2a6b)}
-.sun{position:absolute;left:300px;top:120px;width:90px;height:90px;border-radius:50%;background:#ffe8a3;box-shadow:0 0 60px #ffd27a}
-.h1{position:absolute;bottom:0;left:-40px;width:360px;height:120px;border-radius:50% 50% 0 0;background:#3b1f4f}.h2{position:absolute;bottom:0;right:-60px;width:380px;height:90px;border-radius:50% 50% 0 0;background:#2a1640}
-.w{position:absolute;bottom:0;left:0;right:0;height:46px;background:linear-gradient(#e0727f,#7b3a6e)}</style>
-<header><b>🥾 Trailhead</b><span>Stories</span><span>Photos</span></header><main><div id=card><div class=sun></div><div class=h1></div><div class=h2></div><div class=w></div></div><div class=side><div></div><div></div><div></div><div></div><div></div></div></main>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Golden hour on the Tagus · Trailhead</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%23a83c17%22/><g fill=%22%23ffe9c9%22><ellipse cx=%2216%22 cy=%2224%22 rx=%2211%22 ry=%224%22/><ellipse cx=%2215%22 cy=%2216%22 rx=%228%22 ry=%223.4%22/><ellipse cx=%2217%22 cy=%229%22 rx=%224.6%22 ry=%223%22/></g></svg>">
+<style>
+  :root {
+    color-scheme: light dark;
+    --paper: #fbf6ed; --ink: #2b1b25; --soft: #6b5661; --line: #e2d6c6; --accent: #a83c17; --wash: #f3e9da;
+    --sky-1: #4f8bab; --sky-2: #9dbcc4; --sky-3: #f6d6b0; --sky-4: #ffbd72; --sky-5: #ff9350;
+    --sun: #fffbe6; --glow: #ffcf7d; --cloud-top: #c78f7c; --cloud-low: #ffe2ad;
+    --far: #cf9a86; --far-2: #b98083; --cliff-1: #7a4a5b; --cliff-2: #3f2438; --rim: #ffb968;
+    --wall-1: #ffe3b6; --wall-2: #f8c98f; --wall-3: #f2ab84; --wall-4: #f6d8c4; --wall-5: #d8c1b8;
+    --lit: #fff3d2; --shade: #a76c70; --roof: #c9593a; --roof-2: #a94435; --pane: #8a5560; --tree: #5d5140; --tree-lit: #a58445;
+    --ferry: #ee7420; --steel: #b9331f; --steel-lit: #ff9a5c; --steel-dark: #8c2320;
+    --sea-1: #ffc77c; --sea-2: #d9a887; --sea-3: #5f8c98; --sea-4: #2a5a70; --glint: #fff0bd; --ripple: #235066;
+    --stone: #d9a37c; --stone-2: #8d5a59; --stone-3: #5c3a48;
+    --map-land: #f0e4cb; --map-line: #d9c49d; --map-water: #b9d5d6; --map-park: #cfd6a6; --map-road: #fffaf0;
+    --serif: "Iowan Old Style", "Sitka Text", Georgia, serif;
+    --display: "Iowan Old Style", "Sitka Display", Georgia, serif;
+    --sans: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #1b1319; --ink: #f6e9dc; --soft: #c0a9ae; --line: #3b2c36; --accent: #ff9a62; --wash: #271b24;
+      --sky-1: #101b38; --sky-2: #283358; --sky-3: #6a4767; --sky-4: #c9604f; --sky-5: #ffa65a;
+      --sun: #ffd79a; --glow: #ff9a4e; --cloud-top: #3a3355; --cloud-low: #d9735c;
+      --far: #6d4560; --far-2: #553a5a; --cliff-1: #33203a; --cliff-2: #1a1126; --rim: #e8824f;
+      --wall-1: #7a5a66; --wall-2: #6d4c5c; --wall-3: #674053; --wall-4: #75607a; --wall-5: #5c4a66;
+      --lit: #d98b6a; --shade: #3b2a45; --roof: #6e3440; --roof-2: #55283a; --pane: #ffd27d; --tree: #2a2036; --tree-lit: #54384a;
+      --ferry: #c4602f; --steel: #8e2f30; --steel-lit: #f08a58; --steel-dark: #58202c;
+      --sea-1: #f0905a; --sea-2: #8f5566; --sea-3: #2f3a5e; --sea-4: #101a35; --glint: #ffc98a; --ripple: #0c1530;
+      --stone: #6b4a56; --stone-2: #3e2a3b; --stone-3: #241828;
+      --map-land: #33262d; --map-line: #4d3a41; --map-water: #1f3a48; --map-park: #39402e; --map-road: #57444c;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { scrollbar-width: none; }
+  body { background: var(--paper); color: var(--ink); font: 15.5px/1.58 var(--serif); }
+  a { color: inherit; text-decoration: none; }
+  header { display: flex; align-items: center; gap: 28px; height: 58px; padding: 0 36px; font: 500 13.5px var(--sans); white-space: nowrap; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-right: 10px; font: 600 25px var(--display); letter-spacing: -.01em; }
+  .brand svg { width: 24px; fill: var(--accent); }
+  header a[aria-current] { color: var(--accent); text-decoration: underline 2px; text-underline-offset: 7px; }
+  .issue { margin-left: auto; color: var(--soft); }
+  .join { padding: 8px 16px; border-radius: 99px; background: var(--ink); color: var(--paper); }
+
+  .view { position: relative; height: clamp(300px, round(37.2vw, 1px), 600px); overflow: hidden; background: var(--sky-3); }
+  @media (prefers-color-scheme: dark) { #people { filter: brightness(.82); } }
+  .view > svg { position: absolute; width: 100%; height: 100%; }
+  #card { position: absolute; left: round(49.5%, 1px); bottom: 35px; width: 460px; height: 300px; }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 0 48px; padding: 0 36px; }
+  .title { position: relative; justify-self: start; margin: -84px 0 0 -36px; padding: 18px 34px 0 36px; background: var(--paper); }
+  .kicker { color: var(--accent); font: 600 12.5px var(--sans); }
+  h1 { font: 600 58px/1 var(--display); letter-spacing: -.028em; margin: 6px 0 14px; }
+  .standfirst { font-size: 20px; line-height: 1.42; max-width: 33em; text-wrap: balance; }
+  .byline { margin: 14px 0 18px; padding-bottom: 14px; border-bottom: 1px solid var(--line); color: var(--soft); font: 13px var(--sans); }
+  .byline b { color: var(--ink); font-weight: 600; }
+  .story { columns: 2; column-gap: 32px; hyphens: auto; }
+  .story p + p { text-indent: 1.4em; }
+  .story p:first-child::first-letter { float: left; font: 600 63px/.78 var(--display); padding: 5px 8px 0 0; color: var(--accent); }
+  h2 { font: 600 20px/1.3 var(--display); margin: 14px 0 4px; }
+  h2 + p { text-indent: 0; }
+
+  aside { font: 13px/1.45 var(--sans); }
+  figcaption { padding: 10px 0 16px; color: var(--soft); }
+  .map { display: block; width: 100%; border-radius: 4px; }
+  .map text { font: 600 10.5px var(--sans); fill: var(--ink); }
+  .map .water-name { font: italic 13px var(--serif); fill: var(--ink); opacity: .75; }
+  .map .numbers text { fill: var(--paper); text-anchor: middle; }
+  .stops { list-style: none; padding: 0; margin: 12px 0 0; }
+  .stops li { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  .stops b { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--paper); font: 600 11px/18px var(--sans); text-align: center; }
+  .stops span { margin-left: auto; color: var(--soft); font-variant-numeric: tabular-nums; }
+  dl { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; margin-top: 14px; }
+  dt { grid-row: 2; color: var(--soft); font-size: 12px; }
+  dd { font: 600 19px var(--display); }
+
+  @media (max-width: 1000px) {
+    #card { left: auto; right: 0; bottom: 0; }
+    .title { margin-top: -62px; padding: 14px 28px 0 36px; }
+    h1 { font-size: 43px; }
+    .issue { display: none; }
+    .join { margin-left: auto; }
+    main { grid-template-columns: minmax(0, 1fr) 240px; gap: 0 32px; }
+    .standfirst { font-size: 18px; }
+    .story { columns: 1; }
+  }
+  @media (max-width: 640px) {
+    header { padding: 0 24px; gap: 20px; }
+    header a:nth-of-type(n + 4):not(.join) { display: none; }
+    main { display: block; padding: 0 24px; }
+    .title { margin: 0 0 0 -24px; padding: 16px 24px 0; }
+    #card { right: 30px; }
+    h1 { font-size: 40px; }
+    .story { columns: 2; column-gap: 24px; font-size: 14.5px; }
+    figcaption { padding-top: 24px; }
+  }
+</style>
+
+<header>
+  <a class="brand" href="#"><svg viewBox="0 0 32 28"><ellipse cx="16" cy="23" rx="15" ry="5"/><ellipse cx="14" cy="12.6" rx="10.5" ry="4.2"/><ellipse cx="17.5" cy="4" rx="6" ry="3.6"/></svg>Trailhead</a>
+  <a href="#" aria-current="page">Stories</a><a href="#">Walks</a><a href="#">Maps</a><a href="#">Kit list</a><a href="#">Field notes</a>
+  <span class="issue">Issue 42, autumn</span><a class="join" href="#">Subscribe</a>
+</header>
+
+<div class="view">
+  <svg viewBox="0 0 1600 680" preserveAspectRatio="xMaxYMid slice" role="img" aria-label="Lisbon at sunset, drawn from the south bank of the river">
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1"><stop stop-color="var(--sky-1)"/><stop offset=".34" stop-color="var(--sky-2)"/><stop offset=".64" stop-color="var(--sky-3)"/><stop offset=".85" stop-color="var(--sky-4)"/><stop offset="1" stop-color="var(--sky-5)"/></linearGradient>
+      <linearGradient id="sea" x2="0" y2="1"><stop stop-color="var(--sea-1)"/><stop offset=".16" stop-color="var(--sea-2)"/><stop offset=".5" stop-color="var(--sea-3)"/><stop offset="1" stop-color="var(--sea-4)"/></linearGradient>
+      <linearGradient id="cliff" x2="0" y2="1"><stop stop-color="var(--cliff-1)"/><stop offset="1" stop-color="var(--cliff-2)"/></linearGradient>
+      <linearGradient id="cloud" x2="0" y2="1"><stop stop-color="var(--cloud-top)" stop-opacity=".5"/><stop offset="1" stop-color="var(--cloud-low)"/></linearGradient>
+      <linearGradient id="fade" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
+      <linearGradient id="quay" x2="1"><stop stop-color="var(--stone)"/><stop offset="1" stop-color="var(--stone-2)"/></linearGradient>
+      <radialGradient id="glow"><stop stop-color="var(--glow)" stop-opacity=".95"/><stop offset=".25" stop-color="var(--glow)" stop-opacity=".5"/><stop offset=".6" stop-color="var(--glow)" stop-opacity=".12"/><stop offset="1" stop-color="var(--glow)" stop-opacity="0"/></radialGradient>
+      <mask id="mirror"><rect x="0" y="403" width="1600" height="110" fill="url(#fade)"/></mask>
+      <filter id="soft" x="-10%" y="-60%" width="120%" height="220%"><feGaussianBlur stdDeviation="5 2"/></filter>
+    </defs>
+    <rect width="1600" height="404" fill="url(#sky)"/>
+    <g fill="url(#cloud)" filter="url(#soft)">
+      <path d="M560 96q120-26 240-14t210-6q90-6 150 10-60 14-150 14t-190 10q-150 14-260-14z" opacity=".8"/>
+      <path d="M1130 150q90-24 190-16t210-10l70 4v26q-110 6-210 6t-260-10z" opacity=".7"/>
+      <path d="M180 172q90-18 170-10t150-4q60 0 90 10-70 12-150 10t-260-6z" opacity=".7"/>
+      <path d="M640 206q60-14 120-8t130 0q50 2 74 10-60 10-130 8t-194-10z"/>
+      <path d="M0 90q80-20 150-10t140 2q-50 18-150 18T0 112z" opacity=".5"/>
+      <path d="M1030 224q50-10 110-6t120 4q-50 12-120 10t-110-8z"/>
+    </g>
+    <circle cx="850" cy="300" r="420" fill="url(#glow)"/>
+    <circle cx="850" cy="300" r="42" fill="var(--sun)"/>
+    <path d="M430 404v-30q60-16 110-14t120-12 130 4 110-10 260 16v46z" fill="var(--far)" opacity=".75"/>
+    <path d="M560 404l60-8 40-12 24-10 30 8 50-4 30 6 60-8 40 4 60-10 160 8v26z" fill="var(--far-2)" opacity=".7"/>
+    <g id="city"></g>
+    <circle cx="850" cy="300" r="42" fill="var(--sun)" opacity=".75"/>
+    <circle cx="850" cy="300" r="420" fill="url(#glow)" opacity=".4"/>
+    <path d="M0 404V236l70-8 60 8 60 2 52 20 40 34 60 26 40 40 36 26 30 20z" fill="url(#cliff)"/>
+    <path d="M190 238l52 20 40 34 60 26 40 40 36 26 30 20" fill="none" stroke="var(--rim)" stroke-width="2.5" opacity=".8"/>
+    <g fill="var(--cliff-2)">
+      <path d="M118 236v-70h8v70zm12 0v-70h10v70zm18 0v-70h8v70zM114 160h46v8h-46z"/>
+      <path d="M129 160q3-20 3-31l-25-1-6-3v-4l25-3q4-1 6-3-2-9 5-9t5 9q2 2 6 3l25 3v4l-6 3-25 1q0 11 3 31z"/>
+      <path d="M20 236q8-24 18 0 10-34 22 0 8-14 14 0zm176 6q8-20 16 6 10-16 18 10zm60 36q8-18 16 14 10-14 16 14z"/>
+    </g>
+    <path d="M139 107q4 2 3 8 2 2 6 3l24 3M145 160q-3-20-3-31M155 236v-68" fill="none" stroke="var(--rim)" stroke-width="2"/>
+    <rect y="403" width="1600" height="277" fill="url(#sea)"/>
+    <g id="water"></g>
+    <g id="bridge"></g>
+    <g fill="var(--cliff-2)"><path d="M640 412h34l-5 8h-24zM655 410v-34l16 32zM652 410v-28l-10 27z"/></g>
+    <g>
+      <path d="M1076 459l-6-15h104l-9 15z" fill="var(--ferry)"/><path d="M1072 449h100l-2 4h-97z" fill="var(--lit)"/>
+      <path d="M1082 444v-14h74l6 14z" fill="var(--wall-4)"/><path d="M1096 430v-9h40v9z" fill="var(--wall-1)"/>
+      <path d="M1087 434h7v6h-7zm11 0h7v6h-7zm11 0h7v6h-7zm11 0h7v6h-7zm11 0h7v6h-7zm11 0h7v6h-7zm-41-10h30v3h-30z" fill="var(--pane)"/>
+      <path d="M1116 421v-11h9v11z" fill="var(--ferry)"/><path d="M1170 457q50 0 96 6-50 6-104 1l-92-2q-10-1-14-4z" fill="var(--glint)" opacity=".7"/>
+    </g>
+    <g fill="none" stroke="var(--cliff-2)" stroke-width="2.6" stroke-linecap="round"><path d="M1036 262q9-9 15 0 7-9 15-1M1078 236q7-7 12 0 6-7 12-1M700 160q8-8 13 0 6-8 13-1M1016 296q6-6 10 0 5-6 10-1"/></g>
+    <path d="M950 680l80-104 570-10v114z" fill="url(#quay)"/>
+    <path d="M1030 576l570-10v9l-576 10z" fill="var(--rim)" opacity=".7"/>
+    <path d="M1100 584l-60 96M1210 582l-30 98M1320 580l0 100M1430 578l30 102M1540 576l60 104M1000 614h600M970 652h630" stroke="var(--stone-3)" stroke-width="1.5" opacity=".35"/>
+    <g id="people">
+      <path d="M1218 584l70 60 44-4-50-58zm64-2l80 58 40-6-62-54zm92-2l46 30 20-4-30-28z" fill="var(--stone-3)" opacity=".5"/>
+      <path d="M1213 586q-2-26 8-38 6-7 17-7t17 7q9 13 7 38z" fill="#c8841f"/>
+      <path d="M1213 586q-2-26 8-38 5-6 13-7-9 14-9 45z" fill="var(--rim)"/>
+      <circle cx="1238" cy="527" r="11.5" fill="#3a2130"/><path d="M1227 529q-2-14 11-14l-3 4q-6 3-6 13z" fill="var(--rim)"/><path d="M1233 537h10v7h-10z" fill="#9c5a43"/>
+      <path d="M1268 584q-3-24 5-36 6-8 16-8t17 8q8 12 6 36z" fill="#2f5f6d"/>
+      <path d="M1268 584q-3-24 5-36 4-6 10-7-7 13-7 43z" fill="var(--sea-1)"/>
+      <path d="M1276 528q-1-15 12-15t13 15q1 18-1 26-12 5-23 0-2-10-1-26z" fill="#4a2632"/><path d="M1276 528q-1-14 11-15-6 5-7 15l1 27q-5-1-5-8z" fill="var(--rim)"/>
+      <path d="M1352 582q-3-14 3-23l-3-12 7 4 8-1 5-4 1 11-3 5q8 8 7 20z" fill="#5b3428"/><path d="M1352 582q-3-14 3-23l-3-12 5 3-1 10q-3 10-1 22z" fill="var(--rim)"/><path d="M1377 580q9 1 12-6" fill="none" stroke="#5b3428" stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <g fill="var(--cliff-2)"><path d="M1540 640l3-170h6l3 170zM1534 470h24l-4-6h-16zM1536 464l-5-34h30l-5 34zM1528 430l18-14 18 14z"/><path d="M1537 461l-3-28h24l-3 28z" fill="var(--glow)"/></g>
+  </svg>
+  <div id="card"></div>
+</div>
+
+<main>
+  <article>
+    <div class="title">
+      <p class="kicker">Walks, Portugal</p>
+      <h1>Golden hour<br>on the Tagus</h1>
+    </div>
+    <p class="standfirst">The best view of Lisbon isn’t in Lisbon. Take the orange ferry south, keep the river on your right, and be sitting on the wall by seven.</p>
+    <p class="byline">Words <b>Marta Vilhena</b> &nbsp; Drawings <b>Tomás Reis</b> &nbsp; 8 minute read</p>
+    <div class="story">
+      <p>The commuters don’t look up. They have seen it before: the ferry backing away from Cais do Sodré, the castle sliding out from behind the rooftops, the whole pale city turning to face the sun. Ten minutes later they are down the ramp at Cacilhas and gone, and the quay belongs to the gulls, two anglers and me.</p>
+      <p>Turn right out of the terminal and stay with the water. For the first kilometre there is nothing to climb and no way to get lost. The path runs between the river and a row of old warehouses, their doors painted shut, fennel growing from the gutters. The wall is low and still warm. People sit on it the way they sit at a bar, sideways, saving a place for someone.</p>
+      <p>At twenty to seven the light leaves the water and starts on the hills. It takes the cathedral first, then the castle, then, one street at a time, every window that faces west.</p>
+      <h2>Where to stand</h2>
+      <p>Keep walking until the bridge stops being a line and becomes a thing with rivets. You will hear it before you notice it: a low hum, tyres on steel grating, seventy metres up. From here the sun drops between the towers for about three weeks each autumn, and nobody has thought to put up a sign.</p>
+      <p>There is a lift in the cliff, and you should take it. The garden at the top has lemon trees, a tap, and a bench that somebody has turned around to face the right way.</p>
+      <p>Bring a jumper. The breeze comes up the river as soon as the sun is off it, and the last good colour arrives a quarter of an hour after everyone else has gone home.</p>
+    </div>
+  </article>
+  <aside>
+    <figcaption>The bridge and the castle hill from the wall at Cacilhas, a little after seven. The cat is a regular.</figcaption>
+    <svg class="map" viewBox="0 0 300 184" role="img" aria-label="Map of the walk from Cacilhas to the bridge">
+      <rect width="300" height="184" fill="var(--map-water)"/>
+      <path d="M0 0h300v24l-26 2-18 6-50-4-46 9-60-4-44 5-56-7z" fill="var(--map-land)"/>
+      <path d="M0 184v-84l24-6 40 4 46-6 52 8 44-8 40 2 26 10 12 18 16 6v56z" fill="var(--map-land)"/>
+      <path d="M78 140q24-22 50-12t34 8 10 26-40 12-50-10z" fill="var(--map-park)"/>
+      <g fill="none" stroke="var(--map-line)"><path d="M0 112q40-8 80 2t90-2 70 4 34 22M0 124q30-6 66 4t60-8 80 6 50 28M0 138q20-4 40 4t20 42M96 184q-10-30 20-40t52 12 12 28M116 184q-6-20 12-28t28 12 4 16M200 184q-10-26 8-38t38 14 10 24M0 12q50 8 90 6t70 2 70-10 70 2"/></g>
+      <g fill="none" stroke="var(--map-road)" stroke-width="3"><path d="M268 126l-30 12-20 46M238 138l-50-10-40 14-60-6-48 10-40-4M148 142l10 42M88 136l-14 48M196 0l12 28M110 0l-8 32"/></g>
+      <path d="M52 8v176M46 48h12M46 86h12" stroke="var(--steel)" stroke-width="3.5"/>
+      <path d="M262 106Q256 58 222 30" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 4"/>
+      <path d="M262 106l-20-7-38 2-42 7-22-3-2 18-34 12-30 14-12-6" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round"/>
+      <g fill="var(--accent)" stroke="var(--map-land)" stroke-width="1.5"><circle cx="262" cy="106" r="8.5"/><circle cx="204" cy="101" r="8.5"/><circle cx="139" cy="109" r="8.5"/><circle cx="62" cy="143" r="8.5"/></g>
+      <g class="numbers"><text x="262" y="110">1</text><text x="204" y="105">2</text><text x="139" y="113">3</text><text x="62" y="147">4</text></g>
+      <text class="water-name" x="104" y="70">Tagus</text><text x="238" y="17">Lisbon</text><text x="196" y="168">Almada</text>
+    </svg>
+    <ol class="stops">
+      <li><b>1</b>Cacilhas ferry<span>0.0 km</span></li>
+      <li><b>2</b>The warm wall<span>0.9 km</span></li>
+      <li><b>3</b>Lift and lemon garden<span>1.6 km</span></li>
+      <li><b>4</b>Under the bridge<span>4.1 km</span></li>
+    </ol>
+    <dl><dt>on foot</dt><dd>1 h 20</dd><dt>of climb</dt><dd>96 m</dd><dt>sunset</dt><dd>19:34</dd><dt>by ferry</dt><dd>10 min</dd></dl>
+  </aside>
+</main>
+
+<script>
+  let seed = 7
+  const random = (from = 0, to = 1) => from + (seed = seed * 16807 % 2147483647) / 2147483647 * (to - from)
+  const pick = (list) => list[Math.floor(random(0, list.length))]
+  const path = (d, fill, more = '') => `<path d="${d}" fill="var(--${fill})" ${more}/>`
+  const between = (points, x) => {
+    const next = Math.max(1, points.findIndex(([at]) => at >= x))
+    const [[x1, y1], [x2, y2]] = [points[next - 1], points[next]]
+    return y1 + (y2 - y1) * (x - x1) / (x2 - x1)
+  }
+
+  const quayside = 402
+  function hillOfHouses(ridge, rows, size) {
+    const [left, right] = [ridge[0][0], ridge.at(-1)[0]]
+    let drawing = path(`M${left} ${quayside}${ridge.map((point) => `L${point}`).join('')}V${quayside}z`, 'shade')
+    for (let row = 0; row <= rows; row++) {
+      const shapes = {}
+      const add = (fill, d) => (shapes[fill] = (shapes[fill] ?? '') + d)
+      for (let x = left + random(0, 10); x < right - 8;) {
+        const width = random(10, 21) * size
+        const height = random(12, 23) * size
+        const top = between(ridge, x + width / 2)
+        const floor = top + 8 + (quayside - top - 8) * (row / rows) ** .9 + random(-3, 3)
+        if (quayside - top > 10 && floor <= quayside + 3) {
+          const y = Math.min(floor, quayside)- height
+          const box = [x, y, width, height].map(Math.round)
+          if (random() < .16) add(pick(['tree', 'tree', 'tree-lit']), `M${box[0]} ${box[1] + box[3]}q-2-${box[3]} 5-${box[3]}t5 ${box[3]}zm6 0q0-11 6-12t6 12z`)
+          else {
+            add(pick(['wall-1', 'wall-2', 'wall-3', 'wall-4', 'wall-5', 'wall-1']), `M${box[0]} ${box[1]}h${box[2]}v${box[3]}h-${box[2]}z`)
+            add('lit', `M${box[0]} ${box[1]}h2v${box[3]}h-2z`)
+            add(pick(['roof', 'roof', 'roof-2']), `M${box[0] - 1} ${box[1]}l3-5h${box[2] - 4}l3 5z`)
+            for (let window = box[0] + 5; window < box[0] + box[2] - 2; window += 4)
+              for (let sill = box[1] + 3; sill < box[1] + box[3] - 3; sill += 6) if (random() < .72) add('pane', `M${window} ${sill}h1.7v3h-1.7z`)
+          }
+        }
+        x += width * random(.8, 1.1)
+      }
+      const order = ['wall-1', 'wall-2', 'wall-3', 'wall-4', 'wall-5', 'lit', 'pane', 'roof', 'roof-2', 'tree', 'tree-lit']
+      drawing += order.filter((fill) => shapes[fill]).map((fill) => path(shapes[fill], fill)).join('')
+    }
+    return drawing
+  }
+
+  const dome = (x, y, size) => `<g transform="translate(${x} ${y}) scale(${size})">${path('M-26 30v-22h52v22zM-24 8v-18h7v18zM17 8v-18h7v18z', 'wall-1')}${path('M-25-10l4.5-9 4.5 9zM16-10l4.5-9 4.5 9z', 'roof-2')}${path('M-14 8v-9h28v9z', 'wall-2')}${path('M-15-1q0-19 15-21 15 2 15 21z', 'wall-4')}${path('M-15-1q0-19 15-21-7 6-8 21z', 'lit')}${path('M-2-21v-7h4v7z', 'wall-1')}${path('M-10 14h3v6h-3zM-2 14h4v9h-4zM8 14h3v6h-3z', 'pane')}</g>`
+  const battlements = (x, y, width, height) => `M${x} ${y + height}v-${height}${'h4v3h3v-3'.repeat(Math.floor(width / 7))}h3v${height}z`
+  const castle = `<g transform="translate(-44)">` + path('M1330 262q6-26 20-8 8-22 22-4 60-14 90-2 6-20 20 2 14-8 18 12z', 'tree') +
+    path(battlements(1352, 226, 100, 34) + battlements(1346, 210, 22, 50) + battlements(1392, 214, 18, 40) + battlements(1440, 206, 20, 54), 'wall-2') +
+    path('M1346 210h4v50h-4zM1392 214h4v40h-4zM1440 206h4v54h-4z', 'lit') + path('M1356 224h3v7h-3zM1400 224h3v7h-3zM1449 220h3v7h-3zM1376 238h2v7h-2zM1422 238h2v7h-2z', 'pane') +
+    path('M1328 256q-2-20 12-22 14 2 12 22zM1462 258q0-26 16-28 14 2 12 28zM1410 262q2-16 12-16t14 16z', 'tree') + path('M1329 246q2-12 11-12-7 6-7 18zM1463 246q3-14 15-16-9 7-10 22z', 'tree-lit') + '</g>'
+  const arcade = path('M1296 402v-22h136v22z', 'wall-2') + path('M1296 402v-34h14v34zM1418 402v-34h14v34z', 'wall-1') + path('M1294 368l9-9 9 9zM1416 368l9-9 9 9zM1310 380l3-5h102l3 5z', 'roof') +
+    path(Array.from({ length: 12 }, (_, arch) => `M${1315 + arch * 8.6} 402v-8q2.5-5 5 0v8z`).join(''), 'pane')
+  city.innerHTML = '<g opacity=".86">' + hillOfHouses([[1040, 398], [1090, 366], [1150, 330], [1210, 300], [1262, 292], [1320, 318], [1400, 352]], 7, .8) + dome(1232, 281, .9) + '</g>' +
+    hillOfHouses([[1200, 398], [1236, 346], [1272, 288], [1306, 262], [1420, 258], [1470, 280], [1540, 266], [1600, 262]], 8, 1) + castle + dome(1560, 248, 1.15) + arcade + path('M1030 402h570v3h-570z', 'lit')
+
+  const mainTower = 440, farTower = 975, deck = (x) => 316 + (x - 220) * .026
+  const cable = (from, fromY, to, toY, sag) => (x) => { const along = (x - from) / (to - from); return fromY + (toY - fromY) * along + sag * 4 * along * (1 - along) }
+  const spans = [[250, mainTower, cable(250, 306, mainTower, 168, 26)], [mainTower, farTower, cable(mainTower, 168, farTower, 204, 122)], [farTower, 1172, cable(farTower, 204, 1172, 338, 22)]]
+  const along = (from, to, step, draw) => { let d = ''; for (let x = from; x <= to; x += step) d += draw(x); return d }
+  const line = (d, color, width, more = '') => `<path d="${d}" fill="none" stroke="var(--${color})" stroke-width="${width}" ${more}/>`
+  const tower = (x, top, width) => path(`M${x - width} 404L${x - width + 2} ${top}h5l1 ${404 - top}zM${x + width - 6} 404L${x + width - 7} ${top}h5l2 ${404 - top}z`, 'steel') +
+    line(along(top + 12, 368, 34, (y) => `M${x - width + 4} ${y}h${width * 2 - 9}M${x - width + 4} ${y}l${width * 2 - 9} 34m0-34l-${width * 2 - 9} 34`), 'steel', 2.2) +
+    path(`M${x - width - 5} 409v-9h${width * 2 + 10}v9z`, 'stone-2') + line(`M${x - width + 2} ${top}v${400 - top}M${x + width - 7} ${top}v${400 - top}`, 'steel-lit', 1.6)
+  bridge.innerHTML = line(along(1000, 1172, 34, (x) => `M${x} ${deck(x) + 8}V400m5 0V${deck(x) + 8}`), 'stone-2', 3) + tower(mainTower, 166, 17) + tower(farTower, 202, 14) +
+    spans.map(([from, to, height]) => line(along(from, to, 14, (x) => `M${x} ${height(x).toFixed(1)}V${deck(x).toFixed(1)}`), 'steel-dark', .9, 'opacity=".75"') + line(along(from, to + 6, 6, (x) => `${x === from ? 'M' : 'L'}${Math.min(x, to)} ${height(Math.min(x, to)).toFixed(1)}`), 'steel', 3.2)).join('') +
+    path(`M210 ${deck(210)}L1190 ${deck(1190)}v8L210 ${deck(210) + 11}z`, 'steel') + line(along(216, 1180, 13, (x) => `M${x} ${deck(x)}l6.5 9 6.5-9`), 'steel-dark', 1) + line(`M210 ${deck(210)}L1190 ${deck(1190)}`, 'steel-lit', 1.8)
+
+  const ripple = (x, y, width, height) => `M${x.toFixed(1)} ${y.toFixed(1)}q${(width / 2).toFixed(1)}-${height.toFixed(1)} ${width.toFixed(1)} 0q-${(width / 2).toFixed(1)} ${height.toFixed(1)}-${width.toFixed(1)} 0z`
+  const scatter = (count, draw) => Array.from({ length: count }, (_, index) => draw(index / count)).join('')
+  const waves = (count, left, right) => scatter(count, (depth) => { const y = 410 + depth ** 1.3 * 268; return ripple(random(left, right), y, 20 + depth * 90 * random(.4, 1), .8 + depth * 3.4) })
+  const mirrored = (count, left, right) => scatter(count, () => ripple(random(left, right), random(405, 506), random(10, 34), random(1.5, 4)))
+  const glitter = (count, wide) => scatter(count, (depth) => { const y = 405 + depth ** 1.5 * 275; const width = 6 + depth * 44 * random(.4, 1.2); return ripple(850 - width / 2 + (random() + random() - 1) * (16 + depth * wide), y, width, 1.2 + depth * 4.5) })
+  water.innerHTML = path(waves(150, -40, 1600), 'ripple', 'opacity=".28"') + path(waves(90, -40, 1600), 'sea-1', 'opacity=".3"') +
+    `<g mask="url(#mirror)">${path('M-60 403h512q-30 20-70 30t-110 40-120 40H-60z', 'cliff-2', 'opacity=".7" filter="url(#soft)"')}${path(mirrored(60, 90, 420), 'cliff-2', 'opacity=".5"')}${path('M1030 403h570v110h-300q-100-20-150-50t-120-60z', 'shade', 'opacity=".5" filter="url(#soft)"')}${['wall-1', 'wall-2', 'roof', 'wall-3', 'tree'].map((fill) => path(mirrored(70, 1040, 1590), fill, 'opacity=".8"')).join('')}${path(mirrored(46, mainTower - 20, mainTower + 4) + mirrored(46, farTower - 20, farTower + 2), 'steel')}</g>` +
+    path(glitter(230, 190), 'glint', 'opacity=".55"') + path(glitter(170, 90), 'glint', 'opacity=".9"')
+</script>
+</html>

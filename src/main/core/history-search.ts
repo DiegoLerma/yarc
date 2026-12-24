@@ -3,13 +3,16 @@ import { foldText, foldedOrNull } from '../../shared/text.ts'
 import type { HistoryEntry } from './history.ts'
 
 const MAX_CACHED_CONTAINING_WORDS = 12
+const FEW_PAGES = 2000
+// SQLite refuses a condition of more than a thousand parts.
+const MOST_WORDS = 100
 const NON_ASCII_GLOB = `'*[^' || char(1) || '-' || char(127) || ']*'`
 
-export function escapeLike(text: string): string {
+function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, (match) => `\\${match}`)
 }
 
-export function containsLike(text: string): string {
+function containsLike(text: string): string {
   return `%${escapeLike(text)}%`
 }
 
@@ -30,6 +33,7 @@ const COLUMNS = 'url, title, visit_count AS visitCount, last_visit AS lastVisit'
 const MOST_VISITED = 'ORDER BY visit_count DESC, last_visit DESC'
 const TITLE = 'COALESCE(fold_title, title)'
 const ADDRESS_AND_TITLE = `COALESCE(fold_url, url) || char(10) || ${TITLE}`
+const everyWord = (wordCount: number) => Array.from({ length: wordCount }, () => `${ADDRESS_AND_TITLE} LIKE ? ESCAPE '\\'`).join(' AND ')
 // SQLite finds a BETWEEN in the index of the addresses; for a LIKE it would read every page.
 const startsAfter = (prefix: string) => `url BETWEEN '${prefix}' || ?1 AND '${prefix}' || ?1 || char(0x10FFFF)`
 const hasNoWww = (scheme: string) => `url NOT BETWEEN '${scheme}www.' AND '${scheme}www/'`
@@ -83,16 +87,25 @@ export class HistorySearchIndex {
     const key = String(wordCount)
     const cached = this.containingRankStmts.get(key)
     if (cached) return cached
-    const everyWord = Array.from({ length: wordCount }, () => `${ADDRESS_AND_TITLE} LIKE ? ESCAPE '\\'`).join(' AND ')
-    const stmt = this.db.prepare(`SELECT ${COLUMNS} FROM urls INDEXED BY urls_rank WHERE ${everyWord} ${MOST_VISITED} LIMIT ?`)
+    const stmt = this.db.prepare(`SELECT ${COLUMNS} FROM urls INDEXED BY urls_rank WHERE ${everyWord(wordCount)} ${MOST_VISITED} LIMIT ?`)
     if (wordCount <= MAX_CACHED_CONTAINING_WORDS) this.containingRankStmts.set(key, stmt)
     return stmt
+  }
+
+  // SQLite looks up the page of each visit one by one, so for a rare word finding its pages first is a hundred times faster.
+  visitsWithEveryWord(query: string): { visits: string; where: string; values: string[] } {
+    const values = foldText(query).split(/\s+/).filter(Boolean).slice(0, MOST_WORDS).map(containsLike)
+    if (!values.length) return { visits: 'visits', where: 'TRUE', values }
+    const where = everyWord(values.length)
+    const pages = this.db.prepare(`SELECT url FROM urls INDEXED BY urls_rank WHERE ${where} LIMIT ${FEW_PAGES}`).all(...values)
+    if (pages.length === FEW_PAGES) return { visits: 'visits', where, values }
+    return { visits: 'visits INDEXED BY visits_url', where: 'url IN (SELECT value FROM json_each(?))', values: [JSON.stringify(pages.map((page) => page.url))] }
   }
 
   search(query: string, limit = 100): HistoryEntry[] {
     if (this.isClosed() || limit <= 0) return []
     const trimmed = query.trim()
-    const words = trimmed.split(/\s+/).filter(Boolean)
+    const words = trimmed.split(/\s+/).filter(Boolean).slice(0, MOST_WORDS)
     if (!words.length) return []
 
     const foldedQuery = foldText(trimmed)

@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
 import { themeForSpace } from '../../shared/sea'
 import { useSeaNow } from './sea/useSeaNow'
 import { createRoot } from 'react-dom/client'
@@ -10,6 +10,7 @@ import { activeSpace, cx, dispatch, displayHost, isMac, showsLockedTitleBar, sho
 import { FindBar } from './FindBar'
 import { moveToArea, useFocusAreas } from './focus-areas'
 import { Favicon, Icon } from './icons'
+import { lazyPanel } from './lazy-panel'
 import { ProblemCard, takeStep } from './PageProblems'
 import { CommandBar } from './panels/CommandBar'
 import { usePointerMoved } from './pointer-moved'
@@ -18,23 +19,6 @@ import { spokenTab } from './sidebar-tab-row'
 import { useSpaceMotion } from './space-motion'
 import { TitleBar } from './title-bar'
 import './styles.css'
-
-// React's lazy() needs a Suspense, and what follows its fallback, even an empty one, waits 300 ms.
-function lazyPanel<Module, Props extends object>(load: () => Promise<Module>, pick: (panelModule: Module) => ComponentType<Props>) {
-  let loaded: ComponentType<Props> | undefined
-  return function LazyPanel(props: Props) {
-    const [Panel, setPanel] = useState(() => loaded)
-    useEffect(() => {
-      if (Panel) return
-      const failWhileDrawing = (error: unknown) =>
-        setPanel(() => {
-          throw error
-        })
-      load().then((panelModule) => setPanel(() => (loaded = pick(panelModule))), failWhileDrawing)
-    }, [])
-    return Panel && <Panel {...props} />
-  }
-}
 
 const AdblockPopover = lazyPanel(() => import('./panels/AdblockPopover'), (panelModule) => panelModule.AdblockPopover)
 const AiNotice = lazyPanel(() => import('./panels/AiNotice'), (panelModule) => panelModule.AiNotice)

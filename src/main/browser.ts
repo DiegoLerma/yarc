@@ -45,7 +45,7 @@ import { layoutPanes, PANE_BAR, paneIds, splitOf, SPLIT_GAP, todayInsertIndex } 
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
 import { addressAfterNavigation, hostOf, originOf, withoutSignIn } from '../shared/url'
-import { appearanceOf, STILL_HOUR, themeForSpace } from '../shared/sea'
+import { appearanceOf, INCOGNITO_HOUR, STILL_HOUR, themeForSpace } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
 import { AiHints } from './features/ai-hints'
@@ -85,7 +85,7 @@ import { SharePicker } from './core/share-picker'
 import { setSwipeStage } from './core/swipe-nav'
 import { incognitoState, newId, Store } from './core/store'
 import { HistorySync } from './sync'
-import { adoptedTabView, LiveTab, type OpenDisposition, type SleepingSnapshot, type TabHost } from './core/tab'
+import { adoptedTabView, LiveTab, type OpenDisposition, type SleepingSnapshot, type TabChange, type TabHost } from './core/tab'
 import { becomeDefaultBrowser, defaultBrowserState, type DefaultBrowserResult } from './core/default-browser'
 import { registerIpc } from './ipc'
 import { dispatch, handleDevtoolsInput, handleInput, runCommand, zoomTab } from './features/commands'
@@ -164,7 +164,7 @@ export class Browser implements TabHost {
   closedPages: ClosedPages | undefined
   keepingClosedPage: Promise<ClosedPages> | undefined
   private onBattery = false
-  readonly seaHour = process.env.YARC_TEST ? Number(process.env.YARC_SEA_HOUR ?? STILL_HOUR) : undefined
+  readonly seaHour: number | undefined
   readonly canvases = new Canvases(this)
   readonly devtools = new DockedDevtools(
     (tab) => this.inWin(this.winOf(tab), () => this.relayout()),
@@ -218,6 +218,7 @@ export class Browser implements TabHost {
   /** Pass `main` for an incognito window: state and history in memory, no extensions, all gone when it closes. */
   constructor(main?: Browser, favicons?: FaviconCache) {
     this.main = main
+    this.seaHour = main ? INCOGNITO_HOUR : process.env.YARC_TEST ? Number(process.env.YARC_SEA_HOUR ?? STILL_HOUR) : undefined
     this.extensions = new Extensions(this)
     this.profiles = new Profiles((runtime) => this.onProfileCreated(runtime), !!main, () => this.syncPrompts())
     this.sleeping = new Map(this.profiles.tabHistories?.kept)
@@ -1046,6 +1047,7 @@ export class Browser implements TabHost {
     const tab = new LiveTab(this, item.id, profileId, runtime.session, snapshot ? undefined : address, undefined, snapshot)
     if (item.savedUrl) tab.offerSignIn(item.savedUrl)
     if (item.favicon) tab.startWithFavicon(item.favicon, item.url)
+    tab.stayQuietUntilSeen()
     this.live.set(item.id, tab)
     this.extensions.addTab(tab, this.window.win)
     return tab
@@ -1779,8 +1781,8 @@ export class Browser implements TabHost {
     })
   }
 
-  onPeekChanged(tab: LiveTab, change: { url?: string; navigated?: boolean }): void {
-    if (change.navigated && change.url) this.recordHistory(tab, (history) => history.visit(change.url!, tab.wc.getTitle()))
+  onPeekChanged(tab: LiveTab, change: TabChange): void {
+    this.recordHistory(tab, change)
     this.winOf(tab).search.tabChanged(tab, change.navigated)
     this.emitSoon()
   }
@@ -1898,10 +1900,11 @@ export class Browser implements TabHost {
     this.favicons.prune(referenced)
   }
 
-  onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean; restored?: boolean }): void {
+  onTabChanged(tab: LiveTab, change: TabChange): void {
     if (tab.wc.isLoading()) this.practice.forget(tab.itemId)
     const item = findItem(this.state, tab.itemId)?.item
     if (!item) return
+    this.recordHistory(tab, change)
     let persist = false
     const url = change.url && addressAfterNavigation(item.url, change.url)
     if (url && url !== item.url) {
@@ -1909,10 +1912,7 @@ export class Browser implements TabHost {
       persist = true
     }
     if (change.url) this.profiles.tabHistories?.tabChanged(tab)
-    if (change.title && change.title !== item.title) {
-      item.title = change.title
-      this.recordHistory(tab, (history) => history.setTitle(tab.address, change.title!))
-    }
+    if (change.title) item.title = change.title
     // Where there is none, a pinned tab or favorite keeps its last one for when it goes back to its own site.
     if (change.favicon !== undefined && change.favicon !== (item.favicon ?? '') && (change.favicon || !item.savedUrl)) {
       item.favicon = change.favicon || undefined
@@ -1921,7 +1921,6 @@ export class Browser implements TabHost {
     if (change.navigated && change.url) {
       const blocked = this.blockedPopups.get(tab.itemId)
       if (blocked && originOf(change.url) !== blocked.openerOrigin) this.blockedPopups.delete(tab.itemId)
-      if (!change.restored) this.recordHistory(tab, (history) => history.visit(change.url!, tab.wc.getTitle()))
       this.adblock.resetCount(tab.wc)
       const aiSite = this.aiHints.arrivedAt(tab.itemId, change.url, this.state.settings)
       this.inWin(this.winOf(tab), () => {
@@ -1965,10 +1964,12 @@ export class Browser implements TabHost {
     })
   }
 
-  private recordHistory(tab: LiveTab, write: (history: ProfileRuntime['history']) => void): void {
+  private recordHistory(tab: LiveTab, { url, title, navigated, restored }: TabChange): void {
     if (this.quitting) return
     try {
-      write(this.profiles.get(tab.profileId).history)
+      const { history } = this.profiles.get(tab.profileId)
+      if (title || restored) history.setTitle(tab.address, title || tab.ownTitle)
+      else if (navigated && url) history.visit(url, tab.ownTitle)
     } catch (err) {
       console.warn('[history]', (err as Error).message)
     }
@@ -2046,6 +2047,7 @@ export class Browser implements TabHost {
     } else {
       tab = new LiveTab(this, item.id, opener.profileId, opener.session, address)
     }
+    tab.stayQuietUntilSeen()
     this.live.set(item.id, tab)
     this.extensions.addTab(tab, this.window.win)
     if (disposition === 'background-tab') this.changed()

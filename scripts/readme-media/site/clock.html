@@ -1,6 +1,232 @@
-<!doctype html><title>Lisbon time · Hourly</title><link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🕰️</text></svg>"><link rel=stylesheet href=_page.css><style>
-#card{width:440px;padding:26px 28px;background:#111827;color:#f9fafb}#card small{color:#9ca3af;font-size:14px}
-.t{font:200 76px/1.1 -apple-system,BlinkMacSystemFont,sans-serif;font-variant-numeric:tabular-nums;margin:8px 0 6px;letter-spacing:-1px}.t span{color:#f59e0b}
-.d{color:#d1d5db}</style><header><b>🕰️ Hourly</b><span>World clock</span><span>Timer</span></header><main><div class=side><div></div><div></div><div></div></div>
-<div id=card><small>Lisbon · WET</small><div class=t id=t></div><div class=d id=d></div></div></main>
-<script>const tick=()=>{const n=new Date();const p=(x)=>String(x).padStart(2,'0');t.innerHTML=p(n.getHours())+':'+p(n.getMinutes())+'<span>:'+p(n.getSeconds())+'</span>';d.textContent=n.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})};tick();setInterval(tick,250)</script>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Lisbon time · Hourly</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%23123f34%22/><circle cx=%2216%22 cy=%2216%22 r=%2211%22 fill=%22%23f8f3e3%22/><path d=%22M16 8.5V16l5 3.500%22 fill=%22none%22 stroke=%22%23123f34%22 stroke-width=%222.800%22 stroke-linecap=%22round%22/><circle cx=%2216%22 cy=%2216%22 r=%222%22 fill=%22%23dc4a2b%22/></svg>">
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #edf1ec; --ink: #10261f; --soft: #41574f; --line: #cfd9d1; --card: #123f34; --card-soft: #b4cbc0; --red: #c93a1b; --on-red: #fff; --red-on-card: #ff8d6b;
+    --face: #f8f3e3; --face-edge: #dcd4bb; --hand: #14352b; --night-face: #1c4a3e; --night-hand: #f3ecd6;
+    --day: #dc9a1f; --dark: #2c5a4c; --work: #8fc7ac; --early: #d3e3d8; --asleep: #e2e8e1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b1613; --ink: #eaf2ec; --soft: #9bb0a7; --line: #20332c; --card: #15473a; --card-soft: #b4cbc0; --red: #ff7a56; --on-red: #2a0d05;
+      --face: #efe8d3; --face-edge: #c9c0a4; --night-face: #17302a; --night-hand: #dfe8df;
+      --day: #f0b840; --dark: #3c5f54; --work: #2f7458; --early: #1e4236; --asleep: #14231e;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { scrollbar-width: none; }
+  body { min-height: 100vh; max-width: 1320px; margin: auto; padding: 0 32px 26px; display: grid; grid-template: auto 300px 1fr auto / 440px minmax(0, 1fr); gap: 0 36px; background: var(--page); color: var(--ink); font: 14px/1.4 Futura, "Century Gothic", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  a { color: inherit; text-decoration: none; }
+  svg { display: block; }
+
+  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 28px; height: 64px; white-space: nowrap; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-right: 12px; font-size: 24px; font-weight: 600; letter-spacing: -.02em; }
+  header a:not(.brand) { color: var(--soft); }
+  header a[aria-current] { color: var(--ink); font-weight: 600; }
+  .add { display: flex; align-items: center; gap: 10px; margin-left: auto; padding: 8px 16px 8px 12px; border: 1.5px solid var(--ink); border-radius: 99px; }
+
+  #card { display: grid; grid-template-columns: 240px 1fr; align-items: center; gap: 22px; padding: 0 20px 0 26px; border-radius: 16px; background: var(--card); color: #fff; }
+  #card h2 { font-size: 23px; font-weight: 600; line-height: 1.1; }
+  .time { margin: 8px 0 8px -2px; font-size: 41px; line-height: 1; letter-spacing: -.045em; white-space: nowrap; }
+  .time span { margin-left: 3px; color: var(--red-on-card); font-size: 19px; letter-spacing: 0; }
+  #card p { color: var(--card-soft); font-size: 13px; }
+  .daylight { position: relative; height: 5px; margin: 16px 0 8px; border-radius: 3px; background: #0a2a22; }
+  .daylight i { position: absolute; inset: 0 auto 0 var(--from); width: var(--length); border-radius: 3px; background: #f2b53a; }
+  .daylight b { position: absolute; left: var(--now); top: -4px; width: 3px; height: 13px; margin-left: -1.5px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px var(--card); }
+
+  .dial { flex: none; border-radius: 50%; }
+  .dial .face { fill: var(--face); stroke: var(--face-edge); }
+  .dial .marks { stroke: var(--hand); }
+  .dial .hand { fill: var(--hand); stroke: var(--hand); stroke-width: 2; stroke-linejoin: round; }
+  .dial .second { fill: #d3401f; stroke: #d3401f; }
+  .dial text { fill: var(--hand); font-size: 18px; font-weight: 500; text-anchor: middle; }
+  .night .dial .face { fill: var(--night-face); stroke: var(--night-face); }
+  .night .dial .marks { stroke: var(--night-hand); opacity: .55; }
+  .night .dial .hand { fill: var(--night-hand); stroke: var(--night-hand); }
+  .night .dial .second { fill: #ff8d6b; stroke: #ff8d6b; }
+  #large .hand, #large .second { filter: drop-shadow(0 1.5px 1px rgb(20 40 30 / .3)); }
+  .hand, .second { transition: transform .22s cubic-bezier(.3, 2.2, .6, 1); }
+
+  .world { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+  h1 { font-size: 24px; font-weight: 500; line-height: 1.22; letter-spacing: -.025em; text-wrap: balance; }
+  #map { width: 100%; max-height: 236px; overflow: visible; }
+  #map text { fill: var(--ink); font-size: 11px; font-weight: 600; paint-order: stroke; stroke: var(--page); stroke-width: 4px; stroke-linejoin: round; }
+
+  .cities { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); margin: 22px 0 0; border-top: 2px solid var(--ink); }
+  .city { display: flex; align-items: center; gap: 14px; min-height: 92px; border-bottom: 1px solid var(--line); }
+  .city .dial { width: 80px; height: 80px; }
+  .city h3 { font-size: 14px; font-weight: 600; line-height: 1.2; }
+  .city b { display: block; font-size: 28px; font-weight: 400; line-height: 1.15; letter-spacing: -.03em; }
+  .city span { color: var(--soft); font-size: 12px; }
+
+  .plan { grid-column: 1 / -1; padding-top: 18px; }
+  .plan h2 { font-size: 16px; font-weight: 600; margin-bottom: 10px; }
+  .plan h2 span { font-weight: 400; color: var(--soft); }
+  .plan ol { display: grid; grid-template-columns: 92px repeat(24, 1fr); gap: 3px 2px; padding: 0; list-style: none; font-size: 12px; line-height: 25px; text-align: center; }
+  .plan li { border-radius: 4px; background: var(--asleep); color: var(--soft); }
+  .plan .name { background: none; color: var(--ink); text-align: left; font-size: 13px; }
+  .plan .early { background: var(--early); }
+  .plan .work { background: var(--work); color: var(--ink); }
+  .plan .shared { background: var(--red); color: var(--on-red); font-weight: 600; }
+
+  @media (max-width: 1060px) {
+    .add { padding-right: 14px; }
+    #map text { font-size: 12px; }
+  }
+  @media (max-width: 960px) {
+    body { grid-template: 58px 300px 1fr auto / 440px minmax(0, 1fr); padding: 0 24px 24px; gap: 0 26px; }
+    header { height: auto; gap: 22px; }
+    header a:nth-of-type(n + 4):not(.add) { display: none; }
+    .world { padding-top: 18px; gap: 12px; }
+    h1 { font-size: 20px; }
+    .cities { grid-area: 2 / 2 / 4 / 3; grid-template-columns: 1fr; margin: 0; border-top: 0; }
+    .city { min-height: 0; gap: 12px; }
+    .city .dial { width: 40px; height: 40px; }
+    .city div { flex: 1; display: grid; grid-template-columns: 1fr auto; }
+    .city b { grid-area: 1 / 2 / 3 / 3; align-self: center; font-size: 22px; }
+  }
+  @media (max-width: 640px) {
+    body { grid-template: 58px 300px auto auto auto / minmax(0, 1fr); }
+    header a:nth-of-type(n + 2):not(.add) { display: none; }
+    #card { grid-template-columns: 250px 1fr; }
+    .cities { grid-area: 4 / 1; grid-template-columns: 1fr 1fr; gap: 0 24px; margin-top: 16px; border-top: 2px solid var(--ink); }
+    .city { height: 66px; }
+  }
+</style>
+
+<header>
+  <a class="brand" href="#"><svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12.5" fill="var(--card)"/><path d="M14 6v8l5.5 3.5" fill="none" stroke="#f8f3e3" stroke-width="2.6" stroke-linecap="round"/><circle cx="14" cy="14" r="2.2" fill="#ff7a56"/></svg>Hourly</a>
+  <a href="#" aria-current="page">World clock</a><a href="#">Meeting planner</a><a href="#">Timer</a><a href="#">Sunrise tables</a>
+  <a class="add" href="#"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Add a city</a>
+</header>
+
+<section id="card">
+  <svg class="dial" id="large" width="240" height="240" viewBox="-100 -100 200 200" role="img" aria-label="Clock showing the time in Lisbon"></svg>
+  <div>
+    <h2>Lisbon</h2>
+    <div class="time" id="time"></div>
+    <p id="date"></p>
+    <div class="daylight" id="daylight"><i></i><b></b></div>
+    <p id="sun"></p>
+  </div>
+</section>
+
+<section class="world">
+  <h1 id="awake"></h1>
+  <svg id="map" viewBox="22 0 578 214" preserveAspectRatio="xMinYMax" role="img" aria-label="Map of the world showing where it is day and where it is night"></svg>
+</section>
+
+<section class="cities" id="cities"></section>
+
+<section class="plan">
+  <h2>Find an hour for everyone <span id="advice"></span></h2>
+  <ol id="hours"></ol>
+</section>
+
+<script type="module">
+  const lisbon = { name: 'Lisbon', zone: 'Europe/Lisbon', at: [-9.1, 38.7] }
+  const others = [
+    { name: 'Los Angeles', zone: 'America/Los_Angeles', at: [-118.2, 34.1] }, { name: 'New York', zone: 'America/New_York', at: [-74, 40.7] },
+    { name: 'São Paulo', zone: 'America/Sao_Paulo', at: [-46.6, -23.5] }, { name: 'Nairobi', zone: 'Africa/Nairobi', at: [36.8, -1.3] },
+    { name: 'Mumbai', zone: 'Asia/Kolkata', at: [72.9, 19.1] }, { name: 'Singapore', zone: 'Asia/Singapore', at: [103.8, 1.3] },
+    { name: 'Tokyo', zone: 'Asia/Tokyo', at: [139.7, 35.7] }, { name: 'Sydney', zone: 'Australia/Sydney', at: [151.2, -33.9] }
+  ]
+  const land = '000038003ff00000307fc0000 03c07f1e1ff000c007ffffff0 0fffffe31f8003f3fffffffff 07ffffc00e080efffffffffff 07ffff0f00001effffffffff8 0007ffcf8000c8ffffffff860 0003ffffc001dfffffffff840 0001ffff20007fffffffff800 0001ffdf80007fe7ffffff000 0001fffc0001e7cf7ffffc400 0000fff80001c07f7ffff4800 00007ff80000f80ffffff3800 00003ff00001fffffffff0000 00003e100003ffff7ffff0000 00000e000003ffffc7ffd0000 000006480007ffffc3cf00000 000001c00007ffff838f10000 000000600007fffe010708000 00000017c003ffff000408000 0000000fe001ffff000020000 0000000ff0000ffe000460000 0000000ff80007fc0002f0000 0000000fff0007f8000011e00 0000000fff0007f8000000200 0000000fff0003f8000003400 00000007fe0007fb00000f600 00000003fe0007f300001fe00 00000003fc0003f200003ff00 00000003f80003e000003ff80 00000003f00003e000003ff80 00000003e0000180000031f00 00000003c0000000000000702 0000000300000000000000002 0000000700000000000000004 0000000700000000000000000 0000000600000000000000000'
+  const byId = (id) => document.getElementById(id)
+  const two = (number) => String(number).padStart(2, '0')
+  const spoken = new Intl.ListFormat('en-GB')
+
+  for (const city of [lisbon, ...others]) city.format = new Intl.DateTimeFormat('en-GB', { timeZone: city.zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+  function localTime(city, now) {
+    const part = Object.fromEntries(city.format.formatToParts(now).map(({ type, value }) => [type, Number(value)]))
+    const asUtc = Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute, part.second)
+    return { ...part, date: new Date(asUtc), offset: Math.round((asUtc - now) / 900000) / 4, ofDay: part.hour * 3600 + part.minute * 60 + part.second }
+  }
+
+  const radians = Math.PI / 180
+  function sunNow(now) {
+    const hours = now.getUTCHours() + now.getUTCMinutes() / 60
+    const year = 2 * Math.PI / 365 * ((now - Date.UTC(now.getUTCFullYear(), 0, 1)) / 86400000 - .5)
+    const minutesAhead = 229.2 * (.000075 + .001868 * Math.cos(year) - .032077 * Math.sin(year) - .014615 * Math.cos(2 * year) - .040849 * Math.sin(2 * year))
+    const tilt = .006918 - .399912 * Math.cos(year) + .070257 * Math.sin(year) - .006758 * Math.cos(2 * year) + .000907 * Math.sin(2 * year)
+    return { tilt, minutesAhead, longitude: -15 * (hours - 12 + minutesAhead / 60) }
+  }
+  const heightOfSun = ([longitude, latitude], sun) => Math.asin(Math.sin(latitude * radians) * Math.sin(sun.tilt) + Math.cos(latitude * radians) * Math.cos(sun.tilt) * Math.cos((longitude - sun.longitude) * radians)) / radians
+  function daylightIn({ at: [longitude, latitude] }, sun, offset) {
+    const half = Math.acos((Math.sin(-.833 * radians) - Math.sin(latitude * radians) * Math.sin(sun.tilt)) / (Math.cos(latitude * radians) * Math.cos(sun.tilt))) / radians / 15
+    const noon = 12 - longitude / 15 - sun.minutesAhead / 60 + offset
+    return [noon - half, noon + half]
+  }
+  const clockText = (hours) => { const minutes = Math.round(hours * 60); return `${two(Math.floor(minutes / 60) % 24)}:${two(minutes % 60)}` }
+
+  const ticks = (count, from, to, width) => `<g class="marks" stroke-width="${width}">${Array.from({ length: count }, (_, index) => `<path d="M0-${from}V-${to}" transform="rotate(${index * 360 / count})"/>`).join('')}</g>`
+  const hands = (width, reach) => `<path class="hand hour" d="M-${width} 12L-${width * .7}-${reach * .62}h${width * 1.4}L${width} 12z"/><path class="hand minute" d="M-${width * .75} 14L-${width * .45}-${reach}h${width * .9}L${width * .75} 14z"/>`
+  large.innerHTML = `<circle class="face" r="96" stroke-width="7"/><circle r="92" fill="none" stroke="#000" stroke-width="2" opacity=".08"/>${ticks(60, 80, 87, 1)}${ticks(12, 78, 87, 3)}` +
+    Array.from({ length: 12 }, (_, index) => { const angle = (index + 1) * 30 * radians; return `<text x="${(Math.sin(angle) * 64).toFixed(1)}" y="${(6.5 - Math.cos(angle) * 64).toFixed(1)}">${index + 1}</text>` }).join('') +
+    `${hands(4.2, 74)}<g class="second"><path d="M0 22V-80" stroke-width="1.8"/><circle cy="-60" r="4.5"/><circle r="5"/></g><circle r="1.8" fill="var(--face)"/>`
+  cities.innerHTML = others.map(({ name }) => `<div class="city"><svg class="dial" viewBox="-100 -100 200 200"><circle class="face" r="96" stroke-width="7"/>${ticks(12, 72, 84, 5)}${hands(7, 70)}<g class="second"><path d="M0 20V-76" stroke-width="3"/><circle r="8"/></g></svg><div><h3>${name}</h3><b></b><span></span></div></div>`).join('')
+
+  const [step, top, columns] = [3.6, 76, 100]
+  const dots = land.split(' ').flatMap((row, down) => [...row].flatMap((digit, index) => [0, 1, 2, 3].filter((bit) => parseInt(digit, 16) >> (3 - bit) & 1).map((bit) => [index * 4 + bit, down])))
+  const onMap = ([longitude, latitude]) => [(longitude + 180) / step * 6, (top - latitude) / step * 6]
+  function drawMap(sun) {
+    const lit = { day: '', dark: '' }
+    for (const [across, down] of dots) {
+      const height = heightOfSun([across * step - 180 + step / 2, top - down * step - step / 2], sun)
+      lit[height > 0 ? 'day' : 'dark'] += `M${across * 6 + 3} ${down * 6 + 3}h0`
+    }
+    const sunAt = onMap([((sun.longitude + 540) % 360) - 180, sun.tilt / radians])
+    map.innerHTML = Object.entries(lit).map(([name, d]) => `<path d="${d}" stroke="var(--${name})" stroke-width="4.4" stroke-linecap="round"/>`).join('') +
+      `<circle cx="${sunAt[0]}" cy="${sunAt[1]}" r="13" fill="var(--day)" opacity=".25"/><circle cx="${sunAt[0]}" cy="${sunAt[1]}" r="7" fill="var(--day)" stroke="var(--page)" stroke-width="2"/>` +
+      [lisbon, ...others].map((city) => { const [x, y] = onMap(city.at); return `<circle cx="${x}" cy="${y}" r="3.6" fill="var(--red)" stroke="var(--page)" stroke-width="1.6"/><text x="${x}" y="${y - 8}" text-anchor="middle">${city.name}</text>` }).join('')
+  }
+
+  function drawPlan(now) {
+    const team = [lisbon, others[1], others[3]]
+    const offsets = team.map((city) => localTime(city, now).offset)
+    const hourIn = (index, hour) => (hour + offsets[index] - offsets[0] + 48) % 24
+    const working = (hour) => hour >= 9 && hour < 18
+    const shared = Array.from({ length: 24 }, (_, hour) => hour).filter((hour) => team.every((_, index) => working(hourIn(index, hour))))
+    hours.innerHTML = team.map((city, index) => `<li class="name">${city.name}</li>${Array.from({ length: 24 }, (_, column) => { const hour = hourIn(index, column); return `<li class="${shared.includes(column) ? 'shared' : working(hour) ? 'work' : hour > 6 && hour < 22 ? 'early' : ''}">${hour}</li>` }).join('')}`).join('')
+    advice.textContent = `Between ${two(shared[0])}:00 and ${two(shared.at(-1) + 1)}:00 nobody has to get up early.`
+  }
+
+  const turn = (dial, ofDay) => ['.hour', '.minute', '.second'].forEach((hand, index) => { dial.querySelector(hand).style.transform = `rotate(${ofDay / [120, 10, 1 / 6][index]}deg)` })
+  let secondDrawn, minuteDrawn
+  function tick() {
+    const now = new Date()
+    if (secondDrawn === now.getSeconds()) return
+    secondDrawn = now.getSeconds()
+    const here = localTime(lisbon, now)
+    const sun = sunNow(now)
+    turn(large, here.ofDay)
+    time.innerHTML = `${two(here.hour)}:${two(here.minute)}<span>:${two(here.second)}</span>`
+    others.forEach((city, index) => { city.local = localTime(city, now); turn(cities.children[index].querySelector('.dial'), city.local.ofDay) })
+    if (minuteDrawn === here.minute) return
+    minuteDrawn = here.minute
+    date.innerHTML = `${here.date.toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long' })}<br>${here.date.toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long' })}`
+    const [rise, set] = daylightIn(lisbon, sun, here.offset)
+    daylight.style.cssText = `--from:${rise / .24}%;--length:${(set - rise) / .24}%;--now:${here.ofDay / 864}%`
+    byId('sun').innerHTML = `Sunrise ${clockText(rise)}<br>Sunset ${clockText(set)}`
+    others.forEach((city, index) => {
+      const tile = cities.children[index]
+      city.up = heightOfSun(city.at, sun) > -.833
+      tile.classList.toggle('night', !city.up)
+      tile.querySelector('b').textContent = `${two(city.local.hour)}:${two(city.local.minute)}`
+      const difference = city.local.offset - here.offset
+      const day = Math.sign(city.local.date.setUTCHours(0, 0, 0, 0) - new Date(here.date).setUTCHours(0, 0, 0, 0))
+      tile.querySelector('span').textContent = `${difference < 0 ? '−' : '+'}${Math.floor(Math.abs(difference))}${difference % 1 ? ':30' : ''} h${['yesterday', '', 'tomorrow'][day + 1].replace(/^(?=.)/, ', ')}`
+    })
+    const awake = others.filter((city) => city.up).map((city) => city.name)
+    byId('awake').textContent = `The sun is up in ${spoken.format(awake)}.`
+    drawMap(sun)
+    drawPlan(now)
+  }
+  tick()
+  setInterval(tick, 100)
+</script>
+</html>
