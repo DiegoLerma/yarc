@@ -1,7 +1,7 @@
 // On Linux every Playwright worker draws on a screen of its own, so the apps of other workers can't take its focus or move its pointer.
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { connect } from 'node:net'
+import { connect, type Socket } from 'node:net'
 
 export const CORNER = { x: 1599, y: 999 }
 
@@ -23,11 +23,21 @@ export function screenOfThisWorker(): Promise<string | undefined> {
   return display
 }
 
+// Xvfb can send the eight-byte header separately. It gives the rest of the reply's length in four-byte units.
+async function readWelcome(server: Socket): Promise<Buffer> {
+  let welcome = Buffer.alloc(0)
+  for await (const chunk of server.iterator({ destroyOnReturn: false })) {
+    welcome = Buffer.concat([welcome, chunk])
+    if (welcome.length >= 8 && welcome.length >= 8 + 4 * welcome.readUInt16LE(6)) return welcome
+  }
+  throw new Error('Xvfb closed the connection before sending its full reply')
+}
+
 // The pointer starts in the middle of the screen, where it hovers whatever row or button a window shows there. Written in X11's own protocol, as CI's machines have no tool for it.
 async function movePointerToCorner(screen: string): Promise<void> {
   const server = connect(`/tmp/.X11-unix/X${screen}`)
   server.write(Buffer.from([0x6c, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
-  const [welcome] = (await once(server, 'data')) as [Buffer]
+  const welcome = await readWelcome(server)
   const vendorLength = Math.ceil(welcome.readUInt16LE(24) / 4) * 4
   const pixelFormats = welcome.readUInt8(29)
   const rootWindow = welcome.readUInt32LE(40 + vendorLength + 8 * pixelFormats)
