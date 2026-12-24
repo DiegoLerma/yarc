@@ -487,6 +487,8 @@ export interface SearchResult {
   section?: string
   /** Has only the typed letters, in order: "stg" in "Settings". */
   lettersOnly?: true
+  pickedBefore?: true
+  rememberAs?: string[]
 }
 
 /** `name`: the app that opens web links now, as the system calls it; empty when it doesn't say. */

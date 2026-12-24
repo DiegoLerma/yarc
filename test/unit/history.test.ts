@@ -100,6 +100,127 @@ describe('clearing the last part of history', () => {
   })
 })
 
+describe('what was picked in the command bar', () => {
+  const historyWithPicks = (...picks: [typed: string, url: string, hoursAgo?: number][]) => {
+    const history = new History(undefined, NOW)
+    for (const [typed, url, hoursAgo = 0] of picks) {
+      history.import([visit(url, 200), visit(url, hoursAgo)])
+      history.picks.learn(typed, [url], NOW - hoursAgo * HOUR)
+    }
+    return history
+  }
+  const offered = (history: History, typed: string) => history.picks.matching(typed).map((pick) => `${pick.target}${pick.forSameText ? ' (same text)' : ''}`)
+  const PAGE_A = 'https://a.example/'
+  const PAGE_B = 'https://b.example/'
+
+  test('counts for the text it was picked for in any case, and less for that text typed shorter or longer', () => {
+    const history = historyWithPicks(['Road', PAGE_A], ['roadmap', PAGE_B])
+    assert.deepEqual(offered(history, ' road '), [`${PAGE_A} (same text)`, PAGE_B])
+    assert.deepEqual(offered(history, 'roadma').sort(), [PAGE_A, PAGE_B])
+    assert.deepEqual(offered(history, 'rob'), [])
+  })
+
+  test('a text with a space gets only what was picked for it, or for a longer text', () => {
+    const history = historyWithPicks(['new', PAGE_A], ['new york times', PAGE_B])
+    assert.deepEqual(offered(history, 'new york'), [PAGE_B])
+    assert.deepEqual(offered(history, 'new york times today'), [])
+  })
+
+  test('a single letter brings back only what was picked for that letter', () => {
+    const history = historyWithPicks(['road', PAGE_A], ['r', PAGE_B])
+    assert.deepEqual(offered(history, 'r'), [`${PAGE_B} (same text)`])
+  })
+
+  test('a first pick is put right by picking another once, a habit by picking another twice in a row', () => {
+    const first = historyWithPicks(['road', PAGE_A], ['road', PAGE_B])
+    assert.equal(offered(first, 'road')[0], `${PAGE_B} (same text)`)
+
+    const habit = historyWithPicks(['road', PAGE_A], ['road', PAGE_A], ['road', PAGE_A], ['road', PAGE_A], ['road', PAGE_B])
+    assert.equal(offered(habit, 'road')[0], `${PAGE_A} (same text)`)
+    habit.picks.learn('road', [PAGE_B], NOW)
+    assert.equal(offered(habit, 'road')[0], `${PAGE_B} (same text)`)
+  })
+
+  test('what was put right for a text stays right, however often a longer text brought the other', () => {
+    const history = historyWithPicks(['roadmap', PAGE_A], ['roadmap', PAGE_A], ['roadmap', PAGE_A], ['road', PAGE_A], ['road', PAGE_B])
+    assert.equal(offered(history, 'road')[0], `${PAGE_B} (same text)`)
+  })
+
+  test('goes when its page leaves the history, and when the time it was picked in is cleared', () => {
+    const removed = historyWithPicks(['road', PAGE_A], ['road', PAGE_B])
+    removed.deleteUrl(PAGE_B)
+    assert.deepEqual(offered(removed, 'road'), [`${PAGE_A} (same text)`])
+
+    const cleared = historyWithPicks(['road', PAGE_A, 5], ['road', PAGE_B, 0.5])
+    cleared.clearSince(NOW - HOUR)
+    assert.deepEqual(offered(cleared, 'road'), [`${PAGE_A} (same text)`])
+    cleared.clear()
+    assert.deepEqual(offered(cleared, 'road'), [])
+  })
+
+  test('goes with its page also where it was kept for the tab the page was in, but not what was picked for that tab on another page', () => {
+    const history = historyWithPicks()
+    const pickInTab = (typed: string, url: string, time: number) => {
+      history.visit(url, '', time)
+      history.picks.learn(typed, ['tab:1', url], time)
+    }
+    pickInTab('private words', PAGE_A, NOW)
+    pickInTab('road', PAGE_B, NOW)
+    history.deleteUrl(PAGE_A)
+    assert.deepEqual([offered(history, 'private words'), offered(history, 'road').length], [[], 2])
+    history.link('folder')
+    history.applyRemote('laptop', [{ kind: 'delete', seq: 1, url: PAGE_B, time: NOW }], 1)
+    assert.deepEqual(offered(history, 'road'), [])
+  })
+
+  test('goes at the next start when an older YARC deleted its page, and stays for a tab whose page isn’t in the history', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-'))
+    const before = new History(dir, NOW)
+    before.import([visit(PAGE_A, 1)])
+    before.picks.learn('road', [PAGE_A], NOW)
+    before.picks.learn('mail', ['tab:1', PAGE_B], NOW)
+    before.close()
+    const older = new DatabaseSync(join(dir, 'history.sqlite'))
+    older.exec('DELETE FROM visits; DELETE FROM urls')
+    older.close()
+    const history = new History(dir, NOW)
+    assert.deepEqual([offered(history, 'road'), offered(history, 'mail')], [[], ['tab:1 (same text)']])
+    history.close()
+  })
+
+  test('doesn’t make clearing a long history slower, in this YARC or an older one: its file still empties all pages in one step', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-'))
+    new History(dir, NOW).close()
+    const file = new DatabaseSync(join(dir, 'history.sqlite'))
+    const steps = file.prepare('EXPLAIN DELETE FROM urls').all().map((step) => step.opcode)
+    file.close()
+    assert.ok(steps.includes('Clear') && !steps.includes('Delete'), `steps: ${steps.join(' ')}`)
+  })
+
+  test('goes after three months without being picked, and never leaves with the history sync sends', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yarc-history-'))
+    try {
+      const before = new History(dir, NOW)
+      before.import([visit(PAGE_A, 1), visit(PAGE_B, 1)])
+      before.picks.learn('road', [PAGE_A], NOW - 91 * 24 * HOUR)
+      before.picks.learn('road', [PAGE_B], NOW - 89 * 24 * HOUR)
+      before.close()
+      const history = new History(dir, NOW)
+      try {
+        assert.deepEqual(offered(history, 'road'), [`${PAGE_B} (same text)`])
+        history.link('folder')
+        const { records } = history.outbox(100)
+        assert.deepEqual(records.map((record) => 'url' in record && record.url), [PAGE_A, PAGE_B])
+        assert.ok(!JSON.stringify(records).includes('road'))
+      } finally {
+        history.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('a damaged history file', () => {
   const setAsideFiles = (dir: string) => readdirSync(dir).filter((name) => name.includes('.corrupt-'))
 

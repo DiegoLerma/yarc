@@ -717,6 +717,13 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'hideWhatsNew':
       browser.whatsNew.markWhatsNewSeen()
       return browser.changed()
+    case 'rememberPick':
+      if (!browser.incognito) browser.profiles.get(browser.space.profileId).history.picks.learn(action.typed, action.targets)
+      return
+    case 'removeSuggestion': {
+      const { history } = browser.profiles.get(browser.space.profileId)
+      return (await import('./search')).removeSuggestion(history, action.typed, action.row)
+    }
     case 'hideGetStarted':
       browser.state.getStartedUsed = [...GET_STARTED]
       return browser.changed()

@@ -64,6 +64,27 @@ describe('searching history', () => {
     }
   })
 
+  test('typing on narrows down what was found, and finds what was visited or removed in between', () => {
+    const history = new History(undefined)
+    try {
+      const found = (typed: string) => history.search(typed).map((entry) => entry.title).sort()
+      history.visit('https://clinica.example/1', 'Médico general', 1000)
+      history.visit('https://clinica.example/2', 'Medicos de guardia', 2000)
+      assert.deepEqual(found('medico'), ['Medicos de guardia', 'Médico general'])
+      assert.deepEqual(found('Médico g'), ['Medicos de guardia', 'Médico general'])
+      assert.deepEqual(found('medico gen'), ['Médico general'])
+      assert.deepEqual(found('medico gen clinica.example/1'), ['Médico general'])
+
+      history.visit('https://clinica.example/3', 'Médico genetista', 3000)
+      assert.deepEqual(found('medico gene'), ['Médico general', 'Médico genetista'])
+      history.deleteUrl('https://clinica.example/1')
+      assert.deepEqual(found('medico gener'), [])
+      assert.deepEqual(found('medico'), ['Medicos de guardia', 'Médico genetista'])
+    } finally {
+      history.close()
+    }
+  })
+
   test('finds pages in Korean, Greek, and Cyrillic across short and multi-word queries', () => {
     const history = new History(undefined)
     try {

@@ -21,15 +21,34 @@ function matchesStart(entry: HistoryEntry, foldedQuery: string): boolean {
   return noScheme.startsWith(foldedQuery) || (noScheme.startsWith('www.') && noScheme.startsWith(foldedQuery, 4))
 }
 
-function mergeSearchResults(starting: HistoryEntry[], containing: HistoryEntry[]): HistoryEntry[] {
-  const seen = new Set(starting.map((entry) => entry.url))
-  return [...starting, ...containing.filter((entry) => !seen.has(entry.url))]
+function containsEveryWord({ url, title }: HistoryEntry, foldedWords: string[]): boolean {
+  const folded = foldText(`${url}\n${title}`)
+  return foldedWords.every((word) => folded.includes(word))
+}
+
+const COLUMNS = 'url, title, visit_count AS visitCount, last_visit AS lastVisit'
+const MOST_VISITED = 'ORDER BY visit_count DESC, last_visit DESC'
+const TITLE = 'COALESCE(fold_title, title)'
+const ADDRESS_AND_TITLE = `COALESCE(fold_url, url) || char(10) || ${TITLE}`
+// SQLite finds a BETWEEN in the index of the addresses; for a LIKE it would read every page.
+const startsAfter = (prefix: string) => `url BETWEEN '${prefix}' || ?1 AND '${prefix}' || ?1 || char(0x10FFFF)`
+const hasNoWww = (scheme: string) => `url NOT BETWEEN '${scheme}www.' AND '${scheme}www/'`
+const ADDRESS_STARTS = ['https://', 'http://']
+  .flatMap((scheme) => [`${startsAfter(scheme)} AND ${hasNoWww(scheme)}`, startsAfter(`${scheme}www.`)])
+  .join(' OR ')
+
+function addressItself(typed: string): string[] {
+  const address = typed.replace(/\/$/, '')
+  return ['https://', 'https://www.', 'http://', 'http://www.'].flatMap((start) => [start + address, `${start}${address}/`])
 }
 
 export class HistorySearchIndex {
   private readonly db: DatabaseSync
   private readonly isClosed: () => boolean
-  private readonly startingRankStmt: StatementSync
+  private readonly beyondLimitStmt: StatementSync
+  private readonly addressesStmt: StatementSync
+  private readonly changesStmt: StatementSync
+  private lastCompleteSearch: { query: string; changes: number; entries: HistoryEntry[] } | undefined
   private readonly containingRankStmts = new Map<string, StatementSync>()
 
   constructor(db: DatabaseSync, runTransaction: (work: () => void) => void, isClosed: () => boolean) {
@@ -51,27 +70,21 @@ export class HistorySearchIndex {
       })
     }
     this.db.exec('CREATE INDEX IF NOT EXISTS urls_rank ON urls(visit_count DESC, last_visit DESC, url, title, fold_url, fold_title)')
-    this.startingRankStmt = this.db.prepare(
-      `SELECT url, title, visit_count AS visitCount, last_visit AS lastVisit FROM urls INDEXED BY urls_rank
-       WHERE COALESCE(fold_title, title) LIKE ?1 ESCAPE '\\'
-          OR COALESCE(fold_url, url) LIKE 'http://' || ?1 ESCAPE '\\'
-          OR COALESCE(fold_url, url) LIKE 'https://' || ?1 ESCAPE '\\'
-          OR COALESCE(fold_url, url) LIKE 'http://www.' || ?1 ESCAPE '\\'
-          OR COALESCE(fold_url, url) LIKE 'https://www.' || ?1 ESCAPE '\\'
-       ORDER BY visit_count DESC, last_visit DESC LIMIT 100`
+    this.changesStmt = this.db.prepare('SELECT total_changes() AS changes')
+    this.beyondLimitStmt = this.db.prepare(
+      `SELECT * FROM (SELECT ${COLUMNS} FROM urls WHERE ${ADDRESS_STARTS} ${MOST_VISITED} LIMIT 100)
+       UNION ALL SELECT * FROM (SELECT ${COLUMNS} FROM urls INDEXED BY urls_rank WHERE ${TITLE} LIKE ?2 ESCAPE '\\' ${MOST_VISITED} LIMIT 100)
+       UNION ALL SELECT ${COLUMNS} FROM urls WHERE url IN (SELECT target FROM picks WHERE substr(?1, 1, length(typed)) = typed OR substr(typed, 1, length(?1)) = ?1)`
     )
+    this.addressesStmt = this.db.prepare(`SELECT ${COLUMNS} FROM urls WHERE url IN (SELECT value FROM json_each(?))`)
   }
 
   private containingStatement(wordCount: number): StatementSync {
     const key = String(wordCount)
     const cached = this.containingRankStmts.get(key)
     if (cached) return cached
-    const everyWord = Array.from({ length: wordCount }, () => `(COALESCE(fold_url, url) LIKE ? ESCAPE '\\' OR COALESCE(fold_title, title) LIKE ? ESCAPE '\\')`).join(' AND ')
-    const stmt = this.db.prepare(
-      `SELECT url, title, visit_count AS visitCount, last_visit AS lastVisit FROM urls INDEXED BY urls_rank
-       WHERE ${everyWord}
-       ORDER BY visit_count DESC, last_visit DESC LIMIT ?`
-    )
+    const everyWord = Array.from({ length: wordCount }, () => `${ADDRESS_AND_TITLE} LIKE ? ESCAPE '\\'`).join(' AND ')
+    const stmt = this.db.prepare(`SELECT ${COLUMNS} FROM urls INDEXED BY urls_rank WHERE ${everyWord} ${MOST_VISITED} LIMIT ?`)
     if (wordCount <= MAX_CACHED_CONTAINING_WORDS) this.containingRankStmts.set(key, stmt)
     return stmt
   }
@@ -86,13 +99,17 @@ export class HistorySearchIndex {
     const foldedWords = words.map(foldText).filter(Boolean)
     if (!foldedQuery || !foldedWords.length) return []
 
-    const params = foldedWords.flatMap((word) => [containsLike(word), containsLike(word)])
-    const containing = this.containingStatement(foldedWords.length).all(...params, limit) as unknown as HistoryEntry[]
-    if (containing.length < limit) {
-      const starting = containing.filter((entry) => matchesStart(entry, foldedQuery))
-      return mergeSearchResults(starting, containing)
-    }
-    const starting = this.startingRankStmt.all(`${escapeLike(foldedQuery)}%`) as unknown as HistoryEntry[]
-    return mergeSearchResults(starting, containing)
+    const { changes } = this.changesStmt.get() as { changes: number }
+    const last = this.lastCompleteSearch
+    const onlyNarrowsLast = last?.changes === changes && foldedQuery.startsWith(last.query)
+    const containing = onlyNarrowsLast
+      ? last.entries.filter((entry) => containsEveryWord(entry, foldedWords)).slice(0, limit)
+      : (this.containingStatement(foldedWords.length).all(...foldedWords.map(containsLike), limit) as unknown as HistoryEntry[])
+    const isComplete = containing.length < limit
+    if (isComplete) this.lastCompleteSearch = { query: foldedQuery, changes, entries: containing }
+    const typedAddress = this.addressesStmt.all(JSON.stringify([...addressItself(trimmed), ...addressItself(foldedQuery)])) as unknown as HistoryEntry[]
+    const beyondLimit = isComplete ? [] : (this.beyondLimitStmt.all(foldedQuery, `${escapeLike(foldedQuery)}%`) as unknown as HistoryEntry[])
+    const starting = containing.filter((entry) => matchesStart(entry, foldedQuery))
+    return [...new Map([...starting, ...beyondLimit, ...containing, ...typedAddress].map((entry) => [entry.url, entry])).values()]
   }
 }

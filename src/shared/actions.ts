@@ -3,7 +3,7 @@ import type { BendOp } from './bend-views'
 import type { Side } from './split'
 import type { CloudDrive } from './sync'
 import type { TourStep } from './tour'
-import type { ID, LiveSource, OverlayMode, Rect, Settings, Space, SplitAt } from './types'
+import type { ID, LiveSource, OverlayMode, Rect, SearchResult, Settings, Space, SplitAt } from './types'
 
 /** `index` is within the target list. */
 export type DropTarget =
@@ -93,6 +93,8 @@ export type Action =
   | { type: 'lockTitleBar' }
   | { type: 'windowButton'; button: 'minimize' | 'maximize' | 'close' }
   | { type: 'overlay'; mode: OverlayMode }
+  | { type: 'rememberPick'; typed: string; targets: string[] }
+  | { type: 'removeSuggestion'; typed: string; row: SearchResult }
   /** The pointer is over a card of the Ctrl+Tab switcher. */
   | { type: 'highlightInSwitcher'; index: number }
   /** Escape in the overlay, when no open dropdown or popover took it. */

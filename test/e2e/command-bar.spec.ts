@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -483,6 +483,248 @@ test('short command prefixes yield to visited sites and web search while strong 
 
   await input.fill('setti')
   await expect(bar.locator('.result.sel .t')).toHaveText('Settings')
+})
+
+const visitPages = (titles: Record<string, string>, times = 1) =>
+  app.evaluate((_electron, [titles, times]) => {
+    const browser = (globalThis as any).arcBrowser
+    for (const [url, title] of Object.entries(titles)) for (let visit = 0; visit < times; visit++) browser.profiles.get(browser.space.profileId).history.visit(url, title)
+  }, [titles, times] as const)
+/** What a real paste does to the field, without touching the machine's clipboard. */
+const paste = (field: Locator, text: string, { thenEnterAtOnce = false } = {}) =>
+  field.evaluate((input, { text, thenEnterAtOnce }) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: text }))
+    if (thenEnterAtOnce) input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }))
+  }, { text, thenEnterAtOnce })
+const visitedAddresses = () =>
+  app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    return browser.profiles.get(browser.space.profileId).history.recent().map((visit: { url: string }) => visit.url) as string[]
+  })
+
+test('the tab picked for a text is what Enter goes to for it from then on, also after a restart', async () => {
+  const tabs = { 'Page one': await openTab('/one'), 'Page two': await openTab('/two') }
+  const three = await openTab('/three')
+  const pageRows = (bar: Page) => bar.locator('.result .t', { hasText: /^Page (one|two)$/ })
+  const bar = await openCommandBar()
+  await bar.locator('.command input').fill('page')
+  await expect(pageRows(bar)).toHaveCount(2)
+  const picked = (await pageRows(bar).nth(1).textContent()) as keyof typeof tabs
+
+  await pageRows(bar).nth(1).click()
+
+  await expect.poll(activeTabId).toBe(tabs[picked])
+  await dispatch({ type: 'activate', id: three })
+  await openCommandBar()
+  await bar.locator('.command input').fill('page')
+  await expect(bar.locator('.result.sel .t')).toHaveText(picked)
+
+  await restart()
+  await dispatch({ type: 'activate', id: three })
+  const barAfter = await openCommandBar()
+  await barAfter.locator('.command input').fill('pag')
+  await expect(barAfter.locator('.result.sel .t')).toHaveText(picked)
+  await barAfter.locator('.command input').press('Enter')
+  await expect.poll(activeTabId).toBe(tabs[picked])
+})
+
+test('the search picked over a page is what Enter does for that text from then on', async () => {
+  await searchEnginesSuggest('exact change')
+  await visitPages({ 'https://exa.example/': 'Exa' })
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+  await input.pressSequentially('exa')
+  await expect(bar.locator('.result.sel .t')).toHaveText('Exa')
+
+  await input.press('ArrowDown')
+  await input.press('Enter')
+
+  await expect.poll(overlayKind).toBe('none')
+  await openCommandBar()
+  await input.pressSequentially('exa')
+  await expect(bar.locator('.result .t').nth(1)).toHaveText('Exa')
+  await expect(bar.locator('.result.sel .t')).toHaveText('exa')
+  await expect(input).toHaveValue('exa')
+  await bar.locator('.result.sel').hover()
+  await expect(bar.getByRole('button', { name: 'Remove from Suggestions' })).toHaveCount(0)
+})
+
+test('what is picked in an incognito window is remembered nowhere', async () => {
+  await openTab('/one')
+  await app.evaluate((_electron, url) => void ((globalThis as any).incognito = (globalThis as any).arcBrowser.openIncognito(url)), `${base}/two`)
+  await app.evaluate(() => (globalThis as any).incognito.dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } }))
+  let bar!: Page
+  await expect(async () => {
+    for (const page of app.windows().filter((window) => window.url().includes('overlay.html'))) {
+      if (await page.evaluate(async () => (await (globalThis as any).arc.getState()).incognito)) bar = page
+    }
+    await expect(bar.locator('.command input')).toBeFocused({ timeout: 500 })
+  }).toPass()
+
+  await bar.locator('.command input').fill('show his')
+  await expect(bar.locator('.result.sel .t')).toHaveText('Show History')
+  await bar.locator('.command input').press('Enter')
+
+  await expect.poll(() => app.evaluate(() => (globalThis as any).incognito.window.overlayMode.kind)).toBe('library')
+  const remembered = await app.evaluate(() =>
+    ['incognito', 'arcBrowser'].flatMap((name) => {
+      const browser = (globalThis as any)[name]
+      return browser.profiles.get(browser.space.profileId).history.picks.matching('show his')
+    })
+  )
+  expect(remembered).toEqual([])
+})
+
+test('a page is removed from the suggestions with the button on its row or with a key, and leaves the history under every address its row stood for', async () => {
+  await ignoreTheComputersOwnPointer()
+  await visitPages({ 'https://port.example/plan?page=2': 'Harbour plan', 'https://port.example/plan': 'Harbour plan', 'https://port.example/map': 'Harbour map', 'https://port.example/tides': 'Harbour tides' })
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+  const rows = bar.locator('.result .t', { hasText: /^Harbour/ })
+  await input.fill('harbour')
+  await expect(rows).toHaveCount(3)
+  const remove = bar.getByRole('button', { name: 'Remove from History' })
+  await expect(remove).toHaveCount(0)
+
+  await rows.filter({ hasText: 'plan' }).hover()
+  await remove.click()
+
+  await expect(rows.filter({ hasText: 'plan' })).toHaveCount(0)
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue('harbour')
+  await expect.poll(visitedAddresses).toHaveLength(2)
+
+  await rows.filter({ hasText: 'map' }).hover()
+  await input.press(process.platform === 'darwin' ? 'Alt+Meta+Backspace' : 'Shift+Delete')
+
+  await expect(rows).toHaveText(['Harbour tides'])
+  await expect(bar.getByRole('status')).toHaveText('Harbour map removed')
+  await expect.poll(visitedAddresses).toEqual(['https://port.example/tides'])
+  await input.fill('harbou')
+  await expect(rows).toHaveText(['Harbour tides'])
+})
+
+test('a double click on the button that removes a suggestion removes one page and opens none', async () => {
+  await visitPages({ 'https://port.example/plan': 'Harbour plan', 'https://port.example/map': 'Harbour map', 'https://port.example/tides': 'Harbour tides' })
+  const bar = await openCommandBar()
+  const rows = bar.locator('.result .t', { hasText: /^Harbour/ })
+  await bar.locator('.command input').fill('harbour')
+  await expect(rows).toHaveCount(3)
+  await rows.first().hover()
+
+  await bar.getByRole('button', { name: 'Remove from History' }).dblclick()
+
+  await expect(rows).toHaveCount(2)
+  await expect.poll(visitedAddresses).toHaveLength(2)
+  expect(await overlayKind()).toBe('command')
+})
+
+test('Backspace on a completed address makes Enter open what was typed, and from then on it isn’t completed', async () => {
+  await visitPages({ 'https://port.example/plans/one': 'Plan one' }, 4)
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+  await input.pressSequentially('port.example/plans')
+  await expect(input).toHaveValue('port.example/plans/one')
+
+  await input.press('Backspace')
+  await expect(bar.locator('.result.sel .t')).toHaveText('https://port.example/plans')
+  await input.press('Enter')
+
+  await expect.poll(async () => (await space()).today.map((tab) => tab.url)).toEqual(['https://port.example/plans'])
+  await openCommandBar()
+  await input.pressSequentially('port.example/plans')
+  await expect(bar.locator('.result .t', { hasText: 'Plan one' })).toBeVisible()
+  await expect(bar.locator('.result.sel .t')).toHaveText('https://port.example/plans')
+  await expect(input).toHaveValue('port.example/plans')
+})
+
+test('an address typed is completed to the page used often, and one pasted opens exactly that address, also when Enter comes before the rows', async () => {
+  await visitPages({ 'https://repo.example/acme/app/pull/408': 'Pull request 408' }, 4)
+  const opened = async () => (await space()).today.map((tab) => tab.url)
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+
+  await input.pressSequentially('repo.example/acme/app')
+  await expect(input).toHaveValue('repo.example/acme/app/pull/408')
+  await paste(input, 'repo.example/acme/app')
+
+  await expect(bar.locator('.result .t')).toHaveText(['https://repo.example/acme/app', 'Pull request 408'])
+  await expect(bar.locator('.result.sel .t')).toHaveText('https://repo.example/acme/app')
+  await expect(input).toHaveValue('repo.example/acme/app')
+  await input.press('Enter')
+  await expect.poll(opened).toEqual(['https://repo.example/acme/app'])
+
+  await openCommandBar()
+  await paste(input, 'repo.example/acme/app/pull/40', { thenEnterAtOnce: true })
+  await expect.poll(opened).toEqual(['https://repo.example/acme/app/pull/40', 'https://repo.example/acme/app'])
+})
+
+test('a pasted word is searched for, and typing it still goes to the site used', async () => {
+  await visitPages({ 'https://exa.example/': 'Exa' })
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+  await paste(input, 'exa')
+  await expect(bar.locator('.result .t')).toHaveText(['exa', 'Exa'])
+  await input.press('Enter')
+  await expect.poll(async () => (await space()).today[0]?.url).toContain('q=exa')
+
+  await openCommandBar()
+  await input.pressSequentially('exa')
+
+  await expect(bar.locator('.result.sel .t')).toHaveText('Exa')
+  await expect(input).toHaveValue('exa.example')
+})
+
+test('a typed address goes to a tab with a longer address only when its page is visited often', async () => {
+  const one = await openTab('/one')
+  await openTab('/two')
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+  await input.pressSequentially(`${base.replace('http://', '')}/on`)
+  await expect(bar.locator('.result .t', { hasText: 'Page one' })).toBeVisible()
+  await expect(bar.locator('.result.sel .t')).toHaveText(`${base}/on`)
+
+  await visitPages({ [`${base}/one`]: 'Page one' }, 3)
+  await input.press('e')
+  await input.press('Backspace')
+
+  await expect(bar.locator('.result.sel .t')).toHaveText('Page one')
+  await input.press('Enter')
+  await expect.poll(activeTabId).toBe(one)
+})
+
+test('removing a command that was picked before only forgets the pick', async () => {
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+  await input.fill('hist')
+  await bar.locator('.result .t', { hasText: 'Show History' }).click()
+  await expect.poll(overlayKind).toBe('library')
+  await openCommandBar()
+  await input.fill('hist')
+  await expect(bar.locator('.result.sel .t')).toHaveText('Show History')
+  await bar.locator('.result.sel').hover()
+  await expect(bar.getByRole('button', { name: 'Remove from Suggestions' })).toBeVisible()
+
+  await input.press('Shift+Delete')
+
+  await expect(bar.locator('.result.sel .t')).toHaveText('hist')
+  await input.fill('his')
+  await expect(bar.locator('.result .t', { hasText: 'Show History' })).toBeVisible()
+  await input.fill('hist')
+  await expect(bar.locator('.result .t', { hasText: 'Show History' })).toBeVisible()
+  await expect(bar.locator('.result.sel .t')).toHaveText('hist')
+})
+
+test('typing the address of the page in front offers to open it again, because switching to it would do nothing', async () => {
+  await openTab('/one')
+  const bar = await openCommandBar()
+  const input = bar.locator('.command input')
+
+  await input.pressSequentially(base.replace('http://', '').slice(0, -1))
+  await expect(bar.locator('.result', { hasText: 'Page one' })).toBeVisible()
+
+  await expect(bar.locator('.result', { hasText: 'Switch to Tab' })).toHaveCount(0)
 })
 
 /** Every search engine suggests `suggestion` from now on. */
