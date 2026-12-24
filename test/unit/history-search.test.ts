@@ -204,6 +204,48 @@ describe('searching history', () => {
     }
   })
 
+  test('History finds a page by words in any order, in its name or its address, with or without their accents', () => {
+    const history = new History(undefined)
+    try {
+      history.visit('https://energy.example/grants', 'Heat pump running costs', 1000)
+      history.visit('https://clinica.example/2', 'Médico general', 2000)
+      history.visit('https://energy.example/100%25', '100% of the heat', 3000)
+      const found = (typed: string) => history.recent(200, 0, typed).map((visit) => visit.title)
+
+      assert.deepEqual(found('running pump'), ['Heat pump running costs'])
+      assert.deepEqual(found(' PUMP  grants '), ['Heat pump running costs'])
+      assert.deepEqual(found('running medico'), [])
+      assert.deepEqual(found('general medico clinica'), ['Médico general'])
+      assert.deepEqual(found('heat energy'), ['100% of the heat', 'Heat pump running costs'])
+      assert.deepEqual(found('0% heat'), ['100% of the heat'])
+      assert.equal(found('  ').length, 3)
+      const longText = 'heat '.repeat(5000)
+      assert.equal(found(longText).length, 2)
+      assert.equal(history.search(longText).length, 2)
+    } finally {
+      history.close()
+    }
+  })
+
+  test('History finds the latest visits first, for a word on thousands of pages and for one on a few', () => {
+    const history = new History(undefined)
+    try {
+      const pages = Array.from({ length: 3000 }, (_unused, index) => ({ url: `https://notes.test/${index}`, title: index % 1000 ? `Note ${index}` : `Note on boats ${index}` }))
+      history.import(pages.map((page, index) => ({ ...page, time: 1000 + index })))
+      history.visit('https://notes.test/1000', '', 9000)
+      const found = (typed: string, limit: number, offset = 0) => history.recent(limit, offset, typed).map((visit) => visit.url.slice('https://notes.test/'.length))
+
+      assert.deepEqual(found('note', 3), ['1000', '2999', '2998'])
+      assert.deepEqual(found('test note', 2, 2), ['2998', '2997'])
+      assert.deepEqual(found('boats note', 200), ['1000', '2000', '1000', '0'])
+      assert.deepEqual(found('boats note', 2, 1), ['2000', '1000'])
+      assert.deepEqual(history.recent(200, 0, 'boats', 'another computer'), [])
+      assert.equal(history.recent(200, 0, 'boats', '').length, 4)
+    } finally {
+      history.close()
+    }
+  })
+
   test('deleting, clearing, remote clearing, and startup pruning remove pages from search', () => {
     const dir = mkdtempSync(join(tmpdir(), 'yarc-hist-search-'))
     try {

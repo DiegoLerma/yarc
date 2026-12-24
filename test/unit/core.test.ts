@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { BINDINGS, commandForInput, type KeyInput } from '../../src/shared/keymap.ts'
 import { findItem, isAwayFromSaved, profileOfItem, spaceItems } from '../../src/shared/tree.ts'
 import type { PersistedState } from '../../src/shared/types.ts'
-import { addressAfterNavigation, directChromeWebStoreUrl, withoutTracking } from '../../src/shared/url.ts'
+import { addressAfterNavigation, directChromeWebStoreUrl, isAddressAsTitle, withoutTracking } from '../../src/shared/url.ts'
 
 test('a link loses its tracking parameters and keeps the rest as written', () => {
   assert.equal(withoutTracking('https://example.com/a?id=42&utm_source=news&utm_medium=email&fbclid=IwAR3x#top'), 'https://example.com/a?id=42#top')
@@ -14,6 +14,14 @@ test('a link loses its tracking parameters and keeps the rest as written', () =>
   assert.equal(withoutTracking('https://example.com/?si=keep&s=keep'), 'https://example.com/?si=keep&s=keep')
   assert.equal(withoutTracking('https://Example.com/?id=1'), 'https://Example.com/?id=1')
   assert.equal(withoutTracking('about:blank'), 'about:blank')
+})
+
+test('an address in place of a page’s name is told apart from a name', () => {
+  assert.ok(isAddressAsTitle('example.com/a b/é', 'http://example.com/a%20b/%C3%A9'))
+  assert.ok(isAddressAsTitle('https://example.com', 'https://example.com/'))
+  assert.ok(isAddressAsTitle('https://münchen.example/wiki', 'https://xn--mnchen-3ya.example/wiki'))
+  assert.ok(!isAddressAsTitle('Example', 'https://example.com/'))
+  assert.ok(!isAddressAsTitle('example.com: news', 'https://example.com/'))
 })
 
 const key = (code: string, mods: Partial<KeyInput> = {}): KeyInput => ({

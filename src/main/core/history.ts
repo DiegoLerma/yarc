@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import type { SyncRecord, SyncRecordKind } from '../../shared/sync'
 import { foldedOrNull } from '../../shared/text.ts'
-import { containsLike, HistorySearchIndex } from './history-search.ts'
+import { HistorySearchIndex } from './history-search.ts'
 import { CommandBarPicks } from './picks.ts'
 
 export interface HistoryEntry {
@@ -199,16 +199,15 @@ export class History {
 
   /** `device`: only that device's visits ('' is this computer's); every device's without it. */
   recent(limit = 200, offset = 0, query = '', device?: string): RecentVisit[] {
-    const like = containsLike(query)
+    const { visits, where, values } = this.searchIndex.visitsWithEveryWord(query)
     const fromDevice = device === undefined ? [] : [device]
     return this.db
       .prepare(
-        `SELECT v.url, u.title, u.visit_count AS visitCount, u.last_visit AS lastVisit, v.time, v.device FROM visits v
-         JOIN urls u ON u.url = v.url
-         WHERE (? = '' OR v.url LIKE ? ESCAPE '\\' OR u.title LIKE ? ESCAPE '\\') ${fromDevice.length ? 'AND v.device = ?' : ''}
-         ORDER BY v.time DESC LIMIT ? OFFSET ?`
+        `SELECT url, title, visit_count AS visitCount, last_visit AS lastVisit, time, device FROM ${visits} JOIN urls USING (url)
+         WHERE ${where} ${fromDevice.length ? 'AND device = ?' : ''}
+         ORDER BY time DESC LIMIT ? OFFSET ?`
       )
-      .all(query, like, like, ...fromDevice, limit, offset) as unknown as RecentVisit[]
+      .all(...values, ...fromDevice, limit, offset) as unknown as RecentVisit[]
   }
 
   /** The other devices with visits here. */

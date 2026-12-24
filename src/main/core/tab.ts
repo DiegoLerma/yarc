@@ -14,7 +14,7 @@ import {
 import type { Shortcuts } from '../../shared/keymap'
 import type { ID, LiveInfo } from '../../shared/types'
 import { emptyAnswerProblem, problemOfFailedLoad, type PageProblem } from '../../shared/page-problems'
-import { directChromeWebStoreUrl, hostOf, originOf, withoutSignIn } from '../../shared/url'
+import { directChromeWebStoreUrl, hostOf, isAddressAsTitle, originOf, withoutSignIn } from '../../shared/url'
 import { readSignIn, type SignIn } from './address-sign-in'
 import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateOf } from './certificate-exceptions'
 import { wireChromeWebStoreTab } from './chrome-web-store'
@@ -39,8 +39,16 @@ export interface SleepingSnapshot {
   mayHoldText?: boolean
 }
 
+export interface TabChange {
+  url?: string
+  title?: string
+  favicon?: string
+  navigated?: boolean
+  restored?: boolean
+}
+
 export interface TabHost {
-  onTabChanged(tab: LiveTab, change: { url?: string; title?: string; favicon?: string; navigated?: boolean; restored?: boolean }): void
+  onTabChanged(tab: LiveTab, change: TabChange): void
   storeFavicon(dataUrl: string): string
   /** The tab got a problem, or its problem went away: its page gives way to the window's card, or comes back. */
   onTabProblem?(tab: LiveTab): void
@@ -355,6 +363,12 @@ export class LiveTab {
   /** The page's, or while none has come the one asked for. Never that one if the page that opened this tab can write in it: it could pose as that site. */
   get address(): string {
     return withoutSignIn(this.wc.getURL() || (this.openerCanWrite ? '' : this.askedUrl))
+  }
+
+  /** '' until the page has named itself. */
+  get ownTitle(): string {
+    const title = this.wc.getTitle()
+    return isAddressAsTitle(title, this.address) ? '' : title
   }
 
   stop(): void {

@@ -47,6 +47,11 @@ export function withoutTracking(url: string): string {
   return u.href
 }
 
+/** Chromium gives a page without a name its address as title, unescaped and without http://. */
+export function isAddressAsTitle(title: string, url: string): boolean {
+  return URL.parse(/^https?:\/\//.test(title) ? title : `http://${title}`)?.href === url
+}
+
 export function hostOf(url: string): string {
   return URL.parse(url)?.hostname.replace(/^www\./, '') ?? ''
 }
