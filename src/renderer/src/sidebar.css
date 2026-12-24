@@ -441,6 +441,13 @@
   padding: var(--spacing-3xs) var(--spacing-md);
   display: flex;
   align-items: center;
-  gap: var(--spacing-xs);
+  gap: var(--spacing-md);
   flex: none;
+}
+
+/* An emoji's width depends on the system's font; the tab titles start after a favicon's 16px. */
+.space-name span {
+  width: 16px;
+  display: flex;
+  justify-content: center;
 }

@@ -566,6 +566,58 @@ test('Harbour stays selected after a restart and Captain is still there at night
   await expect(ui.locator('.harbour-boat')).toHaveCount(3)
 })
 
+/** The strip under the page, and the bottom of the sidebar beside it. */
+const colorsUnderThePage = (): Promise<number[][]> =>
+  app.evaluate(async () => {
+    const { window, state, cur } = (globalThis as any).arcBrowser
+    const { x, width } = cur.layout.content
+    const colorAt = async (left: number) => {
+      const bitmap: Buffer = (await window.ui.capturePage({ x: Math.round(left), y: window.size().height - 6, width: 4, height: 4 })).toBitmap()
+      return [...bitmap.subarray(0, 3)]
+    }
+    return [await colorAt(x + width / 2), await colorAt(state.settings.sidebarRight ? x + width + 20 : x - 20)]
+  })
+
+/** In the channel that differs most. */
+const stepBetween = ([one, other]: number[][]) => Math.max(...one.map((channel, index) => Math.abs(channel - other[index])))
+const stepUnderThePage = async () => stepBetween(await colorsUnderThePage())
+
+test('over a landscape, the frame around an open page has the colors of the sidebar beside it, on either side, and the start page shows the picture clear', async () => {
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'harbour' })
+  await openTab('/reading')
+
+  await expect.poll(stepUnderThePage).toBeLessThan(12)
+  await dispatch({ type: 'settings', patch: { sidebarRight: true } })
+  await expect.poll(stepUnderThePage).toBeLessThan(12)
+  await dispatch({ type: 'showStart' })
+  await expect.poll(stepUnderThePage).toBeGreaterThan(40)
+})
+
+test('going from the harbour at night to a light space, the frame around the page fades there with the sidebar and does not flash', async () => {
+  await restart({ YARC_SEA_HOUR: '23' })
+  const harbour = (await space()).id
+  await dispatch({ type: 'updateSpace', id: harbour, background: 'harbour' })
+  await openTab('/night')
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#fde68a', appearance: 'light' })
+  const work = (await space()).id
+  await openTab('/day')
+  await dispatch({ type: 'switchSpace', id: harbour })
+  const brightest = async () => Math.max(...(await colorsUnderThePage()).flat())
+  await expect.poll(brightest).toBeLessThan(60)
+  const [night] = await colorsUnderThePage()
+  const ui = await sidebar()
+  await holdMotion(ui)
+
+  await dispatch({ type: 'switchSpace', id: work })
+
+  await expect(ui.locator(':root')).toHaveAttribute('data-appearance', 'light')
+  const [frame] = await colorsUnderThePage()
+  expect(stepBetween([frame, night])).toBeLessThan(12)
+  await letMotionGetTo(ui, 0.5)
+  await expect.poll(brightest).toBeGreaterThan(60)
+  await expect.poll(stepUnderThePage).toBeLessThan(12)
+})
+
 test('Harbour stops moving on battery and with Reduce Motion', async () => {
   await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'harbour' })
   const ui = await sidebar()

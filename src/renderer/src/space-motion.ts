@@ -10,7 +10,7 @@ const SWIPE_PAUSE_MS = 250
 const MOMENTUM_GAP_MS = 100
 const RESISTANCE_AT_THE_ENDS = 3
 /** Their frost comes and goes with the list, so its text never waits for the scene to be readable. */
-const FROSTED = '.toolbar, .sidebar:not(.floating)'
+const FROSTED = '.toolbar, .page-frost, .sidebar:not(.floating)'
 
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name)
 

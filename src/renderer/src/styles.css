@@ -56,6 +56,23 @@ body.sea-space .toolbar {
   }
 }
 
+.page-frost {
+  position: absolute;
+  inset: 0;
+  background: var(--tint);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-space) var(--ease);
+}
+
+.page-frost.on {
+  opacity: 1;
+}
+
+body.sea-space .page-frost {
+  --tint: var(--sea-frost);
+}
+
 /* White like the tab view's own background (src/main/core/tab.ts), which it doesn't draw before the first paint. */
 .page-blank {
   position: absolute;

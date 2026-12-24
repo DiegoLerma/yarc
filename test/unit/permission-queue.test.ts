@@ -219,7 +219,7 @@ describe('the prompt names the site and asks in plain words', () => {
 
   test("notifications, camera, microphone and location, in Arc's words", () => {
     assert.deepEqual(promptText('notifications'), { icon: 'bell', wants: 'send you notifications' })
-    assert.deepEqual(promptText('media', ['video', 'audio']), { icon: 'camera', wants: 'access your camera, microphone' })
+    assert.deepEqual(promptText('media', ['video', 'audio']), { icon: 'camera', wants: 'access your camera and microphone' })
     assert.deepEqual(promptText('media', ['video']), { icon: 'camera', wants: 'access your camera' })
     assert.deepEqual(promptText('media', ['audio']), { icon: 'mic', wants: 'access your microphone' })
     assert.deepEqual(promptText('geolocation'), { icon: 'location', wants: 'access your location' })

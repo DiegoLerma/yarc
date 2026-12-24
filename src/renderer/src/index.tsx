@@ -78,6 +78,7 @@ function App() {
           <SpaceLandscape space={space} sea={sea} moving={state.seaMoving} home={state.layout.views.length === 0 ? state.layout.content : undefined} sidebar={hidden ? 0 : s.sidebarWidth} />
         )}
       </SceneFade>
+      <div className={cx('page-frost', state.layout.views.length > 0 && 'on')} style={{ [s.sidebarRight ? 'right' : 'left']: hidden ? 0 : s.sidebarWidth }} />
       {!hidden && !fullscreenPage ? <Sidebar state={state} /> : null}
       {toolbar && !fullscreenPage ? <Toolbar state={state} /> : null}
       {hidden ? (

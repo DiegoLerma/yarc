@@ -14,6 +14,10 @@ body.sea-space .scenes[data-background='gallery'] ~ .toolbar {
   --tint: var(--sea-frost);
 }
 
+.with-toolbar .scenes[data-background='gallery'] ~ .page-frost {
+  top: var(--top-bar-height);
+}
+
 .scenes[data-background='gallery'] ~ .start-surface .start-search {
   box-shadow: var(--shadow-lg), 0 0 0 1px var(--on-dark-line);
 }

@@ -111,7 +111,7 @@ export function promptText(permission: string, mediaTypes?: ('video' | 'audio')[
   if (permission === 'media') {
     const camera = !mediaTypes?.length || mediaTypes.includes('video')
     const mic = !mediaTypes?.length || mediaTypes.includes('audio')
-    if (camera && mic) return { icon: 'camera', wants: 'access your camera, microphone' }
+    if (camera && mic) return { icon: 'camera', wants: 'access your camera and microphone' }
     return promptText(camera ? 'media:video' : 'media:audio')
   }
   const { icon, wants } = PERMISSIONS[permission] ?? { icon: 'device', wants: `use ${permission}` }

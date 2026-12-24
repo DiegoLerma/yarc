@@ -11,6 +11,7 @@ import {
   dispatch,
   inActiveTab,
   mod,
+  openCommandBar,
   openTab,
   overlay,
   overlayKind,
@@ -753,13 +754,43 @@ test('showing the sidebar while the extensions list is open over the peeking one
   await expect.poll(overlayKind).toBe('none')
 })
 
-test('hovering anywhere in the sidebar reveals the Clear button', async () => {
+test('hovering anywhere in the sidebar reveals the Clear button, and only then the line beside it makes room', async () => {
   await openTab('/one')
   const ui = await sidebar()
   const clearButton = ui.getByRole('button', { name: /Clear/ })
+  const roomBesideTheLine = () =>
+    ui.locator('.divider').evaluate((divider) => Math.round(divider.getBoundingClientRect().right - divider.querySelector('hr')!.getBoundingClientRect().right))
 
   await ui.mouse.move(600, 300)
   await expect(clearButton).toHaveCSS('opacity', '0')
+  expect(await roomBesideTheLine()).toBe(0)
   await ui.locator('.space-name').hover()
   await expect(clearButton).toHaveCSS('opacity', '1')
+  expect(await roomBesideTheLine()).toBeGreaterThan((await clearButton.boundingBox())!.width)
+})
+
+test('names line up: the space with its tabs, and what you type in the command bar with its results', async () => {
+  await openTab('/one')
+  await openTab('/two')
+  const leftOfWords = (page: Page, selectors: string[]) =>
+    page.evaluate(
+      (each) =>
+        each.map((selector) => {
+          const element = document.querySelector(selector)!
+          if (element instanceof HTMLInputElement) return Math.round(element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft))
+          const words = document.createRange()
+          words.selectNodeContents([...element.childNodes].find((node) => node instanceof Text)!)
+          return Math.round(words.getBoundingClientRect().left)
+        }),
+      selectors
+    )
+
+  const [spaceName, tabTitle] = await leftOfWords(await sidebar(), ['.space-name', '.row:not(.newtab) .title'])
+  expect(spaceName).toBe(tabTitle)
+
+  const bar = await openCommandBar()
+  await expect(bar.getByRole('option').first()).toBeVisible()
+  await bar.getByRole('dialog', { name: 'Command Bar' }).evaluate((panel) => Promise.all(panel.getAnimations().map((opening) => opening.finished)))
+  const [typed, result] = await leftOfWords(bar, ['.field input', '.result .t'])
+  expect(typed).toBe(result)
 })
