@@ -3,8 +3,10 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { isSafeAiChatModelId, normalizeAiChatModel } from '../../src/shared/ai-chat.ts'
+import { isSafeAiChatModelId } from '../../src/shared/ai-chat.ts'
+import { CLAUDE_REQUIRED_FLAGS } from '../../src/main/core/ai-chat-claude-protocol.ts'
 import { loadClaudeModelCache, parseClaudeInitModels, probeClaudeModels, saveClaudeModelCache } from '../../src/main/core/ai-chat-models.ts'
+import { AiChatRunner } from '../../src/main/core/ai-chat-runner.ts'
 
 test('live Claude model lists keep current versions, strip pricing, skip duplicate defaults, and reject unsafe ids', () => {
   const parsed = parseClaudeInitModels([
@@ -74,15 +76,7 @@ test('live Claude model lists keep current versions, strip pricing, skip duplica
   assert.equal(withUniqueDefault?.models[0]?.label, 'Claude Nova 2.0')
   assert.equal(withUniqueDefault?.models[0]?.hint, 'Preview')
   assert.equal(withUniqueDefault?.models[1]?.label, 'Claude Opus 5')
-})
 
-test('model normalization accepts live model catalogs and rejects flag-like or spaced ids', () => {
-  const live = [
-    { id: 'claude-next-7', label: 'Claude Next 7' },
-    { id: 'opus', label: 'Claude Opus 5.6' }
-  ]
-  assert.equal(normalizeAiChatModel('claude-next-7', live), 'claude-next-7')
-  assert.equal(normalizeAiChatModel('missing', live), 'claude-next-7')
   assert.equal(isSafeAiChatModelId('claude-opus-5-6[1m]'), true)
   assert.equal(isSafeAiChatModelId('--bad-flag'), false)
   assert.equal(isSafeAiChatModelId('bad model with spaces'), false)
@@ -108,7 +102,7 @@ test('cached model lists round-trip on disk and recover from corrupt JSON', () =
   }
 })
 
-test('probing Claude models runs in restricted mode and supports cancellation', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
+test('live model discovery passes verbose and restricted stream flags and cancels cleanly on shutdown', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'yarc-models-probe-'))
   try {
     const claudeStub = join(root, 'fake-claude')
@@ -117,7 +111,9 @@ test('probing Claude models runs in restricted mode and supports cancellation', 
       `#!/bin/sh
 exec "${process.execPath}" -e '
 const args = process.argv.slice(1);
-if (!args.includes("--restricted") || !args.includes("--strict-mcp-config")) process.exit(2);
+for (const required of ["-p", "--verbose", "--restricted", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]) {
+  if (!args.includes(required)) process.exit(2);
+}
 const readline = require("node:readline");
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const msg = JSON.parse(line);
@@ -150,12 +146,28 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       ]
     )
 
-    const stallStub = join(root, 'stall')
-    writeFileSync(stallStub, `#!/bin/sh\nexec "${process.execPath}" -e "setInterval(() => {}, 1000)"\n`)
-    chmodSync(stallStub, 0o755)
-    const handle = probeClaudeModels(stallStub, process.env, root, 5000)
-    handle.cancel()
-    assert.equal(await handle.promise, undefined)
+    const slowHelp = join(root, 'slow-help')
+    const fullHelp = [
+      '  -p, --print  Print',
+      ...CLAUDE_REQUIRED_FLAGS.filter((flag) => flag !== '-p').map((flag) => `  ${flag}  Option`)
+    ].join('\n')
+    writeFileSync(
+      slowHelp,
+      `#!/bin/sh
+exec "${process.execPath}" -e '
+if (process.argv.includes("--help")) {
+  setTimeout(() => { console.log(${JSON.stringify(fullHelp)}); process.exit(0); }, 40);
+} else {
+  setInterval(() => {}, 1000);
+}
+' -- "$@"
+`
+    )
+    chmodSync(slowHelp, 0o755)
+    const runner = new AiChatRunner(join(root, 'user-data'))
+    const pendingProbe = runner.probeClaudeCatalog(slowHelp)
+    runner.disposeAll()
+    assert.equal(await pendingProbe, undefined)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

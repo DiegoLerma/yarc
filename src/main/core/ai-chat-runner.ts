@@ -9,8 +9,9 @@ import {
   type AiChatToolEvent,
   type AiChatUsage
 } from '../../shared/ai-chat.ts'
-import { spawnClaudeProcess, validateClaudeHelp } from './ai-chat-claude.ts'
-import { claudeChildEnv, extendedPath } from './ai-chat-env.ts'
+import { spawnClaudeProcess } from './ai-chat-claude.ts'
+import { validateClaudeHelp } from './ai-chat-claude-protocol.ts'
+import { claudeChildEnv, claudeHelpEnv, extendedPath } from './ai-chat-env.ts'
 import {
   loadClaudeModelCache,
   probeClaudeModels,
@@ -18,8 +19,6 @@ import {
   type ClaudeModelCatalog,
   type ParsedModelCatalog
 } from './ai-chat-models.ts'
-
-export { claudeChildEnv, extendedPath, validateClaudeHelp }
 
 export interface AiChatSpawnOptions {
   binary: string
@@ -110,22 +109,23 @@ function displayBinaryPath(binary: string): string {
 }
 
 export class AiChatRunner {
-  private readonly sandboxDir: string
+  private readonly workDir: string
   private readonly modelsCacheFile: string
   private readonly active = new Set<AiChatProcess>()
   private readonly activeProbes = new Set<() => void>()
   private readonly announcedBinaries = new Set<string>()
   private readonly verifiedCapabilities = new Map<string, Promise<string | undefined>>()
   private modelsCache: ClaudeModelCatalog | undefined
+  private disposed = false
 
   constructor(userDataDir: string) {
-    this.sandboxDir = join(userDataDir, 'ai-chat-sandbox')
+    this.workDir = join(userDataDir, 'ai-chat-work')
     this.modelsCacheFile = join(userDataDir, 'ai-chat-models-cache.json')
     this.prepareDirs()
   }
 
   private prepareDirs(): void {
-    mkdirSync(this.sandboxDir, { recursive: true, mode: 0o700 })
+    mkdirSync(this.workDir, { recursive: true, mode: 0o700 })
   }
 
   private verifyCapabilities(binary: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
@@ -151,14 +151,18 @@ export class AiChatRunner {
     return check
   }
 
-  detectClaude(baseEnv: NodeJS.ProcessEnv = process.env): { info: AiChatProviderInfo; binary?: string } {
-    const pathValue = extendedPath(readPathEnv(baseEnv))
-    const binary = findBinary('claude', pathValue)
+  detectClaude(baseEnv: NodeJS.ProcessEnv = process.env, platform = process.platform): { info: AiChatProviderInfo; binary?: string } {
+    const pathValue = extendedPath(readPathEnv(baseEnv, platform), undefined, platform)
+    const binary = findBinary('claude', pathValue, platform)
     const disk = loadClaudeModelCache(this.modelsCacheFile)
     if (disk && (!this.modelsCache || disk.fetchedAt >= this.modelsCache.fetchedAt)) {
       this.modelsCache = disk
     }
     const live = this.modelsCache
+    const installHint =
+      platform === 'win32'
+        ? 'Install the native Claude Code executable (`claude.exe`); npm `.cmd` wrappers are not supported.'
+        : 'Install Claude Code (`claude`) to use it in YARC.'
     return {
       binary,
       info: {
@@ -166,8 +170,7 @@ export class AiChatRunner {
         label: 'Claude Code',
         available: !!binary,
         binaryPath: binary ? displayBinaryPath(binary) : undefined,
-        isolation: 'verified',
-        detail: binary ? undefined : 'Install Claude Code (`claude`) to use it in YARC.',
+        detail: binary ? undefined : installHint,
         models: live?.models.length ? live.models : CLAUDE_DEFAULT_MODELS,
         efforts: live?.efforts?.length ? live.efforts : CLAUDE_EFFORTS
       }
@@ -175,29 +178,41 @@ export class AiChatRunner {
   }
 
   async probeClaudeCatalog(binaryOverride?: string, baseEnv: NodeJS.ProcessEnv = process.env): Promise<ParsedModelCatalog | undefined> {
+    if (this.disposed) return undefined
     this.prepareDirs()
     const pathValue = extendedPath(readPathEnv(baseEnv))
     const binary = binaryOverride ?? findBinary('claude', pathValue)
     if (!binary) return undefined
-    const env = claudeChildEnv(baseEnv, pathValue)
-    const capabilityError = await this.verifyCapabilities(binary, env)
-    if (capabilityError) return undefined
-    const cwd = mkdtempSync(join(this.sandboxDir, 'probe-'))
-    const handle = probeClaudeModels(binary, env, cwd)
-    this.activeProbes.add(handle.cancel)
+
+    let cancelled = false
+    let cancelHandle: (() => void) | undefined
+    const cancel = (): void => {
+      cancelled = true
+      cancelHandle?.()
+    }
+    this.activeProbes.add(cancel)
+    let cwd: string | undefined
     try {
+      const capabilityError = await this.verifyCapabilities(binary, claudeHelpEnv(baseEnv, pathValue))
+      if (capabilityError || cancelled || this.disposed) return undefined
+      cwd = mkdtempSync(join(this.workDir, 'probe-'))
+      const handle = probeClaudeModels(binary, claudeChildEnv(baseEnv, pathValue), cwd)
+      cancelHandle = handle.cancel
       const parsed = await handle.promise
+      if (cancelled || this.disposed) return undefined
       if (parsed?.models.length) {
         this.modelsCache = { models: parsed.models, efforts: parsed.efforts, fetchedAt: Date.now() }
         saveClaudeModelCache(this.modelsCacheFile, this.modelsCache)
       }
       return parsed
     } finally {
-      this.activeProbes.delete(handle.cancel)
-      try {
-        rmSync(cwd, { recursive: true, force: true })
-      } catch {
-        // Best-effort cleanup of the temporary probe folder.
+      this.activeProbes.delete(cancel)
+      if (cwd) {
+        try {
+          rmSync(cwd, { recursive: true, force: true })
+        } catch {
+          // Best-effort cleanup of the temporary probe folder.
+        }
       }
     }
   }
@@ -207,6 +222,7 @@ export class AiChatRunner {
     events: AiChatAdapterEvents,
     baseEnv: NodeJS.ProcessEnv = process.env
   ): AiChatProcess {
+    if (this.disposed) throw new Error('AI runner has shut down.')
     this.prepareDirs()
     const pathValue = extendedPath(readPathEnv(baseEnv))
     const binary = options.binary ?? findBinary('claude', pathValue)
@@ -217,8 +233,9 @@ export class AiChatRunner {
       events.onNotice?.(`Starting Claude Code (${displayBinaryPath(binary)})…`)
     }
 
-    const cwd = mkdtempSync(join(this.sandboxDir, 'run-'))
+    const cwd = mkdtempSync(join(this.workDir, 'run-'))
     const env = claudeChildEnv(baseEnv, pathValue)
+    const helpEnv = claudeHelpEnv(baseEnv, pathValue)
     const spawnOpts: AiChatSpawnOptions = {
       binary,
       cwd,
@@ -236,7 +253,7 @@ export class AiChatRunner {
       try {
         rmSync(cwd, { recursive: true, force: true })
       } catch {
-        // Best-effort cleanup of the ephemeral sandbox folder.
+        // Best-effort cleanup of the ephemeral working folder.
       }
     }
     const failStartup = (message: string): void => {
@@ -277,13 +294,13 @@ export class AiChatRunner {
       }
     }
     activeSet.add(proxy)
-    void this.verifyCapabilities(binary, env)
+    void this.verifyCapabilities(binary, helpEnv)
       .then((capabilityError) => {
-        if (disposed) return
+        if (disposed || this.disposed) return
         if (capabilityError) return failStartup(capabilityError)
         inner = spawnClaudeProcess(spawnOpts, wrappedEvents)
         for (const queued of pendingSends.splice(0)) {
-          if (disposed) break
+          if (disposed || this.disposed) break
           inner.send(queued)
         }
       })
@@ -292,12 +309,13 @@ export class AiChatRunner {
   }
 
   disposeAll(): void {
+    this.disposed = true
     for (const cancel of [...this.activeProbes]) cancel()
     this.activeProbes.clear()
     for (const proc of [...this.active]) proc.dispose()
     this.active.clear()
     try {
-      rmSync(this.sandboxDir, { recursive: true, force: true })
+      rmSync(this.workDir, { recursive: true, force: true })
     } catch {
       // Best-effort cleanup on shutdown.
     }

@@ -1,23 +1,17 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
-import { BlockStreamRedactor, redactSecretToken, redactStderrTail, redactStreamingText, redactToolEvent, redactUsage, type AiChatUsage } from '../../shared/ai-chat.ts'
+import { BlockStreamRedactor, redactSecretToken, redactStderrTail, redactToolEvent, redactUsage, type AiChatUsage } from '../../shared/ai-chat.ts'
 import type { AiChatAdapterEvents, AiChatProcess, AiChatSpawnOptions } from './ai-chat-runner.ts'
 import {
-  CLAUDE_MCP_SERVER_NAME,
-  CLAUDE_REQUIRED_FLAGS,
   claudeArgs,
-  claudeControlResponse,
+  claudeControlDenyResponse,
   claudeExitHint,
   claudeMcpConfig,
-  isAllowedYarcTool,
+  initIsolationError,
   parseClaudeStreamEvents,
-  unexpectedInitTools,
-  validateClaudeHelp
+  translateClaudeError
 } from './ai-chat-claude-protocol.ts'
-
-export { CLAUDE_MCP_SERVER_NAME, CLAUDE_REQUIRED_FLAGS, claudeArgs, isAllowedYarcTool, parseClaudeStreamEvents, unexpectedInitTools, validateClaudeHelp }
-export type { ParsedClaudeLine } from './ai-chat-claude-protocol.ts'
 
 const INTERRUPT_GRACE_MS = 4000
 
@@ -55,17 +49,14 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
   let cancelPending = false
   let notifying = false
   let drainingChunk = false
-  let bufferedLinePreTurn = false
   const pendingSends: string[] = []
+  let pendingSnapshotText: { text: string; blockId: string }[] = []
   let cancelTimer: ReturnType<typeof setTimeout> | undefined
   let stdinErrorTimer: ReturnType<typeof setTimeout> | undefined
   let resolvedModel: string | undefined
   let sawValidInit = false
-  const seenToolIds = new Map<string, string>()
-  const usedControlToolIds = new Set<string>()
-  const seenRequestIds = new Set<string>()
+  const startedTools = new Set<string>()
   const opaqueToolIds = new Map<string, string>()
-  const blockToToolId = new Map<number, { id: string; name: string; input: string; finalized: boolean }>()
 
   const secretToken = options.mcp?.token
   const deltaStream = new BlockStreamRedactor(secretToken)
@@ -100,6 +91,17 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
       thinkingStream.flushAll((text, id) => {
         if (!closed) events.onThinking(text, id)
       })
+    }
+  }
+
+  const flushPendingSnapshotText = (): void => {
+    if (!pendingSnapshotText.length) return
+    const buffered = pendingSnapshotText
+    pendingSnapshotText = []
+    for (const item of buffered) {
+      if (closed) return
+      streamedAnyDelta = true
+      events.onDelta(redactSecretToken(item.text, secretToken), item.blockId)
     }
   }
 
@@ -146,45 +148,36 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     }
   }
 
-  const sendControlDeny = (requestId: string): void => writeJson(claudeControlResponse(requestId, false))
-  const sendControlAllow = (requestId: string, updatedInput: Record<string, unknown>): void => writeJson(claudeControlResponse(requestId, true, updatedInput))
-
-  const processLine = (line: string, fromPriorTurn = false): void => {
+  const processLine = (line: string): void => {
     if (closed) return
     const parsedEvents = parseClaudeStreamEvents(line, secretToken)
     for (const parsed of parsedEvents) {
       if (closed) return
-      if (fromPriorTurn && parsed.kind !== 'init') {
-        if (parsed.kind === 'controlRequest' && parsed.requestId) {
-          seenRequestIds.add(parsed.requestId)
-          sendControlDeny(parsed.requestId)
-        }
-        continue
-      }
       if (parsed.kind === 'init') {
         resolvedModel = parsed.model ? redactSecretToken(parsed.model, secretToken) : undefined
-        const forbidden = unexpectedInitTools(parsed.tools, !!options.mcp)
-        if (forbidden.length) {
+        const isolationError = initIsolationError(parsed.tools, parsed.mcpServers, !!options.mcp)
+        if (isolationError) {
           dispose()
-          emitExit(`Isolation check failed: Claude loaded unexpected tools (${forbidden.slice(0, 4).join(', ')}).`)
+          emitExit(isolationError)
           return
         }
         sawValidInit = true
-      } else if (!sawValidInit && parsed.kind !== 'notice' && parsed.kind !== 'ignore') {
+      } else if (!sawValidInit && parsed.kind !== 'notice') {
         dispose()
         emitExit('Isolation check failed: Claude responded without a valid init event.')
         return
       } else if (parsed.kind === 'messageStart') {
         if (!cancelPending) {
           flushStreams()
+          flushPendingSnapshotText()
         } else {
           deltaStream.clear()
           thinkingStream.clear()
+          pendingSnapshotText = []
         }
         messageSeq++
         streamedTextInMessage = false
         streamedThinkingInMessage = false
-        blockToToolId.clear()
       } else if (parsed.kind === 'delta' && parsed.text) {
         if (cancelPending) continue
         streamedAnyDelta = true
@@ -196,28 +189,9 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
         emitThinking(parsed.text, blockIdFor('thinking', parsed.index))
       } else if (parsed.kind === 'toolStart' && parsed.toolId && parsed.toolName) {
         if (cancelPending) continue
-        if (seenToolIds.has(parsed.toolId) && seenToolIds.get(parsed.toolId) !== parsed.toolName) {
-          seenToolIds.set(parsed.toolId, '')
-        } else {
-          seenToolIds.set(parsed.toolId, parsed.toolName)
-        }
-        if (parsed.index !== undefined) {
-          blockToToolId.set(parsed.index, { id: parsed.toolId, name: parsed.toolName, input: '', finalized: false })
-        }
+        flushPendingSnapshotText()
+        startedTools.add(parsed.toolId)
         emitTool({ id: parsed.toolId, name: parsed.toolName, status: 'running' })
-      } else if (parsed.kind === 'toolInputDelta' && parsed.index !== undefined && parsed.text) {
-        if (cancelPending) continue
-        const tracked = blockToToolId.get(parsed.index)
-        if (tracked && !tracked.finalized) {
-          if (tracked.input.length + parsed.text.length > 16384) {
-            tracked.finalized = true
-            continue
-          }
-          tracked.input += parsed.text
-          const safe = redactStreamingText(tracked.input, secretToken)
-          if (safe.length >= 320) tracked.finalized = true
-          if (safe) emitTool({ id: tracked.id, name: tracked.name, status: 'running', input: safe.slice(0, 320) })
-        }
       } else if (parsed.kind === 'toolStop' && parsed.index !== undefined) {
         if (cancelPending) continue
         const textId = blockIdFor('text', parsed.index)
@@ -227,13 +201,6 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
         const thinkId = blockIdFor('thinking', parsed.index)
         const thinkTail = thinkingStream.flush(thinkId)
         if (thinkTail && !closed) events.onThinking(thinkTail, thinkId)
-        if (closed) return
-        const tracked = blockToToolId.get(parsed.index)
-        if (tracked && !tracked.finalized) {
-          tracked.finalized = true
-          const finalInput = redactSecretToken(tracked.input, secretToken).slice(0, 320)
-          if (finalInput) emitTool({ id: tracked.id, name: tracked.name, status: 'running', input: finalInput })
-        }
       } else if (parsed.kind === 'assistantSnapshot' && parsed.snapshotBlocks) {
         if (cancelPending) continue
         let snapIdx = 0
@@ -242,50 +209,19 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
           if (block.kind === 'thinking' && block.text && !streamedThinkingInMessage) {
             events.onThinking(redactSecretToken(block.text, secretToken), `claude-${turnSeq}-${messageSeq}-snap-think-${snapIdx++}`)
           } else if (block.kind === 'tool_use' && block.toolId && block.toolName) {
-            if (!seenToolIds.has(block.toolId)) {
-              seenToolIds.set(block.toolId, block.toolName)
+            if (!startedTools.has(block.toolId) || block.toolInput) {
+              startedTools.add(block.toolId)
               emitTool({ id: block.toolId, name: block.toolName, status: 'running', input: block.toolInput })
-            } else if (seenToolIds.get(block.toolId) !== block.toolName) {
-              seenToolIds.set(block.toolId, '')
-            } else if (block.toolInput) {
-              for (const tracked of blockToToolId.values()) {
-                if (closed) return
-                if (tracked.id === block.toolId && !tracked.finalized) {
-                  tracked.finalized = true
-                  emitTool({ id: block.toolId, name: block.toolName, status: 'running', input: block.toolInput })
-                }
-              }
             }
           } else if (block.kind === 'text' && block.text && !streamedTextInMessage) {
-            streamedAnyDelta = true
-            events.onDelta(redactSecretToken(block.text, secretToken), `claude-${turnSeq}-${messageSeq}-snap-text-${snapIdx++}`)
+            // Defer non-streamed text until `result` confirms this turn is not an auth or API error (which Claude repeats in `result`).
+            pendingSnapshotText.push({ text: block.text, blockId: `claude-${turnSeq}-${messageSeq}-snap-text-${snapIdx++}` })
           }
         }
       } else if (parsed.kind === 'toolResult' && parsed.toolId) {
         emitTool({ id: parsed.toolId, name: '', status: parsed.isError ? 'error' : 'done', output: parsed.toolOutput })
       } else if (parsed.kind === 'controlRequest' && parsed.requestId) {
-        if (seenRequestIds.has(parsed.requestId)) {
-          sendControlDeny(parsed.requestId)
-          continue
-        }
-        seenRequestIds.add(parsed.requestId)
-        if (
-          !turnInFlight ||
-          cancelPending ||
-          !parsed.toolName ||
-          !parsed.toolUseId ||
-          seenToolIds.get(parsed.toolUseId) !== parsed.toolName ||
-          usedControlToolIds.has(parsed.toolUseId)
-        ) {
-          sendControlDeny(parsed.requestId)
-          continue
-        }
-        usedControlToolIds.add(parsed.toolUseId)
-        if (!!options.mcp && isAllowedYarcTool(parsed.toolName)) {
-          sendControlAllow(parsed.requestId, structuredClone(parsed.input ?? {}))
-        } else {
-          sendControlDeny(parsed.requestId)
-        }
+        writeJson(claudeControlDenyResponse(parsed.requestId))
       } else if (parsed.kind === 'notice' && parsed.text) {
         emitNotice(parsed.text)
       } else if (parsed.kind === 'done') {
@@ -295,7 +231,6 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
         cancelPending = false
         const hadStreamed = streamedAnyDelta
         streamedAnyDelta = false
-        blockToToolId.clear()
         notifying = true
         try {
           if (!wasCancelled) {
@@ -305,13 +240,23 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
             thinkingStream.clear()
           }
           if (closed) return
-          if (!wasCancelled && !hadStreamed && parsed.text && !parsed.isError) {
-            events.onDelta(redactSecretToken(parsed.text, secretToken), `claude-${turnSeq}-result`)
+          if (!wasCancelled && !parsed.isError) {
+            flushPendingSnapshotText()
+            if (!hadStreamed && !streamedAnyDelta && parsed.text) {
+              events.onDelta(redactSecretToken(parsed.text, secretToken), `claude-${turnSeq}-result`)
+            }
+          } else {
+            pendingSnapshotText = []
           }
           if (closed) return
-          if (wasCancelled) emitDone({ ...parsed.usage, model: resolvedModel ?? parsed.usage?.model }, 'interrupted')
-          else if (parsed.isError) emitError(parsed.error ?? 'Claude Code returned an error.')
-          else emitDone({ ...parsed.usage, model: resolvedModel ?? parsed.usage?.model }, 'completed')
+          if (wasCancelled) {
+            emitDone({ ...parsed.usage, model: resolvedModel ?? parsed.usage?.model }, 'interrupted')
+          } else if (parsed.isError) {
+            const rawError = parsed.error ?? 'Claude Code returned an error.'
+            emitError(translateClaudeError(rawError) ?? rawError)
+          } else {
+            emitDone({ ...parsed.usage, model: resolvedModel ?? parsed.usage?.model }, 'completed')
+          }
         } finally {
           notifying = false
         }
@@ -326,11 +271,9 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     try {
       let newline = buffer.indexOf('\n')
       while (newline >= 0) {
-        const fromPriorTurn = bufferedLinePreTurn
-        bufferedLinePreTurn = false
         const line = buffer.slice(0, newline).trim()
         buffer = buffer.slice(newline + 1)
-        if (line) processLine(line, fromPriorTurn)
+        if (line) processLine(line)
         newline = buffer.indexOf('\n')
       }
     } finally {
@@ -341,13 +284,11 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
 
   child.stdout.on('end', () => {
     buffer += stdoutDecoder.end()
-    const fromPriorTurn = bufferedLinePreTurn
-    bufferedLinePreTurn = false
     const tail = buffer.trim()
     buffer = ''
     drainingChunk = true
     try {
-      if (tail) processLine(tail, fromPriorTurn)
+      if (tail) processLine(tail)
     } finally {
       drainingChunk = false
     }
@@ -390,6 +331,8 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     turnInFlight = false
     cancelPending = false
     pendingSends.length = 0
+    pendingSnapshotText = []
+    startedTools.clear()
     opaqueToolIds.clear()
     deltaStream.clear()
     thinkingStream.clear()
@@ -424,7 +367,6 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
   })
 
   const sendTurnNow = (prompt: string): void => {
-    if (buffer.length > 0) bufferedLinePreTurn = true
     turnSeq++
     messageSeq = 0
     streamedAnyDelta = false
@@ -432,11 +374,10 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     streamedThinkingInMessage = false
     turnInFlight = true
     cancelPending = false
+    pendingSnapshotText = []
     clearCancelTimer()
-    seenToolIds.clear()
-    usedControlToolIds.clear()
+    startedTools.clear()
     opaqueToolIds.clear()
-    blockToToolId.clear()
     deltaStream.clear()
     thinkingStream.clear()
     writeJson({ type: 'user', message: { role: 'user', content: prompt } })
@@ -462,6 +403,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
         return
       }
       cancelPending = true
+      pendingSnapshotText = []
       writeJson({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } })
       clearCancelTimer()
       cancelTimer = setTimeout(() => {

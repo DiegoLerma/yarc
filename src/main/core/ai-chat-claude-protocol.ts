@@ -3,6 +3,8 @@ import { isSafeAiChatModelId, redactSecretToken, type AiChatEffort, type AiChatU
 export const CLAUDE_MCP_SERVER_NAME = 'yarc_assistant'
 
 export const CLAUDE_REQUIRED_FLAGS = [
+  '-p',
+  '--verbose',
   '--input-format',
   '--output-format',
   '--include-partial-messages',
@@ -20,52 +22,92 @@ export const CLAUDE_REQUIRED_FLAGS = [
   '--append-system-prompt'
 ] as const
 
-const hasFlag = (helpText: string, flag: string): boolean =>
-  new RegExp(`(?:^|[\\s,])${flag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\s,=])`, 'm').test(helpText)
+// Collect only flags declared at the left margin of an option row (never incidental mentions in descriptions).
+function declaredHelpFlags(helpText: string): Set<string> {
+  const found = new Set<string>()
+  for (const line of helpText.split(/\r?\n/)) {
+    const match = /^ {1,4}((?:--?[A-Za-z][A-Za-z0-9-]*)(?:,\s*--?[A-Za-z][A-Za-z0-9-]*)*)(?=\s|$)/.exec(line)
+    if (!match) continue
+    for (const token of match[1].split(',')) found.add(token.trim())
+  }
+  return found
+}
 
 export function validateClaudeHelp(helpText: string): string[] {
-  return CLAUDE_REQUIRED_FLAGS.filter((flag) => !hasFlag(helpText, flag))
+  const declared = declaredHelpFlags(helpText)
+  return CLAUDE_REQUIRED_FLAGS.filter((flag) => !declared.has(flag))
 }
 
 export function isAllowedYarcTool(name: string): boolean {
   return name.startsWith(`mcp__${CLAUDE_MCP_SERVER_NAME}__`)
 }
 
-// Pass only an env-var reference in `--mcp-config` so the ephemeral MCP token stays in memory and never touches disk or argv.
-export function claudeMcpConfig(url: string): string {
-  return JSON.stringify({
-    mcpServers: {
-      [CLAUDE_MCP_SERVER_NAME]: {
-        type: 'http',
-        url,
-        headers: { Authorization: 'Bearer ${YARC_MCP_TOKEN}' }
-      }
-    }
-  })
-}
-
-export function claudeControlResponse(requestId: string, allow: boolean, updatedInput?: Record<string, unknown>): object {
-  const response = allow
-    ? { behavior: 'allow', updatedInput: updatedInput ?? {} }
-    : { behavior: 'deny', message: 'Denied by YARC browser-only security policy.' }
-  return { type: 'control_response', response: { subtype: 'success', request_id: requestId, response } }
-}
-
-export function claudeArgs(options: { effort: AiChatEffort; model: string; instructions?: string }, inlineMcpConfig?: string): string[] {
-  const args: string[] = [
+export function claudeBaseArgs(): string[] {
+  return [
     '-p',
     '--verbose',
     '--input-format',
     'stream-json',
     '--output-format',
     'stream-json',
-    '--include-partial-messages',
-    '--no-session-persistence',
     '--restricted',
     '--tools',
     '',
     '--strict-mcp-config',
     '--disable-slash-commands',
+    '--no-session-persistence'
+  ]
+}
+
+// Pass only an env-var reference in `--mcp-config` so the ephemeral MCP token stays in memory and never touches disk or argv.
+export function claudeMcpConfig(url: string): string {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error('Invalid local MCP server URL.')
+  }
+  const port = Number(parsed.port)
+  if (
+    parsed.protocol !== 'http:' ||
+    parsed.hostname !== '127.0.0.1' ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535 ||
+    parsed.pathname !== '/mcp' ||
+    parsed.username ||
+    parsed.password ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    throw new Error('MCP server URL must be a local YARC endpoint (http://127.0.0.1:<port>/mcp).')
+  }
+  return JSON.stringify({
+    mcpServers: {
+      [CLAUDE_MCP_SERVER_NAME]: {
+        type: 'http',
+        url: parsed.href,
+        headers: { Authorization: 'Bearer ${YARC_MCP_TOKEN}' }
+      }
+    }
+  })
+}
+
+export function claudeControlDenyResponse(requestId: string): object {
+  return {
+    type: 'control_response',
+    response: {
+      subtype: 'success',
+      request_id: requestId,
+      response: { behavior: 'deny', message: 'Denied by YARC browser-only security policy.' }
+    }
+  }
+}
+
+export function claudeArgs(options: { effort: AiChatEffort; model: string; instructions?: string }, inlineMcpConfig?: string): string[] {
+  const args: string[] = [
+    ...claudeBaseArgs(),
+    '--include-partial-messages',
     '--permission-mode',
     'manual',
     '--permission-prompts',
@@ -86,18 +128,22 @@ export function claudeArgs(options: { effort: AiChatEffort; model: string; instr
   return args
 }
 
-export function claudeExitHint(cleanStderr: string, code: number | null): string | undefined {
-  if (!code) return undefined
-  if (/unknown option|unrecognized option/i.test(cleanStderr)) {
+export function translateClaudeError(message: string): string | undefined {
+  if (/unknown option|unrecognized option/i.test(message)) {
     return 'Your installed Claude Code CLI does not support a required flag. Update Claude Code and try again.'
   }
-  if (/log\s*in|auth|unauthorized|invalid\s+api\s+key/i.test(cleanStderr)) {
+  if (/not logged in|please run \/login|log\s*in|auth|unauthorized|invalid\s+api\s+key/i.test(message)) {
     return 'Sign in with `claude auth login` (or configure your API key or cloud provider) in your terminal and try again.'
   }
-  if (/rate.?limit|overloaded|429/i.test(cleanStderr)) {
+  if (/rate.?limit|overloaded|429/i.test(message)) {
     return 'Claude Code reached a temporary usage limit. Please try again in a moment.'
   }
-  return cleanStderr.trim().split('\n').slice(-2).join(' ') || `Claude Code exited unexpectedly (code ${code}).`
+  return undefined
+}
+
+export function claudeExitHint(cleanStderr: string, code: number | null): string | undefined {
+  if (!code) return undefined
+  return translateClaudeError(cleanStderr) ?? (cleanStderr.trim().split('\n').slice(-2).join(' ') || `Claude Code exited unexpectedly (code ${code}).`)
 }
 
 export function unexpectedInitTools(tools: unknown, hasMcp = true): string[] {
@@ -110,6 +156,24 @@ export function unexpectedInitTools(tools: unknown, hasMcp = true): string[] {
   return unexpected
 }
 
+export function initIsolationError(
+  tools: unknown,
+  mcpServers: { name: string; status: string }[] | undefined,
+  hasMcp: boolean
+): string | undefined {
+  const forbidden = unexpectedInitTools(tools, hasMcp)
+  if (forbidden.length) {
+    return `Isolation check failed: Claude loaded unexpected tools (${forbidden.slice(0, 4).join(', ')}).`
+  }
+  if (hasMcp) {
+    const panelServer = mcpServers?.find((entry) => entry.name === CLAUDE_MCP_SERVER_NAME)
+    if ((mcpServers && panelServer?.status !== 'connected') || (Array.isArray(tools) && tools.length === 0)) {
+      return 'Could not connect Claude Code to YARC’s browser tools.'
+    }
+  }
+  return undefined
+}
+
 export interface ParsedClaudeLine {
   kind:
     | 'init'
@@ -117,28 +181,22 @@ export interface ParsedClaudeLine {
     | 'delta'
     | 'thinking'
     | 'toolStart'
-    | 'toolInputDelta'
     | 'toolStop'
     | 'toolResult'
     | 'assistantSnapshot'
     | 'controlRequest'
     | 'notice'
     | 'done'
-    | 'ignore'
-  sessionId?: string
   tools?: unknown
+  mcpServers?: { name: string; status: string }[]
   model?: string
   text?: string
   index?: number
   toolId?: string
   toolName?: string
-  toolInput?: string
   toolOutput?: string
   isError?: boolean
-  subtype?: string
   requestId?: string
-  toolUseId?: string
-  input?: Record<string, unknown>
   usage?: AiChatUsage
   error?: string
   snapshotBlocks?: { kind: 'text' | 'thinking' | 'tool_use'; text?: string; toolId?: string; toolName?: string; toolInput?: string }[]
@@ -167,11 +225,17 @@ export function parseClaudeStreamEvents(line: string, secretToken?: string): Par
   const msg = raw as Record<string, unknown>
 
   if (msg.type === 'system' && msg.subtype === 'init') {
+    const mcpServers = Array.isArray(msg.mcp_servers)
+      ? msg.mcp_servers
+          .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === 'object' && !Array.isArray(entry))
+          .filter((entry) => typeof entry.name === 'string' && typeof entry.status === 'string')
+          .map((entry) => ({ name: entry.name as string, status: entry.status as string }))
+      : undefined
     return [
       {
         kind: 'init',
-        sessionId: typeof msg.session_id === 'string' ? msg.session_id : undefined,
         tools: msg.tools,
+        mcpServers,
         model: typeof msg.model === 'string' ? msg.model : undefined
       }
     ]
@@ -179,8 +243,7 @@ export function parseClaudeStreamEvents(line: string, secretToken?: string): Par
 
   if (msg.type === 'rate_limit_event') {
     const info = msg.rate_limit_info && typeof msg.rate_limit_info === 'object' ? (msg.rate_limit_info as Record<string, unknown>) : undefined
-    const status = typeof info?.status === 'string' ? info.status : undefined
-    if (status && status !== 'allowed') {
+    if (info?.status === 'rejected') {
       return [{ kind: 'notice', text: 'Claude Code reached a temporary usage limit; waiting for availability…' }]
     }
     return []
@@ -205,9 +268,6 @@ export function parseClaudeStreamEvents(line: string, secretToken?: string): Par
       }
       if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string' && delta.thinking) {
         return [{ kind: 'thinking', text: delta.thinking, index }]
-      }
-      if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string' && delta.partial_json) {
-        return [{ kind: 'toolInputDelta', text: delta.partial_json, index }]
       }
     }
     return []
@@ -252,17 +312,7 @@ export function parseClaudeStreamEvents(line: string, secretToken?: string): Par
   }
 
   if (msg.type === 'control_request' && typeof msg.request_id === 'string' && msg.request_id) {
-    const request = msg.request && typeof msg.request === 'object' && !Array.isArray(msg.request) ? (msg.request as Record<string, unknown>) : undefined
-    const isToolPerm = request?.subtype === 'can_use_tool' && typeof request.tool_name === 'string' && !!request.tool_name.trim()
-    return [
-      {
-        kind: 'controlRequest',
-        requestId: msg.request_id,
-        toolUseId: isToolPerm && typeof request.tool_use_id === 'string' && request.tool_use_id ? request.tool_use_id : undefined,
-        toolName: isToolPerm ? (request.tool_name as string) : undefined,
-        input: isToolPerm && request.input && typeof request.input === 'object' && !Array.isArray(request.input) ? (request.input as Record<string, unknown>) : {}
-      }
-    ]
+    return [{ kind: 'controlRequest', requestId: msg.request_id }]
   }
 
   if (msg.type === 'result') {
@@ -272,9 +322,8 @@ export function parseClaudeStreamEvents(line: string, secretToken?: string): Par
       inputTokens: typeof rawUsage?.input_tokens === 'number' ? rawUsage.input_tokens : undefined,
       outputTokens: typeof rawUsage?.output_tokens === 'number' ? rawUsage.output_tokens : undefined
     }
-    const subtype = typeof msg.subtype === 'string' ? msg.subtype : undefined
     const errText = msg.is_error ? (typeof msg.result === 'string' ? msg.result : 'Claude Code returned an error.') : undefined
-    return [{ kind: 'done', text: typeof msg.result === 'string' ? msg.result : undefined, isError: !!msg.is_error, subtype, error: errText, usage }]
+    return [{ kind: 'done', text: typeof msg.result === 'string' ? msg.result : undefined, isError: !!msg.is_error, error: errText, usage }]
   }
 
   return []

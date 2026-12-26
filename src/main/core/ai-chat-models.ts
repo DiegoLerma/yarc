@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { isSafeAiChatModelId, type AiChatEffort, type AiChatModelOption } from '../../shared/ai-chat.ts'
+import { claudeBaseArgs } from './ai-chat-claude-protocol.ts'
 
 export interface ClaudeModelCatalog {
   models: AiChatModelOption[]
@@ -131,8 +132,7 @@ export function loadClaudeModelCache(file: string): ClaudeModelCatalog | undefin
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
-    const record = parsed as Record<string, unknown>
-    const entry = record.claude && typeof record.claude === 'object' && !Array.isArray(record.claude) ? (record.claude as Record<string, unknown>) : record
+    const entry = parsed as Record<string, unknown>
     const models = Array.isArray(entry.models)
       ? entry.models.map(sanitizeCachedOption).filter((item): item is AiChatModelOption => !!item)
       : []
@@ -149,7 +149,7 @@ export function saveClaudeModelCache(file: string, catalog: ClaudeModelCatalog):
   try {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
     const tmp = `${file}.tmp-${process.pid}-${Date.now()}`
-    writeFileSync(tmp, JSON.stringify({ claude: catalog }, null, 2), { mode: 0o600 })
+    writeFileSync(tmp, JSON.stringify(catalog, null, 2), { mode: 0o600 })
     renameSync(tmp, file)
   } catch {
     // Non-fatal: the next startup probes fresh models again.
@@ -179,19 +179,7 @@ export function probeClaudeModels(
   cwd: string,
   timeoutMs = DEFAULT_PROBE_TIMEOUT_MS
 ): ModelProbeHandle {
-  const args = [
-    '-p',
-    '--input-format',
-    'stream-json',
-    '--output-format',
-    'stream-json',
-    '--restricted',
-    '--tools',
-    '',
-    '--no-session-persistence',
-    '--strict-mcp-config',
-    '--disable-slash-commands'
-  ]
+  const args = claudeBaseArgs()
   let child: ChildProcessWithoutNullStreams
   try {
     child = spawn(binary, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
