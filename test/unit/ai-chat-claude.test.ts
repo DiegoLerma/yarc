@@ -12,6 +12,7 @@ import {
   claudeMcpConfig,
   initIsolationError,
   parseClaudeStreamEvents,
+  translateClaudeError,
   validateClaudeHelp
 } from '../../src/main/core/ai-chat-claude-protocol.ts'
 import { AiChatRunner } from '../../src/main/core/ai-chat-runner.ts'
@@ -45,10 +46,11 @@ test('Claude launches in restricted browser-only mode, validates local MCP URLs,
   assert.equal(args[args.indexOf('--model') + 1], 'opus')
   assert.equal(args[args.indexOf('--append-system-prompt') + 1], 'Focus on this space.')
 
-  const withoutMcp = claudeArgs({ effort: 'medium', model: 'default' })
+  const withoutMcp = claudeArgs({ model: 'default' })
   assert.equal(withoutMcp.includes('--mcp-config'), false)
   assert.equal(withoutMcp.includes('--allowedTools'), false)
   assert.equal(withoutMcp.includes('--model'), false)
+  assert.equal(withoutMcp.includes('--effort'), false)
 
   assert.throws(() => claudeArgs({ effort: 'medium', model: '--dangerously-skip-permissions' }), /invalid/i)
   assert.throws(() => claudeMcpConfig('https://evil.example/mcp'), /local YARC endpoint/i)
@@ -107,15 +109,104 @@ test('stream parsing keeps parallel tool results and warns on rate limits only w
 
   assert.deepEqual(parseClaudeStreamEvents(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed_warning' } })), [])
   assert.equal(parseClaudeStreamEvents(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } }))[0]?.kind, 'notice')
+
+  const subtypeError = parseClaudeStreamEvents(
+    JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, result: '', errors: ['HTTP 429 Too Many Requests'] })
+  )[0]
+  assert.equal(subtypeError?.isError, true)
+  assert.equal(subtypeError?.error, 'HTTP 429 Too Many Requests')
+
+  const emptyError = parseClaudeStreamEvents(JSON.stringify({ type: 'result', is_error: true, result: '' }))[0]
+  assert.equal(emptyError?.error, 'Claude Code returned an error.')
+
+  assert.equal(translateClaudeError('not authorized to access this model'), undefined)
+  assert.equal(translateClaudeError('certificate signed by unknown authority'), undefined)
+  assert.equal(translateClaudeError('API Error: 400 (request_id: req_01429abc)'), undefined)
+  assert.match(translateClaudeError('HTTP 401 failed to authenticate') ?? '', /claude auth login/i)
+  assert.match(translateClaudeError('HTTP 429 Too Many Requests') ?? '', /temporary usage limit/i)
 })
 
-test('a run rejects unexpected tools, missing startup tool lists, and disconnected browser sessions', () => {
+test('a run rejects unexpected tools, missing startup tool lists, and missing or disconnected browser sessions', () => {
   assert.match(initIsolationError(['Bash', `mcp__${CLAUDE_MCP_SERVER_NAME}__read_page`], [{ name: CLAUDE_MCP_SERVER_NAME, status: 'connected' }], true) ?? '', /unexpected tools.*Bash/i)
   assert.match(initIsolationError(undefined, undefined, true) ?? '', /missing-tool-list/i)
   assert.match(initIsolationError([], [{ name: CLAUDE_MCP_SERVER_NAME, status: 'failed' }], true) ?? '', /browser tools/i)
+  assert.match(initIsolationError([`mcp__${CLAUDE_MCP_SERVER_NAME}__read_page`], undefined, true) ?? '', /browser tools/i)
   assert.match(initIsolationError([], undefined, true) ?? '', /browser tools/i)
   assert.equal(initIsolationError([], undefined, false), undefined)
   assert.equal(initIsolationError([`mcp__${CLAUDE_MCP_SERVER_NAME}__read_page`], [{ name: CLAUDE_MCP_SERVER_NAME, status: 'connected' }], true), undefined)
+})
+
+test('partial streamed replies reconcile recovered text and keep non-streamed text ordered before tools', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'yarc-claude-reconcile-'))
+  try {
+    const stub = writeNodeStub(
+      root,
+      'reconcile-claude',
+      `
+const readline = require("node:readline");
+let turn = 0;
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.type !== "user") return;
+  turn++;
+  if (turn === 1) {
+    console.log(JSON.stringify({ type: "system", subtype: "init", tools: [] }));
+    console.log(JSON.stringify({ type: "stream_event", event: { type: "message_start" } }));
+    console.log(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "The total is " } } }));
+    console.log(JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "The total is 42." }] } }));
+    console.log(JSON.stringify({ type: "result", is_error: false, result: "The total is 42." }));
+  } else {
+    console.log(JSON.stringify({ type: "assistant", message: { role: "assistant", content: [
+      { type: "text", text: "Checking tab." },
+      { type: "tool_use", id: "t-1", name: "mcp__${CLAUDE_MCP_SERVER_NAME}__read_page", input: { tab_id: "1" } }
+    ] } }));
+    console.log(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t-1", content: "ok" }] } }));
+    console.log(JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Done." }] } }));
+    console.log(JSON.stringify({ type: "result", is_error: false, result: "Done." }));
+    process.exit(0);
+  }
+});
+`
+    )
+    const turn1Parts: string[] = []
+    const turn2Timeline: string[] = []
+    const turn2BlockIds: string[] = []
+    let turnNum = 1
+    await new Promise<void>((resolve, reject) => {
+      const proc = spawnClaudeProcess(
+        { binary: stub, cwd: root, env: process.env, model: 'default' },
+        {
+          onDelta: (chunk, blockId) => {
+            if (turnNum === 1) turn1Parts.push(chunk)
+            else {
+              turn2Timeline.push(`text:${chunk}`)
+              if (blockId) turn2BlockIds.push(blockId)
+            }
+          },
+          onThinking: () => {},
+          onTool: (tool) => {
+            turn2Timeline.push(`tool:${tool.status}`)
+          },
+          onDone: () => {
+            if (turnNum === 1) {
+              turnNum = 2
+              proc.send('check tab')
+            } else resolve()
+          },
+          onError: (err) => reject(new Error(err)),
+          onExit: (err) => {
+            if (err) reject(new Error(err))
+          }
+        }
+      )
+      proc.send('calculate')
+    })
+    assert.equal(turn1Parts.join(''), 'The total is 42.')
+    assert.deepEqual(turn2Timeline, ['text:Checking tab.', 'tool:running', 'tool:done', 'text:Done.'])
+    assert.notEqual(turn2BlockIds[0], turn2BlockIds[1])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('an unauthenticated or failing turn shows one clear error without duplicating it as reply text', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
@@ -276,6 +367,25 @@ readline.createInterface({ input: process.stdin }).on("line", () => {
     })
     assert.equal(leaked, '')
     assert.match(noInitExit ?? '', /without a valid init event/i)
+
+    const badToolsStub = writeNodeStub(
+      root,
+      'bad-tools',
+      `
+const readline = require("node:readline");
+readline.createInterface({ input: process.stdin }).on("line", () => {
+  console.log(JSON.stringify({ type: "system", subtype: "init", tools: ["Bash", "mcp__${CLAUDE_MCP_SERVER_NAME}__read_page"], mcp_servers: [{ name: "${CLAUDE_MCP_SERVER_NAME}", status: "connected" }] }));
+});
+`
+    )
+    const badToolsExit = await new Promise<string | undefined>((resolve) => {
+      const proc = spawnClaudeProcess(
+        { binary: badToolsStub, cwd: root, env: process.env, model: 'default', mcp: { url: 'http://127.0.0.1:47821/mcp', token: 'tok' } },
+        { onDelta: () => {}, onThinking: () => {}, onTool: () => {}, onDone: () => {}, onError: () => {}, onExit: resolve }
+      )
+      proc.send('hello')
+    })
+    assert.match(badToolsExit ?? '', /unexpected tools.*Bash/i)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

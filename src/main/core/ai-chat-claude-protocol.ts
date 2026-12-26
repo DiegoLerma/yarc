@@ -104,17 +104,18 @@ export function claudeControlDenyResponse(requestId: string): object {
   }
 }
 
-export function claudeArgs(options: { effort: AiChatEffort; model: string; instructions?: string }, inlineMcpConfig?: string): string[] {
+export function claudeArgs(options: { effort?: AiChatEffort; model: string; instructions?: string }, inlineMcpConfig?: string): string[] {
   const args: string[] = [
     ...claudeBaseArgs(),
     '--include-partial-messages',
     '--permission-mode',
     'manual',
     '--permission-prompts',
-    'none',
-    '--effort',
-    options.effort
+    'none'
   ]
+  if (options.effort) {
+    args.push('--effort', options.effort)
+  }
   if (inlineMcpConfig) {
     args.push('--mcp-config', inlineMcpConfig, '--allowedTools', `mcp__${CLAUDE_MCP_SERVER_NAME}__*`)
   }
@@ -132,10 +133,10 @@ export function translateClaudeError(message: string): string | undefined {
   if (/unknown option|unrecognized option/i.test(message)) {
     return 'Your installed Claude Code CLI does not support a required flag. Update Claude Code and try again.'
   }
-  if (/not logged in|please run \/login|log\s*in|auth|unauthorized|invalid\s+api\s+key/i.test(message)) {
+  if (/not logged in|please run \/login|claude auth login|failed to authenticate|authentication[_\s-]?(?:error|failed)|invalid\s+api\s+key|\b401\b/i.test(message)) {
     return 'Sign in with `claude auth login` (or configure your API key or cloud provider) in your terminal and try again.'
   }
-  if (/rate.?limit|overloaded|429/i.test(message)) {
+  if (/rate.?limit|overloaded|\b429\b/i.test(message)) {
     return 'Claude Code reached a temporary usage limit. Please try again in a moment.'
   }
   return undefined
@@ -167,7 +168,7 @@ export function initIsolationError(
   }
   if (hasMcp) {
     const panelServer = mcpServers?.find((entry) => entry.name === CLAUDE_MCP_SERVER_NAME)
-    if ((mcpServers && panelServer?.status !== 'connected') || (Array.isArray(tools) && tools.length === 0)) {
+    if (panelServer?.status !== 'connected' || (Array.isArray(tools) && tools.length === 0)) {
       return 'Could not connect Claude Code to YARC’s browser tools.'
     }
   }
@@ -322,8 +323,22 @@ export function parseClaudeStreamEvents(line: string, secretToken?: string): Par
       inputTokens: typeof rawUsage?.input_tokens === 'number' ? rawUsage.input_tokens : undefined,
       outputTokens: typeof rawUsage?.output_tokens === 'number' ? rawUsage.output_tokens : undefined
     }
-    const errText = msg.is_error ? (typeof msg.result === 'string' ? msg.result : 'Claude Code returned an error.') : undefined
-    return [{ kind: 'done', text: typeof msg.result === 'string' ? msg.result : undefined, isError: !!msg.is_error, error: errText, usage }]
+    const subtype = typeof msg.subtype === 'string' ? msg.subtype : undefined
+    const isError = !!msg.is_error || !!subtype?.startsWith('error_')
+    const resultText = typeof msg.result === 'string' && msg.result.trim() ? msg.result : undefined
+    const firstListError = Array.isArray(msg.errors)
+      ? msg.errors
+          .map((entry) => {
+            if (typeof entry === 'string') return entry.trim()
+            if (entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).message === 'string') {
+              return String((entry as Record<string, unknown>).message).trim()
+            }
+            return ''
+          })
+          .find(Boolean)
+      : undefined
+    const errText = isError ? resultText ?? firstListError ?? 'Claude Code returned an error.' : undefined
+    return [{ kind: 'done', text: resultText, isError, error: errText, usage }]
   }
 
   return []

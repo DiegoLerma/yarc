@@ -69,13 +69,16 @@ test('live Claude model lists keep current versions, strip pricing, skip duplica
 
   const withUniqueDefault = parseClaudeInitModels([
     { value: 'default', resolvedModel: 'claude-nova-2-0', displayName: 'Default (recommended)', description: 'Nova 2.0 · Preview · $9/$30 per Mtok' },
-    { value: 'dated', resolvedModel: 'claude-opus-5-20261101', displayName: 'Opus', description: 'Opus 5 · Snapshot' },
+    { value: '--invalid-alias', resolvedModel: 'claude-nova-2-0', displayName: 'Invalid' },
+    { value: 'dated', resolvedModel: 'claude-opus-5-20261101', displayName: 'Opus', description: 'Opus 5 · Snapshot', supportsEffort: false },
     { value: 'haiku', resolvedModel: 'claude-haiku-5-5', displayName: 'Haiku', description: 'Haiku 5.5 · Fast' }
   ])
   assert.equal(withUniqueDefault?.models[0]?.id, 'default')
   assert.equal(withUniqueDefault?.models[0]?.label, 'Claude Nova 2.0')
   assert.equal(withUniqueDefault?.models[0]?.hint, 'Preview')
   assert.equal(withUniqueDefault?.models[1]?.label, 'Claude Opus 5')
+  assert.deepEqual(withUniqueDefault?.models[1]?.efforts, [])
+  assert.equal(withUniqueDefault?.models[2]?.efforts, undefined)
 
   assert.equal(isSafeAiChatModelId('claude-opus-5-6[1m]'), true)
   assert.equal(isSafeAiChatModelId('--bad-flag'), false)
@@ -114,6 +117,9 @@ const args = process.argv.slice(1);
 for (const required of ["-p", "--verbose", "--restricted", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]) {
   if (!args.includes(required)) process.exit(2);
 }
+if (args[args.indexOf("--tools") + 1] !== "") process.exit(3);
+if (args[args.indexOf("--input-format") + 1] !== "stream-json") process.exit(4);
+if (args[args.indexOf("--output-format") + 1] !== "stream-json") process.exit(5);
 const readline = require("node:readline");
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const msg = JSON.parse(line);
@@ -156,10 +162,10 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       `#!/bin/sh
 exec "${process.execPath}" -e '
 if (process.argv.includes("--help")) {
-  setTimeout(() => { console.log(${JSON.stringify(fullHelp)}); process.exit(0); }, 40);
-} else {
-  setInterval(() => {}, 1000);
+  console.log(${JSON.stringify(fullHelp)});
+  process.exit(0);
 }
+setInterval(() => {}, 1000);
 ' -- "$@"
 `
     )

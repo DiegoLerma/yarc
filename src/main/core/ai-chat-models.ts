@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { isSafeAiChatModelId, type AiChatEffort, type AiChatModelOption } from '../../shared/ai-chat.ts'
+import { terminateChild } from './ai-chat-claude.ts'
 import { claudeBaseArgs } from './ai-chat-claude-protocol.ts'
 
 export interface ClaudeModelCatalog {
@@ -85,30 +86,35 @@ function formatClaudeLabel(value: string, displayName: string | undefined, resol
 
 export function parseClaudeInitModels(rawModels: unknown): ParsedModelCatalog | undefined {
   if (!Array.isArray(rawModels)) return undefined
-  const entries = rawModels.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item))
-  const concreteResolved = new Set<string>()
-  for (const entry of entries) {
+  const validEntries: { entry: Record<string, unknown>; value: string; resolved?: string }[] = []
+  for (const item of rawModels) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const entry = item as Record<string, unknown>
     const value = typeof entry.value === 'string' ? entry.value.trim() : ''
-    const resolved = typeof entry.resolvedModel === 'string' ? entry.resolvedModel.trim() : ''
-    if (value && value !== 'default' && resolved) concreteResolved.add(resolved)
+    if (!value || !isSafeAiChatModelId(value)) continue
+    const resolved = typeof entry.resolvedModel === 'string' ? entry.resolvedModel.trim() : undefined
+    validEntries.push({ entry, value, resolved })
+  }
+
+  const concreteResolved = new Set<string>()
+  for (const { value, resolved } of validEntries) {
+    if (value !== 'default' && resolved) concreteResolved.add(resolved)
   }
 
   const seenIds = new Set<string>()
   const models: AiChatModelOption[] = []
-  for (const entry of entries) {
-    const value = typeof entry.value === 'string' ? entry.value.trim() : ''
-    if (!value || !isSafeAiChatModelId(value) || seenIds.has(value)) continue
-    const resolved = typeof entry.resolvedModel === 'string' ? entry.resolvedModel.trim() : undefined
+  for (const { entry, value, resolved } of validEntries) {
+    if (seenIds.has(value)) continue
     if (value === 'default' && resolved && concreteResolved.has(resolved)) continue
     seenIds.add(value)
     const displayName = typeof entry.displayName === 'string' ? entry.displayName.trim() : undefined
     const description = typeof entry.description === 'string' ? entry.description.trim() : undefined
     const label = formatClaudeLabel(value, displayName, resolved)
     const hint = cleanClaudeHint(description, label)
-    const efforts = normalizeEfforts(entry.supportedEffortLevels)
+    const efforts = entry.supportsEffort === false ? [] : normalizeEfforts(entry.supportedEffortLevels)
     const option: AiChatModelOption = { id: value, label }
     if (hint) option.hint = hint
-    if (efforts) option.efforts = efforts
+    if (efforts !== undefined) option.efforts = efforts
     models.push(option)
   }
   if (!models.length) return undefined
@@ -123,8 +129,12 @@ function sanitizeCachedOption(raw: unknown): AiChatModelOption | undefined {
   if (!id || !isSafeAiChatModelId(id) || !label) return undefined
   const option: AiChatModelOption = { id, label }
   if (typeof obj.hint === 'string' && obj.hint.trim()) option.hint = obj.hint.trim().slice(0, 140)
-  const efforts = normalizeEfforts(obj.efforts)
-  if (efforts) option.efforts = efforts
+  if (Array.isArray(obj.efforts) && obj.efforts.length === 0) {
+    option.efforts = []
+  } else {
+    const efforts = normalizeEfforts(obj.efforts)
+    if (efforts) option.efforts = efforts
+  }
   return option
 }
 
@@ -156,22 +166,6 @@ export function saveClaudeModelCache(file: string, catalog: ClaudeModelCatalog):
   }
 }
 
-function killChildCleanly(child: ChildProcessWithoutNullStreams): void {
-  try {
-    child.stdin.end()
-    child.kill('SIGTERM')
-    setTimeout(() => {
-      try {
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-      } catch {
-        // Already exited.
-      }
-    }, 1000).unref()
-  } catch {
-    // Already exited.
-  }
-}
-
 // Queries Claude Code's `initialize` control response under `--restricted` without running a model turn or user hooks.
 export function probeClaudeModels(
   binary: string,
@@ -199,7 +193,7 @@ export function probeClaudeModels(
     if (settled) return
     settled = true
     clearTimeout(timer)
-    killChildCleanly(child)
+    terminateChild(child, 1000)
     resolvePromise(result)
   }
 

@@ -3,7 +3,12 @@ import { homedir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
 
 // Desktop launches (macOS Finder, Linux launchers, Windows shortcuts) often inherit a stripped PATH.
-export function extendedPath(basePath = process.env.PATH ?? '', home = homedir(), platform = process.platform): string {
+export function extendedPath(
+  basePath = process.env.PATH ?? '',
+  home = homedir(),
+  platform = process.platform,
+  localAppData = process.env.LOCALAPPDATA
+): string {
   const sep = platform === 'win32' ? ';' : ':'
   const isAbs = platform === 'win32' ? win32.isAbsolute : posix.isAbsolute
   const dirs = basePath
@@ -13,10 +18,9 @@ export function extendedPath(basePath = process.env.PATH ?? '', home = homedir()
     if (dir && !dirs.includes(dir) && existsSync(dir)) dirs.push(dir)
   }
   if (platform === 'win32') {
-    const localApp = process.env.LOCALAPPDATA
-    if (localApp) {
-      add(join(localApp, 'Programs', 'claude'))
-      add(join(localApp, 'Microsoft', 'WinGet', 'Links'))
+    if (localAppData) {
+      add(join(localAppData, 'Programs', 'claude'))
+      add(join(localAppData, 'Microsoft', 'WinGet', 'Links'))
     }
     add(join(home, '.local', 'bin'))
   } else {
@@ -138,6 +142,8 @@ function mergeNoProxy(values: (string | undefined)[]): string {
       entries.push(trimmed)
     }
   }
+  // `*` already disables proxying for every host including loopback; appending addresses breaks wildcard parsing in some HTTP clients.
+  if (seen.has('*')) return '*'
   for (const host of LOOPBACK_NO_PROXY) {
     if (!seen.has(host)) {
       seen.add(host)

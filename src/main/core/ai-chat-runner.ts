@@ -25,7 +25,7 @@ export interface AiChatSpawnOptions {
   cwd: string
   env: NodeJS.ProcessEnv
   model: string
-  effort: AiChatEffort
+  effort?: AiChatEffort
   instructions?: string
   mcp?: { url: string; token: string }
 }
@@ -67,14 +67,22 @@ function isExecutable(file: string, platform = process.platform): boolean {
   }
 }
 
-function readPathEnv(baseEnv: NodeJS.ProcessEnv, platform = process.platform): string {
-  if (baseEnv.PATH !== undefined) return baseEnv.PATH
+function readEnvValue(baseEnv: NodeJS.ProcessEnv, name: string, platform = process.platform): string | undefined {
+  if (baseEnv[name] !== undefined) return baseEnv[name]
   if (platform === 'win32') {
+    const upper = name.toUpperCase()
     for (const [key, value] of Object.entries(baseEnv)) {
-      if (value !== undefined && key.toUpperCase() === 'PATH') return value
+      if (value !== undefined && key.toUpperCase() === upper) return value
     }
   }
-  return ''
+  return undefined
+}
+
+function resolveSearchPath(baseEnv: NodeJS.ProcessEnv, platform = process.platform): string {
+  const rawPath = readEnvValue(baseEnv, 'PATH', platform) ?? ''
+  const home = platform === 'win32' ? readEnvValue(baseEnv, 'USERPROFILE', platform) ?? readEnvValue(baseEnv, 'HOME', platform) : readEnvValue(baseEnv, 'HOME', platform)
+  const localAppData = readEnvValue(baseEnv, 'LOCALAPPDATA', platform)
+  return extendedPath(rawPath, home, platform, localAppData)
 }
 
 export function findBinary(name: string, pathValue: string, platform = process.platform): string | undefined {
@@ -121,6 +129,12 @@ export class AiChatRunner {
   constructor(userDataDir: string) {
     this.workDir = join(userDataDir, 'ai-chat-work')
     this.modelsCacheFile = join(userDataDir, 'ai-chat-models-cache.json')
+    try {
+      // Remove orphaned temporary `run-*`/`probe-*` directories left behind if an earlier run crashed.
+      rmSync(this.workDir, { recursive: true, force: true })
+    } catch {
+      // Best-effort startup cleanup.
+    }
     this.prepareDirs()
   }
 
@@ -152,7 +166,7 @@ export class AiChatRunner {
   }
 
   detectClaude(baseEnv: NodeJS.ProcessEnv = process.env, platform = process.platform): { info: AiChatProviderInfo; binary?: string } {
-    const pathValue = extendedPath(readPathEnv(baseEnv, platform), undefined, platform)
+    const pathValue = resolveSearchPath(baseEnv, platform)
     const binary = findBinary('claude', pathValue, platform)
     const disk = loadClaudeModelCache(this.modelsCacheFile)
     if (disk && (!this.modelsCache || disk.fetchedAt >= this.modelsCache.fetchedAt)) {
@@ -180,7 +194,7 @@ export class AiChatRunner {
   async probeClaudeCatalog(binaryOverride?: string, baseEnv: NodeJS.ProcessEnv = process.env): Promise<ParsedModelCatalog | undefined> {
     if (this.disposed) return undefined
     this.prepareDirs()
-    const pathValue = extendedPath(readPathEnv(baseEnv))
+    const pathValue = resolveSearchPath(baseEnv)
     const binary = binaryOverride ?? findBinary('claude', pathValue)
     if (!binary) return undefined
 
@@ -218,13 +232,13 @@ export class AiChatRunner {
   }
 
   spawn(
-    options: { model: string; effort: AiChatEffort; instructions?: string; mcp?: { url: string; token: string }; binary?: string },
+    options: { model: string; effort?: AiChatEffort; instructions?: string; mcp?: { url: string; token: string }; binary?: string },
     events: AiChatAdapterEvents,
     baseEnv: NodeJS.ProcessEnv = process.env
   ): AiChatProcess {
     if (this.disposed) throw new Error('AI runner has shut down.')
     this.prepareDirs()
-    const pathValue = extendedPath(readPathEnv(baseEnv))
+    const pathValue = resolveSearchPath(baseEnv)
     const binary = options.binary ?? findBinary('claude', pathValue)
     if (!binary) throw new Error('Claude Code is not installed on this computer.')
 

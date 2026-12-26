@@ -54,6 +54,9 @@ test('Claude keeps its own auth, model overrides, and proxy bypass while droppin
   assert.equal(direct.HTTPS_PROXY, 'http://127.0.0.1:8080')
   assert.equal(direct.NO_PROXY, 'intranet.local,corp.internal,127.0.0.1,localhost,::1')
   assert.equal(direct.no_proxy, 'intranet.local,corp.internal,127.0.0.1,localhost,::1')
+  const wildcardNoProxy = claudeChildEnv({ ...base, NO_PROXY: '*', no_proxy: '' }, '/usr/bin', 'linux')
+  assert.equal(wildcardNoProxy.NO_PROXY, '*')
+  assert.equal(wildcardNoProxy.no_proxy, '*')
   assert.equal(direct.ANTHROPIC_API_KEY, 'sk-ant-test')
   assert.equal(direct.CLAUDE_CODE_OAUTH_TOKEN, 'oauth-tok')
   assert.equal(direct.ANTHROPIC_MODEL, 'custom-opus-deployment')
@@ -171,7 +174,7 @@ test('executable lookup ignores relative PATH entries, refuses .cmd wrappers on 
     assert.equal(findBinary('claude', winDir, 'win32'), undefined)
 
     const runner = new AiChatRunner(join(root, 'user-data'))
-    const detected = runner.detectClaude({ PATH: winDir }, 'win32')
+    const detected = runner.detectClaude({ PATH: winDir, USERPROFILE: root, LOCALAPPDATA: join(root, 'local-app') }, 'win32')
     assert.equal(detected.info.available, false)
     assert.match(detected.info.detail ?? '', /claude\.exe/i)
 

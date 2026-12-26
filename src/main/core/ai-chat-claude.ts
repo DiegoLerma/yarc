@@ -15,6 +15,22 @@ import {
 
 const INTERRUPT_GRACE_MS = 4000
 
+export function terminateChild(child: ChildProcessWithoutNullStreams, graceMs = 2000): void {
+  try {
+    child.stdin.end()
+    child.kill('SIGTERM')
+    setTimeout(() => {
+      try {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      } catch {
+        // Process already exited before the grace timeout fired.
+      }
+    }, graceMs).unref()
+  } catch {
+    // Already exited.
+  }
+}
+
 export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAdapterEvents): AiChatProcess {
   const inlineMcpConfig = options.mcp ? claudeMcpConfig(options.mcp.url) : undefined
   const childEnv: NodeJS.ProcessEnv = options.mcp ? { ...options.env, YARC_MCP_TOKEN: options.mcp.token } : options.env
@@ -41,10 +57,13 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
   let stdinBroken = false
   let turnSeq = 0
   let messageSeq = 0
+  let snapBlockSeq = 0
   let nextToolSeq = 1
   let streamedAnyDelta = false
   let streamedTextInMessage = false
   let streamedThinkingInMessage = false
+  let streamedMessageRaw = ''
+  let lastTextBlockId = ''
   let turnInFlight = false
   let cancelPending = false
   let notifying = false
@@ -178,11 +197,15 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
         messageSeq++
         streamedTextInMessage = false
         streamedThinkingInMessage = false
+        streamedMessageRaw = ''
+        lastTextBlockId = ''
       } else if (parsed.kind === 'delta' && parsed.text) {
         if (cancelPending) continue
         streamedAnyDelta = true
         streamedTextInMessage = true
-        emitDelta(parsed.text, blockIdFor('text', parsed.index))
+        streamedMessageRaw += parsed.text
+        lastTextBlockId = blockIdFor('text', parsed.index)
+        emitDelta(parsed.text, lastTextBlockId)
       } else if (parsed.kind === 'thinking' && parsed.text) {
         if (cancelPending) continue
         streamedThinkingInMessage = true
@@ -203,19 +226,26 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
         if (thinkTail && !closed) events.onThinking(thinkTail, thinkId)
       } else if (parsed.kind === 'assistantSnapshot' && parsed.snapshotBlocks) {
         if (cancelPending) continue
-        let snapIdx = 0
         for (const block of parsed.snapshotBlocks) {
           if (closed) return
           if (block.kind === 'thinking' && block.text && !streamedThinkingInMessage) {
-            events.onThinking(redactSecretToken(block.text, secretToken), `claude-${turnSeq}-${messageSeq}-snap-think-${snapIdx++}`)
+            events.onThinking(redactSecretToken(block.text, secretToken), `claude-${turnSeq}-snap-think-${snapBlockSeq++}`)
           } else if (block.kind === 'tool_use' && block.toolId && block.toolName) {
+            flushPendingSnapshotText()
             if (!startedTools.has(block.toolId) || block.toolInput) {
               startedTools.add(block.toolId)
               emitTool({ id: block.toolId, name: block.toolName, status: 'running', input: block.toolInput })
             }
-          } else if (block.kind === 'text' && block.text && !streamedTextInMessage) {
-            // Defer non-streamed text until `result` confirms this turn is not an auth or API error (which Claude repeats in `result`).
-            pendingSnapshotText.push({ text: block.text, blockId: `claude-${turnSeq}-${messageSeq}-snap-text-${snapIdx++}` })
+          } else if (block.kind === 'text' && block.text) {
+            if (!streamedTextInMessage) {
+              // Defer non-streamed text until `result` confirms this turn is not an auth or API error (which Claude repeats in `result`).
+              pendingSnapshotText.push({ text: block.text, blockId: `claude-${turnSeq}-snap-text-${snapBlockSeq++}` })
+            } else if (block.text.startsWith(streamedMessageRaw) && block.text.length > streamedMessageRaw.length) {
+              // Reconcile recovered text after an interrupted incremental stream without duplicating delivered chunks.
+              const missing = block.text.slice(streamedMessageRaw.length)
+              streamedMessageRaw = block.text
+              emitDelta(missing, lastTextBlockId || `claude-${turnSeq}-snap-text-${snapBlockSeq++}`)
+            }
           }
         }
       } else if (parsed.kind === 'toolResult' && parsed.toolId) {
@@ -244,6 +274,10 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
             flushPendingSnapshotText()
             if (!hadStreamed && !streamedAnyDelta && parsed.text) {
               events.onDelta(redactSecretToken(parsed.text, secretToken), `claude-${turnSeq}-result`)
+            } else if (streamedTextInMessage && parsed.text && parsed.text.startsWith(streamedMessageRaw) && parsed.text.length > streamedMessageRaw.length) {
+              const missing = parsed.text.slice(streamedMessageRaw.length)
+              streamedMessageRaw = parsed.text
+              events.onDelta(redactSecretToken(missing, secretToken), lastTextBlockId || `claude-${turnSeq}-result`)
             }
           } else {
             pendingSnapshotText = []
@@ -338,19 +372,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     thinkingStream.clear()
     clearCancelTimer()
     clearStdinErrorTimer()
-    try {
-      child.stdin.end()
-      child.kill('SIGTERM')
-      setTimeout(() => {
-        try {
-          if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-        } catch {
-          // Process already exited before the grace timeout fired.
-        }
-      }, 2000).unref()
-    } catch {
-      // Already exited.
-    }
+    terminateChild(child, 2000)
   }
 
   child.stdin.on('error', (err) => {
@@ -369,9 +391,12 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
   const sendTurnNow = (prompt: string): void => {
     turnSeq++
     messageSeq = 0
+    snapBlockSeq = 0
     streamedAnyDelta = false
     streamedTextInMessage = false
     streamedThinkingInMessage = false
+    streamedMessageRaw = ''
+    lastTextBlockId = ''
     turnInFlight = true
     cancelPending = false
     pendingSnapshotText = []
