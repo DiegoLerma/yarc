@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -174,6 +174,40 @@ setInterval(() => {}, 1000);
     const pendingProbe = runner.probeClaudeCatalog(slowHelp)
     runner.disposeAll()
     assert.equal(await pendingProbe, undefined)
+
+    const readyDir = mkdtempSync(join(root, 'active-probe-'))
+    const activeProbeStub = join(root, 'active-probe')
+    writeFileSync(
+      activeProbeStub,
+      `#!/bin/sh
+exec "${process.execPath}" -e '
+const fs = require("node:fs");
+const path = require("node:path");
+const readline = require("node:readline");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.type === "control_request" && msg.request?.subtype === "initialize") {
+    fs.writeFileSync(path.join(${JSON.stringify(readyDir)}, "initialized"), "1");
+  }
+});
+setInterval(() => {}, 1000);
+' -- "$@"
+`
+    )
+    chmodSync(activeProbeStub, 0o755)
+    let handle: ReturnType<typeof probeClaudeModels> | undefined
+    const watcher = watch(readyDir, (_event, filename) => {
+      if (filename === 'initialized') {
+        watcher.close()
+        handle?.cancel()
+      }
+    })
+    try {
+      handle = probeClaudeModels(activeProbeStub, process.env, root, 5000)
+      assert.equal(await handle.promise, undefined)
+    } finally {
+      watcher.close()
+    }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

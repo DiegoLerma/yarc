@@ -60,10 +60,9 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
   let snapBlockSeq = 0
   let nextToolSeq = 1
   let streamedAnyDelta = false
-  let streamedTextInMessage = false
   let streamedThinkingInMessage = false
-  let streamedMessageRaw = ''
-  let lastTextBlockId = ''
+  let streamedTextBlocks: { blockId: string; raw: string }[] = []
+  const streamedTextByIndex = new Map<number, { blockId: string; raw: string }>()
   let turnInFlight = false
   let cancelPending = false
   let notifying = false
@@ -142,6 +141,12 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     if (!closed) events.onError(redactSecretToken(message, secretToken))
   }
 
+  const resetMessageStream = (): void => {
+    streamedThinkingInMessage = false
+    streamedTextBlocks = []
+    streamedTextByIndex.clear()
+  }
+
   const blockIdFor = (kind: 'text' | 'thinking', index?: number): string => `claude-${turnSeq}-${messageSeq}-${kind}-${index ?? 0}`
 
   const clearCancelTimer = (): void => {
@@ -195,17 +200,19 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
           pendingSnapshotText = []
         }
         messageSeq++
-        streamedTextInMessage = false
-        streamedThinkingInMessage = false
-        streamedMessageRaw = ''
-        lastTextBlockId = ''
+        resetMessageStream()
       } else if (parsed.kind === 'delta' && parsed.text) {
         if (cancelPending) continue
         streamedAnyDelta = true
-        streamedTextInMessage = true
-        streamedMessageRaw += parsed.text
-        lastTextBlockId = blockIdFor('text', parsed.index)
-        emitDelta(parsed.text, lastTextBlockId)
+        const idx = parsed.index ?? 0
+        let entry = streamedTextByIndex.get(idx)
+        if (!entry) {
+          entry = { blockId: blockIdFor('text', parsed.index), raw: '' }
+          streamedTextByIndex.set(idx, entry)
+          streamedTextBlocks.push(entry)
+        }
+        entry.raw += parsed.text
+        emitDelta(parsed.text, entry.blockId)
       } else if (parsed.kind === 'thinking' && parsed.text) {
         if (cancelPending) continue
         streamedThinkingInMessage = true
@@ -226,6 +233,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
         if (thinkTail && !closed) events.onThinking(thinkTail, thinkId)
       } else if (parsed.kind === 'assistantSnapshot' && parsed.snapshotBlocks) {
         if (cancelPending) continue
+        let textBlockIdx = 0
         for (const block of parsed.snapshotBlocks) {
           if (closed) return
           if (block.kind === 'thinking' && block.text && !streamedThinkingInMessage) {
@@ -237,18 +245,22 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
               emitTool({ id: block.toolId, name: block.toolName, status: 'running', input: block.toolInput })
             }
           } else if (block.kind === 'text' && block.text) {
-            if (!streamedTextInMessage) {
+            const streamed = streamedTextBlocks[textBlockIdx++]
+            if (!streamed) {
               // Defer non-streamed text until `result` confirms this turn is not an auth or API error (which Claude repeats in `result`).
               pendingSnapshotText.push({ text: block.text, blockId: `claude-${turnSeq}-snap-text-${snapBlockSeq++}` })
-            } else if (block.text.startsWith(streamedMessageRaw) && block.text.length > streamedMessageRaw.length) {
-              // Reconcile recovered text after an interrupted incremental stream without duplicating delivered chunks.
-              const missing = block.text.slice(streamedMessageRaw.length)
-              streamedMessageRaw = block.text
-              emitDelta(missing, lastTextBlockId || `claude-${turnSeq}-snap-text-${snapBlockSeq++}`)
+            } else if (block.text.startsWith(streamed.raw) && block.text.length > streamed.raw.length) {
+              // Reconcile recovered text per block through the same stream redactor so tokens split across recovery stay redacted.
+              const missing = block.text.slice(streamed.raw.length)
+              streamed.raw = block.text
+              emitDelta(missing, streamed.blockId)
             }
           }
         }
       } else if (parsed.kind === 'toolResult' && parsed.toolId) {
+        // A tool_result starts a new assistant reply phase even if Claude omits an intervening `message_start` stream event.
+        if (!cancelPending) flushStreams()
+        resetMessageStream()
         emitTool({ id: parsed.toolId, name: '', status: parsed.isError ? 'error' : 'done', output: parsed.toolOutput })
       } else if (parsed.kind === 'controlRequest' && parsed.requestId) {
         writeJson(claudeControlDenyResponse(parsed.requestId))
@@ -263,23 +275,23 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
         streamedAnyDelta = false
         notifying = true
         try {
-          if (!wasCancelled) {
-            flushStreams()
-          } else {
-            deltaStream.clear()
-            thinkingStream.clear()
-          }
-          if (closed) return
           if (!wasCancelled && !parsed.isError) {
+            const lastStreamed = streamedTextBlocks.length === 1 ? streamedTextBlocks[0] : undefined
+            // Push any suffix recovered via `result` BEFORE flushing so secrets split across the stream boundary stay redacted.
+            if (lastStreamed && parsed.text && parsed.text.startsWith(lastStreamed.raw) && parsed.text.length > lastStreamed.raw.length) {
+              const missing = parsed.text.slice(lastStreamed.raw.length)
+              lastStreamed.raw = parsed.text
+              emitDelta(missing, lastStreamed.blockId)
+            }
+            flushStreams()
+            if (closed) return
             flushPendingSnapshotText()
             if (!hadStreamed && !streamedAnyDelta && parsed.text) {
               events.onDelta(redactSecretToken(parsed.text, secretToken), `claude-${turnSeq}-result`)
-            } else if (streamedTextInMessage && parsed.text && parsed.text.startsWith(streamedMessageRaw) && parsed.text.length > streamedMessageRaw.length) {
-              const missing = parsed.text.slice(streamedMessageRaw.length)
-              streamedMessageRaw = parsed.text
-              events.onDelta(redactSecretToken(missing, secretToken), lastTextBlockId || `claude-${turnSeq}-result`)
             }
           } else {
+            deltaStream.clear()
+            thinkingStream.clear()
             pendingSnapshotText = []
           }
           if (closed) return
@@ -393,10 +405,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     messageSeq = 0
     snapBlockSeq = 0
     streamedAnyDelta = false
-    streamedTextInMessage = false
-    streamedThinkingInMessage = false
-    streamedMessageRaw = ''
-    lastTextBlockId = ''
+    resetMessageStream()
     turnInFlight = true
     cancelPending = false
     pendingSnapshotText = []

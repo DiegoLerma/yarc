@@ -136,9 +136,10 @@ test('a run rejects unexpected tools, missing startup tool lists, and missing or
   assert.equal(initIsolationError([`mcp__${CLAUDE_MCP_SERVER_NAME}__read_page`], [{ name: CLAUDE_MCP_SERVER_NAME, status: 'connected' }], true), undefined)
 })
 
-test('partial streamed replies reconcile recovered text and keep non-streamed text ordered before tools', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
+test('partial streamed replies reconcile per block, after tools, and keep split secrets redacted', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'yarc-claude-reconcile-'))
   try {
+    const secretToken = 'split-secret-tok-777'
     const stub = writeNodeStub(
       root,
       'reconcile-claude',
@@ -150,48 +151,54 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   if (msg.type !== "user") return;
   turn++;
   if (turn === 1) {
-    console.log(JSON.stringify({ type: "system", subtype: "init", tools: [] }));
+    console.log(JSON.stringify({ type: "system", subtype: "init", tools: ["mcp__${CLAUDE_MCP_SERVER_NAME}__read_page"], mcp_servers: [{ name: "${CLAUDE_MCP_SERVER_NAME}", status: "connected" }] }));
     console.log(JSON.stringify({ type: "stream_event", event: { type: "message_start" } }));
-    console.log(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "The total is " } } }));
-    console.log(JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "The total is 42." }] } }));
-    console.log(JSON.stringify({ type: "result", is_error: false, result: "The total is 42." }));
-  } else {
+    console.log(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "First. " } } }));
+    console.log(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Total is " } } }));
     console.log(JSON.stringify({ type: "assistant", message: { role: "assistant", content: [
-      { type: "text", text: "Checking tab." },
+      { type: "text", text: "First. " },
+      { type: "text", text: "Total is 42." }
+    ] } }));
+    console.log(JSON.stringify({ type: "result", is_error: false, result: "Total is 42." }));
+  } else if (turn === 2) {
+    console.log(JSON.stringify({ type: "stream_event", event: { type: "message_start" } }));
+    console.log(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Checking. " } } }));
+    console.log(JSON.stringify({ type: "assistant", message: { role: "assistant", content: [
+      { type: "text", text: "Checking. " },
       { type: "tool_use", id: "t-1", name: "mcp__${CLAUDE_MCP_SERVER_NAME}__read_page", input: { tab_id: "1" } }
     ] } }));
     console.log(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t-1", content: "ok" }] } }));
-    console.log(JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Done." }] } }));
-    console.log(JSON.stringify({ type: "result", is_error: false, result: "Done." }));
+    console.log(JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Answer 42." }] } }));
+    console.log(JSON.stringify({ type: "result", is_error: false, result: "Answer 42." }));
+  } else {
+    console.log(JSON.stringify({ type: "stream_event", event: { type: "message_start" } }));
+    console.log(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Prefix split-sec" } } }));
+    console.log(JSON.stringify({ type: "result", is_error: false, result: "Prefix split-secret-tok-777 done" }));
     process.exit(0);
   }
 });
 `
     )
-    const turn1Parts: string[] = []
+    const turnOutputs: string[][] = [[], [], []]
     const turn2Timeline: string[] = []
-    const turn2BlockIds: string[] = []
-    let turnNum = 1
+    let turnIndex = 0
     await new Promise<void>((resolve, reject) => {
       const proc = spawnClaudeProcess(
-        { binary: stub, cwd: root, env: process.env, model: 'default' },
+        { binary: stub, cwd: root, env: process.env, model: 'default', mcp: { url: 'http://127.0.0.1:47821/mcp', token: secretToken } },
         {
-          onDelta: (chunk, blockId) => {
-            if (turnNum === 1) turn1Parts.push(chunk)
-            else {
-              turn2Timeline.push(`text:${chunk}`)
-              if (blockId) turn2BlockIds.push(blockId)
-            }
+          onDelta: (chunk) => {
+            turnOutputs[turnIndex].push(chunk)
+            if (turnIndex === 1) turn2Timeline.push(`text:${chunk}`)
           },
           onThinking: () => {},
           onTool: (tool) => {
-            turn2Timeline.push(`tool:${tool.status}`)
+            if (turnIndex === 1) turn2Timeline.push(`tool:${tool.status}`)
           },
           onDone: () => {
-            if (turnNum === 1) {
-              turnNum = 2
-              proc.send('check tab')
-            } else resolve()
+            turnIndex++
+            if (turnIndex === 1) proc.send('check tab')
+            else if (turnIndex === 2) proc.send('split secret')
+            else resolve()
           },
           onError: (err) => reject(new Error(err)),
           onExit: (err) => {
@@ -199,11 +206,11 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
           }
         }
       )
-      proc.send('calculate')
+      proc.send('multi-block')
     })
-    assert.equal(turn1Parts.join(''), 'The total is 42.')
-    assert.deepEqual(turn2Timeline, ['text:Checking tab.', 'tool:running', 'tool:done', 'text:Done.'])
-    assert.notEqual(turn2BlockIds[0], turn2BlockIds[1])
+    assert.equal(turnOutputs[0].join(''), 'First. Total is 42.')
+    assert.deepEqual(turn2Timeline, ['text:Checking. ', 'tool:running', 'tool:done', 'text:Answer 42.'])
+    assert.equal(turnOutputs[2].join(''), 'Prefix [redacted] done')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
