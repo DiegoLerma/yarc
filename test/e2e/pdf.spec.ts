@@ -348,7 +348,15 @@ test('right-clicking a PDF offers to save and print it, and to copy and look up 
   await chooseFromCapturedMenu('pdfMenu', 'Save PDF As…')
   await expect.poll(() => existsSync(file) && readFileSync(file, 'latin1')).toBe(FORM_PDF)
 
-  await page.mouse.click(sentence.x, sentence.y, { clickCount: 3 })
+  await expect
+    .poll(
+      async () => {
+        await page.mouse.click(sentence.x, sentence.y, { clickCount: 3 })
+        return runInPdfViewer(`document.querySelector('pdf-viewer').currentController.getSelectedText().then(({ selectedText }) => selectedText.trim())`)
+      },
+      { message: 'the sentence is selected' }
+    )
+    .toBe('Name of the vessel below')
   await captureNextMenu('textMenu')
   await page.mouse.click(sentence.x, sentence.y, { button: 'right' })
   expect(await capturedMenuLabels('textMenu')).toEqual(expect.arrayContaining([expect.stringMatching(/copy/i), expect.stringMatching(/^Search .+ for “Name of the vessel below”/)]))

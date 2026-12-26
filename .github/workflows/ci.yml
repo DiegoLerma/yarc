@@ -91,7 +91,25 @@ jobs:
     uses: ./.github/workflows/e2e.yml
     with:
       os: macos-latest
-      shards: '["1/2", "2/2"]'
+      shards: '["1/1"]'
+      # What a Mac does its own way, then what keeps people safe. e2e-macos-daily.yml runs the rest too. pdf: a filled-in
+      # PDF was once saved without its text there.
+      tests: >-
+        test/e2e/full-screen.spec.ts
+        test/e2e/keyboard.spec.ts
+        test/e2e/peek-and-swipes.spec.ts
+        test/e2e/shortcuts.spec.ts
+        test/e2e/sidebar.spec.ts
+        test/e2e/updates.spec.ts
+        test/e2e/windows.spec.ts
+        test/e2e/bend-walls.spec.ts
+        test/e2e/extension-permissions.spec.ts
+        test/e2e/google-sign-in.spec.ts
+        test/e2e/saved-data.spec.ts
+        test/e2e/sharing.spec.ts
+        test/e2e/site-permissions.spec.ts
+        test/e2e/your-files.spec.ts
+        test/e2e/pdf.spec.ts
   # One check per OS under the name the branch ruleset requires: it passes only when every part of that OS passed.
   e2e-ubuntu-result:
     name: e2e (ubuntu-latest)

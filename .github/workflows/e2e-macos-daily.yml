@@ -1,0 +1,18 @@
+name: e2e-macos-daily
+
+# All e2e tests on macOS, before the daily release (04:17 UTC, release.yml). Pull requests run part of them there (ci.yml):
+# one test at a time, all of them take almost an hour. A failure doesn't stop the release: GitHub mails who last changed the schedule.
+on:
+  schedule:
+    - cron: '43 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-macos:
+    uses: ./.github/workflows/e2e.yml
+    with:
+      os: macos-latest
+      shards: '["1/3", "2/3", "3/3"]'
