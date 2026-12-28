@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { activeTabId, app, base, capturedMenuLabels, captureNextMenu, dispatch, hits, inActiveTab, openCommandBar, openTab, otherSite, pageWithUrl, paste, publicSite, selfSignedSite, sidebar, space, state, toasts, useApp } from './app'
+import { activeTabId, app, base, capturedMenuLabels, captureNextMenu, dispatch, endProcess, hits, inActiveTab, openCommandBar, openTab, otherSite, pageWithUrl, paste, publicSite, selfSignedSite, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -14,10 +14,6 @@ const pageIsOnScreen = (id: string) =>
     const browser = (globalThis as any).arcBrowser
     return browser.window.isShown(browser.live.get(tabId).view)
   }, id)
-
-/** From outside: on the Linux runner neither forcefullyCrashRenderer nor chrome://crash took the page down. */
-const endProcess = (id: string) =>
-  app.evaluate((_electron, tabId) => void process.kill((globalThis as any).arcBrowser.live.get(tabId).wc.getOSProcessId(), 'SIGKILL'), id)
 
 /** Asked in main: Playwright is done with a page whose process ended, even after it loads again. */
 const titleInFront = () => inActiveTab<string>('document.title')

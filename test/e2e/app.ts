@@ -539,6 +539,10 @@ export async function selectInNewWindow(id: string): Promise<void> {
   }, id)
 }
 
+/** From outside: on the Linux runner neither forcefullyCrashRenderer nor chrome://crash took the page down. */
+export const endProcess = (id: string) =>
+  app.evaluate((_electron, tabId) => void process.kill((globalThis as any).arcBrowser.live.get(tabId).wc.getOSProcessId(), 'SIGKILL'), id)
+
 /** Runs `code` in the main frame of the tab in front, from main, and gives its result. */
 export const inActiveTab = <T>(code: string): Promise<T> =>
   app.evaluate((_electron, source) => {
