@@ -21,7 +21,7 @@ const rowPositions = (ui: Page) =>
 const settleOverlay = (ui: Page) =>
   ui.evaluate(() =>
     Promise.all(
-      [...document.querySelectorAll('.empty-drops, .empty-drop')]
+      [...document.querySelectorAll('.empty-drop')]
         .flatMap((el) => el.getAnimations())
         .map((anim) => anim.finished.catch(() => undefined))
     )
@@ -261,7 +261,7 @@ test('cross-window drags open empty drop slots only for tabs, reject folders and
       transfer.setData(type, value)
       document.querySelector('.sidebar')!.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer }))
     }, payload)
-    await expect(ui.locator('.empty-drops')).toHaveCount(0)
+    await expect(ui.locator('.empty-drop')).toHaveCount(0)
   }
 
   await ui.evaluate((id) => {
@@ -294,7 +294,7 @@ test('cross-window drags open empty drop slots only for tabs, reject folders and
     const rect = sidebarEl.getBoundingClientRect()
     sidebarEl.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, clientX: rect.left + 20, clientY: rect.top - 4, relatedTarget: null }))
   })
-  await expect(ui.locator('.empty-drops')).toHaveCount(0)
+  await expect(ui.locator('.empty-drop')).toHaveCount(0)
 
   await ui.evaluate(() => {
     const transfer = (window as any).__crossTransfer as DataTransfer
@@ -308,7 +308,7 @@ test('cross-window drags open empty drop slots only for tabs, reject folders and
     fav.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }))
   })
   await expect.poll(async () => (await state()).profiles[0].favorites.length).toBe(1)
-  await expect(ui.locator('.empty-drops')).toHaveCount(0)
+  await expect(ui.locator('.empty-drop')).toHaveCount(0)
 })
 
 test('dragging a tab with address in the sidebar keeps rows stationary below the address bar', async () => {
@@ -346,5 +346,63 @@ test('dragging a tab with address in the sidebar keeps rows stationary below the
     const row = document.querySelector('[aria-label="Today"] .row')!
     row.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: (window as any).__addrTransfer }))
   })
-  await expect(ui.locator('.empty-drops')).toHaveCount(0)
+  await expect(ui.locator('.empty-drop')).toHaveCount(0)
+})
+
+test('dragging a tab from the bottom of a scrolled list keeps the Favorites target visible at the top without moving rows', async () => {
+  await app.evaluate((_electron, origin) => {
+    const browser = (globalThis as any).arcBrowser
+    for (let index = 1; index <= 35; index++) {
+      browser.space.today.push({ id: `scrolled-${index}`, url: `${origin}/scrolled-${index}`, title: `Scrolled ${index}` })
+    }
+    browser.changed()
+  }, base)
+  const ui = await sidebar()
+  await expect(ui.locator('[aria-label="Today"] .row')).toHaveCount(35)
+  await waitRowMotion(ui)
+
+  const scrollBefore = await ui.evaluate(() => {
+    const list = document.querySelector('.scroll')!
+    list.scrollTop = list.scrollHeight
+    return list.scrollTop
+  })
+  expect(scrollBefore).toBeGreaterThan(200)
+  const before = await rowPositions(ui)
+
+  await ui.evaluate(() => {
+    const rows = document.querySelectorAll('[aria-label="Today"] .row')
+    const lastRow = rows[rows.length - 1]!
+    const transfer = new DataTransfer()
+    ;(window as any).__scrolledTransfer = transfer
+    lastRow.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+  })
+  await expect(ui.locator('.favorites-drop')).toBeVisible()
+  await settleOverlay(ui)
+  expect(await rowPositions(ui)).toEqual(before)
+
+  const geometry = await ui.evaluate(() => {
+    const list = document.querySelector('.scroll')!.getBoundingClientRect()
+    const fav = document.querySelector('.favorites-drop')!.getBoundingClientRect()
+    const hit = document.elementFromPoint(fav.left + fav.width / 2, fav.top + fav.height / 2)
+    return {
+      alignedAtTop: Math.abs(fav.top - list.top) <= 1,
+      inViewport: fav.top >= 0 && fav.bottom <= list.bottom,
+      height: Math.round(fav.height),
+      hittable: hit === document.querySelector('.favorites-drop')
+    }
+  })
+  expect(geometry).toEqual({ alignedAtTop: true, inViewport: true, height: 46, hittable: true })
+
+  await ui.evaluate(() => {
+    const transfer = (window as any).__scrolledTransfer as DataTransfer
+    const fav = document.querySelector('.favorites-drop')!
+    const rows = document.querySelectorAll('[aria-label="Today"] .row')
+    const lastRow = rows[rows.length - 1]!
+    fav.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+    fav.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+    fav.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+    lastRow.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+  })
+  await expect.poll(async () => (await state()).profiles[0].favorites.length).toBe(1)
+  await expect(ui.locator('.empty-drop')).toHaveCount(0)
 })

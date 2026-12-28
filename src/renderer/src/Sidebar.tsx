@@ -25,6 +25,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const [dragging, setDragging] = useState(false)
   const [crossTabDrag, setCrossTabDrag] = useState(false)
   const [dropPending, setDropPending] = useState<string>()
+  const [listScrolled, setListScrolled] = useState(false)
   const [dragId, setDragId] = useState<ID>()
   const switchSpaceOnSwipe = useSpaceSwipe(state)
   const sidebarRef = useRef<HTMLDivElement>(null)
@@ -92,15 +93,13 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const right = state.settings.sidebarRight && !floating
   const emptyKey = `${space.id}:${favorites.length}:${space.pinned.length}`
   const tabDragActive = Boolean((dragging && dragTab) || crossTabDrag || dropPending === emptyKey)
-  const emptyDropMode = !tabDragActive
-    ? undefined
-    : favorites.length === 0 && space.pinned.length === 0
-      ? 'both'
-      : favorites.length === 0
-        ? 'favorites'
-        : space.pinned.length === 0
-          ? 'pinned'
-          : undefined
+  const showFavDrop = tabDragActive && favorites.length === 0
+  const showPinDrop = tabDragActive && space.pinned.length === 0
+  const emptyDropMode = showFavDrop && showPinDrop ? 'both' : showFavDrop ? 'favorites' : showPinDrop ? 'pinned' : undefined
+
+  useLayoutEffect(() => {
+    if (tabDragActive) setListScrolled((tabList.current?.scrollTop ?? 0) > 0)
+  }, [tabDragActive, space.id])
 
   const onDrop = useCallback((event: DragEvent, to: DropTarget) => {
     event.preventDefault()
@@ -114,7 +113,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   }, [])
 
   const inUpperFavoritesZone = (event: DragEvent): boolean => {
-    if ((emptyDropMode !== 'both' && emptyDropMode !== 'favorites') || !hasDragTab(event)) return false
+    if (!showFavDrop || !hasDragTab(event)) return false
     const sidebarEl = sidebarRef.current
     const listTop = tabList.current?.getBoundingClientRect().top
     if (!sidebarEl || listTop === undefined) return false
@@ -237,7 +236,13 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         </RovingGroup>
       ) : null}
 
-      <div ref={tabList} className="scroll" data-drop-slots={emptyDropMode} onDragOverCapture={(event) => hasDragSpace(event) && event.stopPropagation()}>
+      <div
+        ref={tabList}
+        className="scroll"
+        data-drop-slots={emptyDropMode}
+        onScroll={tabDragActive ? (event) => setListScrolled(event.currentTarget.scrollTop > 0) : undefined}
+        onDragOverCapture={(event) => hasDragSpace(event) && event.stopPropagation()}
+      >
         <div className="space-name" onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}>
           {space.emoji ? <span>{space.emoji}</span> : null}
           {space.name}
@@ -286,21 +291,26 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
           {state.putAway.length > 0 && <PutAwayLine key={space.id} tabs={state.putAway} />}
         </RovingGroup>
 
-        {emptyDropMode ? (
-          <div className="empty-drops">
-            {emptyDropMode === 'both' || emptyDropMode === 'favorites' ? (
-              <div className={cx('empty-drop favorites-drop', hint && 'section' in hint && hint.section === 'favorites' && 'drop-into')} {...emptyDropHandlers('favorites')}>
-                Drop to add to Favorites
-              </div>
-            ) : null}
-            {emptyDropMode === 'both' || emptyDropMode === 'pinned' ? (
-              <div className={cx('empty-drop pin-drop', hint && 'section' in hint && hint.section === 'pinned' && 'drop-into')} {...emptyDropHandlers('pinned')}>
-                Drop here to pin
-              </div>
-            ) : null}
+        {showPinDrop ? (
+          <div className={cx('empty-drop pin-drop', hint && 'section' in hint && hint.section === 'pinned' && 'drop-into')} {...emptyDropHandlers('pinned')}>
+            Drop here to pin
           </div>
         ) : null}
       </div>
+
+      {showFavDrop ? (
+        <div
+          className={cx(
+            'empty-drop favorites-drop',
+            space.pinned.length > 0 && !listScrolled && 'compact',
+            listScrolled && 'over-list',
+            hint && 'section' in hint && hint.section === 'favorites' && 'drop-into'
+          )}
+          {...emptyDropHandlers('favorites')}
+        >
+          Drop to add to Favorites
+        </div>
+      ) : null}
 
       {state.media.cards.length > 0 && <MediaCards state={state} />}
       <SignInPill sync={state.historySync} />

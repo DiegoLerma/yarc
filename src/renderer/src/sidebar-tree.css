@@ -14,6 +14,7 @@
   --three-rows: 126px;
   --edge-fade: 20px;
 
+  anchor-name: --tab-list;
   scroll-padding-block: var(--edge-fade);
   mask-image: linear-gradient(transparent, var(--black) var(--fade-above), var(--black) calc(100% - var(--fade-below)), transparent);
   /* Not the shorthand: the build's minifier would put the timeline in it, and Chromium then drops the animation. */
@@ -39,58 +40,59 @@
   anchor-name: --new-tab;
 }
 
-.empty-drops {
-  --favorites-drop-height: 46px;
-  --pin-drop-height: 40px;
+.empty-drop {
+  --fav-drop: 46px;
+  --pin-drop: 40px;
+  --drop-base: transparent;
 
   position: absolute;
-  top: 0;
-  left: var(--spacing-2xs);
-  right: var(--spacing-2xs);
-  display: grid;
-  gap: var(--spacing-2xs);
-  animation: empty-drops-in var(--duration-pop) var(--ease);
-}
-
-@keyframes empty-drops-in {
-  from {
-    opacity: 0;
-    transform: scale(0.99);
-  }
-}
-
-.empty-drop {
   border-radius: var(--radius-lg);
   border: 1.5px dashed var(--line);
   display: grid;
   place-items: center;
   color: var(--text-3);
   font-size: var(--type-sm);
-  transition:
-    background var(--duration-fade) var(--ease),
-    color var(--duration-fade) var(--ease),
-    border-color var(--duration-fade) var(--ease);
+  animation: fade var(--duration-pop) var(--ease);
+  transition: var(--duration-fade) var(--ease);
+  transition-property: background, color, border-color;
+}
+
+.favorites-drop {
+  z-index: 2;
+  top: anchor(--tab-list top);
+  left: anchor(--tab-list left);
+  right: anchor(--tab-list right);
+  margin-inline: var(--spacing-2xs);
+  height: var(--fav-drop);
+}
+
+.favorites-drop.compact {
+  height: anchor-size(--space-name height);
+}
+
+.favorites-drop.over-list {
+  --drop-base: var(--bg);
+
+  background: color-mix(in oklab, var(--bg) 92%, transparent);
+  box-shadow: var(--shadow-sm);
 }
 
 .empty-drop.drop-into {
   border-color: transparent;
   color: var(--text);
-  background: color-mix(in oklab, var(--accent) 12%, transparent);
+  background: color-mix(in oklab, var(--accent) 14%, var(--drop-base));
 }
 
-.scroll[data-drop-slots='both'] .favorites-drop {
-  height: var(--favorites-drop-height);
+.pin-drop {
+  inset-inline: var(--spacing-2xs);
 }
 
 .scroll[data-drop-slots='both'] .pin-drop {
-  height: var(--pin-drop-height);
+  top: calc(var(--fav-drop) + var(--spacing-2xs));
+  height: var(--pin-drop);
 }
 
-.scroll[data-drop-slots='favorites'] .empty-drops {
-  bottom: anchor(--space-name bottom);
-}
-
-.scroll[data-drop-slots='pinned'] .empty-drops {
+.scroll[data-drop-slots='pinned'] .pin-drop {
   top: calc(anchor(--space-name bottom) + var(--spacing-3xs));
   bottom: calc(anchor(--new-tab top) + var(--spacing-3xs));
 }
