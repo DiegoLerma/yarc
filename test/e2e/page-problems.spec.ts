@@ -153,6 +153,29 @@ test('a page still zooms and has its menu when a frame of another site in it cra
   expect(await capturedMenuLabels('pageMenu')).toContain('Save Page As…')
 })
 
+// Electron 45.8.1 and 45.8.2 crash here (electron/electron#56405); GitHub's pull request pages did.
+test('a page survives asking what is visible inside size containers it hasn’t drawn yet', async () => {
+  const id = await openTab('/one')
+
+  await inActiveTab(`{
+    const style = document.createElement('style')
+    style.textContent = '.box { container-type: inline-size; display: inline-block; content-visibility: auto }'
+    document.head.append(style)
+    const children = [0, 1, 2].map(() => {
+      const box = document.createElement('span')
+      box.className = 'box'
+      box.append(document.createElement('span'))
+      document.body.append(box)
+      return box.firstChild
+    })
+    children.forEach((child) => child.checkVisibility())
+    document.body.style.fontSize = '14px'
+    children.forEach((child) => child.checkVisibility())
+  }`)
+
+  expect(await app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.get(tabId).wc.isCrashed(), id)).toBe(false)
+})
+
 test('a page that came from a form can be reloaded after a crash too', async () => {
   const id = await openTab('/one')
   await inActiveTab(`document.body.innerHTML = '<form method="post" action="/order"></form>'; document.forms[0].submit()`)
