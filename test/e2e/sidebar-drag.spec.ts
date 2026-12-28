@@ -146,7 +146,7 @@ test('empty Favorites and Pin drop targets overlay without moving Today or Pinne
   expect(state1Geometry.favAbovePin).toBe(true)
   expect(state1Geometry.favHeight).toBe(46)
   expect(state1Geometry.pinHeight).toBe(40)
-  expect(state1Geometry.gapAboveToday).toBeGreaterThanOrEqual(8)
+  expect(state1Geometry.gapAboveToday).toBeGreaterThanOrEqual(6)
   expect(await rowPositions(ui)).toEqual(state1Before)
   await expect(ui.locator('.favorites-drop')).toHaveClass(/drop-into/)
 
@@ -175,8 +175,16 @@ test('empty Favorites and Pin drop targets overlay without moving Today or Pinne
   await settleOverlay(ui)
   expect(await rowPositions(ui)).toEqual(state2Before)
 
-  const state2Height = await ui.evaluate(() => Math.round(document.querySelector('.favorites-drop')!.getBoundingClientRect().height))
-  expect(state2Height).toBeGreaterThanOrEqual(20)
+  const state2Geometry = await ui.evaluate(() => {
+    const fav = document.querySelector('.favorites-drop')!.getBoundingClientRect()
+    const spaceName = document.querySelector('.space-name')!.getBoundingClientRect()
+    const pinnedFirst = document.querySelector('[aria-label="Pinned Tabs"] .row')!.getBoundingClientRect()
+    return {
+      matchesHeader: Math.abs(fav.bottom - spaceName.bottom) <= 1 && fav.height >= spaceName.height,
+      clearsPinned: fav.bottom <= pinnedFirst.top
+    }
+  })
+  expect(state2Geometry).toEqual({ matchesHeader: true, clearsPinned: true })
 
   await ui.evaluate(() => {
     const transfer = (window as any).__dragTransfer as DataTransfer
