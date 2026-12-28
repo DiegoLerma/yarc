@@ -1,4 +1,255 @@
-<!doctype html><title>Azulejo palette · Hue Studio</title><link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎨</text></svg>"><link rel=stylesheet href=_page.css><style>
-#card{width:460px;background:#fff}.sw{display:flex;height:170px}.sw div{flex:1}.cap{padding:16px 20px}.cap b{display:block;font-size:17px}.cap span{color:#888;font:13px ui-monospace,monospace}
-</style><header><b>🎨 Hue Studio</b><span>Palettes</span><span>Gradients</span></header><main><div class=side><p style="margin:0 0 6px;font-size:17px"><b>Paired with</b></p><a id=link href="http://trailhead.test:PORT/photo.html" style="color:#1f6fd1;font-size:17px">Golden hour on the Tagus →</a><div></div><div></div><div></div></div><div id=card><div class=sw><div style=background:#0b3c8c></div><div style=background:#1f6fd1></div><div style=background:#8cc1ff></div><div style=background:#f6efe2></div><div style=background:#e8a33d></div></div>
-<div class=cap><b>Azulejo</b><span>#0B3C8C #1F6FD1 #8CC1FF #F6EFE2 #E8A33D</span></div></div></main>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Azulejo palette · Hue Studio</title>
+<link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%2212%22 fill=%22%23f6efe2%22/><path d=%22M32 0h20a12 12 0 0 1 12 12v20A32 32 0 0 1 32 0z%22 fill=%22%231f6fd1%22/><path d=%22M0 32v20a12 12 0 0 0 12 12h20A32 32 0 0 0 0 32z%22 fill=%22%230b3c8c%22/><path d=%22M32 64a32 32 0 0 1 32-32v20a12 12 0 0 1-12 12z%22 fill=%22%238cc1ff%22/><path d=%22M32 0A32 32 0 0 1 0 32V12A12 12 0 0 1 12 0z%22 fill=%22%23e8a33d%22/></svg>">
+<style>
+:root {
+  color-scheme: light dark;
+  --cobalto: #0b3c8c; --tejo: #1f6fd1; --nevoa: #8cc1ff; --cal: #f6efe2; --gema: #e8a33d; --ink: #0b1b3a;
+  --paper: #fff; --text: #141a26; --quiet: #5c6474; --line: #e4e3de; --field: #f4f3ef; --action: #0b3c8c; --action-text: #fff; --arrow: #1f6fd1; --night: 0;
+  --geometric: Futura, "Century Gothic", "URW Gothic", sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #10141d; --text: #f1eee7; --quiet: #a3abba; --line: #272d3a; --field: #1b212d; --action: #8cc1ff; --action-text: #0b1b3a; --arrow: #e8a33d; --night: 1; }
+}
+* { box-sizing: border-box; margin: 0; }
+html { scrollbar-width: none; }
+body { min-height: 100vh; display: flex; flex-direction: column; background: var(--paper); color: var(--text); font: 14px/1.5 "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+header { display: flex; align-items: center; gap: 26px; height: 56px; padding: 0 36px; flex: none; }
+.brand { display: flex; align-items: center; gap: 10px; font: 600 18px/1 var(--geometric); letter-spacing: -.01em; white-space: nowrap; }
+header nav { display: flex; gap: 24px; color: var(--quiet); font-weight: 500; }
+header nav a:first-child { color: var(--text); }
+.search { margin-left: auto; display: flex; align-items: center; gap: 8px; width: 210px; height: 34px; padding: 0 12px; border-radius: 4px; background: var(--field); color: var(--quiet); font-size: 13px; white-space: nowrap; }
+.button { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 15px; border-radius: 4px; background: var(--action); color: var(--action-text); font-weight: 600; font-size: 13px; white-space: nowrap; }
+.button.plain { background: none; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+
+.wall { position: relative; height: 344px; flex: none; overflow: hidden; background: var(--cal); }
+.wall > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.night { opacity: var(--night); }
+.moonlight { mix-blend-mode: multiply; }
+#card { position: absolute; right: 36px; top: 22px; width: 460px; height: 300px; display: flex; overflow: hidden; background: var(--cobalto); box-shadow: 0 1px 2px rgb(5 15 40 / .4), 10px 18px 34px rgb(5 15 40 / .42); }
+#card svg { width: 180px; height: 300px; flex: none; }
+.swatches { flex: 1; display: grid; grid-template-rows: repeat(5, 1fr); list-style: none; padding: 0; }
+.swatches li { display: grid; grid-template-columns: 1fr auto; align-content: center; padding: 0 18px; line-height: 1.35; }
+.swatches b { font: 600 17px/1.3 var(--geometric); }
+.swatches i { display: inline-block; width: 17px; font: 600 12px/1 var(--geometric); vertical-align: 1px; }
+.swatches span { padding-left: 17px; }
+.swatches code { font: 600 13px/1.7 var(--mono); }
+.swatches span { font-size: 12px; grid-column: 1; }
+.swatches em { font: 500 12px/1.5 var(--mono); font-style: normal; text-align: right; }
+.light { color: #fff; } .dark { color: var(--ink); }
+
+main { flex: 1; display: grid; grid-template-columns: minmax(0, 1.12fr) auto minmax(0, 1fr); gap: 0 40px; padding: 24px 36px 20px; }
+.crumbs { color: var(--quiet); font-size: 13px; }
+h1 { font: 500 66px/1 var(--geometric); letter-spacing: -.035em; margin: 6px 0 12px -3px; }
+.lede { font-size: 15.5px; line-height: 1.55; max-width: 34em; }
+.actions { display: flex; gap: 10px; margin: 18px 0; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 5px 18px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; }
+.facts dt { color: var(--quiet); }
+h2 { font: 600 14px/1.3 var(--geometric); margin-bottom: 12px; }
+.use { display: flex; gap: 16px; }
+.use svg { display: block; }
+.pairs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-bottom: 24px; }
+.pairs div { padding: 9px 11px 8px; }
+.pairs b { display: block; font: 600 24px/1.1 var(--geometric); }
+.pairs span { font: 500 11.5px/1.4 var(--mono); }
+#link { display: grid; grid-template-columns: 116px 1fr; border: 1px solid var(--line); background: var(--paper); overflow: hidden; }
+#link svg { display: block; width: 116px; height: 100%; min-height: 104px; }
+#link div { padding: 12px 14px; align-self: center; }
+#link b { display: block; font: 600 16.5px/1.25 var(--geometric); color: var(--text); }
+#link p { color: var(--quiet); font-size: 12.5px; line-height: 1.45; margin-top: 5px; }
+#link b span { color: var(--arrow); }
+
+.more { padding: 0 36px 36px; }
+.more ul { display: grid; grid-template-columns: repeat(5, 1fr); gap: 20px; list-style: none; padding: 0; }
+.more svg { display: block; width: 100%; height: 56px; }
+.more p { display: flex; justify-content: space-between; margin-top: 7px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.more p span { color: var(--quiet); font-weight: 400; }
+
+@media (max-width: 1040px) { h1 { font-size: 58px; } main { gap: 0 28px; } .use .phone { display: none; } .scene { transform: translateX(-44px); } .far { transform: translateX(-66px); } }
+@media (max-height: 790px) and (min-width: 901px) { .wall { height: 322px; } #card { top: 11px; } main { padding: 14px 36px 16px; } }
+@media (max-width: 900px) {
+  header { padding: 0 24px; height: 48px; } header nav a:nth-child(n+4) { display: none; }
+  .wall { height: 320px; } #card { right: 24px; top: 10px; } .picks { display: none; }
+  main { grid-template-columns: 1fr 1fr; padding: 12px 24px 24px; gap: 26px 28px; }
+  h1 { font-size: 44px; margin: 2px 0 8px -2px; } .lede { font-size: 14px; } .actions { margin: 14px 0; }
+  main > .paired { order: 1; } .in-use { order: 2; }
+  .paired { display: flex; flex-direction: column-reverse; justify-content: flex-end; } .pairs { margin: 0; } .story { margin: 6px 0 34px; }
+  .facts, .crumbs { display: none; } .more { padding: 0 24px 28px; }
+}
+@media (max-width: 640px) {
+  header .search { display: none; } header, header nav { gap: 18px; } header .button { margin-left: auto; }
+  .wall { height: 430px; } #card { left: 50%; right: auto; top: 112px; margin-left: -230px; }
+  .scene { transform: translate(-6px, -190px); } .far { display: none; }
+  main { display: flex; flex-direction: column; gap: 16px; padding: 18px 30px 28px; }
+  .paired { display: block; } .story { margin: 0; } .pairs, .paired h2:first-child { display: none; }
+}
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="quarter">
+      <path d="M50 0A50 50 0 0 1 0 50" fill="none" stroke="#0b3c8c" stroke-width="5"/>
+      <path d="M43.5 0A43.5 43.5 0 0 1 0 43.5" fill="none" stroke="#8cc1ff" stroke-width="2"/>
+      <path d="M3 3C6 20 17 30 34 34 30 17 20 6 3 3Z" fill="#1f6fd1"/>
+      <path d="M7 7 26 26" stroke="#f6efe2" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M5 0C14 8 27 8 39 0ZM0 5C8 14 8 27 0 39Z" fill="#0b3c8c"/>
+      <path d="M60 35A25 25 0 0 0 35 60H60Z" fill="#0b3c8c"/>
+      <path d="M60 41A19 19 0 0 0 41 60H60Z" fill="#f6efe2"/>
+      <path d="M60 46A14 14 0 0 0 46 60H60Z" fill="#8cc1ff"/>
+      <path d="M60 52A8 8 0 0 0 52 60H60Z" fill="#e8a33d"/>
+      <path d="M60 14C53 17 50 22 52 29 57 27 60 24 60 20ZM14 60C17 53 22 50 29 52 27 57 24 60 20 60Z" fill="#1f6fd1"/>
+      <circle cx="42" cy="42" r="2.6" fill="#0b3c8c"/>
+    </g>
+    <g id="rosette">
+      <use href="#quarter"/><use href="#quarter" transform="rotate(90)"/><use href="#quarter" transform="rotate(180)"/><use href="#quarter" transform="rotate(270)"/>
+      <circle r="8.5" fill="#f6efe2"/><circle r="6" fill="#e8a33d"/><circle r="2" fill="#f6efe2"/>
+    </g>
+    <pattern id="azulejo" width="120" height="120" patternUnits="userSpaceOnUse">
+      <rect width="120" height="120" fill="#f6efe2"/><use href="#rosette" x="60" y="60"/>
+    </pattern>
+    <linearGradient id="gloss" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".5"/><stop offset=".34" stop-color="#fff" stop-opacity=".06"/><stop offset="1" stop-color="#0b1b3a" stop-opacity=".1"/></linearGradient>
+    <pattern id="glaze" width="60" height="60" patternUnits="userSpaceOnUse">
+      <rect width="60" height="60" fill="url(#gloss)"/>
+      <path d="M0 0H60M0 0V60" stroke="#8f8571" stroke-width="2.2" stroke-opacity=".7"/>
+      <path d="M1.6 58V1.600H58" fill="none" stroke="#fff" stroke-opacity=".55"/>
+    </pattern>
+    <linearGradient id="stone" x2="1" y2=".4"><stop stop-color="#f7f1e4"/><stop offset="1" stop-color="#d8cdb8"/></linearGradient>
+    <linearGradient id="glass" x2=".6" y2="1"><stop stop-color="#bfdcff"/><stop offset=".32" stop-color="#6a9ddb"/><stop offset=".34" stop-color="#2b4f86"/><stop offset="1" stop-color="#14264a"/></linearGradient>
+    <linearGradient id="glass-night" y2="1"><stop stop-color="#ffd88a"/><stop offset="1" stop-color="#d98a34"/></linearGradient>
+    <linearGradient id="sun" x2="1" y2=".5"><stop stop-color="#fff3cf" stop-opacity=".5"/><stop offset="1" stop-color="#ffcf87" stop-opacity=".14"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#fff3cf"/><stop offset=".22" stop-color="#ffdf9a" stop-opacity=".75"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient>
+    <radialGradient id="lamplight"><stop stop-color="#ffd27d"/><stop offset=".45" stop-color="#f0ab55" stop-opacity=".8"/><stop offset="1" stop-color="#c77a3a" stop-opacity="0"/></radialGradient>
+    <radialGradient id="shine"><stop/><stop offset=".3" stop-opacity=".9"/><stop offset="1" stop-opacity="0"/></radialGradient>
+    <mask id="lit" maskUnits="userSpaceOnUse" x="0" y="0" width="4000" height="600"><rect width="4000" height="600" fill="#fff"/><circle class="far" cx="405" cy="112" r="250" fill="url(#shine)"/><path class="scene" d="M118 78H163V128H118ZM118 136H163V186H118ZM118 194H163V244H118ZM187 78H232V128H187ZM187 136H232V186H187ZM187 194H232V244H187Z"/></mask>
+    <linearGradient id="dusk" x1=".1" x2=".9" y2="1"><stop stop-color="#ff9d6b"/><stop offset=".55" stop-color="#ffcf87"/><stop offset="1" stop-color="#ffe5b0"/></linearGradient>
+    <g id="swallow"><path d="M27-1C22-6 15-7 9-5 5-19-5-31-24-38-14-27-9-15-9-4-18-3-28-6-46-12-37-6-32-2-29 1-33 5-38 9-43 15-29 11-18 8-9 5-10 15-17 26-28 35-9 28 5 17 10 5 17 5 23 4 27-1Z"/></g>
+  </defs>
+</svg>
+
+<header>
+  <a class="brand"><svg width="24" height="24" viewBox="0 0 64 64"><path fill="#1f6fd1" d="M32 0h32v32A32 32 0 0 1 32 0z"/><path fill="#0b3c8c" d="M0 32v32h32A32 32 0 0 0 0 32z"/><path fill="#8cc1ff" d="M32 64a32 32 0 0 1 32-32v32z"/><path fill="#e8a33d" d="M32 0A32 32 0 0 1 0 32V0z"/></svg>Hue Studio</a>
+  <nav><a>Palettes</a><a>Gradients</a><a>Contrast</a><a>Collections</a></nav>
+  <div class="search"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="6" cy="6" r="4.5"/><path d="m9.5 9.5 3.5 3.5"/></svg>Search 2,140 palettes</div>
+  <a class="button">New palette</a>
+</header>
+
+<section class="wall">
+  <svg aria-hidden="true">
+    <rect width="100%" height="100%" fill="url(#azulejo)"/>
+    <g opacity=".9"><svg x="300" y="180" width="60" height="60" viewBox="0 0 60 60"><rect width="60" height="60" fill="#efe5d2"/><use href="#quarter"/></svg><svg x="0" y="60" width="60" height="60" viewBox="-60 0 60 60"><rect x="-60" width="60" height="60" fill="#f9f4ea"/><use href="#quarter" transform="rotate(90)"/></svg></g>
+    <g fill="#0b3c8c" opacity=".07"><path d="M240 60h60v60h-60zM420 180h60v60h-60zM540 60h60v60h-60zM60 300h60v60H60zM360 300h60v60h-60zM780 0h60v60h-60z"/></g>
+    <g fill="#fff" opacity=".2"><path d="M300 0h60v60h-60zM480 240h60v60h-60zM0 180h60v60H0zM420 60h60v60h-60zM600 300h60v60h-60z"/></g>
+    <rect width="100%" height="100%" fill="url(#glaze)"/>
+    <rect width="100%" height="100%" fill="url(#sun)"/>
+    <path d="M0 344V262L34 258V240H58V254L300 286V262H330V290L620 330V312H700V340L1000 380V600H0Z" fill="#0a1c44" opacity=".34"/>
+    <g class="scene">
+      <path d="M96 26H296V330H96Z" fill="#0a1c44" opacity=".3"/>
+      <path d="M72 14H278V36H72Z" fill="url(#stone)"/><path d="M72 34H278V39H72Z" fill="#a9997c"/>
+      <path d="M82 39H268V318H82Z" fill="url(#stone)"/>
+      <path d="M100 58H250V318H100Z" fill="#0c2c66"/><path d="M100 58H250V66H108V318H100Z" fill="#06173a" opacity=".6"/>
+      <g id="leaf"><path d="M108 66H173V318H108Z" fill="#1a56ad"/><path d="M108 66H111V318H108ZM170 66H173V318H170Z" fill="#0b3c8c"/>
+        <path d="M118 78H163V128H118ZM118 136H163V186H118ZM118 194H163V244H118Z" fill="url(#glass)"/><path class="night" d="M118 78H163V128H118ZM118 136H163V186H118ZM118 194H163V244H118Z" fill="url(#glass-night)"/>
+        <path d="M118 78H140C139 130 134 190 122 244H118Z" fill="#fff" opacity=".62"/><path d="M125 78C125 130 123 180 120 232M132 78C131 130 128 180 122 232" stroke="#b9cbe4" stroke-width="1" fill="none"/>
+        <path d="M118 128H163V136H118ZM118 186H163V194H118Z" fill="#1a56ad"/><path d="M118 254H163V310H118Z" fill="none" stroke="#0b3c8c" stroke-width="2"/></g>
+      <use href="#leaf" transform="matrix(-1 0 0 1 350 0)"/>
+      <circle cx="170" cy="222" r="2.6" fill="#e8a33d"/><circle cx="180" cy="222" r="2.6" fill="#e8a33d"/>
+      <g fill="#10203f"><path d="M168 244C166 232 168 222 175 219 174 214 175 210 177 207L181 211H186L190 207C192 211 192 216 189 220 195 226 196 236 194 244Z"/></g><circle cx="181" cy="215" r="1" fill="#e8a33d"/><circle cx="187" cy="215" r="1" fill="#e8a33d"/>
+      <path d="M56 306H296V322H56Z" fill="url(#stone)"/><path d="M56 320H296V325H56Z" fill="#9c8d71"/><path d="M70 325H312V338H84Z" fill="#0a1c44" opacity=".3"/>
+      <g fill="none" stroke="#141b2b"><path d="M60 236H292M60 300H292" stroke-width="4"/><path d="M64 236V306M288 236V306" stroke-width="4"/>
+        <path stroke-width="2.2" d="M80 238V300M96 238V300M112 238V300M128 238V300M144 238V300M208 238V300M224 238V300M240 238V300M256 238V300M272 238V300"/>
+        <path stroke-width="2.2" d="M176 268m-22 0a22 22 0 1 0 44 0a22 22 0 1 0-44 0M176 246V290M154 268H198M160.5 252.5 191.5 283.500M191.5 252.5 160.5 283.5"/></g>
+      <g><path d="M70 232H108L103 262H75Z" fill="#c2683d"/><path d="M68 228H110V236H68Z" fill="#d67d4e"/><path d="M96 236H104L100 262H92Z" fill="#8f4526" opacity=".5"/>
+        <path d="M89 230C70 226 60 212 58 196 72 200 80 210 84 220 82 204 84 192 92 182 98 194 98 208 94 220 100 208 110 202 122 202 118 218 106 228 89 230Z" fill="#2f6b4a"/><path d="M89 230C80 222 74 212 70 206M91 228C91 214 92 202 92 194M93 228C100 220 108 212 114 208" stroke="#79b088" stroke-width="1.4" fill="none"/>
+        <g fill="#e8a33d"><circle cx="60" cy="198" r="7"/><circle cx="92" cy="184" r="8"/><circle cx="119" cy="203" r="7"/><circle cx="77" cy="210" r="5.5"/><circle cx="105" cy="196" r="5"/></g><g fill="#f8cd83"><circle cx="58" cy="196" r="3"/><circle cx="90" cy="181" r="3.4"/><circle cx="117" cy="201" r="3"/></g></g>
+      <g><path d="M244 234H276L272 260H248Z" fill="#f6efe2"/><path d="M247 242H274L273 249H248Z" fill="#1f6fd1"/><path d="M260 234C246 230 240 218 242 208 252 212 257 219 259 226 259 214 264 204 274 200 279 212 274 228 260 234Z" fill="#3d7d58"/></g>
+    </g>
+    <g class="far">
+      <g opacity=".3" fill="#0a1c44" transform="translate(14 13)"><path d="M352 66H398V74H352ZM346 52H354V100H346ZM386 88 424 88 418 138H392Z"/></g>
+      <path d="M346 50H354V102H346Z" fill="#141b2b"/><path d="M350 62H405M352 94C370 92 384 82 388 64" stroke="#141b2b" stroke-width="4" fill="none"/><circle cx="366" cy="76" r="6" fill="none" stroke="#141b2b" stroke-width="2.4"/>
+      <path d="M405 62V74" stroke="#141b2b" stroke-width="3"/><path d="M388 88 396 74H414L422 88Z" fill="#141b2b"/><path d="M389 88H421L415 134H395Z" fill="#e9f3ff" opacity=".85"/><path class="night" d="M389 88H421L415 134H395Z" fill="#ffe6ae"/>
+      <path d="M389 88H421L415 134H395ZM405 88V134M392 108H418" fill="none" stroke="#141b2b" stroke-width="2.6"/><path d="M393 134H417L413 141H397Z" fill="#141b2b"/>
+      <g><g fill="#0a1c44" opacity=".26" transform="translate(9 9)"><use href="#swallow" transform="translate(524 74) rotate(-24)"/><use href="#swallow" transform="translate(486 176) rotate(-12) scale(.72)"/></g>
+        <g fill="#0b1b3a"><use href="#swallow" transform="translate(524 74) rotate(-24)"/><use href="#swallow" transform="translate(486 176) rotate(-12) scale(.72)"/></g>
+        <path d="M534 73 543 68M494 176 500 174.5" stroke="#f6efe2" stroke-width="3" stroke-linecap="round"/></g>
+    </g>
+    <rect class="night moonlight" width="4000" height="600" fill="#2a3d74" mask="url(#lit)"/>
+    <circle class="night moonlight far" cx="405" cy="112" r="250" fill="url(#lamplight)"/><circle class="night far" cx="405" cy="112" r="84" fill="url(#glow)"/>
+    <g class="far picks" font-family="Futura, Century Gothic, sans-serif" font-size="13" font-weight="600" text-anchor="middle" stroke-width="3">
+      <circle cx="330" cy="150" r="16" fill="#0b3c8c" stroke="#fff"/><text x="330" y="154.6" fill="#fff">1</text>
+      <circle cx="372" cy="232" r="16" fill="#1f6fd1" stroke="#fff"/><text x="372" y="236.6" fill="#fff">2</text>
+      <circle cx="448" cy="256" r="16" fill="#8cc1ff" stroke="#fff"/><text x="448" y="260.6" fill="#0b1b3a">3</text>
+      <circle cx="462" cy="104" r="16" fill="#f6efe2" stroke="#fff"/><text x="462" y="108.6" fill="#0b1b3a">4</text>
+      <circle cx="540" cy="240" r="16" fill="#e8a33d" stroke="#fff"/><text x="540" y="244.6" fill="#0b1b3a">5</text>
+    </g>
+  </svg>
+  <div id="card">
+    <svg viewBox="0 0 120 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="120" height="200" fill="#f6efe2"/><use href="#rosette" x="60" y="40"/><use href="#rosette" x="60" y="160"/>
+      <path d="M0 40H120M0 100H120M0 160H120M60 0V200" stroke="#8f8571" stroke-width="1.2" stroke-opacity=".6"/><path d="M0 0H120V200Z" fill="#fff" opacity=".1"/></svg>
+    <ul class="swatches">
+      <li class="light" style="background:#0b3c8c"><b><i>1</i>Cobalto</b><code>#0B3C8C</code><span>The drawn line</span><em>10.3 AAA</em></li>
+      <li class="light" style="background:#1f6fd1"><b><i>2</i>Tejo</b><code>#1F6FD1</code><span>The filled petal</span><em>4.9 AA</em></li>
+      <li class="dark" style="background:#8cc1ff"><b><i>3</i>Névoa</b><code>#8CC1FF</code><span>Sky in the glaze</span><em>9.1 AAA</em></li>
+      <li class="dark" style="background:#f6efe2"><b><i>4</i>Cal</b><code>#F6EFE2</code><span>Limewash</span><em>14.9 AAA</em></li>
+      <li class="dark" style="background:#e8a33d"><b><i>5</i>Gema</b><code>#E8A33D</code><span>Egg yolk</span><em>7.9 AAA</em></li>
+    </ul>
+  </div>
+</section>
+
+<main>
+  <section>
+    <p class="crumbs">Palettes / Cities / Lisbon</p>
+    <h1>Azulejo</h1>
+    <p class="lede">Read off a house front in Graça at twenty past five, when the glaze turns from white to cream. Two blues carry the pattern, the third is only sky.</p>
+    <div class="actions"><a class="button">Copy all five</a><a class="button plain"><svg width="13" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 1.500h9v11L6.5 9 2 12.500z"/></svg>Save · 1,284</a></div>
+    <dl class="facts"><dt>Sampled</dt><dd>14 May, full sun</dd><dt>Balance</dt><dd>40% Cal, 27% Cobalto, 18% Tejo</dd></dl>
+  </section>
+  <section class="in-use">
+    <h2>In use</h2>
+    <div class="use">
+      <svg width="172" height="244" viewBox="0 0 172 244" role="img" aria-label="A festival poster in the palette">
+        <rect width="172" height="244" fill="#0b3c8c"/><circle cx="116" cy="104" r="44" fill="#e8a33d"/>
+        <g fill="#1f6fd1"><circle cx="0" cy="214" r="32"/><circle cx="57" cy="214" r="32"/><circle cx="115" cy="214" r="32"/><circle cx="172" cy="214" r="32"/></g><g fill="#8cc1ff"><circle cx="0" cy="216" r="20"/><circle cx="57" cy="216" r="20"/><circle cx="115" cy="216" r="20"/><circle cx="172" cy="216" r="20"/></g><path d="M0 206H172V244H0Z" fill="#f6efe2"/>
+        <g transform="rotate(-24 86 128)"><path d="M10 128C34 98 86 94 124 118L154 102C150 118 150 138 154 154L124 138C86 162 34 158 10 128Z" fill="#f6efe2"/><path d="M42 107C34 120 34 136 42 149" fill="none" stroke="#0b3c8c" stroke-width="3"/><circle cx="29" cy="123" r="3.6" fill="#0b3c8c"/>
+          <g fill="#1f6fd1"><path id="scale" d="M52 112A8 8 0 0 1 52 128ZM52 128A8 8 0 0 1 52 144Z"/><use href="#scale" x="16"/><use href="#scale" x="32"/><use href="#scale" x="48"/></g><g fill="#e8a33d"><path d="M60 120A8 8 0 0 1 60 136ZM76 120A8 8 0 0 1 76 136ZM92 120A8 8 0 0 1 92 136ZM108 120A8 8 0 0 1 108 136Z"/></g></g>
+        <text x="14" y="34" fill="#f6efe2" font-family="Futura, Century Gothic, sans-serif" font-weight="700" font-size="21" letter-spacing="-.4">Festa do Rio</text><text x="14" y="50" fill="#8cc1ff" font-family="Futura, Century Gothic, sans-serif" font-size="10.5">Sardines, brass bands, boats</text>
+        <text x="14" y="222" fill="#0b3c8c" font-family="Futura, Century Gothic, sans-serif" font-weight="700" font-size="12">12, 13, 14 June</text><text x="14" y="235" fill="#0b3c8c" font-family="Futura, Century Gothic, sans-serif" font-size="9.5">Doca de Belém, from 18:00</text>
+      </svg>
+      <svg class="phone" width="120" height="244" viewBox="0 0 120 244" role="img" aria-label="A tram app in the palette" font-family="Futura, Century Gothic, sans-serif">
+        <rect width="120" height="244" rx="17" fill="#0b1b3a"/><clipPath id="screen"><rect x="4" y="4" width="112" height="236" rx="13"/></clipPath>
+        <g clip-path="url(#screen)"><rect width="120" height="244" fill="#f6efe2"/><rect width="120" height="92" fill="#1f6fd1"/><g opacity=".4"><use href="#rosette" transform="translate(110 12) scale(.56)"/></g>
+          <text x="14" y="32" fill="#fff" font-size="10.5">Next tram</text><text x="14" y="62" fill="#fff" font-size="28" font-weight="600">4 min</text><text x="14" y="79" fill="#fff" font-size="10.5">28 to Graça</text>
+          <g fill="#0b1b3a" font-size="11"><text x="14" y="113">Graça</text><text x="106" y="113" text-anchor="end">11 min</text><text x="14" y="137">Estrela</text><text x="106" y="137" text-anchor="end">13 min</text><text x="14" y="161">Graça</text><text x="106" y="161" text-anchor="end">19 min</text><text x="14" y="185">Estrela</text><text x="106" y="185" text-anchor="end">24 min</text></g><path d="M14 121H106M14 145H106M14 169H106" stroke="#0b3c8c" stroke-opacity=".2"/>
+          <rect x="12" y="200" width="96" height="28" rx="4" fill="#e8a33d"/><text x="60" y="218" fill="#0b1b3a" font-size="11" font-weight="600" text-anchor="middle">Buy a day pass</text></g>
+      </svg>
+    </div>
+  </section>
+  <section class="paired">
+    <div><h2>Text that reads</h2>
+    <div class="pairs">
+      <div style="background:#f6efe2;color:#0b3c8c"><b>Aa</b><span>9.0 AAA</span></div>
+      <div style="background:#8cc1ff;color:#0b3c8c"><b>Aa</b><span>5.5 AA</span></div>
+      <div style="background:#e8a33d;color:#0b3c8c"><b>Aa</b><span>4.8 AA</span></div>
+    </div></div>
+    <div class="story"><h2>Paired with</h2>
+    <a id="link" href="http://trailhead.test/photo">
+      <svg viewBox="0 0 116 104" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="116" height="104" fill="url(#dusk)"/><circle cx="76" cy="54" r="13" fill="#fff6d8"/><path d="M0 60 18 52 40 57 58 50 84 60 116 54V72H0Z" fill="#9a4a63"/><path d="M0 68H116V104H0Z" fill="#e98a6a"/><path d="M62 72H92M66 78H86M58 85H96M70 92H84" stroke="#fff0c4" stroke-width="2.4" stroke-linecap="round"/><path d="M0 82C16 78 28 84 40 90 48 95 52 100 54 104H0Z" fill="#4b2347"/></svg>
+      <div><b>Golden hour on the Tagus <span>→</span></b><p>Where the ochre comes from: a riverside walk, 8 min on Trailhead.</p></div>
+    </a></div>
+  </section>
+</main>
+<section class="more">
+  <h2>More from Lisbon</h2>
+  <ul>
+    <li><svg viewBox="0 0 20 1" preserveAspectRatio="none" aria-hidden="true"><path fill="#f2bf2b" d="M0 0h8v1h-8z"/><path fill="#fff1cc" d="M8 0h4v1h-4z"/><path fill="#8f2a23" d="M12 0h2v1h-2z"/><path fill="#c6a878" d="M14 0h3v1h-3z"/><path fill="#2f2b29" d="M17 0h3v1h-3z"/></svg><p>Elétrico<span>2,031</span></p></li>
+    <li><svg viewBox="0 0 20 1" preserveAspectRatio="none" aria-hidden="true"><path fill="#f8d583" d="M0 0h5v1h-5z"/><path fill="#e9ad45" d="M5 0h5v1h-5z"/><path fill="#c06e26" d="M10 0h4v1h-4z"/><path fill="#5a2b17" d="M14 0h2v1h-2z"/><path fill="#fbeed3" d="M16 0h4v1h-4z"/></svg><p>Pastel de nata<span>1,877</span></p></li>
+    <li><svg viewBox="0 0 20 1" preserveAspectRatio="none" aria-hidden="true"><path fill="#f9e0b0" d="M0 0h4v1h-4z"/><path fill="#ffb077" d="M4 0h5v1h-5z"/><path fill="#ec6c58" d="M9 0h5v1h-5z"/><path fill="#8d3c62" d="M14 0h3v1h-3z"/><path fill="#3a2350" d="M17 0h3v1h-3z"/></svg><p>Miradouro<span>1,310</span></p></li>
+    <li><svg viewBox="0 0 20 1" preserveAspectRatio="none" aria-hidden="true"><path fill="#f1eee6" d="M0 0h6v1h-6z"/><path fill="#cfcabd" d="M6 0h5v1h-5z"/><path fill="#918d85" d="M11 0h3v1h-3z"/><path fill="#4b4947" d="M14 0h4v1h-4z"/><path fill="#1d1c1c" d="M18 0h2v1h-2z"/></svg><p>Calçada<span>964</span></p></li>
+    <li><svg viewBox="0 0 20 1" preserveAspectRatio="none" aria-hidden="true"><path fill="#4d0d1d" d="M0 0h6v1h-6z"/><path fill="#a11c37" d="M6 0h5v1h-5z"/><path fill="#df5669" d="M11 0h3v1h-3z"/><path fill="#f4dac9" d="M14 0h4v1h-4z"/><path fill="#5b4032" d="M18 0h2v1h-2z"/></svg><p>Ginjinha<span>742</span></p></li>
+  </ul>
+</section>
+</html>

@@ -7,6 +7,8 @@ import { zipOf } from '../unit/zip-fixture.ts'
 import {
   app,
   base,
+  capturedMenuLabels,
+  captureNextMenu,
   closeOverlay,
   dispatch,
   downloadsGoToNewFolder,
@@ -91,7 +93,7 @@ test('Boosts from Arc are listed with what each brings, and one brought over, ev
   const sheet = await overlay()
   await expect(sheet.locator('.bend-pick')).toHaveCount(2)
   await expect(sheet.locator('.bend-pick.empty')).toContainText('Empty: nothing to bring')
-  await expect(sheet.locator('.bend-pick').filter({ hasText: site() })).toContainText('Colours, font, uppercase, text at 150%, 1 zap, 1 line of styles')
+  await expect(sheet.locator('.bend-pick').filter({ hasText: site() })).toContainText('Colors, font, uppercase, text at 150%, 1 zap, 1 line of styles')
 
   await sheet.getByRole('button', { name: 'Bring 1 Over' }).click()
 
@@ -164,6 +166,57 @@ test('Bend This Site makes a Bend for the page in front, under the name typed', 
 
   await expect(name).toBeHidden()
   await expect.poll(() => bendNamed('Calm test site')).toMatchObject({ sites: [site()], look: { case: 'uppercase' }, when: { spaces: [(await space()).id] } })
+})
+
+test('the name of a Bend keeps every letter typed when an older copy of it comes back late', async () => {
+  await openPage('/typed-fast')
+  await dispatch({ type: 'command', id: 'bendSite' })
+  const name = (await overlay()).getByRole('textbox', { name: 'Name', exact: true })
+  await expect(name).toHaveValue(site())
+  await app.evaluate(() => {
+    const window = (globalThis as any).arcBrowser.window
+    const send = window.sendToOverlay.bind(window)
+    const held: unknown[] = []
+    window.sendToOverlay = (channel: string, data: unknown) => (channel === 'arc:state' ? held.push(data) : send(channel, data))
+    ;(globalThis as any).holdsCopyNamed = (typed: string) => held.some((state) => JSON.stringify(state).includes(`"name":"${typed}"`))
+    ;(globalThis as any).sendCopiesUpTo = (typed: string) => {
+      const last = held.findIndex((state) => JSON.stringify(state).includes(`"name":"${typed}"`))
+      for (const state of held.splice(0, last + 1)) send('arc:state', state)
+    }
+  })
+  const copyIsHeld = (typed: string) => expect.poll(() => app.evaluate((_electron, wanted) => (globalThis as any).holdsCopyNamed(wanted) as boolean, typed)).toBe(true)
+  const sendCopiesUpTo = (typed: string) => app.evaluate((_electron, wanted) => (globalThis as any).sendCopiesUpTo(wanted), typed)
+
+  await name.fill('Calm')
+  await copyIsHeld('Calm')
+  await name.fill('Calm test')
+  await copyIsHeld('Calm test')
+  await sendCopiesUpTo('Calm')
+  await name.press('End')
+  await name.pressSequentially(' site')
+  await copyIsHeld('Calm test site')
+  await sendCopiesUpTo('Calm test site')
+
+  await expect(name).toHaveValue('Calm test site')
+})
+
+test('the open editor shows the name of the earlier version a Bend goes back to, also right after a space typed at the end of the name', async () => {
+  await makeBend()
+  await editBend('look')
+  await closeOverlay()
+  await makeBend({ name: 'Loud test site' })
+  const name = (await editBend('look')).getByRole('textbox', { name: 'Name', exact: true })
+  await expect(name).toHaveValue('Loud test site')
+
+  await name.press('End')
+  await name.pressSequentially(' ')
+  await captureNextMenu('bendMenu')
+  await (await overlay()).getByRole('button', { name: 'More' }).click()
+  await capturedMenuLabels('bendMenu')
+  await expect(name).toHaveValue('Loud test site ')
+  await app.evaluate(() => (globalThis as any).bendMenu.items.find((item: Electron.MenuItem) => item.label === 'Go Back to an Earlier Version').submenu.items[0].click())
+
+  await expect(name).toHaveValue('Calm test site')
 })
 
 test('the look and styles of a Bend change the open page as they are edited, without a reload', async () => {
@@ -273,7 +326,7 @@ test('a zap that finds nothing says so, and Pick Again replaces it', async () =>
   const lost = panel.locator('.bend-zap.lost')
   await expect(lost).toContainText('Not found here')
 
-  await lost.getByRole('button', { name: 'Pick again' }).click()
+  await lost.getByRole('button', { name: 'Pick Again' }).click()
   await startPicking(panel)
   const paragraph = (await tab.locator('p').boundingBox())!
   await panel.mouse.click(paragraph.x + 10, paragraph.y + paragraph.height / 2)
@@ -285,6 +338,7 @@ test('a zap that finds nothing says so, and Pick Again replaces it', async () =>
 })
 
 test('the command bar finds the Bend commands, also by the word boost', async () => {
+  await openPage('/to-bend')
   const bar = await openCommandBar()
   const results = (query: string) => bar.evaluate(async (typed) => ((await (window as any).arc.search(typed)) as { title: string }[]).map((result) => result.title), query)
 
@@ -367,7 +421,7 @@ test('a Bend kept to a dark appearance leaves the page alone while YARC is light
   await panel.getByRole('radio', { name: 'Light or dark' }).click()
   await expect(tab.locator('p')).toHaveCSS('letter-spacing', '3px')
 
-  await panel.getByRole('button', { name: 'Add a site' }).click()
+  await panel.getByRole('button', { name: 'Add a Site' }).click()
   await panel.getByLabel('Site to add').fill('https://www.Trailhead.test/stories/')
   await panel.getByLabel('Site to add').press('Enter')
   await expect(panel.locator('.bend-site code')).toHaveText([site(), 'trailhead.test/stories'])
@@ -425,7 +479,7 @@ test('a Bend file is added only once its review sheet, which says what it does, 
   const dialog = sheet.getByRole('dialog', { name: 'Add this Bend?' })
   await expect(dialog).toContainText('It says it was made by “mossy”. YARC can’t check who that is.')
   await expect(sheet.locator('.bend-review-sites li')).toHaveText([new RegExp(`^${site().replaceAll('.', '\\.')}`), /^trailhead\.test\/stories/])
-  await expect(sheet.locator('.bend-does')).toContainText(['Changes colours, the font and letter case', 'Hides, blurs or dims', 'Adds 1 line of styles', 'Loads nothing from the network'])
+  await expect(sheet.locator('.bend-does')).toContainText(['Changes colors, the font and letter case', 'Hides, blurs or dims', 'Adds 1 line of styles', 'Loads nothing from the network'])
   await expect(sheet.locator('.bend-does-text')).toContainText('spy.test')
   await expect(sheet.locator('.bend-caution')).toContainText('It also has a script, 1 line. It arrives off.')
   await sheet.getByRole('button', { name: 'Read the Script' }).click()

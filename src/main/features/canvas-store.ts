@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { FILE_ID, IMAGE_TYPES, type CanvasImage, type CanvasScene, type InboxItem, type QueuedInboxItem } from '../../shared/canvas.ts'
-import { writeFileAtomic } from '../core/atomic-file.ts'
+import { readSavedFile, writeFileAtomic } from '../core/atomic-file.ts'
 
 const TRASH_DAYS = 30
 const EXT_TYPES: Record<string, string> = Object.fromEntries(Object.entries(IMAGE_TYPES).map(([type, ext]) => [ext, type]))
@@ -34,13 +34,13 @@ export class CanvasFiles {
     mkdirSync(this.images, { recursive: true, mode: 0o700 })
   }
 
+  /** Throws for a board it can't read: opened as an empty one, it would be saved over and lose its images. */
   readScene(): CanvasScene | undefined {
-    try {
-      const scene = JSON.parse(readFileSync(join(this.dir, 'canvas.json'), 'utf8'))
-      return scene && Array.isArray(scene.items) ? scene : undefined
-    } catch {
-      return undefined
-    }
+    const saved = readSavedFile(join(this.dir, 'canvas.json'))
+    if (saved === undefined) return undefined
+    const scene = JSON.parse(saved)
+    if (!Array.isArray(scene?.items)) throw new Error('canvas.json holds no board')
+    return scene
   }
 
   /** Saves the board, then deletes images no item shows any more (unless they wait in the inbox). */
@@ -100,8 +100,9 @@ export class CanvasFiles {
   }
 
   private readInbox(): QueuedInboxItem[] {
+    const saved = readSavedFile(join(this.dir, 'inbox.json')) ?? '[]'
     try {
-      const list = JSON.parse(readFileSync(join(this.dir, 'inbox.json'), 'utf8'))
+      const list = JSON.parse(saved)
       return Array.isArray(list) ? list : []
     } catch {
       return []
@@ -111,8 +112,8 @@ export class CanvasFiles {
   takeInbox(): InboxItem[] {
     const queued = this.readInbox()
     if (!queued.length) return []
-    rmSync(join(this.dir, 'inbox.json'), { force: true })
     const images = this.readImages(new Set(queued.flatMap((item) => ('fileId' in item ? [item.fileId] : []))))
+    rmSync(join(this.dir, 'inbox.json'), { force: true })
     return queued.flatMap((item): InboxItem[] => {
       if (!('fileId' in item)) return [item]
       const image = images[item.fileId]

@@ -2,6 +2,7 @@ import type { Extension, ServiceWorkerMain, Session, WebContents } from 'electro
 import { PAGE_IPC } from '../../shared/ipc'
 import type { Shortcuts } from '../../shared/keymap'
 import { handlePage } from '../core/page-ipc'
+import type { ExtensionAccess } from './extension-access'
 import { extensionIdOf } from './extension-debugger-policy'
 import { launchWebAuthFlow, type WebAuthFlowDetails } from './extension-identity'
 
@@ -13,7 +14,7 @@ const EVENT_CHANNEL = PAGE_IPC.extensionEvent
 export type ExtensionApiHandler = (extension: Extension, args: unknown[]) => unknown | Promise<unknown>
 
 export interface ExtensionApisHost {
-  granted(extensionId: string): { origins: string[]; permissions: string[] } | undefined
+  access: ExtensionAccess
   shortcuts?(): Shortcuts | undefined
 }
 
@@ -202,9 +203,7 @@ export class ExtensionApis {
   }
 
   hasPermission(extension: Extension, permission: string): boolean {
-    const manifestPermissions = (extension.manifest as { permissions?: string[] }).permissions ?? []
-    if (manifestPermissions.includes(permission)) return true
-    return this.host.granted(extension.id)?.permissions.includes(permission) ?? false
+    return this.host.access.has(extension.id, permission)
   }
 
   requirePermission(extension: Extension, permission: string): void {

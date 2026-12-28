@@ -1,8 +1,12 @@
+import type { Action } from './actions'
 import type { AppIconMode } from './day-cycle'
+import type { GalleryChoice } from './gallery'
 import type { Shortcuts } from './keymap'
 import type { LinkRoute } from './link-routes'
 import type { PageProblem } from './page-problems'
 import type { SitePermissionRow } from './permissions'
+import type { Reader } from './reader'
+import type { SettingId } from './settings-list'
 import type { Side } from './split'
 import type { ImportSummary, OnboardingScreen } from './onboarding'
 import type { TourProgress } from './tour'
@@ -97,8 +101,9 @@ export interface Space {
   color2?: string
   /** Sidebar text appearance over the theme color; unset follows the system. */
   appearance?: 'light' | 'dark'
-  /** Unset is the space's colour. Both landscapes follow the same clock. */
-  background?: 'sea' | 'harbour'
+  /** Unset is the space's colour. Sea and Harbour follow the sun. */
+  background?: 'sea' | 'harbour' | 'gallery'
+  gallery?: GalleryChoice
   profileId: ID
   pinned: PinnedNode[]
   /** Newest first. */
@@ -116,6 +121,18 @@ export interface ArchivedTab {
   favicon?: string
   spaceId: ID
   archivedAt: number
+  closedByHand?: boolean
+  /** Only on a Today tab YARC archived by itself (src/main/features/put-away.ts). */
+  putAway?: PutAway
+}
+
+export interface PutAway {
+  itemId: ID
+  /** The Today tab that came after it, which may be put away too. */
+  nextId?: ID
+  savedTitle?: string
+  /** Going to this many other tabs in its space, with the sidebar in sight, takes it off the sidebar's line. */
+  visitsLeft: number
 }
 
 export type SearchEngine = 'google' | 'duckduckgo' | 'bing' | 'kagi' | 'brave'
@@ -172,10 +189,13 @@ export interface Settings {
   /** AI apps can reach YARC's MCP server on 127.0.0.1:`agentPort` (src/main/features/agent.ts). */
   agentControl: boolean
   agentPort: number
-  /** A window without a tab shows only the search field, not the good parts and links. */
+  /** Hide Explore YARC on the start page. */
   startSurfaceHidden: boolean
   /** The sea's sun rises and sets when it really does in this computer's time zone, instead of at 07:00 and 19:00. */
   seaFollowsSun: boolean
+  /** Of an article in the reader, in pixels. */
+  readerTextSize: number
+  readerSans: boolean
 }
 
 export interface PersistedState {
@@ -190,7 +210,7 @@ export interface PersistedState {
   /** So the next newer version shows What's New. */
   lastSeenVersion?: string
   seenSpotlights?: string[]
-  /** Get-started suggestions the empty command bar no longer shows, because they were used. */
+  /** What the empty command bar no longer suggests, because it was used, answered in the welcome or hidden. */
   getStartedUsed?: string[]
   /** The newest version whose changes the What's New board showed, or its pill was hidden for. */
   whatsNewSeenVersion?: string
@@ -249,9 +269,20 @@ export interface LittleArcMemory {
   profileByHost: Record<string, ID>
 }
 
+/** A site's name in two parts: `owner` is what somebody registered, `before` is what they put in front of it. */
+export interface ShownSite {
+  before: string
+  owner: string
+}
+
 export interface LiveInfo {
   wcId: number
+  /** '' until the first page has come. */
   url: string
+  /** What the address field shows: `url`, or while no page has come the address asked for. */
+  address: string
+  /** Of `address`, when that is on the web. */
+  site?: ShownSite
   title: string
   favicon?: string
   loading: boolean
@@ -272,10 +303,13 @@ export interface LiveInfo {
   bendsAttention: boolean
   /** An AI app read or acted on this tab in the last 30 seconds. */
   agent?: boolean
+  /** The site a page of which is being shown this tab. */
+  sharedWith?: string
   /** The page isn't showing: the window says why, where the page would be. */
   problem?: PageProblem
-  /** The site's certificate couldn't be checked: the page was refused, or opened anyway. */
-  unverified?: boolean
+  /** Others on the network can read along: no https, or a certificate that couldn't be checked. */
+  notSecure?: boolean
+  reader?: Reader
   /** On the list of AI-written sites, while AI hints are on and not switched off for the site. */
   aiListed?: boolean
 }
@@ -284,11 +318,21 @@ export interface DownloadItemInfo {
   id: ID
   filename: string
   path: string
+  /** Where it came from. */
   url: string
+  /** Where it was asked for, which can be asked again; empty when its page made it itself. */
+  address: string
   state: 'progressing' | 'completed' | 'cancelled' | 'interrupted'
   received: number
   total: number
   startedAt: number
+  paused?: boolean
+  /** In words, once the speed has settled. */
+  timeLeft?: string
+  /** Why it failed, in words. */
+  failure?: string
+  /** Moved or deleted since. */
+  missing?: boolean
 }
 
 export interface ExtensionInfo {
@@ -296,6 +340,8 @@ export interface ExtensionInfo {
   name: string
   optionsUrl?: string
   unpacked?: boolean
+  /** A new version waits, because it wants more than the extension may do. `undecided`: the user hasn't said Not Now to all of it. */
+  update?: { wants: string[]; undecided: boolean }
 }
 
 export interface SidePanelLayout {
@@ -316,6 +362,13 @@ export interface DebuggerBarLayout {
   background?: boolean
 }
 
+/** `artwork` is the picture itself, as a data URL. */
+export interface Song {
+  title: string
+  artist: string
+  artwork?: string
+}
+
 export interface AppState extends PersistedState {
   live: Record<ID, LiveInfo>
   downloads: DownloadItemInfo[]
@@ -332,7 +385,10 @@ export interface AppState extends PersistedState {
   newTabOpen: boolean
   /** A second Clear in this space will also close tabs currently in use. */
   clearTodayArmed?: boolean
+  /** This space's Today tabs that YARC archived by itself, while the sidebar still says so. */
+  putAway: TabItem[]
   /** The window is in front and its start surface shows, so the sea's waves move. */
+  galleryPhotos?: string[]
   seaMoving: boolean
   /** The hour the sea is drawn at instead of the clock's, so a test or a recording always shows the same sea. */
   seaHour?: number
@@ -340,12 +396,12 @@ export interface AppState extends PersistedState {
   /** The running YARC's version, for About; empty in a development build. */
   appVersion: string
   /** `elsewhere`: live in another window, shown here as a still. `bar`: a split pane's bar above the page. */
-  layout: { content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[]; sidePanel?: SidePanelLayout; debuggers?: DebuggerBarLayout[] }
+  layout: { windowWidth: number; content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[]; sidePanel?: SidePanelLayout; debuggers?: DebuggerBarLayout[] }
   update: UpdateStatus
   /** While changes wait that the user hasn't looked at: the sidebar's What's New pill. Nothing opens by itself. */
   whatsNew?: { boards: FeatureBoard[] }
   sitePermissions: Record<ID, SitePermissionRow[]>
-  /** Only while the shield's popover is open: what was blocked on its tab's page, most first. */
+  /** Only while the shield's popover or the site panel is open: what was blocked on its tab's page, most first. */
   blockedHosts: { host: string; count: number }[]
   /** The blocker every window shares; an incognito window's settings are a copy. */
   adblockOn: boolean
@@ -356,10 +412,12 @@ export interface AppState extends PersistedState {
   defaultBrowser?: DefaultBrowserState
   /** `waiting`: hidden under the welcome. `arriving`: just after it, sliding in once. */
   sidebarEntrance?: 'waiting' | 'arriving'
+  /** The pages are on their way to cover or uncover the pinned sidebar. */
+  pagesMoving?: 'sliding' | 'jumping'
   /** While the practice tour runs. */
   tour?: TourProgress
-  /** Tabs playing out of sight. `cards`: oldest first. `videos`: cards whose video can float again. */
-  media: { cards: ID[]; floating?: ID; videos: ID[] }
+  /** Tabs playing out of sight. `cards`: oldest first. `videos`: cards whose video can float again. `songs`: what their pages say they play. */
+  media: { cards: ID[]; floating?: ID; videos: ID[]; songs: Record<ID, Song> }
   historySync: HistorySyncStatus
   bends?: BendsPanel
   /** AI apps that called a tool in the last minute. */
@@ -396,13 +454,14 @@ export interface Rect {
   height: number
 }
 
-export interface ShareSource {
-  id: string
-  name: string
-  screen: boolean
-  /** A data: URL. */
-  thumbnail: string
-}
+export type ShareSource = { id: string; name: string } & (
+  | { kind: 'tab'; url: string; favicon?: string }
+  /** `thumbnail`: a data: URL. */
+  | { kind: 'window' | 'screen'; thumbnail: string }
+)
+
+/** 'not-allowed': macOS hasn't given YARC its Screen Recording permission. */
+export type SystemSources = ShareSource[] | 'not-allowed'
 
 export interface CommandBarPlace {
   x: number
@@ -421,21 +480,26 @@ export type OverlayMode =
       place?: CommandBarPlace
     }
   | { kind: 'find' }
-  | { kind: 'share-picker'; id: string; site: string; sources: ShareSource[]; systemAudio: boolean }
+  | { kind: 'share-picker'; id: string; site: string; tabs: ShareSource[]; withSound: ShareSource['kind'][] }
   /** A short message over the top of the page that doesn't take the keyboard. */
   | { kind: 'notice'; text: string }
   /** `explained`: the pointer is on Says who?, so the view has room for what it says under the notice. */
   | { kind: 'ai-notice'; itemId: ID; site: string; explained?: boolean }
-  | { kind: 'settings'; section?: SettingsSection }
+  /** `searching`: Esc clears the search first. */
+  | { kind: 'settings'; section?: SettingsSection; setting?: SettingId; searching?: boolean }
   | { kind: 'library'; tab?: 'archive' | 'history' | 'downloads' | 'spaces' | 'bends' }
   | { kind: 'bends'; anchor: Rect }
+  /** As it was when it opened: how many cookies the site had, and whether its page is a PDF, which zooms on its own. */
+  | { kind: 'site'; itemId: ID; profileId: ID; origin: string; cookies: number; pdf: boolean; anchor?: Rect }
   | { kind: 'bend-editor'; bendId: ID; tab: BendEditorTab; picking?: boolean; repick?: string; height?: number }
   | { kind: 'bend-import' }
   | { kind: 'bend-review' }
   | { kind: 'space-editor'; spaceId?: ID }
   /** No `folderId` = a new one. */
   | { kind: 'live-folder'; folderId?: ID }
-  | { kind: 'sidebar' }
+  | { kind: 'clear-data' }
+  /** `focus`: F6 (1) or Shift+F6 (-1) brought it out, for the keyboard. */
+  | { kind: 'sidebar'; focus?: 1 | -1 }
   /** For `Settings.addressInSidebar`: a title bar that drops down over the top of the page, to drag the window, with minimize, maximize and close. */
   | { kind: 'title-bar' }
   /** `anchor`: the puzzle button, in the overlay's coordinates. `overSidebar`: opened from the peeking sidebar, which stays out under it. */
@@ -443,8 +507,8 @@ export type OverlayMode =
   | { kind: 'adblock'; itemId: ID; anchor: Rect }
   | { kind: 'ai-hints'; itemId: ID; anchor: Rect }
   | { kind: 'switcher'; order: ID[]; index: number }
-  /** The overlay draws the dimmed backdrop and Peek's buttons beside `card`. */
-  | { kind: 'peek'; card: Rect }
+  /** The overlay draws the dimmed backdrop, the card behind the page and Peek's buttons beside it. */
+  | { kind: 'peek'; card: Rect; page: Rect; finding: boolean }
   | { kind: 'split-drop' }
   | { kind: 'tour' }
   /** The welcome on a new profile, over the whole window. */
@@ -464,12 +528,21 @@ export interface SearchResult {
   title: string
   subtitle?: string
   url?: string
+  /** Typed without a scheme: YARC put https:// in front of `url`. */
+  addedHttps?: boolean
   favicon?: string
-  /** For tabs and canvases: the item to activate. For commands: the command id. */
+  /** For tabs and canvases: the item to activate. For commands: the command id, or `action` instead. */
   target?: string
+  action?: Action
+  icon?: 'folder' | 'layers' | 'settings'
+  space?: Pick<Space, 'emoji' | 'color'>
   spaceId?: ID
   /** A heading the command bar shows above the first result of a group. */
   section?: string
+  /** Has only the typed letters, in order: "stg" in "Settings"; or is one of many a common word finds. */
+  farFetched?: true
+  pickedBefore?: true
+  rememberAs?: string[]
 }
 
 /** `name`: the app that opens web links now, as the system calls it; empty when it doesn't say. */

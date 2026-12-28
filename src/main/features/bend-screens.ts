@@ -91,7 +91,7 @@ export class BendScreens {
     if (mode.kind === 'library') return { rows: this.bends.all().sort((one, other) => one.name.localeCompare(other.name)).map((bend) => this.row(bend, browser)) }
     if (mode.kind === 'bend-import') return { boosts: this.bends.boosts.panel() }
     if (mode.kind === 'bend-review') return { review: this.bends.files.review(browser) }
-    if (mode.kind === 'bends') {
+    if (mode.kind === 'bends' || mode.kind === 'site') {
       const bends = this.bends.forPage(browser)
       this.countZaps(browser, bends.filter((bend) => bend.on))
       return { page: { site: pageHost(browser.activeTab()?.wc.getURL() ?? ''), rows: bends.map((bend) => this.row(bend, browser)) } }

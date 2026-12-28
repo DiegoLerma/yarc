@@ -1,6 +1,7 @@
 import { APP_ICON_MODES } from './day-cycle.ts'
 import { validShortcuts } from './keymap.ts'
 import { validRoutes } from './link-routes.ts'
+import { TEXT_SIZE } from './reader.ts'
 import type { Settings } from './types.ts'
 import { SEARCH_ENGINES } from './url.ts'
 
@@ -39,6 +40,7 @@ export function validSettingsPatch(current: Settings, patch: unknown, mac: boole
     if (typeof value !== typeof now) continue
     if (typeof value === 'number' && !Number.isFinite(value)) continue
     if (key === 'agentPort' && !(Number.isInteger(value) && (value as number) >= 1024 && (value as number) <= 65535)) continue
+    if (key === 'readerTextSize' && ((value as number) < TEXT_SIZE.smallest || (value as number) > TEXT_SIZE.largest)) continue
     const allowed = ENUMS[key as keyof Settings]
     if (allowed && !allowed.includes(value as string)) continue
     clean[key] = value

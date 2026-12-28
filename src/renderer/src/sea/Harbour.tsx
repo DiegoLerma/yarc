@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from '
 import { commandBarPlace } from '../../../shared/command-bar-place'
 import { BIG_DIPPER, LITTLE_DIPPER, type SunClock } from '../../../shared/sea'
 import type { Rect } from '../../../shared/types'
+import { useWindowSize } from '../window-size'
 import { fleet, harbourAt, HEIGHT, POLARIS, skyHeight, sunScale, WIDTH, type Boat, type HarbourView } from './harbour-clock'
 import './harbour.css'
 
@@ -16,6 +17,7 @@ interface Props {
 const art = (file: string) => './harbour/' + file + '.svg'
 const horizontal = (units: number) => units * 100 / WIDTH + '%'
 const vertical = (units: number) => units * 100 / HEIGHT + '%'
+const skyTop = (units: number) => 'min(' + vertical(units) + ', var(--harbour-sky-limit, 100%))'
 const size = (units: number) => 'min(' + horizontal(units) + ', ' + units * 100 / HEIGHT + 'cqh)'
 
 function useMotion(enabled: boolean) {
@@ -55,13 +57,13 @@ function NorthernSky({ light }: { light: number }) {
 }
 
 function Sky({ view, content }: { view: HarbourView; content: Rect }) {
-  const bar = commandBarPlace({ size: { width: window.innerWidth, height: window.innerHeight }, content })
+  const bar = commandBarPlace({ size: useWindowSize(), content })
   const top = skyHeight(view, content.width - bar.x - bar.width, content.width)
   return <>
     {view.sunIsUp && view.sunDisc > 0 && <img alt="" className="harbour-sun" src={art('sun')}
-      style={{ left: horizontal(view.lightX), top: vertical(top), width: size(746 * sunScale(view)), opacity: view.sunDisc }} />}
+      style={{ left: horizontal(view.lightX), top: skyTop(top), width: size(746 * sunScale(view)), opacity: view.sunDisc }} />}
     {view.moon > 0 && <img alt="" className="harbour-moon" src={art('moon')}
-      style={{ left: horizontal(view.moonX), top: vertical(view.moonY), width: size(308), opacity: view.moon }} />}
+      style={{ left: horizontal(view.moonX), top: skyTop(view.moonY), width: size(308), opacity: view.moon }} />}
     {view.polaris > 0 && <NorthernSky light={view.polaris} />}
     {view.birds && <img alt="" className="harbour-gulls" src={art('gulls')}
       style={{ left: horizontal(view.evening ? 100 : 1140), width: size(260), top: vertical(260) }} />}
@@ -113,6 +115,7 @@ export default function Harbour({ clock, localDay, moving, home, sidebar }: Prop
       </div>}
       <div className="harbour-scene">
         <Plate view={view} layer="sky" />
+        {!home && <Plate view={view} layer="bay" />}
         {home && <div className="harbour-details" data-moving={play || undefined}>
           <Sky view={view} content={home} />
           <Plate view={view} layer="bay" />

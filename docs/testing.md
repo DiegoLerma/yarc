@@ -25,7 +25,7 @@ How YARC is tested, and the rules every test follows. A pull request that adds o
    - on a page: `await expect(locator).toBeVisible()`, `toHaveText(...)`, `toHaveCount(...)`;
    - anywhere else: `await expect.poll(() => something()).toBe(value)`.
 
-   The waits retry until they pass or time out, so they are as fast as the app and as patient as a slow CI machine.
+   The waits retry until they pass or time out, so they are as fast as the app and as patient as a slow CI machine. Wait for the end of a slide or a fade (`toEqual(finalPlace)`), not for a moment on the way (`toBeLessThan(20)`) with a plain `expect` after it.
 
 5. **To check that something did *not* happen, first wait for the moment it would have happened.** A check for "nothing" passes at once, before the app has had a chance to do the wrong thing. So wait for the end of the step that would have caused it (the call returned, the page finished loading, a later request arrived), and only then check.
 
@@ -62,7 +62,8 @@ How YARC is tested, and the rules every test follows. A pull request that adds o
 - The app runs with `YARC_TEST=1`, which puts the `Browser` on `globalThis.arcBrowser`. Tests read it with `state()` and `space()`, and act with `dispatch(action)`, the same actions the UI sends. Because they reach `Browser` untyped, grep `test/` after renaming one of its members.
 - The sidebar is `await sidebar()`, the overlay (command bar, panels, sheets) is `await overlay()`, a page is `await pageWithUrl('/one')`.
 - `useApp({ NAME: 'value' })` starts every app of the file with those environment variables. `restart()` quits and starts the app again on the same profile; `launchAnotherComputer()` starts a second app with a profile of its own, for sync tests. Everything is closed after the test.
-- On Linux, tests run in up to 4 workers at once, each drawing on a virtual screen of its own (`test/e2e/screen.ts`, which needs Xvfb), so no app can take another's focus or pointer. On macOS and Windows every app shares the one desktop, so tests run one at a time, and CI splits them over several machines instead: Windows over 3, macOS over 2, so two runs fit in the 5 macOS jobs GitHub's free plan runs at once (`.github/workflows/e2e.yml`). Each OS still reports one check, `e2e (<os>)`, which passes only when all its parts did.
+- On Linux, tests run in up to 4 workers at once, each drawing on a virtual screen of its own (`test/e2e/screen.ts`, which needs Xvfb), so no app can take another's focus or pointer; the screen's own pointer lies in its far corner, away from the windows. On macOS and Windows every app shares the one desktop, so tests run one at a time, and CI splits them over several machines instead (`.github/workflows/e2e.yml`). Each OS still reports one check, `e2e (<os>)`, which passes only when all its parts did.
+- On macOS, CI runs only part of the tests for a pull request: the files listed under `e2e-macos` in `.github/workflows/ci.yml`, about what a Mac does its own way and about safety. All of them take almost an hour there, and GitHub's free plan runs only 5 macOS jobs at once. `e2e-macos-daily.yml` runs all of them every night before the release; a failure there doesn't stop the release. A new spec file about something a Mac does differently goes on the list. To run all of them for a branch: `gh workflow run e2e-macos-daily.yml --ref <branch>`.
 - Before any test, Playwright's global setup (`test/e2e/warm-up.ts`) launches the app once and closes it: on a fresh CI machine the first launches read Electron from disk, and four at once could take longer than a test waits for its window.
 - When a test fails, its report has the app's own output attached.
 
@@ -91,5 +92,7 @@ Before you push a new or changed e2e test, run it several times in a row. A test
 ```bash
 pnpm exec playwright test test/e2e/tabs.spec.ts --repeat-each=5
 ```
+
+Two ways to make the suite faster were measured on CI in December 2026 and left out. Looking every 20–100 ms in `expect.poll` saved nothing there. Starting the next test's app during the test before it saved 20% of the test time on Windows, but two of six Windows jobs then failed in ways they hadn't before. About half of the time goes to starting and closing the app; on Linux the workers already use the whole machine.
 
 On Linux the tests start their own virtual screens, so they need the `xvfb` package but no screen of their own.

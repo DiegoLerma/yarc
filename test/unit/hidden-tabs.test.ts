@@ -4,7 +4,8 @@ import {
   availableMemoryKb,
   HiddenTabs,
   isUnderMemoryPressure,
-  MIN_HIDDEN_BEFORE_PRESSURE_MS
+  MIN_HIDDEN_BEFORE_PRESSURE_MS,
+  UNLOAD_NEEDED_AFTER
 } from '../../src/main/features/hidden-tabs.ts'
 
 const MINUTE = 60_000
@@ -102,6 +103,38 @@ describe('unloading tabs left in the background', () => {
     assert.deepEqual(hidden.dueAt(MIN_HIDDEN_BEFORE_PRESSURE_MS, tabs, { underPressure: true, maxHidden: 1 }), ['web-tab'])
     assert.deepEqual(hidden.dueAt(55 * MINUTE, [tabs[0]], { underPressure: true, maxHidden: 0 }), [])
     assert.deepEqual(hidden.dueAt(60 * MINUTE, [tabs[0]], { underPressure: false }), ['local-file'])
+  })
+
+  test('a tab you wrote in, or that may notify you, stays loaded for as long as there is memory', () => {
+    const hidden = new HiddenTabs()
+    const tabs = [
+      { id: 'draft', inUse: false, mayHoldText: true },
+      { id: 'mail', inUse: false, mayNotify: true }
+    ]
+    hidden.dueAt(0, tabs)
+    assert.deepEqual(hidden.dueAt(7 * 24 * 60 * MINUTE, tabs), [])
+  })
+
+  test('when memory is short a tab that may notify you sleeps after all others, and one you wrote in last of all', () => {
+    const hidden = new HiddenTabs()
+    const tabs = [
+      { id: 'draft', inUse: false, mayHoldText: true, mayNotify: true, lastUsed: 10 },
+      { id: 'mail', inUse: false, mayNotify: true, lastUsed: 20 },
+      { id: 'read', inUse: false, lastUsed: 30 }
+    ]
+    hidden.dueAt(0, tabs)
+    assert.deepEqual(hidden.dueAt(MIN_HIDDEN_BEFORE_PRESSURE_MS, tabs, { underPressure: true, maxHidden: 0 }), ['read', 'mail', 'draft'])
+  })
+
+  test('after half a day in the background they sleep too when memory is short', () => {
+    const hidden = new HiddenTabs()
+    const tabs = [
+      { id: 'draft', inUse: false, mayHoldText: true },
+      { id: 'mail', inUse: false, mayNotify: true }
+    ]
+    hidden.dueAt(0, tabs)
+    assert.deepEqual(hidden.dueAt(UNLOAD_NEEDED_AFTER - 1, tabs, { underPressure: true }), [])
+    assert.deepEqual(hidden.dueAt(UNLOAD_NEEDED_AFTER, tabs, { underPressure: true }), ['draft', 'mail'])
   })
 
   test('memory pressure counts the memory each system can free up: available on Linux, cached and purgeable on macOS, free on Windows', () => {

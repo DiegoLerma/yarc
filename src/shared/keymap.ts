@@ -1,5 +1,3 @@
-// Bindings are matched on physical key codes so Option/AltGr layouts keep working.
-
 export type CommandId =
   | 'newTab'
   | 'editUrl'
@@ -32,6 +30,7 @@ export type CommandId =
   | 'history'
   | 'downloads'
   | 'library'
+  | 'clearData'
   | 'devtools'
   | 'reload'
   | 'hardReload'
@@ -51,6 +50,14 @@ export type CommandId =
   | 'newLiveFolder'
   | 'duplicate'
   | 'openInChrome'
+  | 'print'
+  | 'savePage'
+  | 'savePagePdf'
+  | 'readPage'
+  | 'viewSource'
+  | 'fullScreen'
+  | 'muteTab'
+  | 'renameTab'
   | 'importArc'
   | 'importZen'
   | 'importChrome'
@@ -58,6 +65,8 @@ export type CommandId =
   | 'exportEverything'
   | 'extensions'
   | 'focusPage'
+  | 'focusNextArea'
+  | 'focusPreviousArea'
   | 'setDefaultBrowser'
   | 'checkForUpdates'
   | 'installUpdate'
@@ -70,6 +79,7 @@ export type CommandId =
   | 'zapSomething'
   | 'allBends'
   | 'reloadWithoutBends'
+  | 'sitePanel'
 
 export interface Binding {
   id: CommandId
@@ -78,7 +88,6 @@ export interface Binding {
   other: string[]
   /** Show in the command bar's action list. */
   palette?: boolean
-  alias?: string
 }
 
 const both = (...keys: string[]) => ({ mac: keys.map((k) => k.replace('Mod', 'Cmd')), other: keys.map((k) => k.replace('Mod', 'Ctrl')) })
@@ -104,7 +113,7 @@ export const BINDINGS: Binding[] = [
   { id: 'newIncognitoWindow', title: 'New Incognito Window', ...both('Mod+Shift+N'), palette: true },
   { id: 'closeTab', title: 'Close Tab', mac: ['Cmd+W'], other: ['Ctrl+W', 'Ctrl+F4'], palette: true },
   { id: 'reopenClosed', title: 'Reopen Closed Tab', ...both('Mod+Shift+T'), palette: true },
-  { id: 'undoSidebar', title: 'Undo Last Sidebar Change', mac: [], other: [], palette: true, alias: 'undo close move pin delete clear' },
+  { id: 'undoSidebar', title: 'Undo Last Sidebar Change', mac: [], other: [], palette: true },
   { id: 'togglePin', title: 'Pin / Unpin Tab', ...both('Mod+D'), palette: true },
   { id: 'clearToday', title: 'Clear Unpinned Tabs', ...both('Mod+Shift+K'), palette: true },
   { id: 'showStart', title: 'Go to Start Page', mac: ['Cmd+Shift+H'], other: ['Alt+Home'], palette: true },
@@ -121,9 +130,10 @@ export const BINDINGS: Binding[] = [
   { id: 'find', title: 'Find in Page', ...both('Mod+F'), palette: true },
   { id: 'findNext', title: 'Find Next', ...both('Mod+G', 'F3') },
   { id: 'findPrev', title: 'Find Previous', ...both('Mod+Shift+G', 'Shift+F3') },
-  { id: 'history', title: 'Show History', ...both('Mod+Y'), palette: true },
+  { id: 'history', title: 'Show History', mac: ['Cmd+Y'], other: ['Ctrl+H'], palette: true },
   { id: 'downloads', title: 'Show Downloads', mac: ['Cmd+Shift+J'], other: ['Ctrl+J'], palette: true },
   { id: 'library', title: 'Open Library', mac: ['Cmd+Shift+L'], other: ['Ctrl+Shift+L'], palette: true },
+  { id: 'clearData', title: 'Clear Browsing Data…', mac: ['Cmd+Shift+Backspace'], other: ['Ctrl+Shift+Delete'], palette: true },
   { id: 'devtools', title: 'Developer Tools', mac: ['Cmd+Alt+I', 'F12'], other: ['Ctrl+Shift+I', 'F12'], palette: true },
   { id: 'reload', title: 'Reload Page', ...both('Mod+R', 'F5'), palette: true },
   { id: 'hardReload', title: 'Hard Reload', ...both('Mod+Shift+R', 'Ctrl+F5'), palette: true },
@@ -134,22 +144,32 @@ export const BINDINGS: Binding[] = [
   { id: 'back', title: 'Back', mac: ['Cmd+BracketLeft'], other: ['Alt+Left', 'Ctrl+BracketLeft'] },
   { id: 'forward', title: 'Forward', mac: ['Cmd+BracketRight'], other: ['Alt+Right', 'Ctrl+BracketRight'] },
   { id: 'settings', title: 'Settings', ...both('Mod+Comma'), palette: true },
-  { id: 'trafficControl', title: 'Traffic Control Settings', mac: [], other: [], palette: true },
-  { id: 'historySync', title: 'History Sync Settings', mac: [], other: [], palette: true },
-  { id: 'agentSettings', title: 'AI Apps Settings', mac: [], other: [], palette: true },
+  { id: 'trafficControl', title: 'Settings: Traffic Control', mac: [], other: [] },
+  { id: 'historySync', title: 'Settings: Sync', mac: [], other: [] },
+  { id: 'agentSettings', title: 'Settings: AI Apps', mac: [], other: [] },
   { id: 'newSpace', title: 'New Space', mac: [], other: [], palette: true },
   { id: 'editSpace', title: 'Edit Space', mac: [], other: [], palette: true },
   { id: 'newFolder', title: 'New Folder', ...both('Mod+Alt+Shift+N'), palette: true },
   { id: 'newLiveFolder', title: 'New Live Folder (GitHub Pull Requests or a Feed)', mac: [], other: [], palette: true },
   { id: 'duplicate', title: 'Duplicate Tab', ...both('Mod+Shift+D'), palette: true },
   { id: 'openInChrome', title: 'Open in Chrome', ...both('Mod+Alt+O'), palette: true },
+  { id: 'print', title: 'Print', ...both('Mod+P'), palette: true },
+  { id: 'savePage', title: 'Save Page As', mac: ['Cmd+Shift+S'], other: [], palette: true },
+  { id: 'savePagePdf', title: 'Save as PDF', mac: [], other: [], palette: true },
+  { id: 'readPage', title: 'Read This Page / Close Reader', mac: ['Cmd+Alt+R'], other: ['F9'], palette: true },
+  { id: 'viewSource', title: 'View Page Source', mac: ['Cmd+Alt+U'], other: ['Ctrl+U'], palette: true },
+  { id: 'fullScreen', title: 'Full Screen', mac: ['Ctrl+Cmd+F'], other: ['F11'], palette: true },
+  { id: 'muteTab', title: 'Mute / Unmute Tab', mac: [], other: [], palette: true },
+  { id: 'renameTab', title: 'Rename Tab', mac: [], other: [], palette: true },
   { id: 'importArc', title: 'Import from Arc', mac: [], other: [], palette: true },
   { id: 'importZen', title: 'Import from Zen', mac: [], other: [], palette: true },
-  { id: 'importChrome', title: 'Import from Chrome', mac: [], other: [], palette: true, alias: 'import history & bookmarks from chrome, edge, brave' },
+  { id: 'importChrome', title: 'Import from Chrome', mac: [], other: [], palette: true },
   { id: 'exportBookmarks', title: 'Export Spaces as Bookmarks', mac: [], other: [], palette: true },
   { id: 'exportEverything', title: 'Export Everything', mac: [], other: [], palette: true },
   { id: 'extensions', title: 'Get Extensions (Chrome Web Store)', mac: [], other: [], palette: true },
   { id: 'focusPage', title: 'Focus Page', mac: [], other: [] },
+  { id: 'focusNextArea', title: 'Focus Next Area', ...both('F6') },
+  { id: 'focusPreviousArea', title: 'Focus Previous Area', ...both('Shift+F6') },
   { id: 'setDefaultBrowser', title: 'Make YARC the Default Browser', mac: [], other: [], palette: true },
   { id: 'checkForUpdates', title: 'Check for Updates…', mac: [], other: [], palette: true },
   // Listed only while an update is waiting, under the title Updater.actionTitle() gives it.
@@ -159,10 +179,11 @@ export const BINDINGS: Binding[] = [
   { id: 'floatingPlayerDemo', title: 'Try the Floating Player', mac: [], other: [], palette: true },
   { id: 'newCanvas', title: 'New Canvas', mac: [], other: [], palette: true },
   { id: 'capture', title: 'Capture to Canvas', ...both('Mod+Shift+2'), palette: true },
-  { id: 'bendSite', title: 'Bend This Site', mac: [], other: [], palette: true, alias: 'Boost This Site' },
-  { id: 'zapSomething', title: 'Zap Something', mac: [], other: [], palette: true, alias: 'Boost: Zap an Element' },
-  { id: 'allBends', title: 'All Bends', mac: [], other: [], palette: true, alias: 'Boosts' },
-  { id: 'reloadWithoutBends', title: 'Reload Without Bends', mac: [], other: [], palette: true, alias: 'Reload Without Boosts' }
+  { id: 'bendSite', title: 'Bend This Site', mac: [], other: [], palette: true },
+  { id: 'zapSomething', title: 'Zap Something', mac: [], other: [], palette: true },
+  { id: 'allBends', title: 'All Bends', mac: [], other: [], palette: true },
+  { id: 'reloadWithoutBends', title: 'Reload Without Bends', mac: [], other: [], palette: true },
+  { id: 'sitePanel', title: 'About This Site', ...both('Mod+Alt+S'), palette: true }
 ]
 
 export const commandTitle = (id: CommandId): string => BINDINGS.find((b) => b.id === id)?.title ?? id
@@ -176,7 +197,7 @@ export const canRemap = (id: CommandId): boolean => !FIXED.test(id)
 
 export const RESERVED: Record<'mac' | 'other', Record<string, string>> = {
   mac: { 'Cmd+Q': 'Quit', 'Cmd+H': 'Hide YARC', 'Cmd+Alt+H': 'Hide Others', 'Cmd+M': 'Minimize', 'Cmd+Tab': 'Switch Apps', 'Cmd+Space': 'Spotlight', 'Cmd+C': 'Copy', 'Cmd+X': 'Cut', 'Cmd+V': 'Paste', 'Cmd+A': 'Select All', 'Cmd+Z': 'Undo', 'Cmd+Shift+Z': 'Redo' },
-  other: { 'Alt+F4': 'Close Window', 'Alt+Tab': 'Switch Apps', 'Ctrl+C': 'Copy', 'Ctrl+X': 'Cut', 'Ctrl+V': 'Paste', 'Ctrl+A': 'Select All', 'Ctrl+Z': 'Undo', 'Ctrl+Y': 'Redo' }
+  other: { 'Alt+F4': 'Close Window', 'Alt+Tab': 'Switch Apps', 'Ctrl+C': 'Copy', 'Ctrl+X': 'Cut', 'Ctrl+V': 'Paste', 'Ctrl+A': 'Select All', 'Ctrl+Z': 'Undo' }
 }
 
 export function effectiveKeymap(mac: boolean, shortcuts: Shortcuts = {}): Map<CommandId, string[]> {
@@ -184,6 +205,10 @@ export function effectiveKeymap(mac: boolean, shortcuts: Shortcuts = {}): Map<Co
   const free = (keys: string[]) => (claimed.size ? keys.filter((k) => !claimed.has(canon(k))) : keys)
   return new Map(BINDINGS.map((b) => [b.id, shortcuts[b.id] ?? free(mac ? b.mac : b.other)]))
 }
+
+/** Pages use these keys themselves (Ctrl+U underlines in an editor, F9 sets a breakpoint), so a menu acts on them once the page has left them alone. Keys the user picked act at once. */
+export const PAGE_FIRST: CommandId[] = ['print', 'savePage', 'readPage', 'viewSource']
+export const pageComesFirst = (id: CommandId, shortcuts: Shortcuts = {}): boolean => PAGE_FIRST.includes(id) && !shortcuts[id]
 
 export function usedBy(accel: string, id: CommandId, mac: boolean, shortcuts: Shortcuts = {}): CommandId | undefined {
   for (const [other, keys] of effectiveKeymap(mac, shortcuts)) if (other !== id && keys.some((k) => canon(k) === accel)) return other
@@ -230,69 +255,55 @@ export interface KeyInput {
   shift: boolean
 }
 
-type Keys = Pick<KeyInput, 'code' | 'control' | 'meta' | 'alt' | 'shift'>
+type KeyPress = Omit<KeyInput, 'type'>
+
+const KEY_SYMBOLS: Record<string, string> = { Equal: '=', Minus: '-', Comma: ',', Left: '←', Right: '→', Up: '↑', Down: '↓', BracketLeft: '[', BracketRight: ']', Period: '.', Slash: '/', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`' }
+const SYMBOL_KEYS: Record<string, string> = { ...Object.fromEntries(Object.entries(KEY_SYMBOLS).map(([name, symbol]) => [symbol, name])), '+': 'Equal', _: 'Minus', '{': 'BracketLeft', '}': 'BracketRight' }
+
+/** The key's name in an accelerator: the letter or symbol it types on this keyboard, else its place on a US one. */
+export function keyName({ code, key }: Pick<KeyInput, 'code' | 'key'>): string {
+  const place = code.replace(/^(Key|Digit|Arrow)/, '')
+  if (/^(Digit|Numpad)/.test(code)) return place
+  if (/^[a-z]$/i.test(key)) return key.toUpperCase()
+  // Greek, Hebrew and Arabic keyboards have ; ' / [ ] on keys that stand for a letter; French and Dvorak have , and . there.
+  const typesSymbol = !code.startsWith('Key') || key === ',' || key === '.'
+  return (typesSymbol && SYMBOL_KEYS[key]) || place
+}
 
 /** The accelerator for a key press, in canonical modifier order; not `done` while only modifiers are down. */
-export function pressed(k: Keys): { accel: string; done: boolean } {
-  const done = !/^(Shift|Control|Alt|Meta|OS)(Left|Right)?$/.test(k.code)
-  const token = /^Key([A-Z])$/.exec(k.code)?.[1] ?? /^Digit(\d)$/.exec(k.code)?.[1] ?? /^Arrow(\w+)$/.exec(k.code)?.[1] ?? k.code
-  return { accel: [k.control && 'Ctrl', k.meta && 'Cmd', k.alt && 'Alt', k.shift && 'Shift', done && token].filter(Boolean).join('+'), done }
+export function pressed(press: KeyPress): { accel: string; done: boolean } {
+  const done = !/^(Shift|Control|Alt|Meta|OS)(Left|Right)?$/.test(press.code)
+  return { accel: [press.control && 'Ctrl', press.meta && 'Cmd', press.alt && 'Alt', press.shift && 'Shift', done && keyName(press)].filter(Boolean).join('+'), done }
 }
 
 const canon = (accel: string): string => pressed(parse(accel)).accel
 
-const CODE_ALIASES: Record<string, string> = {
-  Left: 'ArrowLeft',
-  Right: 'ArrowRight',
-  Up: 'ArrowUp',
-  Down: 'ArrowDown'
-}
-
-function tokenToCode(token: string): string {
-  if (/^[A-Z]$/.test(token)) return `Key${token}`
-  if (/^[0-9]$/.test(token)) return `Digit${token}`
-  return CODE_ALIASES[token] ?? token
-}
-
-function parse(accel: string): Keys {
+function parse(accel: string): KeyPress {
   const parts = accel.split('+')
-  const code = tokenToCode(parts[parts.length - 1])
   const mods = new Set(parts.slice(0, -1))
-  return { control: mods.has('Ctrl'), meta: mods.has('Cmd'), alt: mods.has('Alt'), shift: mods.has('Shift'), code }
+  return { control: mods.has('Ctrl'), meta: mods.has('Cmd'), alt: mods.has('Alt'), shift: mods.has('Shift'), code: parts[parts.length - 1], key: '' }
 }
 
-const cache = new Map<string, Keys>()
+export const matches = (input: KeyPress, accel: string): boolean => pressed(input).accel === canon(accel)
 
-export function matches(input: KeyInput, accel: string): boolean {
-  let p = cache.get(accel)
-  if (!p) cache.set(accel, (p = parse(accel)))
-  return (
-    input.code === p.code &&
-    input.control === p.control &&
-    input.meta === p.meta &&
-    input.alt === p.alt &&
-    input.shift === p.shift
-  )
-}
+// Russian, Greek and Hebrew keyboards type these without AltGr.
+const NON_LATIN_LETTER = /^(?![\p{Script=Latin}\p{Script=Common}])\p{L}$/u
 
 /** On Windows/Linux, AltGr arrives as Ctrl+Alt; when it types a character (ñ, €) it's text, not a shortcut. */
-export function isAltGrCharacter(input: KeyInput): boolean {
-  if (!input.control || !input.alt || [...input.key].length !== 1) return false
-  const base = /^Key([A-Z])$/.exec(input.code)?.[1] ?? /^Digit(\d)$/.exec(input.code)?.[1]
-  return input.key.toUpperCase() !== base
+export function isAltGrCharacter(input: KeyPress): boolean {
+  const typesOtherCharacter = [...input.key].length === 1 && input.key.toUpperCase() !== keyName(input)
+  return input.control && input.alt && typesOtherCharacter && !NON_LATIN_LETTER.test(input.key)
 }
 
 export function commandForInput(input: KeyInput, mac: boolean, shortcuts: Shortcuts = {}): CommandId | undefined {
   if (input.type !== 'keyDown') return undefined
   if (!mac && isAltGrCharacter(input)) return undefined
-  for (const [id, keys] of effectiveKeymap(mac, shortcuts)) {
-    for (const accel of keys) if (matches(input, accel)) return id
-  }
+  const { accel } = pressed(input)
+  for (const [id, keys] of effectiveKeymap(mac, shortcuts)) if (keys.some((key) => canon(key) === accel)) return id
   return undefined
 }
 
-const KEY_SYMBOLS: Record<string, string> = { Equal: '=', Minus: '-', Comma: ',', Left: '←', Right: '→', Up: '↑', Down: '↓', BracketLeft: '[', BracketRight: ']', Period: '.', Slash: '/', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`' }
-const MAC_SYMBOLS: Record<string, string> = { ...KEY_SYMBOLS, Cmd: '⌘', Ctrl: '⌃', Alt: '⌥', Shift: '⇧' }
+const MAC_SYMBOLS: Record<string, string> = { ...KEY_SYMBOLS, Cmd: '⌘', Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Backspace: '⌫' }
 
 export function accelLabel(accel: string, mac: boolean): string {
   const pretty = mac ? MAC_SYMBOLS : KEY_SYMBOLS

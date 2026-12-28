@@ -1,5 +1,11 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
-  - name: FAQ
+  - name: 🧭 Feature idea
+    url: https://github.com/yenebeb/yarc/discussions/new?category=ideas
+    about: Something you'd like YARC to do, or an Arc feature you miss. Ideas are discussed and voted on in Discussions
+  - name: ⚓ Question
+    url: https://github.com/yenebeb/yarc/discussions/new?category=q-a
+    about: How do I…? Ask in Discussions
+  - name: 📖 FAQ
     url: https://github.com/yenebeb/yarc#faq
     about: Install warnings, importing from Arc, where your data lives

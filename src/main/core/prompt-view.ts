@@ -1,5 +1,6 @@
 // Its own view, not the overlay, so the page stays usable around it and the command bar can open without losing the question.
 import type { BrowserWindow, Event, Input, Rectangle, WebContentsView } from 'electron'
+import { basename } from 'node:path'
 import { IPC } from '../../shared/ipc'
 import type { PermissionPrompt, PromptOp } from '../../shared/permissions'
 import type { PermissionRequest, PromptAnswer } from './permission-queue'
@@ -108,7 +109,8 @@ export class PromptView {
     if (!req) return null
     const a = this.anchor
     const arrowX = a?.arrow ? Math.max(SHADOW_MARGIN + ARROW_MIN_INSET, Math.min(a.x - this.left(a), VIEW_WIDTH - SHADOW_MARGIN - ARROW_MIN_INSET)) : undefined
-    return { id: req.id, origin: req.origin, permission: req.permission, mediaTypes: req.mediaTypes, arrowX }
+    const file = req.file && { ...req.file, name: basename(req.file.filePath) || req.file.filePath }
+    return { id: req.id, origin: req.origin, permission: req.permission, mediaTypes: req.mediaTypes, extension: req.extension, file, pageMustTryAgain: req.pageMustTryAgain, arrowX }
   }
 
   private send(): void {
@@ -148,6 +150,11 @@ export class PromptView {
         this.hide()
         return this.onAnswer(op.id, op.answer)
     }
+  }
+
+  /** What extensions ask that is in front of the user, in any window. */
+  static extensionQuestions(): PermissionRequest[] {
+    return [...views.values()].flatMap(({ current }) => (current?.extension ? [current] : []))
   }
 
   private static ipcReady = false

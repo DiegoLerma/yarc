@@ -113,6 +113,15 @@ test('a toast shows over a full-height panel, the find bar and Peek, and leaves 
   expect(await overlayKind()).toBe('peek')
 })
 
+test('zooming several steps shows one message, with the size the page has now', async () => {
+  const page = await firstToastOnAStoppedClock('Opening')
+  for (let step = 0; step < 4; step++) await dispatch({ type: 'zoom', delta: 1 })
+  await expect(cards(page)).toHaveText(['Opening', 'Zoom 175%'])
+
+  await dispatch({ type: 'zoom', delta: 0 })
+  await expect(cards(page)).toHaveText(['Opening', 'Zoom 100%'])
+})
+
 test('at most three toasts show; the next waits until one closes', async () => {
   const page = await firstToast('First')
   for (const text of ['Second', 'Third', 'Fourth']) await toast(text)
@@ -136,6 +145,19 @@ test('a toast stays while the pointer is over it, and goes once the pointer leav
 
   await pointerLeaves(page)
   await app.context().clock.runFor(TOAST_MS)
+  await expect(cards(page)).toHaveCount(0)
+})
+
+test('a toast with a button stays longer than one without, so there is time to press it', async () => {
+  const page = await firstToastOnAStoppedClock('Copied')
+  await app.evaluate(() => (globalThis as any).arcBrowser.toast('Folder deleted', { press: { kind: 'undo', step: 1 } }))
+  await expect(cards(page)).toHaveCount(2)
+
+  await app.context().clock.runFor(TOAST_MS)
+  await expect(cards(page).getByRole('button', { name: 'Undo' })).toBeVisible()
+  await expect(cards(page)).toHaveCount(1)
+
+  await app.context().clock.runFor(TOAST_MS * 2)
   await expect(cards(page)).toHaveCount(0)
 })
 

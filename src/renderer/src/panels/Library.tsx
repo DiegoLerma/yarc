@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { AppState, DownloadItemInfo } from '../../../shared/types'
 import { arc, cx, dispatch, displayHost } from '../api'
 import { Favicon, Icon, type IconName } from '../icons'
+import { Dialog } from './Dialog'
 import { Empty, ListHead, Pane, Rows, SearchField } from './library-controls'
 import { Bends } from './LibraryBends'
 import { History } from './LibraryHistory'
-import { countPinned, formatBytes, groupByDay, timeLabel } from './util'
+import { bytesSoFar, countPinned, formatBytes, groupByDay, timeLabel } from './util'
 import './panels.css'
 import './settings.css'
 import './library.css'
@@ -40,7 +41,7 @@ export function Library({ state, close, initialTab }: { state: AppState; close: 
     arrowed.current = false
   }, [tab])
   return (
-    <div className="panel sheet settings library">
+    <Dialog className="panel sheet settings library" aria-label="Library">
       <nav className="set-nav" role="tablist" aria-orientation="vertical" aria-label="Library" onKeyDown={onNavKey}>
         <div className="set-nav-title">Library</div>
         {TABS.map((entry) => (
@@ -57,7 +58,7 @@ export function Library({ state, close, initialTab }: { state: AppState; close: 
               <Icon name={entry.icon} size={15} stroke={2} />
             </span>
             {entry.label}
-            {!!counts[entry.id] && <span className="lib-count">{counts[entry.id]}</span>}
+            {!!counts[entry.id] && <span className="set-nav-count">{counts[entry.id]}</span>}
           </button>
         ))}
       </nav>
@@ -68,7 +69,7 @@ export function Library({ state, close, initialTab }: { state: AppState; close: 
         {tab === 'spaces' && <Spaces state={state} close={close} />}
         {tab === 'bends' && <Bends state={state} close={close} />}
       </section>
-    </div>
+    </Dialog>
   )
 }
 
@@ -142,26 +143,97 @@ function Archive({ state, close }: { state: AppState; close: () => void }) {
   )
 }
 
-function downloadStatus(download: DownloadItemInfo): string {
-  switch (download.state) {
-    case 'progressing':
-      return download.total > 0 ? `${formatBytes(download.received)} of ${formatBytes(download.total)}` : formatBytes(download.received)
-    case 'completed':
-      return formatBytes(download.total || download.received)
-    case 'cancelled':
-      return 'Cancelled'
-    case 'interrupted':
-      return 'Failed'
+const FILE_KINDS: [IconName, RegExp][] = [
+  ['image', /\.(avif|gif|heic|jpe?g|png|svg|webp)$/i],
+  ['speaker', /\.(aac|flac|m4a|mp3|ogg|wav)$/i],
+  ['play', /\.(mkv|mov|mp4|webm)$/i],
+  ['list', /\.(csv|numbers|ods|tsv|xlsx?)$/i],
+  ['note', /\.(docx?|epub|md|odt|pages|pdf|pptx?|rtf|txt)$/i]
+]
+
+const kindIcon = (filename: string): IconName => FILE_KINDS.find(([, names]) => names.test(filename))?.[0] ?? 'download'
+
+function downloadStatus({ state, received, total, paused, timeLeft, failure, url, startedAt, missing }: DownloadItemInfo): string {
+  if (state === 'interrupted') return `Failed · ${failure}`
+  if (state !== 'progressing') {
+    const what = state === 'cancelled' ? 'Cancelled' : missing ? 'Moved or deleted' : formatBytes(total || received)
+    return [what, displayHost(url.replace(/^blob:/, '')), timeLabel(startedAt)].filter(Boolean).join(' · ')
   }
+  const amount = total > 0 ? bytesSoFar(received, total) : formatBytes(received)
+  if (paused) return `Paused, ${amount}`
+  return timeLeft ? `${amount} · ${timeLeft}` : amount
+}
+
+function DownloadRow({ download }: { download: DownloadItemInfo }) {
+  const { id, filename, state, received, total, paused, missing, address } = download
+  const ready = state === 'completed' && !missing
+  const running = state === 'progressing'
+  const open = (reveal?: boolean) => dispatch({ type: 'downloadOpen', id, reveal })
+  const button = (label: string, press: () => void, look = 'btn') => (
+    <button
+      className={look}
+      aria-label={`${label} ${filename}`}
+      onClick={(event) => {
+        event.stopPropagation()
+        press()
+      }}
+    >
+      {label}
+    </button>
+  )
+  return (
+    <div
+      className={cx('lib-row tall', ready && 'click', missing && 'gone')}
+      role={ready ? 'link' : undefined}
+      tabIndex={ready ? 0 : undefined}
+      title={download.path || download.url}
+      draggable={ready}
+      onDragStart={(event) => {
+        event.preventDefault()
+        arc.dragDownload(id)
+      }}
+      onClick={() => ready && open()}
+      onKeyDown={(event) => ready && event.key === 'Enter' && event.target === event.currentTarget && open()}
+    >
+      <span className={cx('lib-tile', state === 'interrupted' && 'failed')}>
+        <Icon name={kindIcon(filename)} size={15} stroke={2} />
+      </span>
+      <span className="lib-text">
+        <span className="lib-title">{filename}</span>
+        {running && (
+          <span className={cx('progress', total <= 0 && 'indeterminate', paused && 'paused')}>
+            <span style={total > 0 ? { width: `${Math.min(100, (received / total) * 100)}%` } : undefined} />
+          </span>
+        )}
+        <small>{downloadStatus(download)}</small>
+      </span>
+      {ready && (
+        <button
+          className="icon-btn lib-hover"
+          title="Show in Folder"
+          aria-label={`Show ${filename} in Folder`}
+          onClick={(event) => {
+            event.stopPropagation()
+            open(true)
+          }}
+        >
+          <Icon name="folder" />
+        </button>
+      )}
+      {ready && button('Open', open)}
+      {running && (paused ? button('Resume', () => dispatch({ type: 'downloadResume', id }), 'btn primary') : button('Pause', () => dispatch({ type: 'downloadPause', id })))}
+      {running && button('Cancel', () => dispatch({ type: 'downloadCancel', id }))}
+      {!running && state !== 'completed' && address && button('Try Again', () => dispatch({ type: 'downloadResume', id }))}
+    </div>
+  )
 }
 
 function Downloads({ state, close }: { state: AppState; close: () => void }) {
-  const downloads = useMemo(() => [...state.downloads].sort((one, other) => other.startedAt - one.startedAt), [state.downloads])
-  const anyDone = downloads.some((download) => download.state !== 'progressing')
+  const days = useMemo(() => groupByDay([...state.downloads].sort((one, other) => other.startedAt - one.startedAt), (download) => download.startedAt), [state.downloads])
+  const anyDone = state.downloads.some((download) => download.state !== 'progressing')
   return (
     <Pane
       title="Downloads"
-      summary="since YARC opened"
       close={close}
       actions={
         <button className="btn" disabled={!anyDone} onClick={() => dispatch({ type: 'downloadsClear' })}>
@@ -169,62 +241,18 @@ function Downloads({ state, close }: { state: AppState; close: () => void }) {
         </button>
       }
     >
-      {downloads.length === 0 && (
+      {days.length === 0 && (
         <Empty icon="download" title="No downloads yet">
           Files you download show up here, ready to open or drag out.
         </Empty>
       )}
-      {downloads.length > 0 && (
-        <Rows>
-          {downloads.map((download) => {
-            const done = download.state === 'completed'
-            const percent = download.total > 0 ? Math.min(100, (download.received / download.total) * 100) : 0
-            const open = () => done && dispatch({ type: 'downloadOpen', id: download.id })
-            return (
-              <div
-                key={download.id}
-                className={cx('lib-row tall', done && 'click')}
-                role={done ? 'link' : undefined}
-                tabIndex={done ? 0 : undefined}
-                title={download.path || download.url}
-                draggable={done}
-                onDragStart={(event) => {
-                  event.preventDefault()
-                  arc.dragDownload(download.id)
-                }}
-                onClick={open}
-                onKeyDown={(event) => event.key === 'Enter' && event.target === event.currentTarget && open()}
-              >
-                <span className={cx('lib-tile', download.state === 'interrupted' && 'failed')}>
-                  <Icon name="download" size={15} stroke={2} />
-                </span>
-                <span className="lib-text">
-                  <span className="lib-title">{download.filename}</span>
-                  {download.state === 'progressing' ? (
-                    <span className={cx('progress', download.total <= 0 && 'indeterminate')}>
-                      <span style={download.total > 0 ? { width: `${percent}%` } : undefined} />
-                    </span>
-                  ) : (
-                    <small>{displayHost(download.url)}</small>
-                  )}
-                </span>
-                <span className="lib-meta">{downloadStatus(download)}</span>
-                {done && (
-                  <button
-                    className="btn"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      dispatch({ type: 'downloadOpen', id: download.id, reveal: true })
-                    }}
-                  >
-                    Show in Folder
-                  </button>
-                )}
-              </div>
-            )
-          })}
+      {days.map((day) => (
+        <Rows key={day.key} title={day.label}>
+          {day.items.map((download) => (
+            <DownloadRow key={download.id} download={download} />
+          ))}
         </Rows>
-      )}
+      ))}
     </Pane>
   )
 }

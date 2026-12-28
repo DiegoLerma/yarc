@@ -1,0 +1,14 @@
+.set-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.set-select .icon {
+  position: absolute;
+  right: 10px;
+  transform: rotate(90deg);
+  color: var(--text-3);
+  pointer-events: none;
+}

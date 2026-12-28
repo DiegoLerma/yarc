@@ -28,6 +28,7 @@ import {
 } from './net-rules'
 import { PAGE_IPC } from '../../shared/ipc'
 import { handlePage } from '../core/page-ipc'
+import { extensionIdOf } from './extension-debugger-policy'
 
 const CHANNEL = PAGE_IPC.netRules
 const DYNAMIC = '_dynamic'
@@ -94,17 +95,15 @@ class ExtensionRules {
   private staticIndexes = new Map<string, RuleIndex>()
   private dynamic: RuleIndex
   private session: RuleIndex
-  private hostPatterns: string[]
   private saving: Promise<void> = Promise.resolve()
 
   constructor(ext: Extension, saved: Saved) {
-    const m = ext.manifest as { permissions?: string[]; host_permissions?: string[]; declarative_net_request?: { rule_resources?: RulesetInfo[] } }
+    const m = ext.manifest as { permissions?: string[]; declarative_net_request?: { rule_resources?: RulesetInfo[] } }
     const permissions = m.permissions ?? []
     this.ext = ext
     this.rulesets = (m.declarative_net_request?.rule_resources ?? []).filter((r) => r && typeof r.id === 'string' && typeof r.path === 'string')
     this.feedback = permissions.includes('declarativeNetRequestFeedback')
     this.blockNeedsHostAccess = !permissions.includes('declarativeNetRequest')
-    this.hostPatterns = [...(m.host_permissions ?? []), ...permissions.filter((p) => p.includes('://') || p === '<all_urls>')]
     this.saved = saved.version === ext.version ? saved : { version: ext.version, dynamicRules: saved.dynamicRules }
     this.dynamic = new RuleIndex(DYNAMIC, this.saved.dynamicRules ?? [])
     this.session = new RuleIndex(SESSION, [])
@@ -171,10 +170,6 @@ class ExtensionRules {
     return this.indexes.some((index) => index.hasResponseHeaders)
   }
 
-  hostAccess(url: string): boolean {
-    return this.hostPatterns.some((p) => patternAllows(p, url))
-  }
-
   record(m: Match, tabId: number): void {
     if (!this.feedback) return
     const now = Date.now()
@@ -217,7 +212,8 @@ export class NetRules {
     private dir: string,
     private onRequestHeaderRules: (wanted: boolean) => void,
     private onRulesChanged: () => void,
-    private grantedOrigins: (extensionId: string) => string[]
+    /** What redirect and header rules need on the site they change. */
+    private hostAccess: (extensionId: string, url: string) => boolean
   ) {
     bySession.set(session, this)
     listenOnIpc()
@@ -246,18 +242,18 @@ export class NetRules {
     for (const x of this.order) {
       const outcome = decide(x.match(req), x.hasAllowAll ? this.frameAllowance(x, d) : 0)
       const action = outcome.action
-      if (action && (!x.blockNeedsHostAccess || this.hostAccess(x, d.url))) {
+      if (action && (!x.blockNeedsHostAccess || this.hostAccess(x.ext.id, d.url))) {
         if (action.rule.action.type === 'block') {
           x.record(action, req.tabId)
           return { cancel: true }
         }
-        const target = !redirect && (action.rule.action.type === 'upgradeScheme' || this.hostAccess(x, d.url)) ? redirectTarget(action.rule, d.url, x.ext.id) : undefined
+        const target = !redirect && (action.rule.action.type === 'upgradeScheme' || this.hostAccess(x.ext.id, d.url)) ? redirectTarget(action.rule, d.url, x.ext.id) : undefined
         if (target) {
           redirect = target
           x.record(action, req.tabId)
         }
       }
-      if (outcome.headers.length && this.hostAccess(x, d.url)) headers.push(...outcome.headers)
+      if (outcome.headers.length && this.hostAccess(x.ext.id, d.url)) headers.push(...outcome.headers)
     }
     if (redirect) return { redirectURL: redirect }
     if (headers.length) this.keepHeaderRules(d.id, headers)
@@ -276,11 +272,6 @@ export class NetRules {
     const current = Object.entries(response.responseHeaders ?? d.responseHeaders ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v : [v]])
     const headers = modifyResponseHeaders(Object.fromEntries(current), rules)
     return headers ? { ...response, responseHeaders: headers } : response
-  }
-
-  /** Redirect and header rules need access to the site: from the manifest, or granted at runtime. */
-  private hostAccess(x: ExtensionRules, url: string): boolean {
-    return x.hostAccess(url) || this.grantedOrigins(x.ext.id).some((p) => patternAllows(p, url))
   }
 
   private keepHeaderRules(id: number, rules: Match[]): void {
@@ -487,25 +478,6 @@ function framesAbove(d: OnBeforeRequestListenerDetails): NetRequest[] {
     }
   } catch {}
   return out
-}
-
-function extensionIdOf(url: string | undefined): string | undefined {
-  return /^chrome-extension:\/\/([a-p]{32})(?:\/|$)/.exec(url ?? '')?.[1]
-}
-
-/** Host permission patterns: `<all_urls>`, `*://*.example.com/*`, `https://example.com/*` (the path doesn't matter). */
-function patternAllows(pattern: string, url: string): boolean {
-  if (pattern === '<all_urls>') return true
-  const m = /^(\*|https?|wss?):\/\/([^/]+)\//.exec(pattern)
-  if (!m) return false
-  const u = URL.parse(url)
-  if (!u) return false
-  const scheme = u.protocol.slice(0, -1)
-  if (m[1] === '*' ? !['http', 'https', 'ws', 'wss'].includes(scheme) : m[1] !== scheme) return false
-  const host = m[2].replace(/:(\d+|\*)$/, '')
-  if (host === '*') return true
-  if (host.startsWith('*.')) return u.hostname === host.slice(2) || u.hostname.endsWith(host.slice(1))
-  return u.hostname === host
 }
 
 async function readRuleset(root: string, path: string): Promise<Rule[]> {

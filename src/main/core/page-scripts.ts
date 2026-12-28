@@ -1,108 +1,108 @@
 // Everything YARC runs inside a web page. In isolated worlds: the page's scripts can't see or replace them, though they share the DOM.
-import type { WebContents } from 'electron'
+import type { WebContents, WebFrameMain } from 'electron'
+import type { FloatProgress } from '../../shared/ipc'
 import { PRACTICE_EVENT, PRACTICE_VIEW, type PracticeView } from '../../shared/practice'
+import type { Reader, ReaderLight, ReaderLook } from '../../shared/reader'
+import type { TypedText } from './typed-text'
 import { isPracticeUrl } from './ui-origin'
 
-const MEDIA_WORLD = 1099
 const PICK_WORLD = 1847
 const SCROLL_WORLD = 1848
-const MEDIA = 'data-yarc-media'
-const FLOAT = 'data-yarc-float'
-/** So YARC removes only a popover attribute it added. */
-const OWN_POPOVER = 'data-yarc-popover'
-
-/** A popover sits in the top layer, outside every ancestor's transform and overflow, whatever the site's player looks like. */
-const FLOAT_CSS = `
-video[${FLOAT}]:popover-open {
-  position: fixed !important; inset: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important;
-  width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important;
-  min-width: 0 !important; min-height: 0 !important; transform: none !important; translate: none !important; scale: none !important;
-  object-fit: contain !important; background: #000 !important; opacity: 1 !important; visibility: visible !important;
-  clip-path: none !important; filter: none !important; overflow: hidden !important;
-}
-video[${FLOAT}]::backdrop { background: #000 !important; }
-html:has(video[${FLOAT}]) { overflow: hidden !important; }
-`
-
-const PLAYING_VIDEO = `
-const playingVideo = () => {
-  const area = (v) => { const r = v.getBoundingClientRect(); return r.width * r.height }
-  return [...document.querySelectorAll('video')]
-    .filter((v) => !v.paused && !v.ended && v.readyState >= 2 && v.videoWidth > 0 && !v.disablePictureInPicture)
-    .sort((a, b) => area(b) - area(a))[0]
-}
-const playingMedia = () => playingVideo() || [...document.querySelectorAll('video, audio')].find((m) => !m.paused && !m.ended)
-const marked = () => document.querySelector('[${MEDIA}]')
-`
+/** Also of the scripts for video and sound: what plays in the reader is closed to every other world. */
+const READER_WORLD = 1849
+type MediaScripts = typeof import('./media-scripts')
 
 export interface VideoSize {
   width: number
   height: number
 }
 
-const PROBE = `(() => {${PLAYING_VIDEO}
-  const media = playingMedia()
-  if (!media) return null
-  for (const m of document.querySelectorAll('[${MEDIA}]')) if (m !== media) m.removeAttribute('${MEDIA}')
-  media.setAttribute('${MEDIA}', '')
-  return media instanceof HTMLVideoElement && media === playingVideo() ? { width: media.videoWidth, height: media.videoHeight } : 'audio'
-})()`
-
-/** Pages close the popover now and then (YouTube moves its video in the DOM), so it opens again at once. */
-const LIFT = `(() => {${PLAYING_VIDEO}
-  const old = marked()
-  const v = old instanceof HTMLVideoElement && old.isConnected ? old : playingVideo()
-  if (!v) return null
-  if (v !== old) { old?.removeAttribute('${MEDIA}'); v.setAttribute('${MEDIA}', '') }
-  v.setAttribute('${FLOAT}', '')
-  if (!v.hasAttribute('popover')) { v.setAttribute('popover', 'manual'); v.setAttribute('${OWN_POPOVER}', '') }
-  if (!v.yarcKeepsOpen) {
-    v.yarcKeepsOpen = true
-    v.addEventListener('toggle', (e) => {
-      if (e.newState !== 'closed') return
-      requestAnimationFrame(() => {
-        try { if (v.isConnected && v.hasAttribute('${FLOAT}') && !v.matches(':popover-open')) v.showPopover() } catch {}
-      })
-    })
-  }
-  try { if (!v.matches(':popover-open')) v.showPopover() } catch { return null }
-  return { width: v.videoWidth, height: v.videoHeight }
-})()`
-
-const LOWER = `(() => {
-  for (const v of document.querySelectorAll('[${FLOAT}]')) {
-    try { if (v.matches(':popover-open')) v.hidePopover() } catch {}
-    if (v.hasAttribute('${OWN_POPOVER}')) { v.removeAttribute('popover'); v.removeAttribute('${OWN_POPOVER}') }
-    v.removeAttribute('${FLOAT}')
-  }
-})()`
-
-const control = (body: string): string => `(() => {${PLAYING_VIDEO}
-  const m = marked() || playingMedia()
-  if (!m) return null
-  ${body}
-  return !m.paused
-})()`
-
-const run = <T>(wc: WebContents, code: string): Promise<T | null> => {
-  if (wc.isDestroyed()) return Promise.resolve(null)
-  // A user gesture, so play() is allowed after the page lost its own activation.
-  return wc.executeJavaScriptInIsolatedWorld(MEDIA_WORLD, [{ code }], true).then(
-    (r) => (r ?? null) as T | null,
+// Chromium wants a user gesture for play() and unmuting. Only for what someone pressed: with one, the page itself can open windows.
+async function runOnMedia<T>(wc: WebContents, choose: (scripts: MediaScripts) => string, userGesture = false): Promise<T | null> {
+  const code = choose(await import('./media-scripts'))
+  if (wc.isDestroyed()) return null
+  return wc.executeJavaScriptInIsolatedWorld(READER_WORLD, [{ code }], userGesture).then(
+    (result) => (result ?? null) as T | null,
     () => null
   )
 }
 
+export interface SaidSong {
+  title: string
+  artist: string
+  artworkUrl: string
+}
+
+export const songOnPage = (wc: WebContents) => runOnMedia<SaidSong>(wc, ({ SONG }) => SONG)
+
 /** Resolves to the key removeInsertedCSS takes. */
-export const styleFloatingVideo = (wc: WebContents): Promise<string> => wc.insertCSS(FLOAT_CSS, { cssOrigin: 'user' })
-export const probeMedia = (wc: WebContents) => run<VideoSize | 'audio'>(wc, PROBE)
-export const liftVideo = (wc: WebContents) => run<VideoSize>(wc, LIFT)
-export const lowerVideo = (wc: WebContents) => run<void>(wc, LOWER)
-/** Resolve to whether the media now plays (null: no media). */
-export const toggleMedia = (wc: WebContents) => run<boolean>(wc, control('if (m.paused) void m.play().catch(() => {}); else m.pause()'))
-export const pauseMedia = (wc: WebContents) => run<boolean>(wc, control('m.pause()'))
-export const skipMedia = (wc: WebContents, seconds: number) =>
-  run<boolean>(wc, control(`m.currentTime = Math.max(0, Math.min(m.duration || Infinity, m.currentTime + (${Number(seconds) || 0})))`))
+export const styleFloatingVideo = async (wc: WebContents): Promise<string> => wc.insertCSS((await import('./media-scripts')).FLOAT_CSS, { cssOrigin: 'user' })
+export const probeMedia = (wc: WebContents) => runOnMedia<VideoSize | 'audio'>(wc, ({ PROBE }) => PROBE)
+export const liftVideo = (wc: WebContents) => runOnMedia<VideoSize>(wc, ({ LIFT }) => LIFT)
+export const lowerVideo = (wc: WebContents) => runOnMedia<void>(wc, ({ LOWER }) => LOWER)
+export const toggleMedia = (wc: WebContents) => runOnMedia<void>(wc, ({ TOGGLE }) => TOGGLE, true)
+export const pauseMedia = (wc: WebContents) => runOnMedia<void>(wc, ({ PAUSE }) => PAUSE)
+export const unmuteMedia = (wc: WebContents) => runOnMedia<void>(wc, ({ UNMUTE }) => UNMUTE, true)
+export const skipMedia = (wc: WebContents, seconds: number) => runOnMedia<void>(wc, ({ skipBy }) => skipBy(seconds))
+export const seekMedia = (wc: WebContents, time: number) => runOnMedia<void>(wc, ({ seekTo }) => seekTo(time))
+export const mediaProgress = (wc: WebContents) => runOnMedia<FloatProgress>(wc, ({ PROGRESS }) => PROGRESS)
+
+/** Whether the site answered with no page at all. Not the size alone: a service worker's answer has none. */
+export const sentNothing = (wc: WebContents): Promise<boolean> =>
+  wc.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: "performance.getEntriesByType('navigation')[0]?.decodedBodySize === 0 && !document.body?.hasChildNodes()" }])
+
+// Both async, because Electron throws at once for a page or frame whose process is gone.
+async function askEveryFrame<T>(wc: WebContents, code: string): Promise<(T | undefined)[]> {
+  const ask = async (frame: WebFrameMain) => (await frame.executeJavaScript(code)) as T
+  return Promise.all(wc.mainFrame.framesInSubtree.map((frame) => ask(frame).catch(() => undefined)))
+}
+
+// Electron offers a frame no isolated world, so a page can fake this answer: it may only decide about that page itself.
+export async function typedTextIn(wc: WebContents): Promise<TypedText> {
+  const { FIND_TYPED_TEXT } = await import('./typed-text')
+  const answers = await askEveryFrame<TypedText>(wc, FIND_TYPED_TEXT)
+  return { text: answers.some((typed) => typed?.text), password: answers.some((typed) => typed?.password) }
+}
+
+async function askReader<T>(wc: WebContents, script: (scripts: typeof import('./reader-scripts')) => string | Promise<string>): Promise<T> {
+  const code = await script(await import('./reader-scripts'))
+  return wc.executeJavaScriptInIsolatedWorld(READER_WORLD, [{ code }]) as Promise<T>
+}
+
+export const lookForReader = (wc: WebContents) => askReader<Reader | null>(wc, (scripts) => scripts.LOOK_FOR_READER)
+
+export async function openReader(wc: WebContents, look: ReaderLook, light: ReaderLight, still: boolean): Promise<boolean> {
+  const { PAGE_WHILE_READING } = await import('./reader-style')
+  await wc.insertCSS(PAGE_WHILE_READING, { cssOrigin: 'user' })
+  return askReader(wc, (scripts) => scripts.openingReader(look, light, still))
+}
+
+/** Electron never settles this when the page goes away. */
+export const readerChange = (wc: WebContents) => askReader<ReaderLook | null>(wc, (scripts) => scripts.READER_CHANGE)
+export const lightReader = (wc: WebContents, light: ReaderLight) => askReader<void>(wc, (scripts) => scripts.lightingReader(light))
+export const closeReader = (wc: WebContents) => askReader<void>(wc, (scripts) => scripts.CLOSE_READER)
+
+async function runInEveryFrame(wc: WebContents, choose: (scripts: MediaScripts) => string): Promise<void> {
+  await askEveryFrame(wc, choose(await import('./media-scripts'))).catch(() => {})
+}
+
+export const leaveFullScreen = (wc: WebContents) => runInEveryFrame(wc, (scripts) => scripts.LEAVE_FULL_SCREEN)
+export const leavePictureInPicture = (wc: WebContents) => runInEveryFrame(wc, (scripts) => scripts.LEAVE_PICTURE_IN_PICTURE)
+export const holdMedia = (wc: WebContents) => runInEveryFrame(wc, (scripts) => scripts.HOLD_MEDIA)
+export const playHeldMedia = (wc: WebContents) => runInEveryFrame(wc, (scripts) => scripts.PLAY_HELD_MEDIA)
+
+/** In the frame itself, or with the reader open in the whole page: Electron offers a frame no isolated world, and has a page wait until it has loaded. */
+async function runOnClickedMedia(clickedIn: WebFrameMain | WebContents, choose: (scripts: MediaScripts) => string, userGesture = false): Promise<unknown> {
+  if ('mainFrame' in clickedIn) return runOnMedia(clickedIn, choose, userGesture)
+  return clickedIn.executeJavaScript(choose(await import('./media-scripts')), userGesture).catch(() => undefined)
+}
+
+export const markClickedMedia = (clickedIn: WebFrameMain | WebContents, byKeyboard: boolean) => runOnClickedMedia(clickedIn, ({ markClicked }) => markClicked(byKeyboard))
+
+/** With a user gesture, which play() and picture in picture need. */
+export const changeClickedMedia = (clickedIn: WebFrameMain | WebContents, change: keyof MediaScripts['CHANGES']) => runOnClickedMedia(clickedIn, ({ CHANGES }) => CHANGES[change], true)
+
+export const stopFrames = (wc: WebContents): Promise<unknown> => askEveryFrame(wc, 'if (window !== top) stop()')
 
 export const selectedText = (wc: WebContents): Promise<string> => wc.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: 'getSelection().toString()' }])
 
@@ -213,6 +213,65 @@ const ZAP_TARGET = (x: number, y: number, depth: number): string => `(() => {
 export function zapTargetAt(wc: WebContents, x: number, y: number, depth: number): Promise<ZapTarget | null> {
   return wc.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: ZAP_TARGET(Number(x) || 0, Number(y) || 0, Math.max(0, Math.floor(Number(depth) || 0))) }])
 }
+
+export const PDF_VIEWER = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai'
+
+export function findPdfViewer(wc: WebContents, clickedFrame?: WebFrameMain | null): WebFrameMain | undefined {
+  if (wc.isCrashed()) return undefined
+  // Electron throws for the origin of a frame whose process is gone.
+  return [...wc.mainFrame.frames, clickedFrame, clickedFrame?.parent].find((candidate) => candidate && !candidate.isDestroyed() && candidate.origin === PDF_VIEWER) ?? undefined
+}
+
+/** Also before its viewer is there. Asked of the frame: Electron has a page wait until it has loaded. */
+export const isPdf = async (wc: WebContents): Promise<boolean> => (await wc.mainFrame.executeJavaScript('document.contentType')) === 'application/pdf'
+
+/** Only comes once the page has time for it: one that hangs says nothing. */
+export const pageAnswers = async (wc: WebContents): Promise<void> => void (await wc.mainFrame.executeJavaScript('0'))
+
+// Not isolated: the viewer's objects are Chromium's own, and once an Electron update changes them this rejects.
+const runInPdfViewer = async (viewer: WebFrameMain, code: string) =>
+  viewer.executeJavaScript(`(async () => { const viewer = document.querySelector('pdf-viewer'); ${code} })()`)
+
+export function zoomPdf(viewer: WebFrameMain, delta: 1 | -1 | 0): Promise<number> {
+  const zoom = delta ? (delta > 0 ? 'zoomIn' : 'zoomOut') : 'fitToWidth'
+  return runInPdfViewer(viewer, `viewer.viewport.${zoom}(); return Math.round(viewer.viewport.getZoom() * 100)`) as Promise<number>
+}
+
+// The viewer's page is there a moment before its script is.
+export const pdfMayHaveEdits = (viewer: WebFrameMain) =>
+  runInPdfViewer(viewer, `return !!customElements.get('pdf-viewer') && !(viewer.hasCommittedEdits_?.() === false && viewer.formFieldFocus_ === 'none')`) as Promise<boolean>
+
+// Two copies at once end the process of a PDF that comes in several blocks, and what was filled in is lost with it.
+export const copyPdfWithEdits = (viewer: WebFrameMain) =>
+  runInPdfViewer(
+    viewer,
+    `if (viewer?.loadState_ === 'failed') throw new Error('The PDF didn’t open')
+    if (viewer?.loadState_ !== 'success') return 'still opening'
+    const copy = async (kind) => {
+      const parts = []
+      for (let copied = 0, total = 0; !parts.length || copied < total; ) {
+        const block = await viewer.currentController.getSaveDataBlock(kind, copied, Math.min(total - copied, 16e6))
+        total ||= block.totalFileSize
+        if (!block.dataToSave.byteLength) throw new Error('The PDF is cut short')
+        copied += block.dataToSave.byteLength
+        parts.push(block.dataToSave)
+      }
+      return new Blob(parts, { type: 'application/pdf' })
+    }
+    if (viewer.yarcIsCopying) return 'copying already'
+    viewer.yarcIsCopying = true
+    try {
+      const drawnOn = viewer.hasInk2AnnotationEdits_()
+      await viewer.maybeCommitActiveTextbox_()
+      // The viewer only hears of the field you are still in once it saves.
+      if (viewer.formFieldFocus_ !== 'none') await copy('EDITED')
+      const kind = drawnOn ? 'ANNOTATION' : viewer.hasEdits_ ? 'EDITED' : 'ORIGINAL'
+      const { fileName } = await viewer.currentController.getSuggestedFileName(kind)
+      return { name: fileName.replace(/(\\.pdf)?$/i, '.pdf'), url: URL.createObjectURL(await copy(kind)) }
+    } finally {
+      viewer.yarcIsCopying = false
+    }`
+  ) as Promise<{ name: string; url: string } | 'copying already' | 'still opening'>
 
 /** The practice page has no preload: this is the only thing YARC says to it, and only while it is the practice page. */
 export function tellPracticePage(wc: WebContents, view: PracticeView): void {

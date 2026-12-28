@@ -8,11 +8,11 @@ const archived = () => app.evaluate(() => (globalThis as any).arcBrowser.store.s
 
 test('a button’s hint in the sidebar names the keys its command has now', async () => {
   const keys = mod === 'meta' ? ['Cmd+J', '⌘J'] : ['Ctrl+J', 'Ctrl+J']
-  await expect((await sidebar()).getByTitle(/^Toggle sidebar \(.+S\)$/)).toBeVisible()
+  await expect((await sidebar()).getByTitle(/^Toggle Sidebar \(.+S\)$/)).toBeVisible()
 
   await dispatch({ type: 'settings', patch: { shortcuts: { toggleSidebar: [keys[0]] } } })
 
-  await expect((await sidebar()).getByTitle(`Toggle sidebar (${keys[1]})`)).toBeVisible()
+  await expect((await sidebar()).getByTitle(`Toggle Sidebar (${keys[1]})`)).toBeVisible()
 })
 
 test('About says which YARC this is, and shows where its log is kept', async () => {

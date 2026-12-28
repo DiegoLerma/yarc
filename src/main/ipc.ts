@@ -2,6 +2,7 @@
 import type { WebContents } from 'electron'
 import type { Action } from '../shared/actions'
 import type { CanvasImage, CanvasScene, LiveCard } from '../shared/canvas'
+import type { ClearKind, ClearRange } from '../shared/clear-data'
 import { IPC, type FloatOp, type LittleAnchor, type LittleOp } from '../shared/ipc'
 import type { Browser } from './browser'
 import { timed } from './core/perf'
@@ -10,7 +11,6 @@ import type { CanvasPage, Canvases } from './features/canvas'
 import { isLiveCard } from './features/capture-live'
 import { floatingPlayerOf } from './features/floating-player'
 import { withFavicons } from './features/history-rows'
-import { search, suggest } from './features/search'
 
 type Sent = { sender: WebContents }
 
@@ -32,13 +32,17 @@ export function registerIpc(browsers: Iterable<Browser>): void {
     if (!canvas) throw new Error('canvas IPC from a view that isn’t a canvas page')
     return canvas
   }
+  const littleAsking = (event: Sent) => browserOf(event).openLittles().find((little) => little.win.webContents === event.sender)
   const historyOf = (browser: Browser) => browser.profiles.get(browser.space.profileId).history
 
-  handleUi(IPC.action, (event, action: Action) => browserOf(event).dispatch(action))
+  handleUi(IPC.action, (event, action: Action) => (littleAsking(event) ?? browserOf(event)).dispatch(action))
   handleUi(IPC.getState, (event) => browserOf(event).snapshotFor(event.sender))
   handleUi(IPC.getOverlay, (event) => browserOf(event).window.overlayMode)
-  handleUi(IPC.search, (event, query: string) => timed('search', () => search(browserOf(event), String(query))))
-  handleUi(IPC.suggest, (event, query: string) => suggest(browserOf(event), String(query)))
+  handleUi(IPC.search, async (event, query: string) => {
+    const { search } = await import('./features/search')
+    return timed('search', () => search(browserOf(event), String(query)))
+  })
+  handleUi(IPC.suggest, async (event, query: string) => (await import('./features/search')).suggest(browserOf(event), String(query)))
   handleUi(IPC.history, (event, query: string, offset: number, device?: string) => {
     const browser = browserOf(event)
     const fromDevice = typeof device === 'string' ? device : undefined
@@ -49,6 +53,9 @@ export function registerIpc(browsers: Iterable<Browser>): void {
     return (browser.main ?? browser).historySync?.historyDevices(historyOf(browser)) ?? []
   })
   handleUi(IPC.historyDelete, (event, url: string) => historyOf(browserOf(event)).deleteUrl(String(url)))
+  handleUi(IPC.clearable, async (event, range: ClearRange) => (await import('./features/clear-data')).clearable(browserOf(event), range))
+  handleUi(IPC.clearData, async (event, range: ClearRange, kinds: ClearKind[]) => (await import('./features/clear-data')).clearData(browserOf(event), range, kinds))
+  handleUi(IPC.shareSources, (event, kind: 'window' | 'screen') => browserOf(event).sharing?.picker.systemSources(kind))
   handleUi(IPC.focus, (event) => event.sender.focus())
   onUi(IPC.downloadDrag, (event, id: string) => browserOf(event).downloads.drag(String(id), event.sender))
   handleUi(IPC.capturePick, (event, x: number, y: number, depth: number) => {
@@ -64,9 +71,7 @@ export function registerIpc(browsers: Iterable<Browser>): void {
     const browser = browserOf(event)
     return browser.window.overlayMode.kind === 'agent-note' ? browser.agent?.pick(Number(x), Number(y)) : undefined
   })
-  handleUi(IPC.littleOp, (event, op: LittleOp, at?: LittleAnchor) => {
-    for (const little of browserOf(event).openLittles()) if (little.win.webContents === event.sender) return little.op(op, at)
-  })
+  handleUi(IPC.littleOp, (event, op: LittleOp, at?: LittleAnchor) => littleAsking(event)?.op(op, at))
   handleUi(IPC.floatOp, (event, op: FloatOp) => floatingPlayerOf(event.sender.id)?.op(op))
 
   handleUi(IPC.canvasLoad, (event) => {

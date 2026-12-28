@@ -11,6 +11,7 @@ function live(wcId: number, overrides: Partial<LiveInfo> = {}): LiveInfo {
   return {
     wcId,
     url: `https://tab-${wcId}.test/`,
+    address: `https://tab-${wcId}.test/`,
     title: `Page ${wcId}`,
     loading: false,
     audible: false,
@@ -91,7 +92,9 @@ function sampleAppState(): AppState {
       agentControl: false,
       agentPort: 0,
       startSurfaceHidden: false,
-      seaFollowsSun: false
+      seaFollowsSun: false,
+      readerTextSize: 19,
+      readerSans: false
     },
     archive: [{ id: 'arch-1', url: 'https://old.test/', title: 'Old', spaceId: 'space-1', archivedAt: 10 }],
     littleArc: { profileByHost: {} },
@@ -105,14 +108,15 @@ function sampleAppState(): AppState {
     fullscreen: false,
     sidebarReveal: false,
     newTabOpen: false,
+    putAway: [],
     seaMoving: false,
     appVersion: '1.0.0',
-    layout: { content: { x: 260, y: 8, width: 900, height: 700 }, views: [{ id: 'tab-1', rect: { x: 260, y: 8, width: 900, height: 700 } }] },
+    layout: { windowWidth: 1168, content: { x: 260, y: 8, width: 900, height: 700 }, views: [{ id: 'tab-1', rect: { x: 260, y: 8, width: 900, height: 700 } }] },
     update: { state: 'none' },
     sitePermissions: {},
     blockedHosts: [],
     adblockOn: true,
-    media: { cards: [], videos: [] },
+    media: { cards: [], videos: [], songs: {} },
     historySync: { state: 'off', drives: [], icloud: false },
     agentClients: [],
     agentPaused: false

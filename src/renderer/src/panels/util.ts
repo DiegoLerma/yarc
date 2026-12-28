@@ -1,7 +1,5 @@
 import type { PinnedNode } from '../../../shared/types'
 
-export { SPACE_COLORS } from '../../../shared/colors'
-
 const startOfDay = (t: number) => {
   const d = new Date(t)
   d.setHours(0, 0, 0, 0)
@@ -53,6 +51,13 @@ export function formatBytes(n: number): string {
     i++
   }
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`
+}
+
+/** "12 of 48 MB", naming the unit once when both have the same. */
+export function bytesSoFar(received: number, total: number): string {
+  const [amount, unit] = formatBytes(received).split(' ')
+  const whole = formatBytes(total)
+  return whole.endsWith(` ${unit}`) ? `${amount} of ${whole}` : `${amount} ${unit} of ${whole}`
 }
 
 export function countPinned(nodes: PinnedNode[]): number {

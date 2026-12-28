@@ -1,0 +1,67 @@
+.settings .set-search {
+  --icon-inset: 9px;
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--spacing-sm);
+  color: var(--text-2);
+}
+
+.settings .set-search .icon {
+  position: absolute;
+  left: var(--icon-inset);
+  pointer-events: none;
+}
+
+.settings .set-search .set-input {
+  padding-left: var(--spacing-5xl);
+}
+
+.settings .set-nav-item.without-match {
+  opacity: var(--disabled-opacity);
+}
+
+.settings .set-place[aria-selected='true'] {
+  background: color-mix(in oklab, var(--accent) 14%, transparent);
+}
+
+.settings .set-place mark {
+  background: none;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.settings .set-found-in {
+  flex: none;
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+.settings .set-nothing-found {
+  --drop: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-xs);
+  max-width: 300px;
+  margin: 0 auto;
+  padding-top: var(--drop);
+  text-align: center;
+  color: var(--text-2);
+}
+
+.settings .set-nothing-found strong {
+  font-size: var(--type-lg);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.settings .set-row[data-setting] {
+  outline: none;
+  transition: background var(--duration-rise);
+}
+
+.settings .set-row.found {
+  background: color-mix(in oklab, var(--accent) 14%, transparent);
+}

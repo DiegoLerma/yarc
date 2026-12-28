@@ -112,6 +112,7 @@ test('a Bend’s script, the one script YARC did not write, runs in an isolated 
   const preload = codeOf('src/preload/bends.ts')
   assert.match(preload, /executeJavaScriptInIsolatedWorld\(script\.world,/)
   assert.doesNotMatch(preload, /\bexecuteJavaScript\s*\(|contextBridge|exposeInMainWorld/)
+  assert.deepEqual(relativeImportsOf('src/preload/bends.ts').filter((target) => !target.startsWith('src/shared/')), [], 'the preload that runs it brings no other code along')
   const handsOutScripts = sources('src').filter((file) => /\bserveBends\s*\(/.test(codeOf(file)) && !file.endsWith('core/page-bends.ts'))
   assert.deepEqual(handsOutScripts, [`${MAIN}/features/bends.ts`], 'only the Bends library gives core/page-bends.ts scripts to serve')
 })

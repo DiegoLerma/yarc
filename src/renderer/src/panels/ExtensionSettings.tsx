@@ -3,7 +3,8 @@ import type { AppState, ExtensionInfo, ID } from '../../../shared/types'
 import { activeSpace, dispatch } from '../api'
 import { partitionOf } from '../ExtensionBar'
 import { Icon } from '../icons'
-import { Group, Row } from './settings-controls'
+import { useUpdateReview } from './extension-update'
+import { Group, Row, rowText } from './settings-controls'
 
 export function ExtensionSettings({ state }: { state: AppState }) {
   const space = activeSpace(state)
@@ -12,14 +13,14 @@ export function ExtensionSettings({ state }: { state: AppState }) {
   return (
     <>
       <Group title="Add extensions">
-        <Row title="Chrome Web Store" hint="Install Chrome extensions into this profile.">
+        <Row {...rowText('webStore')}>
           <button className="btn primary" onClick={() => dispatch({ type: 'extensionsStore' })}>
-            Get extensions
+            Get Extensions
           </button>
         </Row>
-        <Row title="From a folder" hint="An unpacked extension, such as one you’re making. YARC loads it from that folder.">
+        <Row {...rowText('unpackedExtension')}>
           <button className="btn" onClick={() => dispatch({ type: 'loadUnpackedExtension', profileId: space.profileId })}>
-            Load unpacked…
+            Load Unpacked…
           </button>
         </Row>
       </Group>
@@ -39,9 +40,10 @@ export function ExtensionSettings({ state }: { state: AppState }) {
 }
 
 function InstalledExtension({ profileId, extension }: { profileId: ID; extension: ExtensionInfo }) {
+  const { row, note, review, wishes } = useUpdateReview(profileId, extension)
   const nameAndId = `${extension.name}\n${extension.id}`
   return (
-    <div className="set-row set-ext">
+    <div ref={row} className="set-row set-ext" tabIndex={-1}>
       <ExtensionIcon profileId={profileId} extensionId={extension.id}>
         {extension.unpacked && (
           <button className="set-ext-reload" aria-label="Reload" title="Reload" onClick={() => dispatch({ type: 'reloadExtension', profileId, id: extension.id })}>
@@ -52,14 +54,16 @@ function InstalledExtension({ profileId, extension }: { profileId: ID; extension
       <div className="set-row-text">
         <span className="set-ext-name">
           <span className="set-row-title" title={nameAndId}>
-            {extension.name}
+            <bdi>{extension.name}</bdi>
           </span>
           {extension.unpacked && <span className="set-tag">Unpacked</span>}
         </span>
+        {note}
         <span className="set-ext-id" title={nameAndId}>
           {extension.id}
         </span>
       </div>
+      {review}
       {extension.optionsUrl && (
         <button className="btn" onClick={() => dispatch({ type: 'extensionOptions', profileId, id: extension.id })}>
           Options
@@ -68,6 +72,7 @@ function InstalledExtension({ profileId, extension }: { profileId: ID; extension
       <button className="btn" onClick={() => dispatch({ type: 'removeExtension', profileId, id: extension.id, ask: true })}>
         Remove
       </button>
+      {wishes}
     </div>
   )
 }

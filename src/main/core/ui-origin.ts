@@ -29,6 +29,7 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff'
@@ -49,10 +50,12 @@ export function uiPageUrl(page: string, query?: Record<string, string>): string 
 }
 
 /** Before app ready. Electron keeps only the last call, so it repeats electron-chrome-extensions' crx:. */
-export function registerUiScheme(): void {
+export function registerSchemes(): void {
   protocol.registerSchemesAsPrivileged([
     { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
-    { scheme: 'crx', privileges: { bypassCSP: true } }
+    { scheme: 'crx', privileges: { bypassCSP: true } },
+    // Electron gives the origin-private file system only to the standard schemes registered here.
+    { scheme: 'chrome-extension', privileges: { standard: true } }
   ])
 }
 
@@ -107,6 +110,7 @@ export function servePractice(ses: Session): void {
     const url = new URL(req.url)
     if (url.host !== 'practice') return notFound()
     if (url.pathname === '/') return fileResponse(join(root, 'practice.html'))
+    if (/^\/harbour\/[a-z0-9-]+\.svg$/.test(url.pathname)) return fileResponse(join(root, url.pathname))
     const file = normalize(join(root, decodeURIComponent(url.pathname)))
     return file.startsWith(assets) ? fileResponse(file) : notFound()
   })

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { writeFileAtomic } from '../core/atomic-file.ts'
@@ -52,6 +52,14 @@ export async function unpackedProblem(folder: string): Promise<string | undefine
   if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) return 'its manifest.json isn’t an extension’s manifest'
   if ((manifest as { update_url?: unknown }).update_url === WEB_STORE_UPDATE_URL) return 'it comes from the Chrome Web Store, so install it from there'
   return undefined
+}
+
+export function foldersIn(folder: string): string[] {
+  try {
+    return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? entry.name : []))
+  } catch {
+    return []
+  }
 }
 
 export function isInside(parent: string, folder: string): boolean {

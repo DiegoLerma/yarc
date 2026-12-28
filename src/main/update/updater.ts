@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, net, shell, type MessageBoxOptions } from '
 import type { NsisUpdater } from 'electron-updater'
 import type { ReleaseNotes, UpdateStatus, WaitingUpdate } from '../../shared/types'
 import type { Browser } from '../browser'
+import { removeInstalledDownload } from './installed-download'
 import { cleanUpStaging, discardStaged, installStaged, stageUpdate, updatableBundle, UpdateRejected, type StagedUpdate } from './mac-update'
 import { installAppMenu } from '../features/menus'
 import { parseChangelog, pendingReleases } from '../features/changelog'
@@ -67,6 +68,7 @@ export class Updater {
   /** `notesRead`: relaunched from the card, which already listed the changes, so skip What's New after. */
   async apply(notesRead = false): Promise<void> {
     if (this.status.state === 'ready') {
+      if (!(await this.browser.mayQuit())) return
       if (notesRead && this.status.notes?.length) {
         this.browser.state.lastSeenVersion = this.status.version
         this.browser.store.save()
@@ -163,7 +165,9 @@ export class Updater {
   }
 
   private async checkWindows(): Promise<boolean> {
-    const result = await (await this.nsisUpdater()).checkForUpdates()
+    const updater = await this.nsisUpdater()
+    await removeInstalledDownload(updater, app.getVersion()).catch((err) => console.error('[updater]', err))
+    const result = await updater.checkForUpdates()
     return !!result?.isUpdateAvailable
   }
 

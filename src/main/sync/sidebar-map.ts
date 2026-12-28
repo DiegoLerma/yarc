@@ -1,3 +1,4 @@
+import { sharedChoice } from '../../shared/gallery.ts'
 import { validBend, type Bend } from '../../shared/bends.ts'
 import { validSettingsPatch } from '../../shared/settings.ts'
 import { walkPinned } from '../../shared/tree.ts'
@@ -34,6 +35,8 @@ export const SYNCED_SETTINGS = [
 ] as const satisfies (keyof Settings)[]
 
 const MAX_CLOCK_SKEW = 24 * 3600_000
+// Older clients rewrite space records but leave unknown settings alone.
+const GALLERY = 'setting/gallery/'
 const BEND = 'bend/'
 // A YARC from before Bends writes `null` over records it doesn't know, so a deleted Bend is written as this instead.
 const BEND_GONE = { gone: true }
@@ -121,6 +124,7 @@ export function sidebarValues(state: PersistedState, mac: boolean, bends: readon
   values.set('spaces', spaces.map((space) => space.id))
   for (const space of spaces) {
     const { name, emoji, color, color2, appearance, background } = space
+    if (background === 'gallery') values.set(GALLERY + space.id, sharedChoice(space.gallery) ?? 'local')
     values.set(`space/${space.id}`, { name, emoji: emoji ?? null, color, color2: color2 ?? null, appearance: appearance ?? null, background: background ?? null, profile: keyOf.get(space.profileId) })
     addChildren(values, space.id, space.pinned)
   }
@@ -159,13 +163,16 @@ export function stampChanges(
   for (const [key, rawValue] of values) {
     const before = base[key]
     const known = before && !isEmpty(key, before.value)
+    if (key.startsWith(GALLERY) && rawValue === 'local' && known) continue
     if (before && isUnreadableBend(key, before.value)) continue
     if (known && (sentOnce(key) || same(before.value, rawValue) || sameBend(key, before.value, rawValue))) continue
     const value = sentOnce(key) && faviconData ? resolveLookFavicon(rawValue, faviconData) : rawValue
     out[key] = { time, device, value }
   }
-  // A setting is never deleted, and each kind of computer only has its own shortcuts.
-  const deleted = Object.keys(base).filter((key) => !isEmpty(key, base[key].value) && !values.has(key) && !key.startsWith('setting/') && !isUnreadableBend(key, base[key].value))
+  const deleted = Object.keys(base).filter((key) => {
+    if (key.startsWith('setting/') && !key.startsWith(GALLERY)) return false
+    return !isEmpty(key, base[key].value) && !values.has(key) && !isUnreadableBend(key, base[key].value)
+  })
   for (const key of deleted) out[key] = { time, device, value: isBend(key) ? BEND_GONE : null }
   return out
 }
@@ -289,7 +296,12 @@ export function applySidebar(state: PersistedState, map: SidebarMap, mac: boolea
     space.color2 = spaceValue.color2 ?? undefined
     space.appearance = spaceValue.appearance ?? undefined
     // An older YARC writes the space without it; that keeps this computer's.
-    if ('background' in spaceValue) space.background = spaceValue.background ?? undefined
+    if ('background' in spaceValue) {
+      space.background = spaceValue.background ?? undefined
+      const choice = value<unknown>(GALLERY + id)
+      if (space.background !== 'gallery') space.gallery = undefined
+      else if (typeof space.gallery !== 'object') space.gallery = sharedChoice(choice) ?? space.gallery
+    }
     space.profileId = profileFor(spaceValue.profile).id
     space.pinned = build(id, space.pinned)
     return [space]

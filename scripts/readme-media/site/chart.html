@@ -1,7 +1,164 @@
-<!doctype html><title>Trip budget · Tally</title><link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📊</text></svg>"><link rel=stylesheet href=_page.css><style>
-#card{width:440px;padding:22px 24px;background:#fff}#card h3{margin:0 0 4px}#card small{color:#888}.bars{display:flex;align-items:flex-end;gap:14px;height:170px;margin-top:18px}
-.bars div{flex:1;border-radius:8px 8px 3px 3px;background:#22c55e;transition:height .8s}.bars div:nth-child(2n){background:#16a34a}.lab{display:flex;gap:14px;font-size:12px;color:#888}.lab span{flex:1;text-align:center}
-</style><header><b>📊 Tally</b><span>Budgets</span><span>Reports</span></header><main><div class=side><div></div><div></div><div></div></div><div id=card><h3>Trip budget</h3><small>Spent per day, €</small>
-<div class=bars><div style=height:60%></div><div style=height:85%></div><div style=height:40%></div><div style=height:70%></div><div style=height:95%></div><div style=height:55%></div></div>
-<div class=lab><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div></div></main>
-<script>setInterval(()=>document.querySelectorAll('.bars div').forEach(b=>b.style.height=(15+Math.random()*83)+'%'),900)</script>
+<!doctype html>
+<html lang=en>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width">
+<title>Trip budget · Tally</title>
+<link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%23123f2e%22/><path d=%22M9 8v16M14 8v16M19 8v16M24 8v16M5 21L28 11%22 stroke=%22%23cdeb62%22 stroke-width=%222.6%22 stroke-linecap=%22round%22/></svg>">
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #eff2e6; --panel: #fbfcf6; --ink: #10271d; --soft: #4a5f54; --line: #d9dfcc; --bar: #2c7a55; --track: #dfe6d3; --green: #123f2e; --lime: #cdeb62; --pale: #b9cfc0; --badge: #e2e9d5; --shade: 0 1px 2px rgb(30 50 30/.1);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #0b1410; --panel: #14201a; --ink: #e8f0e6; --soft: #9fb3a6; --line: #24352c; --bar: #6fbf8e; --track: #22332a; --green: #164a36; --badge: #22342a; --shade: none }
+}
+* { box-sizing: border-box; margin: 0 }
+html { scrollbar-width: none }
+body { min-height: 100vh; background: var(--page); color: var(--ink); font: 14px/1.4 "Avenir Next", Bahnschrift, "Segoe UI", sans-serif }
+a { color: inherit; text-decoration: none }
+.figure, td:last-child, th:last-child { font-family: "DIN Alternate", Bahnschrift, "Avenir Next", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap }
+.top { display: flex; align-items: center; gap: 24px; height: 54px; padding: 0 24px; color: var(--soft) }
+.logo { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 20px; font-weight: 700; margin-right: 8px }
+.top [aria-current] { color: var(--ink); font-weight: 600; border-bottom: 2px solid var(--bar); padding-bottom: 1px }
+.add { margin-left: auto; padding: 8px 16px; border-radius: 99px; background: var(--lime); color: #10271d; font-weight: 600 }
+main { display: grid; grid-template-columns: 452px 1fr; gap: 16px 20px; padding: 0 24px 24px; align-items: start }
+h1 { font-size: 31px; line-height: 1.1; font-weight: 700; letter-spacing: -.015em }
+.trip { grid-column: 1/-1; display: grid; grid-template-columns: subgrid; align-items: end; padding: 6px 0 2px }
+.crew { display: flex; align-items: end; justify-content: space-between; padding: 0 18px }
+.trip p { color: var(--soft); margin-top: 3px }
+.skyline { width: 66%; margin: -40px 0 -18px }
+@media (prefers-color-scheme: dark) { .skyline { filter: brightness(.8) } }
+.disc { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 11.5px; font-weight: 700; flex: none }
+.Ines { background: #1d7050 } .Marek { background: #b04d12 } .Lotte { background: #a32b5c } .Theo { background: #2360a6 }
+.trip .disc { width: 32px; height: 32px; font-size: 14px; border: 2px solid var(--page); margin-left: -7px }
+.side { display: grid; gap: 14px }
+#card { background: var(--green); color: #fff; border-radius: 18px; padding: 18px 22px 14px; overflow: hidden }
+#card h2 { font-size: 14px; font-weight: 600; color: var(--pale) }
+#card header { display: flex; justify-content: space-between; align-items: end }
+#card strong { display: block; font-size: 42px; line-height: 1.05; font-weight: 700; font-variant-numeric: normal; letter-spacing: -.01em }
+#card header p { text-align: right; color: var(--pale); font-size: 13px; line-height: 1.45; padding-bottom: 3px }
+#card header b { color: var(--lime); font-size: 17px }
+.days { position: relative; display: flex; height: 178px; margin-top: 14px; border-bottom: 1.5px solid #5c8a75 }
+.day { flex: 1; display: flex; flex-direction: column; justify-content: end; align-items: center; position: relative; z-index: 1; font-size: 13px }
+.day i { width: 46px; padding-top: 4px; border-radius: 4px 4px 0 0; background: var(--lime); color: #10271d; font-style: normal; font-weight: 700; text-align: center }
+.day:hover i { background: #fff }
+.limit { position: absolute; inset: auto 0 calc(250 / 400 * 178px); border-top: 1.5px dashed #a9c4b4; color: var(--pale); font-size: 12.5px; text-align: right }
+.limit span { position: absolute; right: 0; bottom: 3px }
+.names { display: flex; padding-top: 6px; color: var(--pale); font-size: 13px }
+.names span { flex: 1; text-align: center }
+.panel { background: var(--panel); border-radius: 18px; padding: 15px 18px; box-shadow: var(--shade) }
+.panel h2 { font-size: 16px; font-weight: 700; display: flex; justify-content: space-between; align-items: baseline }
+.panel h2 span { color: var(--soft); font-size: 13px; font-weight: 400 }
+.pay { display: grid; grid-template-columns: 86px 1fr 86px; align-items: center; margin-top: 10px }
+.pay > span { display: flex; align-items: center; gap: 8px; font-weight: 600 }
+.pay > span:last-child { justify-content: end }
+.pay b { position: relative; justify-self: stretch; text-align: center; font-size: 16px; font-weight: 700 }
+.pay b::before { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1.5px solid var(--bar) }
+.pay b::after { content: ""; position: absolute; right: 0; top: calc(50% - 3px); width: 7px; height: 7px; border: solid var(--bar); border-width: 1.5px 1.5px 0 0; rotate: 45deg }
+.pay b i { position: relative; font-style: normal; background: var(--panel); padding: 0 9px }
+.kind { display: grid; grid-template-columns: 24px 1fr auto; gap: 3px 10px; align-items: center; margin-top: 9px }
+.kind svg, td svg { width: 24px; height: 24px; padding: 4px; border-radius: 7px; background: var(--badge); display: block; fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round }
+.kind svg { grid-row: span 2 }
+.kind div { grid-column: 2/-1; height: 6px; border-radius: 3px; background: var(--track) }
+.kind div i { display: block; height: 100%; border-radius: 3px; background: var(--bar) }
+.kind .figure { font-weight: 700 }
+.ledger { padding-bottom: 6px }
+table { width: 100%; border-collapse: collapse; margin-top: 5px }
+th { text-align: left; padding: 12px 0 5px; font-weight: 700; font-size: 13px; color: var(--soft); border-bottom: 1.5px solid var(--ink) }
+td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line) }
+tr:last-child td { border-bottom: 0 }
+th:last-child, td:last-child { text-align: right; font-size: 15px; color: var(--ink) }
+td:last-child { padding-right: 0 }
+td:first-child { width: 34px }
+.who { color: var(--soft); width: 92px; white-space: nowrap }
+.who .disc { margin-right: 7px; width: 22px; height: 22px; font-size: 11px }
+.who small { font-size: 12px }
+@media (max-width: 960px) { main { grid-template-columns: 420px 1fr; gap: 14px; padding-inline: 16px } .top { padding-inline: 16px } .who { width: 30px } .who b { display: none } .panel { padding-inline: 14px } .ledger h2 span { display: none } }
+@media (max-width: 960px) { .crew { padding: 0 8px } .skyline { width: 100% } #people { display: none } }
+@media (max-width: 700px) { .trip { grid-template-columns: 1fr auto } .crew { padding: 0 } .skyline { display: none } #people { display: block } main { grid-template-columns: 1fr } .who { width: 92px } .who b { display: inline } .top a:nth-of-type(n+3):not(.add) { display: none } }
+</style>
+
+<svg width=0 height=0 style=position:absolute>
+  <symbol id=rooms viewBox="0 0 16 16"><path d="M1.5 13V3.5M1.5 11h13M14.5 13V8.5a2 2 0 0 0-2-2H7V11M4.3 8.3v.1"/></symbol>
+  <symbol id=food viewBox="0 0 16 16"><path d="M4.5 2v12M2.5 2v3.5a2 2 0 0 0 4 0V2M11.5 14V2c-2 1-2.5 3.5-2.5 6.5h2.5"/></symbol>
+  <symbol id=sights viewBox="0 0 16 16"><path d="M1.8 13.5h12.4M8 11V1.8C5 4 3.5 7 3 11zM10 11h3.5C13 8.5 12 6 10 4.2z"/></symbol>
+  <symbol id=around viewBox="0 0 16 16"><path d="M3 4.5h10v7H3zM3 8h10M5.5 11.5L4 14M10.5 11.5L12 14M6 2h4M8 2v2.5"/></symbol>
+</svg>
+
+<nav class=top>
+  <a class=logo href=#><svg width=27 height=27 viewBox="0 0 32 32"><rect width=32 height=32 rx=7 fill=#123f2e /><path d="M9 8v16M14 8v16M19 8v16M24 8v16M5 21L28 11" stroke=#cdeb62 stroke-width=2.6 stroke-linecap=round /></svg>Tally</a>
+  <a href=# aria-current=page>Trips</a><a href=#>Balances</a><a href=#>Reports</a>
+  <a class=add href=#>Add expense</a>
+</nav>
+<main>
+  <div class=trip><div><h1>Lisbon</h1><p>4 to 9 May. Everybody is home, time to settle up.</p></div>
+  <div class=crew><svg class=skyline viewBox="0 0 376 70" aria-hidden=true>
+    <circle cx=112 cy=17 r=11 fill=#f0b429 /><path fill=#c3d4ae d="M122 70c24-32 52-44 84-46s62 4 90 14 56 18 80 32z"/>
+    <path fill=#a4ba8c d="M196 27v-9h4v3h4v-3h4v3h4v-8h4v3h4v-3h4v3h4v-3h4v8h4v3h4v-3h4v3h4v-3h4v10z"/>
+    <path fill=none stroke=#bd4a2e stroke-width=1.8 d="M0 42q18 0 33-28 30 56 60 0 15 32 38 34"/><path stroke=#bd4a2e stroke-width=.7 d="M8 41V50M16 38V50M24 30V50M44 29V50M53 38V50M63 41V50M73 38V50M82 29V50M102 30V50M111 39V50M120 44V50"/>
+    <path fill=#bd4a2e d="M31 9h4v61h-4zM91 9h4v61h-4zM0 49h134v3.5H0zM29 22h8v2h-8zM89 22h8v2h-8z"/>
+    <path fill=none stroke=#7fb0b3 stroke-width=1.6 stroke-linecap=round d="M4 64q4-3 8 0t8 0M44 60q4-3 8 0t8 0 8 0M66 67q4-3 8 0t8 0M102 64q4-3 8 0t8 0"/>
+    <g transform="translate(0 4)"><path fill=#f6e3c5 d="M130 40h24v26h-24z"/><path fill=#f0bfa3 d="M154 31h20v35h-20z"/><path fill=#fbf7ea d="M174 38h26v28h-26z"/><path fill=#b5d3d6 d="M200 27h22v39h-22z"/><path fill=#f2d584 d="M222 36h28v30h-28z"/><path fill=#f6e3c5 d="M250 29h22v37h-22z"/><path fill=#f0bfa3 d="M272 38h26v28h-26z"/><path fill=#fbf7ea d="M298 31h22v35h-22z"/><path fill=#b5d3d6 d="M320 40h28v26h-28z"/><path fill=#f2d584 d="M348 33h26v33h-26z"/><path fill=#c9573a d="M129 40h26l-5-6h-16zM153 31h22l-5-6h-12zM173 38h28l-5-6h-18zM199 27h24l-5-6h-14zM221 36h30l-5-6h-20zM249 29h24l-5-6h-14zM271 38h28l-5-6h-18zM297 31h24l-5-6h-14zM319 40h30l-5-6h-20zM347 33h28l-5-6h-18z"/><path fill=#4b6a66 d="M134 45h4v5.5h-4zM146 45h4v5.5h-4zM157 36h4v5.5h-4zM157 46h4v5.5h-4zM167 36h4v5.5h-4zM167 46h4v5.5h-4zM176.3 43h4v5.5h-4zM185 43h4v5.5h-4zM193.6 43h4v5.5h-4zM203.5 32h4v5.5h-4zM203.5 42h4v5.5h-4zM214.5 32h4v5.5h-4zM214.5 42h4v5.5h-4zM224.6 41h4v5.5h-4zM234 41h4v5.5h-4zM243.3 41h4v5.5h-4zM253.5 34h4v5.5h-4zM253.5 44h4v5.5h-4zM264.5 34h4v5.5h-4zM264.5 44h4v5.5h-4zM274.3 43h4v5.5h-4zM283 43h4v5.5h-4zM291.6 43h4v5.5h-4zM301.5 36h4v5.5h-4zM301.5 46h4v5.5h-4zM312.5 36h4v5.5h-4zM312.5 46h4v5.5h-4zM322.6 45h4v5.5h-4zM332 45h4v5.5h-4zM341.3 45h4v5.5h-4zM350.3 38h4v5.5h-4zM350.3 48h4v5.5h-4zM359 38h4v5.5h-4zM359 48h4v5.5h-4zM367.6 38h4v5.5h-4zM367.6 48h4v5.5h-4z"/></g>
+    <path fill=none stroke=#4a5f54 stroke-width=.8 d="M128 46q120 5 248 0"/><path stroke=#4a5f54 d="M262 51l8-4"/>
+    <path fill=#f0b429 d="M240 53a2 2 0 0 1 2-2h38a2 2 0 0 1 2 2v14h-42z"/><path fill=#fdf6e3 d="M240 60h42v2.5h-42z"/><path fill=#28453c d="M243 53.5h6v6h-6zM251 53.5h5v6h-5zM258 53.5h5v6h-5zM265 53.5h5v6h-5zM273 53.5h6v6h-6z"/><circle cx=249 cy=67.5 r=2.5 fill=#28453c /><circle cx=273 cy=67.5 r=2.5 fill=#28453c />
+    <path fill=#3f7a55 d="M160 70v-7a7 7 0 1 1 3 0v7zM332 70v-6a6 6 0 1 1 3 0v6zM343 70v-9a8 8 0 1 1 3 0v9z"/>
+  </svg>
+  <div id=people></div></div></div>
+  <div class=side>
+    <section id=card>
+      <header><div><h2>Trip budget</h2><strong class=figure id=spent></strong></div><p><b class=figure id=left></b> to spare<br>of <span id=budget></span></p></header>
+      <div class="days figure" id=days></div>
+      <div class=names id=names></div>
+    </section>
+    <section class=panel><h2>Settle up<span>Three payments and it’s even</span></h2><div id=payments></div></section>
+    <section class=panel><h2>Where it went</h2><div id=kinds></div></section>
+  </div>
+  <section class="panel ledger"><h2>Expenses<span>Split four ways unless noted</span></h2><table id=ledger></table></section>
+</main>
+<script>
+const budget = 1500
+const people = ['Ines', 'Marek', 'Lotte', 'Theo']
+const kinds = { rooms: 'Rooms', food: 'Food and drink', sights: 'Sights and boats', around: 'Getting around' }
+const days = {
+  Mon: [['rooms', 'Two rooms, first night', 'Ines', 118], ['around', 'Metro from the airport', 'Marek', 9.6], ['food', 'Breakfast things for the week', 'Lotte', 23.8], ['food', 'Grilled sardines by the river', 'Theo', 62.4]],
+  Tue: [['rooms', 'Two rooms', 'Ines', 118], ['around', 'Tram up the hill, and down', 'Marek', 12.8], ['sights', 'Tile museum', 'Lotte', 32], ['food', 'Lunch at the market', 'Theo', 48.6], ['food', 'Custard tarts, a dozen', 'Lotte', 15.6]],
+  Wed: [['rooms', 'Two rooms', 'Ines', 118], ['around', 'Train to Sintra', 'Marek', 19.2], ['sights', 'Palace and gardens', 'Ines', 60], ['food', 'Picnic', 'Lotte', 21.4], ['food', 'Clams, rice, more clams', 'Marek', 71.2]],
+  Thu: [['rooms', 'Two rooms', 'Ines', 118], ['sights', 'Surf lesson', 'Marek', 70, ['Marek', 'Lotte']], ['around', 'Tagus ferry, return', 'Theo', 11.2], ['food', 'Seafood supper', 'Theo', 94]],
+  Fri: [['rooms', 'Two rooms, last night', 'Ines', 118], ['food', 'Coffee, twice', 'Lotte', 10.4], ['sights', 'Sunset sail', 'Theo', 140], ['food', 'The last dinner', 'Marek', 112.6]],
+  Sat: [['food', 'Slow brunch', 'Lotte', 44.8], ['around', 'Taxi to the airport', 'Marek', 21.2]]
+}
+const expenses = Object.values(days).flat()
+const sum = (list) => list.reduce((cents, [, , , amount]) => cents + Math.round(amount * 100), 0) / 100
+const money = (amount) => '€' + amount.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const icon = (kind) => `<svg><use href=#${kind} /></svg>`
+const disc = (name) => `<span class="disc ${name}">${name[0]}</span>`
+const fill = (id, html) => { document.getElementById(id).innerHTML = html }
+
+function payments() {
+  const balances = people.map((name) => ({ name, cents: expenses.reduce((cents, [, , payer, amount, sharers = people]) => cents + Math.round(amount * 100) * ((payer === name) - sharers.includes(name) / sharers.length), 0) }))
+  const list = []
+  while (balances.some(({ cents }) => cents)) {
+    balances.sort((one, other) => one.cents - other.cents)
+    const from = balances[0], to = balances.at(-1), cents = Math.min(-from.cents, to.cents)
+    from.cents += cents
+    to.cents -= cents
+    list.push([from.name, cents / 100, to.name])
+  }
+  return list
+}
+
+fill('people', people.map(disc).join(''))
+fill('spent', money(sum(expenses)))
+fill('left', money(budget - sum(expenses)))
+fill('budget', money(budget))
+fill('days', Object.values(days).map((list) => `<div class=day><i style=height:${sum(list) / 400 * 178}px>${sum(list).toFixed(2)}</i></div>`).join('') + '<div class=limit><span>€250 a day</span></div>')
+fill('names', Object.keys(days).map((day) => `<span>${day}</span>`).join(''))
+fill('payments', payments().map(([from, amount, to]) => `<div class=pay><span>${disc(from)}${from}</span><b class=figure><i>${money(amount)}</i></b><span>${to}${disc(to)}</span></div>`).join(''))
+fill('kinds', Object.entries(kinds).map(([kind, name]) => {
+  const total = sum(expenses.filter(([own]) => own === kind))
+  return `<div class=kind>${icon(kind)}<span>${name}</span><span class=figure>${money(total)}</span><div><i style=width:${total / sum(expenses) * 100}%></i></div></div>`
+}).join(''))
+fill('ledger', Object.entries(days).map(([day, list], index) => `<tbody><tr><th colspan=3>${day} ${index + 4} May<th>${money(sum(list))}</tr>${list.map(([kind, what, payer, amount, sharers]) =>
+  `<tr><td>${icon(kind)}<td>${what}${sharers ? ` <small>for ${sharers.join(' and ')}</small>` : ''}<td class=who>${disc(payer)}<b style=font-weight:400>${payer}</b><td>${money(amount)}</tr>`).reverse().join('')}</tbody>`).reverse().join(''))
+</script>
+</html>

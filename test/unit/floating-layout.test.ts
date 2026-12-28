@@ -27,6 +27,14 @@ describe('where the floating player opens the first time', () => {
     assert.equal(floatingBounds({ win: browser, area: screen, ratio: 4 / 3, sidebarRight: false }).height, 240)
   })
 
+  test('inside the window also with a picture taller than the window', () => {
+    const lowWindow = { ...browser, height: 400 }
+    const player = floatingBounds({ win: lowWindow, area: screen, ratio: 9 / 16, sidebarRight: false })
+    assert.ok(player.y > lowWindow.y)
+    assert.equal(player.y + player.height, lowWindow.y + lowWindow.height - INSET)
+    assert.equal(videoRatio(player.width, player.height).toFixed(1), (9 / 16).toFixed(1))
+  })
+
   test('it stays on the screen when the browser window hangs off it', () => {
     const offscreen = { x: -500, y: 900, width: 1200, height: 800 }
     const b = floatingBounds({ win: offscreen, area: screen, ratio: WIDE, sidebarRight: false })
@@ -44,6 +52,12 @@ describe('the next video', () => {
   test("takes the new video's shape at that width", () => {
     const last = { x: 1200, y: 60, width: 480, height: 270 }
     assert.equal(floatingBounds({ win: browser, area: screen, ratio: 4 / 3, sidebarRight: false, last }).height, 360)
+  })
+
+  test('is still inside the window when the user left the player there and the new video is taller', () => {
+    const last = { x: 400, y: 600, width: 480, height: 270 }
+    const player = floatingBounds({ win: browser, area: screen, ratio: 5 / 4, sidebarRight: false, last })
+    assert.deepEqual(player, { x: last.x, y: browser.y + browser.height - 384, width: last.width, height: 384 })
   })
 })
 

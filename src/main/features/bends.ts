@@ -20,7 +20,7 @@ const REMEMBERED_HOSTS = 2000
 const CONSOLE_LINES = 50
 const READS: readonly BendOp['op'][] = ['popover', 'original', 'reloadWithout']
 const INCOGNITO_IS_DARK = true
-export const BEND_SCREENS: OverlayMode['kind'][] = ['library', 'bends', 'bend-editor', 'bend-import', 'bend-review']
+export const BEND_SCREENS: OverlayMode['kind'][] = ['library', 'bends', 'site', 'bend-editor', 'bend-import', 'bend-review']
 
 interface PageContext {
   spaceId?: string
@@ -297,7 +297,9 @@ export class Bends implements BendHost {
   }
 
   private edit(browser: Browser, id: string, tab: BendEditorTab = 'look', picking = false): void {
-    if (this.library.has(id)) browser.setOverlay({ kind: 'bend-editor', bendId: id, tab, picking })
+    if (!this.library.has(id)) return
+    void browser.activeTab()?.backToPage()
+    browser.setOverlay({ kind: 'bend-editor', bendId: id, tab, picking })
   }
 
   private create(browser: Browser, site?: string): Bend {
@@ -446,6 +448,7 @@ export class Bends implements BendHost {
       case 'reloadWithout':
         return this.reloadWithout(browser)
       case 'importMenu':
+        if (process.platform !== 'darwin') return void this.files.choose(browser)
         return Menu.buildFromTemplate([
           { label: 'Boosts from Arc…', click: () => this.run(browser, { op: 'scanBoosts' }) },
           { label: 'A Bend, User Style, Userscript or Hiding Rules File…', click: () => void this.files.choose(browser) }

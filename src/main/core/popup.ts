@@ -2,8 +2,8 @@ import type { BrowserWindow, BrowserWindowConstructorOptions, Input, Session, We
 import { commandForInput, type Shortcuts } from '../../shared/keymap'
 import { hostOf, originOf } from '../../shared/url'
 import { isMainFrameExternalNav, openExternalLink, trackExternalGestures } from './external-links'
+import { isNotSecure } from './shown-site'
 import type { SiteDecisions } from './site-permissions'
-import { reloadRedirectsAcrossIdentity } from './useragent'
 
 export const WEB_SCHEMES = /^(https?|file|about|data|blob|chrome-extension|view-source|devtools|chrome):/i
 /** Sites mark drag regions for their own desktop apps (Linear covers its whole page); Electron would apply them to our window, swallowing clicks. */
@@ -23,7 +23,6 @@ export function isActivationInput(input: Pick<Input, 'type'>): boolean {
 }
 
 export interface PopupWiringOptions {
-  rendererOpened?: boolean
   allowUrl?: (url: string) => boolean
   allowChildPopup?: (url: string, context: { userActivated: boolean; fromUrl: string }) => boolean
   onCandidateUrl?: (url: string, isMainFrame: boolean) => boolean
@@ -34,6 +33,9 @@ export interface PopupWiringOptions {
   siteDecisions?: () => SiteDecisions | undefined
   onSitePermissionsChanged?: () => void
 }
+
+/** From a page's second alert() or confirm() on, its box can stop the ones after it: each holds up the whole window. */
+export const STOPPABLE_MESSAGES = { safeDialogs: true, safeDialogsMessage: 'Don’t let this page show more messages' }
 
 export function popupOptions(session: Session, extra?: BrowserWindowConstructorOptions): BrowserWindowConstructorOptions {
   return {
@@ -46,16 +48,21 @@ export function popupOptions(session: Session, extra?: BrowserWindowConstructorO
       session,
       sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      ...STOPPABLE_MESSAGES
     }
   }
 }
 
+/** What fits in the title of a sign-in window. The system cuts a longer one at its end, which says whose site it is. */
+const TITLE_HOST_LENGTH = 32
+const hostInTitle = (host: string): string => (host.length > TITLE_HOST_LENGTH ? `…${host.slice(-TITLE_HOST_LENGTH)}` : host)
+
 /** Never the page's own title: a popup has no address bar to check. */
-export function popupTitle(url: string): string {
+export function popupTitle(url: string, incognito = false): string {
+  if (incognito) return `Incognito – ${popupTitle(url)}`
   const parsed = URL.parse(url)
-  if (parsed?.protocol === 'https:') return parsed.host
-  if (parsed?.protocol === 'http:') return `Not Secure – ${parsed.host}`
+  if (parsed && /^https?:$/.test(parsed.protocol)) return `${isNotSecure(url) ? 'Not Secure – ' : ''}${hostInTitle(parsed.host)}`
   return url.length > 80 ? `${url.slice(0, 80)}…` : url
 }
 
@@ -103,7 +110,7 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
       return
     }
     const url = wc.getURL()
-    if (url && urlAllowed(url)) win.setTitle(popupTitle(url))
+    if (url && urlAllowed(url)) win.setTitle(popupTitle(url, !session.isPersistent()))
   }
   wc.on('input-event', (_event, input) => {
     if (isActivationInput(input)) lastActivation = Date.now()
@@ -179,9 +186,6 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
     })
   }
 
-  // Wired after allowUrl/onCandidateUrl guards so blocked redirects stay prevented.
-  reloadRedirectsAcrossIdentity(wc, Boolean(options?.rendererOpened))
-
   wc.setWindowOpenHandler(({ url }) => {
     if (options?.onCandidateUrl?.(url, true)) return { action: 'deny' }
     if (!urlAllowed(url)) {
@@ -195,7 +199,7 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
   })
   wc.on('did-create-window', (child) => {
     options?.onChildCreated?.(child)
-    if (!child.isDestroyed()) wirePopup(child, session, { ...options, rendererOpened: true })
+    if (!child.isDestroyed()) wirePopup(child, session, options)
   })
   show()
 }

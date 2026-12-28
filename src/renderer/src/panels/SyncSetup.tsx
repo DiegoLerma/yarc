@@ -2,12 +2,18 @@ import { useState } from 'react'
 import { CLOUD_DRIVE_NAME, locationName, type SyncLocation } from '../../../shared/sync'
 import { dispatch, isMac } from '../api'
 import { Icon, type IconName } from '../icons'
+import { Choice } from './Choice'
 import { Group, Row } from './settings-controls'
 import { cancelSetup, Card, PasswordFields, PlaceDetail, placeIcon, type Status } from './sync-controls'
 
 const NEW_SYNC_STEPS = ['Pick a place', 'Choose a password', 'Repeat on your other computer']
 
 const JOIN_STEPS = ['Pick a place', 'Join the sync found there']
+
+const COMPUTERS = [
+  { value: true, label: 'Only Macs' },
+  { value: false, label: 'Mac with Windows or Linux' }
+]
 
 function Steps({ steps, current }: { steps: string[]; current: number }) {
   return (
@@ -114,15 +120,8 @@ export function SyncOff({ status }: { status: Status<'off'> }) {
       {status.error && <p className="set-note warn">{status.error}</p>}
       {asksWhichComputers && (
         <div className="set-ask">
-          <span id="sync-computers">Which computers will sync?</span>
-          <div className="set-seg" role="radiogroup" aria-labelledby="sync-computers">
-            <button role="radio" aria-checked={onlyMacs} className={onlyMacs ? 'on' : ''} onClick={() => setOnlyMacs(true)}>
-              Only Macs
-            </button>
-            <button role="radio" aria-checked={!onlyMacs} className={onlyMacs ? '' : 'on'} onClick={() => setOnlyMacs(false)}>
-              Mac with Windows or Linux
-            </button>
-          </div>
+          <span>Which computers will sync?</span>
+          <Choice className="set-seg" label="Which computers will sync?" value={onlyMacs} options={COMPUTERS} onChange={setOnlyMacs} />
         </div>
       )}
       <Places title={recommendedFor} places={recommended} kind="recommended" />

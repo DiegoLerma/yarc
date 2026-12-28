@@ -1,4 +1,5 @@
 import type { ID, PersistedState, PinnedCanvas, PinnedFolder, PinnedNode, Space, TabItem } from './types'
+import { withoutSignIn } from './url.ts'
 
 export type ItemLocation =
   | { kind: 'favorite'; profileId: ID; list: TabItem[]; index: number }
@@ -63,6 +64,9 @@ export function findFolder(space: Space, id: ID): PinnedFolder | undefined {
   return node?.kind === 'folder' ? node : undefined
 }
 
+export const foldersTakingTabs = (space: Space, except?: PinnedFolder): PinnedFolder[] =>
+  [...walkPinned(space.pinned)].filter((node): node is PinnedFolder => node.kind === 'folder' && !node.live && node !== except)
+
 export function* walkPinned(nodes: PinnedNode[]): Generator<PinnedNode> {
   for (const n of nodes) {
     yield n
@@ -104,7 +108,7 @@ export function containsNode(node: PinnedNode, id: ID): boolean {
 export function isAwayFromSaved(item: TabItem, currentUrl?: string): boolean {
   if (!item.savedUrl) return false
   const url = currentUrl ?? item.url
-  return stripHash(url) !== stripHash(item.savedUrl)
+  return stripHash(withoutSignIn(url)) !== stripHash(withoutSignIn(item.savedUrl))
 }
 
 function stripHash(url: string): string {

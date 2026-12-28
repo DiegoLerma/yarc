@@ -23,7 +23,7 @@ export function littleBounds(area: Rectangle, remembered?: { width: number; heig
   }
 }
 
-export function littleExpired(page: { inFront: boolean; audible: boolean; lastActive: number }, now: number, hours: number): boolean {
-  if (hours <= 0 || page.inFront || page.audible) return false
+export function littleExpired(page: { inFront: boolean; inUse: boolean; lastActive: number }, now: number, hours: number): boolean {
+  if (hours <= 0 || page.inFront || page.inUse) return false
   return now - page.lastActive >= hours * HOUR_MS
 }

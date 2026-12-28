@@ -336,6 +336,9 @@ export function arcBoostsDir(): string | undefined {
   return process.platform === 'darwin' ? join(homedir(), 'Library/Application Support/firestore/Arc/bcny-arc-server/main') : undefined
 }
 
+// A test run never reads Arc's real Boosts.
+export const boostsDir = (): string | undefined => (process.env.YARC_TEST ? (process.env.YARC_ARC_BOOSTS ?? '') : undefined)
+
 export async function readArcBoosts(dir = arcBoostsDir()): Promise<ArcBoost[]> {
   if (!dir) return []
   const names = await readdir(dir).catch(() => [])

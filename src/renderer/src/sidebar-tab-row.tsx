@@ -2,11 +2,12 @@ import { memo, useEffect, useRef, type DragEvent, type MouseEvent, type ReactNod
 import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
 import { isAwayFromSaved, tabTitle } from '../../shared/tree'
-import type { ID, LiveInfo, TabItem } from '../../shared/types'
-import { arc, cx, dispatch, displayHost, openMenu } from './api'
+import type { ID, LiveInfo, PinnedNode, TabItem } from '../../shared/types'
+import { arc, cx, dispatch, displayHost, openMenu, withAnchor } from './api'
 import { Favicon, Icon } from './icons'
 
 const DRAG_TYPE = 'application/x-arc-item'
+const DRAG_TAB_TYPE = 'application/x-arc-tab'
 
 export type RowDrop = 'before' | 'after' | 'into' | 'split-left' | 'split-right'
 
@@ -26,12 +27,39 @@ export function liveTabTitle(item: TabItem, liveTitle?: string): string {
   return tabTitle(item, liveTitle) || displayHost(item.url)
 }
 
+export function spokenTab(item: TabItem, live: LiveInfo | undefined, inSplit = false) {
+  const marks = [
+    live?.loading && 'loading',
+    live?.muted ? 'muted' : live?.audible && 'playing sound',
+    inSplit && 'in Split View',
+    live?.agent && 'an AI app is reading it',
+    live?.sharedWith && `shared with ${live.sharedWith}`,
+    live?.aiListed && 'listed as written by AI'
+  ]
+  return { 'aria-label': [liveTabTitle(item, live?.title), ...marks].filter(Boolean).join(', '), 'aria-description': displayHost(live?.url ?? item.url) }
+}
+
+export function tabTooltip(item: TabItem, live: LiveInfo | undefined): string {
+  const title = liveTabTitle(item, live?.title)
+  const address = live?.address ?? item.url
+  return title === address || !address ? title : `${title}\n${address}`
+}
+
+export function hasDragItem(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer.types).includes(DRAG_TYPE)
+}
+
+export function hasDragTab(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer.types).includes(DRAG_TAB_TYPE)
+}
+
 export function readDrag(event: DragEvent): string | undefined {
   return event.dataTransfer.getData(DRAG_TYPE) || undefined
 }
 
-export function startDrag(event: DragEvent, id: string): void {
+export function startDrag(event: DragEvent, id: string, kind: PinnedNode['kind'] = 'tab'): void {
   event.dataTransfer.setData(DRAG_TYPE, id)
+  if (kind === 'tab') event.dataTransfer.setData(DRAG_TAB_TYPE, '1')
   event.dataTransfer.effectAllowed = 'move'
 }
 
@@ -102,6 +130,7 @@ export function RenameInput({ initial, onDone }: { initial: string; onDone: (val
     <input
       ref={ref}
       className="rename"
+      aria-label="Name"
       defaultValue={initial}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
@@ -113,12 +142,42 @@ export function RenameInput({ initial, onDone }: { initial: string; onDone: (val
   )
 }
 
+export function TabRename({ item, title, setEdit }: { item: TabItem; title: string; setEdit: (edit: EditRequest | undefined) => void }) {
+  return (
+    <RenameInput
+      initial={title}
+      onDone={(newTitle) => {
+        setEdit(undefined)
+        if (newTitle !== undefined) dispatch({ type: 'rename', id: item.id, title: newTitle })
+      }}
+    />
+  )
+}
+
+export function StopSharing({ id, live }: { id: ID; live: LiveInfo | undefined }) {
+  if (!live?.sharedWith) return null
+  return (
+    <button
+      className="icon-btn stop-sharing"
+      tabIndex={-1}
+      title={`Stop Sharing with ${live.sharedWith}`}
+      onClick={(event) => {
+        event.stopPropagation()
+        dispatch({ type: 'stopSharing', id })
+      }}
+    >
+      <Icon name="screen" size={14} />
+    </button>
+  )
+}
+
 export const TabRow = memo(function TabRow({
   item,
   live,
   active,
   inSplit,
   editing,
+  closeHint,
   dropPos,
   canSplitDrop,
   dragTab,
@@ -135,6 +194,7 @@ export const TabRow = memo(function TabRow({
   active: boolean
   inSplit: boolean
   editing: boolean
+  closeHint: string
   dropPos: RowDrop | undefined
   canSplitDrop: boolean
   dragTab: TabItem | undefined
@@ -146,7 +206,7 @@ export const TabRow = memo(function TabRow({
   setHint: (hint: DropHint | undefined) => void
   onDrop: OnDrop
 }) {
-  const away = section === 'pinned' && isAwayFromSaved(item, live?.url)
+  const away = section === 'pinned' && isAwayFromSaved(item, live?.address)
   const { onDragOver, cls } = useRowDrop(item.id, dropPos, setHint, 'split', canSplitDrop)
   const title = liveTabTitle(item, live?.title)
 
@@ -156,6 +216,7 @@ export const TabRow = memo(function TabRow({
     status = (
       <button
         className="icon-btn audio"
+        tabIndex={-1}
         onClick={(event) => {
           event.stopPropagation()
           dispatch({ type: 'mute', id: item.id })
@@ -169,6 +230,10 @@ export const TabRow = memo(function TabRow({
   return (
     <div
       className={cx('row', active && 'active', inSplit && 'in-split', !live && 'unloaded', cls)}
+      role="treeitem"
+      tabIndex={-1}
+      aria-selected={active}
+      {...spokenTab(item, live, inSplit)}
       draggable={!editing}
       onDragStart={(event) => startDrag(event, item.id)}
       onDragOver={onDragOver}
@@ -191,19 +256,16 @@ export const TabRow = memo(function TabRow({
       onAuxClick={(event) => event.button === 1 && dispatch({ type: 'close', id: item.id })}
       onDoubleClick={() => setEdit({ kind: 'rename', id: item.id })}
       onContextMenu={openMenu({ type: 'itemMenu', id: item.id })}
-      title={live?.url ?? item.url}
+      title={tabTooltip(item, live)}
     >
       <span className={cx('favicon-wrap', away && 'away')}>
         <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
         {live?.aiListed ? (
           <button
             className="ai-badge"
+            tabIndex={-1}
             title="Listed as written by AI"
-            onClick={(event) => {
-              event.stopPropagation()
-              const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
-              dispatch({ type: 'aiHintsPopover', id: item.id, anchor: { x, y, width, height } })
-            }}
+            onClick={withAnchor((anchor) => ({ type: 'aiHintsPopover', id: item.id, anchor }))}
           >
             AI
           </button>
@@ -211,7 +273,8 @@ export const TabRow = memo(function TabRow({
         {away ? (
           <button
             className="reset"
-            title="Back to pinned URL"
+            tabIndex={-1}
+            title="Back to Pinned URL"
             onClick={(event) => {
               event.stopPropagation()
               dispatch({ type: 'resetToSaved', id: item.id })
@@ -222,13 +285,7 @@ export const TabRow = memo(function TabRow({
         ) : null}
       </span>
       {editing ? (
-        <RenameInput
-          initial={title}
-          onDone={(newTitle) => {
-            setEdit(undefined)
-            if (newTitle !== undefined) dispatch({ type: 'rename', id: item.id, title: newTitle })
-          }}
-        />
+        <TabRename item={item} title={title} setEdit={setEdit} />
       ) : (
         <span className="title">
           {away ? <span className="slash">/</span> : null}
@@ -240,13 +297,15 @@ export const TabRow = memo(function TabRow({
           <Icon name="sparkle" size={13} />
         </span>
       )}
+      <StopSharing id={item.id} live={live} />
       {status}
       {(dropPos === 'split-left' || dropPos === 'split-right') && dragTab ? (
         <SplitPreview liveById={{ [item.id]: live, [dragTab.id]: dragLive }} items={[item]} beside={item.id} dragged={dragTab} side={dropPos === 'split-left' ? 'left' : 'right'} />
       ) : null}
       <button
         className="icon-btn close"
-        title={section === 'today' ? 'Close tab' : 'Close (keep in sidebar)'}
+        tabIndex={-1}
+        title={section === 'today' ? closeHint : 'Close (keep in sidebar)'}
         onClick={(event) => {
           event.stopPropagation()
           dispatch({ type: 'close', id: item.id })

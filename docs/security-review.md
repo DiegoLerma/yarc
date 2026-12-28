@@ -129,7 +129,7 @@ In this order; until step 4 the gate only informs.
 
 1. **Labels:** create `ready-for-security-review` and `security-approved`.
 2. **Environment `security-review`** (only when turning the AI reviewer on)**:** deployment branches `main` only, no reviewers, secret `SECURITY_AI_API_KEY` (an Anthropic API key from a workspace with a monthly spend limit).
-3. **Environment `release-signing`:** deployment branches `main` only, no required reviewers. The signing secrets live here, out of reach of the jobs that run dependency code.
+3. **Environment `release-signing`:** deployment branches `main` only, no required reviewers. The signing secrets live here, out of reach of the jobs that run dependency code. **Environment `build-secrets`**, set up the same way, holds what the build job itself needs: `GOOGLE_CLIENT_SECRET` and the macOS certificate (`MAC_CODESIGN_P12`, `MAC_CODESIGN_P12_PASSWORD`). As repository secrets, anyone who can push a branch could read them from a workflow on it.
 4. **Ruleset `main`:** add the required status check `security-gate` (source: GitHub Actions), after seeing it pass on one Dependabot pull request and stay pending on one from a fork. Optionally `semgrep` too.
 5. **New ruleset for the `security-ledger` branch:** block deletion and force pushes, so the audit trail can only grow. The first review or sign-off creates the branch.
 6. **Settings > Actions > General:** *Require approval for all external contributors*; default workflow permissions read-only.

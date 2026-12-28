@@ -8,7 +8,7 @@ import './question.css'
 function App() {
   const [asked, setAsked] = useState<AskedQuestion | null>(null)
   const cancel = useRef<HTMLButtonElement>(null)
-  useSpaceTheme(asked ? { ...asked.theme, background: undefined } : undefined, asked?.theme.appearance)
+  useSpaceTheme(asked?.theme)
   useEffect(() => {
     const off = arc.onQuestion(setAsked)
     void arc.question({ kind: 'ready' })
@@ -26,7 +26,7 @@ function App() {
           <button ref={cancel} type="button" className="question-cancel" onClick={() => answer(false)}>
             Cancel <kbd>esc</kbd>
           </button>
-          <button type="button" className="question-yes" onClick={() => answer(true)}>
+          <button type="button" className={asked.harmless ? 'question-yes harmless' : 'question-yes'} onClick={() => answer(true)}>
             {asked.button}
           </button>
         </div>

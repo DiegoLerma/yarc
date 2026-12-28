@@ -1,8 +1,7 @@
 import type { BoostRow, SpaceChoice } from '../../shared/bend-views'
 import type { Browser } from '../browser'
 import { newId } from '../core/store'
-import { boostsDir } from '../importers'
-import { readArcBoosts, type ArcBoost } from '../importers/arc-boosts'
+import { boostsDir, readArcBoosts, type ArcBoost } from '../importers/arc-boosts'
 import { boostParts, boostToBend } from '../importers/boost-to-bend'
 import type { Bends } from './bends'
 

@@ -1,8 +1,7 @@
 .panel.command {
   top: 30vh;
   width: min(766px, calc(100vw - 64px));
-  border-radius: var(--radius-xl);
-  background: color-mix(in oklab, var(--space) 10%, var(--panel));
+  background: var(--panel-frame);
 }
 
 .panel.command.placed {
@@ -56,15 +55,30 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.result .t:not(:only-child) {
   max-width: 70%;
 }
 
+.result.does .t {
+  max-width: none;
+}
+
 .result .s {
+  flex: 1 1 0;
+  min-width: 0;
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: var(--type-sm);
+}
+
+/* A host is cut at its front. */
+.result .s:has(bdi) {
+  direction: rtl;
+  text-align: left;
 }
 
 .result .hint {
@@ -88,19 +102,26 @@
   border-radius: var(--radius-2xs);
 }
 
+.result .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-pill);
+}
+
 .command .field {
   display: flex;
   align-items: center;
   gap: var(--spacing-xl);
-  padding: 0 var(--spacing-3xl);
+  flex: none;
+  padding: 0 var(--spacing-3xl) 0 var(--spacing-5xl);
   height: 64px;
   position: relative;
 }
 
-.command .field::after {
+.command:has(.results, .worth-knowing) .field::after {
   content: '';
   position: absolute;
-  left: 52px;
+  left: 60px;
   right: 22px;
   bottom: 0;
   border-bottom: 1px solid var(--panel-line);
@@ -126,7 +147,7 @@
 .command .result {
   height: 50px;
   padding: 0 var(--spacing-xl);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   font-size: var(--type-xl);
 }
 
@@ -173,6 +194,15 @@
 .command .result.sel .go {
   background: var(--white);
   color: var(--space-strong);
+}
+
+.command .result:not(:hover) .remove {
+  display: none;
+}
+
+.command .result.sel .remove:not(:hover) {
+  background: none;
+  color: var(--on-dark);
 }
 
 .command .field .target {
@@ -224,8 +254,34 @@
   color: var(--text-2);
 }
 
+.command .get-started {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-right: var(--spacing-sm);
+}
+
+.command .get-started button {
+  padding: var(--spacing-3xs) var(--spacing-xs);
+  border-radius: var(--radius-sm);
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+.command .get-started button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
 .worth-knowing {
+  flex: none;
   padding: 0 var(--spacing-md) var(--spacing-lg);
+}
+
+@media (max-height: 580px) {
+  .worth-knowing {
+    display: none;
+  }
 }
 
 .worth-knowing-keys {

@@ -7,11 +7,13 @@ import {
   chooseFromCapturedMenu,
   dispatch,
   inActiveTab,
+  mod,
   openTab,
   otherSite,
   overlay,
   overlayKind,
   pageWithUrl,
+  pressInActiveTab,
   sidebar,
   space,
   state,
@@ -45,7 +47,7 @@ test('a link from a pinned tab to another site opens in Peek, and the tab stays 
   await expect.poll(peekUrl).toBe(`${otherSite()}/elsewhere`)
   expect((await state()).live[id], 'the tab did not start to leave').toMatchObject({ url: `${base}/peekhome`, loading: false })
   const buttons = (await overlay()).locator('.peek-buttons')
-  for (const title of ['Close (Esc)', /^Open as a tab/, 'Open in split view']) await expect(buttons.getByTitle(title)).toBeVisible()
+  for (const title of ['Close (Esc)', /^Open as a Tab/, 'Open in Split View']) await expect(buttons.getByTitle(title)).toBeVisible()
 
   await pageWithUrl('/elsewhere')
   await captureNextMenu('peekLinkMenu')
@@ -70,7 +72,7 @@ test('shift-clicking a link opens it in Peek instead of in the tab, Open as a Ta
   expect((await space()).today.length).toBe(tabCount)
   expect((await state()).live[id]).toMatchObject({ url: `${base}/shiftpeek`, loading: false })
 
-  await (await overlay()).getByTitle(/^Open as a tab/).click()
+  await (await overlay()).getByTitle(/^Open as a Tab/).click()
 
   await expect.poll(async () => (await space()).today[0]?.url).toBe(`${base}/next-shiftpeek`)
   const current = await space()
@@ -89,11 +91,14 @@ test('shift-clicking a link opens it in Peek instead of in the tab, Open as a Ta
   expect((await space()).today.length).toBe(tabCount)
 })
 
-const openPeek = async (path: string) => {
-  await app.evaluate((_electron, url) => {
+const startPeek = (path: string) =>
+  app.evaluate((_electron, url) => {
     const browser = (globalThis as any).arcBrowser
     browser.openPeek(browser.space.profileId, url)
   }, `${base}${path}`)
+
+const openPeek = async (path: string) => {
+  await startPeek(path)
   await expect.poll(async () => (await state()).peek?.loading).toBe(false)
 }
 
@@ -115,6 +120,80 @@ test('clicking the address in Peek offers its URL in the command bar for a new t
   const current = await space()
   expect(current.today.find((item) => item.id === current.activeItemId)?.url).toBe(`${base}/peeked-again`)
   expect(await peekUrl()).toBeUndefined()
+})
+
+const peekedPageCoversTheCard = () =>
+  app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    return browser.window.win.contentView.children.includes(browser.cur.peek.tab.view)
+  })
+
+test('a page that can’t be reached says so in Peek’s card, and Try Again shows it there once the site is back', async () => {
+  // Chromium repeats a failed request by itself on a connection an earlier page opened, so that page is another site's.
+  await openTab(`${otherSite()}/behind`)
+  await openPeek('/down-once')
+  const problem = (await overlay()).getByRole('alert')
+  await expect(problem.getByRole('heading')).toHaveText('Can’t reach 127.0.0.1')
+  expect(await peekedPageCoversTheCard()).toBe(false)
+
+  await problem.getByRole('button', { name: 'Try Again' }).click()
+
+  await expect((await pageWithUrl('/down-once')).locator('h1')).toHaveText('down-once')
+  await expect(problem).toHaveCount(0)
+  expect(await peekedPageCoversTheCard()).toBe(true)
+  expect(await peekUrl()).toBe(`${base}/down-once`)
+})
+
+test('Peek shows that a page is loading until it arrives, and Escape closes it before that', async () => {
+  await openTab('/behind')
+  await openPeek('/one')
+  const loading = (await overlay()).getByRole('progressbar', { name: 'Loading' })
+  await expect((await overlay()).getByTitle('Close (Esc)')).toBeVisible()
+  await expect(loading).toHaveCount(0)
+
+  await startPeek('/never-loads')
+
+  await expect(loading).toBeVisible()
+  await pressInActiveTab('Escape', [])
+  await expect.poll(peekUrl).toBeUndefined()
+})
+
+test('Find in Page searches the page in Peek, and Escape closes the find bar first and Peek after it', async () => {
+  await openTab('/behind')
+  await openPeek('/only-in-peek')
+
+  await pressInActiveTab('F', [mod])
+
+  const card = await overlay()
+  const field = card.getByPlaceholder('Find in page')
+  await expect(field).toBeFocused()
+  await field.fill('only-in-peek')
+  await expect(card.getByText('1/1')).toBeVisible()
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.overlay.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }))
+  await expect(field).toHaveCount(0)
+  expect(await peekUrl()).toBe(`${base}/only-in-peek`)
+
+  await (process.platform === 'darwin' ? pressInActiveTab('G', ['meta']) : pressInActiveTab('F3', []))
+  await expect(field).toHaveValue('only-in-peek')
+  await expect(card.getByText('1/1')).toBeVisible()
+  await field.press('Escape')
+  await expect(field).toHaveCount(0)
+
+  await pressInActiveTab('Escape', [])
+  await expect.poll(peekUrl).toBeUndefined()
+})
+
+test('Pin Tab in Peek pins the page in Peek, and the tab behind it stays pinned', async () => {
+  const behind = await openTab('/behind')
+  await dispatch({ type: 'togglePin', id: behind })
+  await openPeek('/in-peek')
+
+  await pressInActiveTab('D', [mod])
+
+  await expect.poll(async () => (await space()).pinned.map((item) => 'url' in item && item.url)).toEqual([`${base}/behind`, `${base}/in-peek`])
+  expect((await space()).today).toEqual([])
+  await expect.poll(peekUrl).toBeUndefined()
 })
 
 /** Opens /`name` and follows its link to /next-`name`, so the tab can go back; gives the tab's id. */

@@ -6,6 +6,7 @@
   flex-direction: column;
   padding: var(--sidebar-pad) var(--spacing-xs) var(--sidebar-pad) var(--spacing-md);
   gap: var(--sidebar-gap);
+  background: linear-gradient(var(--tint), var(--tint-2));
 }
 
 .sidebar.right {
@@ -28,7 +29,10 @@
   top: var(--floating-sidebar-inset);
   bottom: var(--floating-sidebar-inset);
   border-radius: var(--radius-xl);
-  background: linear-gradient(160deg, var(--bg) 0%, var(--bg-2) 100%);
+  overflow-x: clip;
+  --tint: var(--bg);
+  --tint-2: var(--bg-2);
+  background: linear-gradient(160deg, var(--tint) 0%, var(--tint-2) 100%), var(--panel);
   box-shadow: var(--shadow-lg);
   padding-left: var(--spacing-sm);
   animation: slide-in var(--duration-slide) var(--ease);
@@ -69,6 +73,20 @@
   height: var(--top-bar-height);
   -webkit-app-region: drag;
   flex: none;
+  container-type: inline-size;
+}
+
+/* A narrow sidebar has no room beside the traffic lights for Start Page, and the narrowest none for Reload. */
+@container (width < 158px) {
+  .topbar .nav-buttons > :last-child {
+    display: none;
+  }
+}
+
+@container (width < 128px) {
+  .topbar .nav-buttons > :nth-child(3) {
+    display: none;
+  }
 }
 
 .topbar .spacer {
@@ -100,8 +118,9 @@
   padding-left: 0;
 }
 
-/* Windows, Linux: the sidebar starts below the toolbar, the strip Windows' own buttons sit in (CAPTION_H, window.ts). */
-.with-toolbar .sidebar:not(.floating) {
+/* Windows, Linux: the sidebar starts below the toolbar, the strip Windows' own buttons sit in (CAPTION_H, window.ts), and on the right below the locked title bar, whose buttons sit in the same corner. */
+.with-toolbar .sidebar:not(.floating),
+.with-title-bar .sidebar.right {
   top: var(--top-bar-height);
 }
 
@@ -115,7 +134,6 @@
 .title-bar-edge {
   position: absolute;
   top: 0;
-  right: 0;
   height: var(--sidebar-pad);
   -webkit-app-region: no-drag;
 }
@@ -123,7 +141,6 @@
 .title-bar-place {
   position: absolute;
   top: 0;
-  right: 0;
   height: var(--top-bar-height);
 }
 
@@ -144,6 +161,8 @@
 .title-bar {
   display: flex;
   align-items: stretch;
+  justify-content: flex-end;
+  overflow: hidden;
   height: 100%;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
@@ -204,12 +223,8 @@
   align-items: center;
   gap: var(--spacing-3xs);
   box-sizing: border-box;
-  padding-left: var(--spacing-md);
+  padding: 0 var(--spacing-sm) 0 var(--spacing-md);
   flex: none;
-}
-
-.toolbar-lead .nav-buttons {
-  margin-left: var(--spacing-sm);
 }
 
 .nav-buttons {
@@ -241,6 +256,7 @@
   flex: none;
   color: var(--text-2);
   cursor: text;
+  container: address / inline-size;
 }
 
 .urlbar:hover {
@@ -250,33 +266,53 @@
 .urlbar .host {
   flex: 1 1 72px;
   margin: 0 var(--spacing-xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: start;
+  cursor: inherit;
+}
+
+.urlbar .host-name,
+.urlbar b {
   color: var(--text);
-  font-weight: 500;
 }
 
-.urlbar .host.placeholder {
+.urlbar bdi {
   color: var(--text-2);
-  font-weight: 400;
 }
 
-.urlbar .lock {
-  opacity: 0.6;
+.urlbar .not-secure {
+  margin-left: var(--spacing-2xs);
+}
+
+@container address (width < 300px) {
+  .urlbar .not-secure,
+  .urlbar .bend-button:not(.on):has(~ .reader-button) {
+    display: none;
+  }
 }
 
 .urlbar > .icon-btn {
   flex: none;
 }
 
-.urlbar .shield {
+.urlbar :is(.shield, .about-site) {
   width: auto;
   min-width: 28px;
   padding: 0 var(--spacing-2xs);
   gap: var(--spacing-3xs);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+}
+
+/* Room for the pointer around the icon, taken from the field's own spacing. */
+.urlbar .about-site {
+  min-width: 0;
+  max-height: 100%;
+  margin: 0 calc(-1 * var(--spacing-xs));
+  padding: 0 var(--spacing-xs);
+}
+
+.urlbar .shield {
   color: var(--accent);
 }
 
@@ -290,16 +326,19 @@
   font-variant-numeric: tabular-nums;
 }
 
-.urlbar .bend-button {
+.urlbar :is(.bend-button, .extensions-button) {
   position: relative;
+}
+
+.urlbar :is(.bend-button, .reader-button) {
   color: var(--text-3);
 }
 
-.urlbar .bend-button.on {
+.urlbar :is(.bend-button.on, .reader-button[aria-pressed='true']) {
   color: var(--accent);
 }
 
-.urlbar .bend-dot {
+.urlbar :is(.bend-dot, .update-dot) {
   position: absolute;
   top: 3px;
   right: 3px;
@@ -308,6 +347,10 @@
   border-radius: 50%;
   background: var(--warning);
   border: 1.5px solid var(--panel);
+}
+
+.urlbar .update-dot {
+  background: var(--accent);
 }
 
 .bottombar {
@@ -402,60 +445,9 @@
   opacity: 0;
 }
 
-.update-pill:hover .update-pill-close,
+.update-pill:is(:hover, :focus-within) .update-pill-close,
 .sign-in-pill-cancel {
   opacity: 1;
-}
-
-.spaces {
-  flex: 1;
-  display: flex;
-  justify-content: center;
-  gap: var(--spacing-3xs);
-  overflow: hidden;
-}
-
-.space-dot {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  display: grid;
-  place-items: center;
-  font-size: var(--type-lg);
-  color: var(--text-3);
-  position: relative;
-}
-
-.space-agent {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  display: grid;
-  color: var(--accent);
-}
-
-.space-dot .dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.space-dot:hover {
-  background: var(--hover);
-}
-
-.space-dot:not(.active) .emoji {
-  opacity: 0.5;
-  filter: grayscale(1);
-}
-
-.space-dot.active {
-  color: var(--text);
-}
-
-.space-dot.drop-into {
-  background: var(--active);
 }
 
 .space-name {
@@ -465,6 +457,13 @@
   padding: var(--spacing-3xs) var(--spacing-md);
   display: flex;
   align-items: center;
-  gap: var(--spacing-xs);
+  gap: var(--spacing-md);
   flex: none;
+}
+
+/* An emoji's width depends on the system's font; the tab titles start after a favicon's 16px. */
+.space-name span {
+  width: 16px;
+  display: flex;
+  justify-content: center;
 }

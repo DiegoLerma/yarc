@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   answerOpenDialogWith,
@@ -10,6 +10,7 @@ import {
   captureNextMenu,
   chooseFromCapturedMenu,
   dispatch,
+  downloadsEndAtTheTestServer,
   extensionDir,
   hits,
   inActiveTab,
@@ -62,6 +63,34 @@ test('ad requests on a page are blocked, and blocking can be turned off for one 
   await expect.poll(async () => (await state()).live[id]?.shielded).toBe(true)
 })
 
+const blockLists = () => join(userData, 'adblock', 'lists.bin')
+const newerListsAreAskedFor = () => expect.poll(() => hits, { message: 'newer lists are asked for' }).toContain('ublockorigin.github.io:443')
+
+test('the page open at launch is filtered with lists of two days old, and newer ones are fetched behind it', async () => {
+  await expect.poll(adblockReady).toBe(true)
+  await openTab('/with-an-ad')
+  const twoDaysAgo = new Date(Date.now() - 48 * 3600_000)
+  utimesSync(blockLists(), twoDaysAgo, twoDaysAgo)
+  hits.length = 0
+
+  await restart(downloadsEndAtTheTestServer())
+
+  await (await pageWithUrl('/with-an-ad')).waitForLoadState()
+  expect(hits).toContain('/favicon.png')
+  expect(hits).not.toContain('/advert.png')
+  await newerListsAreAskedFor()
+})
+
+test('damaged block lists don’t stop YARC from starting, and new ones are fetched at once', async () => {
+  await openTab('/one')
+  writeFileSync(blockLists(), 'cut off halfway')
+
+  await restart(downloadsEndAtTheTestServer())
+
+  await expect((await pageWithUrl('/one')).locator('h1')).toHaveText('one')
+  await newerListsAreAskedFor()
+})
+
 test('the shield’s popover lists what was blocked and turns blocking off everywhere, and the toast’s Undo turns it back on', async () => {
   await expect.poll(adblockReady).toBe(true)
   const id = await openTab('/ads-popover')
@@ -74,7 +103,7 @@ test('the shield’s popover lists what was blocked and turns blocking off every
   await expect(popover.locator('.adblock-host', { hasText: 'doubleclick.net' })).toBeVisible()
   await expect(popover.locator('.adblock-host', { hasText: 'googlesyndication.com' })).toBeVisible()
 
-  await popover.locator('.popover-row', { hasText: 'Turn off everywhere' }).click()
+  await popover.locator('.popover-row', { hasText: 'Turn Off Everywhere' }).click()
 
   await expect.poll(async () => (await state()).settings.adblock).toBe(false)
   expect(await overlayKind()).toBe('none')
@@ -203,7 +232,7 @@ test('extensions get the chrome.* APIs on browser.* too', async () => {
 // Electron has no declarativeNetRequest: YARC's own one makes MV3 blockers (uBlock Origin Lite) block.
 test('an extension’s request rules block and redirect what a page loads', async () => {
   const blockScript = (id: number, urlFilter: string) => ({ id, action: { type: 'block' }, condition: { urlFilter, resourceTypes: ['script'] } })
-  // Redirects need the site's permission, which this extension only asks for at runtime.
+  // Redirects need the site's permission.
   const redirectScript = { id: 2, action: { type: 'redirect', redirect: { url: `${base}/dnr-redirected.js` } }, condition: { urlFilter: '/dnr-redirect.js', resourceTypes: ['script'] } }
   const ready = await installAndHear(
     {
@@ -212,14 +241,13 @@ test('an extension’s request rules block and redirect what a page loads', asyn
         name: 'dnr blocker',
         version: '1.0',
         permissions: ['declarativeNetRequest'],
-        optional_host_permissions: ['<all_urls>'],
+        host_permissions: ['<all_urls>'],
         background: { service_worker: 'bg.js' },
         declarative_net_request: { rule_resources: [{ id: 'on', enabled: true, path: 'on.json' }, { id: 'off', enabled: false, path: 'off.json' }] }
       },
       'on.json': [blockScript(1, '/dnr-static.js')],
       'off.json': [blockScript(1, '/dnr-kept.js')],
-      'bg.js': `chrome.permissions.request({ origins: ['<all_urls>'] })
-        .then(() => chrome.declarativeNetRequest.updateDynamicRules({ addRules: ${JSON.stringify([blockScript(1, '||127.0.0.1^*/dnr-dynamic.js'), redirectScript])} }))
+      'bg.js': `chrome.declarativeNetRequest.updateDynamicRules({ addRules: ${JSON.stringify([blockScript(1, '||127.0.0.1^*/dnr-dynamic.js'), redirectScript])} })
         .then(() => chrome.declarativeNetRequest.getEnabledRulesets())
         .then((ids) => console.log('dnr ready: ' + ids.join(',')))`
     },
@@ -280,49 +308,6 @@ test('a header rule preserves the identity of a new Google sign-in tab and its c
   expect(main['User-Agent']).toBe(agent)
 })
 
-test('AI Studio and its calls to Google APIs keep reduced Chrome while a header rule runs', async () => {
-  await openTab('/before-ai-studio')
-  const rule = {
-    id: 1,
-    action: { type: 'modifyHeaders', requestHeaders: [{ header: 'X-Dnr-Test', operation: 'set', value: 'active' }] },
-    condition: { urlFilter: '||clients6.google.com^', resourceTypes: ['xmlhttprequest'] }
-  }
-  await installAndHear(
-    {
-      'manifest.json': {
-        manifest_version: 3,
-        name: 'ai studio headers',
-        version: '1.0',
-        permissions: ['declarativeNetRequest'],
-        host_permissions: ['<all_urls>'],
-        background: { service_worker: 'bg.js' }
-      },
-      'bg.js': `chrome.declarativeNetRequest.updateDynamicRules({ addRules: [${JSON.stringify(rule)}] }).then(() => console.log('ai rule ready'))`
-    },
-    'ai rule ready'
-  )
-  await app.evaluate(() => {
-    const { session } = (globalThis as any).arcBrowser.activeTab().wc as Electron.WebContents
-    session.protocol.handle('https', () => new Response('API keys'))
-  })
-  await openTab('https://aistudio.google.com/api-keys')
-  const agent = await inActiveTab<string>('navigator.userAgent')
-  expect(agent).toMatch(/Chrome\/\d+\.0\.0\.0 Safari\/537\.36$/)
-  expect(agent).not.toContain('Electron/')
-  expect(agent).not.toContain(' YARC ')
-  const createKey = await app.evaluate(async () => {
-    const wc: Electron.WebContents = (globalThis as any).arcBrowser.activeTab().wc
-    wc.session.protocol.unhandle('https')
-    const sent = new Promise<Record<string, string>>((resolve) => {
-      wc.session.webRequest.onSendHeaders({ urls: ['https://alkalimakersuite-pa.clients6.google.com/*'] }, (details) => resolve(details.requestHeaders))
-    })
-    await wc.executeJavaScript("fetch('https://alkalimakersuite-pa.clients6.google.com/CreateApiKey', { method: 'POST' }).catch(() => undefined)")
-    return sent
-  })
-  expect(createKey['X-Dnr-Test']).toBe('active')
-  expect(createKey['User-Agent']).toBe(agent)
-})
-
 test('ad-block CSP and an extension’s response header rule work together, and each stops when turned off or removed', async () => {
   await expect.poll(adblockReady).toBe(true)
   const tabId = await openTab('/adblock-csp')
@@ -343,11 +328,10 @@ test('ad-block CSP and an extension’s response header rule work together, and 
         name: 'dnr response headers',
         version: '1.0',
         permissions: ['declarativeNetRequest'],
-        optional_host_permissions: ['<all_urls>'],
+        host_permissions: ['<all_urls>'],
         background: { service_worker: 'bg.js' }
       },
-      'bg.js': `chrome.permissions.request({ origins: ['<all_urls>'] })
-        .then(() => chrome.declarativeNetRequest.updateDynamicRules({ addRules: [${JSON.stringify(addRule)}] }))
+      'bg.js': `chrome.declarativeNetRequest.updateDynamicRules({ addRules: [${JSON.stringify(addRule)}] })
         .then(() => console.log('dnr-headers ready'))`,
       'remove.html': '<!doctype html><title>removing</title><script src="remove.js"></script>',
       'remove.js': `chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1] }).then(() => { document.title = 'removed' })`
@@ -478,7 +462,7 @@ test('the puzzle button of a profile without extensions offers to get some', asy
   await puzzleButton(await sidebar()).click()
 
   await expect.poll(overlayKind).toBe('extensions')
-  await expect((await overlay()).getByRole('button', { name: 'Get extensions' })).toBeVisible()
+  await expect((await overlay()).getByRole('button', { name: 'Get Extensions' })).toBeVisible()
 })
 
 test('a pinned extension shows in a space whose profile started after the sidebar', async () => {
@@ -900,7 +884,7 @@ test('Load unpacked in Settings loads a folder’s extension, Reload picks up it
   }
   await dispatch({ type: 'overlay', mode: { kind: 'settings', section: 'extensions' } })
   await answerOpenDialogWith(folder)
-  await (await overlay()).getByRole('button', { name: 'Load unpacked…' }).click()
+  await (await overlay()).getByRole('button', { name: 'Load Unpacked…' }).click()
   await expect((await toasts()).locator('.toast', { hasText: 'Loaded my own extension' })).toBeVisible()
   await expect((await openSettings()).locator('.set-tag')).toHaveText('Unpacked')
 
@@ -990,6 +974,7 @@ async function mockChromeWebStore(html = MOCK_WEB_STORE_HTML): Promise<string> {
       if (host === 'chromewebstore.google.com') {
         return new Response(pageHtml, { headers: { 'content-type': 'text/html; charset=utf-8' } })
       }
+      if (host === 'chromewebstore.google.com.another.example') return new Response('<title>Another site</title>', { headers: { 'content-type': 'text/html' } })
       if (host === 'search.example') {
         return Response.redirect('https://chromewebstore-google-com.translate.goog/detail/claude/redir?_x_tr_sl=en&_x_tr_tl=es', 302)
       }
@@ -1053,4 +1038,15 @@ test('Chrome Web Store renames only the item action button and leaves Install Ch
   await expect(storePage.getByRole('button', { name: `Add to ${appName}` })).toBeVisible()
   await expect(storePage.getByText('Chrome Web Store')).toBeVisible()
   await expect(storePage.locator('#install-chrome')).toHaveText('Install Chrome')
+})
+
+test('the Chrome Web Store can install extensions and other sites cannot', async () => {
+  await mockChromeWebStore()
+  const installs = (page: Page) => page.evaluate(() => typeof (globalThis as any).electronWebstore)
+
+  await openTab('https://chromewebstore.google.com/detail/claude/abc')
+  expect(await installs(await pageWithUrl('https://chromewebstore.google.com/detail/claude/abc'))).toBe('object')
+
+  await openTab('https://chromewebstore.google.com.another.example/')
+  expect(await installs(await pageWithUrl('another.example'))).toBe('undefined')
 })

@@ -19,6 +19,21 @@ export interface Spotlight {
 /** Newest first. */
 export const SPOTLIGHTS: Spotlight[] = [
   {
+    id: 'reader',
+    title: 'Read an article by itself',
+    text:
+      'On a page with an article, a book appears in the address field. It shows the words and pictures and leaves out the rest, in the light of your space, by day and by night. ' +
+      'Make the text larger or switch between Serif and Sans, and YARC remembers. Press Esc and the page is back, where you stopped reading.'
+  },
+  {
+    id: 'gallery',
+    title: 'A coast for each space',
+    text:
+      'Choose Gallery in Edit Space to keep a favorite coast or wake up to a different one each morning. ' +
+      'You can also choose a photo of your own. It stays on this computer.',
+    actions: [{ label: 'Edit Space', command: 'editSpace' }]
+  },
+  {
     id: 'sea-clock',
     title: 'The Sea keeps the time',
     text:
@@ -58,7 +73,7 @@ export const SPOTLIGHTS: Spotlight[] = [
     title: 'The Sea, and a start page',
     text:
       'Give a space the Sea as its background: slow waves under a frosted sidebar. When no tab is open, a start page waits there ' +
-      'with a search field and a few things worth knowing; hide those for good if you only want the search. New installs start on the Sea.',
+      'with a search field. Open Explore YARC for tips or dismiss it to keep just the search field.',
     actions: [{ label: 'Edit Space', command: 'editSpace' }]
   },
   {
@@ -73,7 +88,7 @@ export const SPOTLIGHTS: Spotlight[] = [
     id: 'bends',
     title: 'Bend any site your way',
     text:
-      'A Bend changes one site and keeps it that way: hide the parts in your way with a click, wash the page in your own colours, ' +
+      'A Bend changes one site and keeps it that way: hide the parts in your way with a click, wash the page in your own colors, ' +
       'pick its font and text size, or add your own styles. Start from the Bend button in the address field. ' +
       'Boosts you made in Arc come over from Settings, under Import & Export.',
     actions: [

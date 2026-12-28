@@ -1,21 +1,24 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { appearanceOf } from '../../shared/sea'
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
+import { themeForSpace } from '../../shared/sea'
 import { useSeaNow } from './sea/useSeaNow'
 import { createRoot } from 'react-dom/client'
 import { MAX_PANES, paneIds, placePane, previewRect, sideAt, type Side } from '../../shared/split'
 import { showsPeekingSidebar, TOP_BAR_HEIGHT } from '../../shared/sidebar-geometry'
 import { findItem, tabTitle } from '../../shared/tree'
-import type { AppState, ID, OverlayMode, Rect } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsToolbar, useAppState, useOverlayMode, useSpaceTheme } from './api'
+import type { AppState, ID, LiveInfo, OverlayMode, Rect } from '../../shared/types'
+import { activeSpace, cx, dispatch, displayHost, isMac, showsLockedTitleBar, showsToolbar, useAppState, useOverlayMode, useSpaceTheme } from './api'
+import { FindBar } from './FindBar'
+import { moveToArea, useFocusAreas } from './focus-areas'
 import { Favicon, Icon } from './icons'
+import { lazyPanel } from './lazy-panel'
+import { ProblemCard, takeStep } from './PageProblems'
 import { CommandBar } from './panels/CommandBar'
+import { usePointerMoved } from './pointer-moved'
 import { Sidebar } from './Sidebar'
+import { spokenTab } from './sidebar-tab-row'
+import { useSpaceMotion } from './space-motion'
 import { TitleBar } from './title-bar'
 import './styles.css'
-
-function lazyPanel<M, P>(load: () => Promise<M>, pick: (panelModule: M) => ComponentType<P>) {
-  return lazy(() => load().then((panelModule) => ({ default: pick(panelModule) })))
-}
 
 const AdblockPopover = lazyPanel(() => import('./panels/AdblockPopover'), (panelModule) => panelModule.AdblockPopover)
 const AiNotice = lazyPanel(() => import('./panels/AiNotice'), (panelModule) => panelModule.AiNotice)
@@ -24,10 +27,12 @@ const ExtensionsPopover = lazyPanel(() => import('./panels/ExtensionsPopover'), 
 const UpdateReady = lazyPanel(() => import('./panels/Intro'), (panelModule) => panelModule.UpdateReady)
 const WhatsNew = lazyPanel(() => import('./panels/Intro'), (panelModule) => panelModule.WhatsNew)
 const TourCard = lazyPanel(() => import('./panels/TourCard'), (panelModule) => panelModule.TourCard)
+const ClearData = lazyPanel(() => import('./panels/ClearData'), (panelModule) => panelModule.ClearData)
 const Library = lazyPanel(() => import('./panels/Library'), (panelModule) => panelModule.Library)
 const LiveFolderEditor = lazyPanel(() => import('./panels/LiveFolderEditor'), (panelModule) => panelModule.LiveFolderEditor)
 const Settings = lazyPanel(() => import('./panels/Settings'), (panelModule) => panelModule.Settings)
 const SharePicker = lazyPanel(() => import('./panels/SharePicker'), (panelModule) => panelModule.SharePicker)
+const SitePanel = lazyPanel(() => import('./panels/SitePanel'), (panelModule) => panelModule.SitePanel)
 const SpaceEditor = lazyPanel(() => import('./panels/SpaceEditor'), (panelModule) => panelModule.SpaceEditor)
 const BendEditor = lazyPanel(() => import('./panels/BendEditor'), (panelModule) => panelModule.BendEditor)
 const BendImport = lazyPanel(() => import('./panels/BendImport'), (panelModule) => panelModule.BendImport)
@@ -40,32 +45,68 @@ const Onboarding = lazyPanel(() => import('./panels/Onboarding'), (panelModule) 
 const close = () => dispatch({ type: 'overlay', mode: { kind: 'none' } })
 const endTour = () => dispatch({ type: 'endTour' })
 
-function App() {
-  const state = useAppState()
-  const { mode, opened } = useOverlayMode()
-  const space = state ? activeSpace(state) : undefined
-  const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
-  const appearanceOfRevealedSidebarOnly = showsPeekingSidebar(mode) && space ? appearanceOf(space, sea.dark) : undefined
-  useSpaceTheme(space, appearanceOfRevealedSidebarOnly)
-
-  if (!state || mode.kind === 'none') return null
-  const freshOnEachOpen = `${mode.kind}-${opened}`
-  return <Suspense fallback={null}>{renderOverlay(state, mode, freshOnEachOpen)}</Suspense>
+class PanelBoundary extends Component<{ panel: OverlayMode['kind']; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError = () => ({ failed: true })
+  componentDidCatch(error: unknown) {
+    dispatch({ type: 'panelFailed', panel: this.props.panel, error: (error instanceof Error && error.stack) || String(error) })
+  }
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
 }
 
-function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none' }>, freshOnEachOpen: string) {
+function useEscapeDismissesPanel() {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || document.querySelector(':popover-open, select:open')) return
+      event.preventDefault()
+      dispatch({ type: 'dismissPanel' })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+}
+
+function App() {
+  useEscapeDismissesPanel()
+  const state = useAppState()
+  const { mode, opened } = useOverlayMode()
+  useFocusAreas()
+  const space = state ? activeSpace(state) : undefined
+  const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
+  useSpaceMotion(state)
+  useSpaceTheme(space && themeForSpace(space, sea.dark, sea.galleryDay))
+
+  if (!state || mode.kind === 'none') return null
+  const freshOnEachOpen = `${mode.kind}-${opened}${mode.kind === 'command' && mode.editCurrent ? '-editing' : ''}`
+  return (
+    <PanelBoundary key={showsPeekingSidebar(mode) ? 'sidebar' : freshOnEachOpen} panel={mode.kind}>
+      {renderOverlay(state, mode, freshOnEachOpen, sea.galleryDay)}
+    </PanelBoundary>
+  )
+}
+
+const overScrim = (panel: ReactNode, className = 'scrim') => (
+  <>
+    <div className={className} onMouseDown={close} />
+    {panel}
+  </>
+)
+
+function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none' }>, freshOnEachOpen: string, galleryDay: number) {
   switch (mode.kind) {
     case 'sidebar':
       return (
-        <PeekingSidebar state={state}>
+        <PeekingSidebar state={state} focus={mode.focus} opening={freshOnEachOpen}>
           {/* Zones first so the sidebar stays on top: only over the page does a drag make a split. */}
-          {state.tabDrag ? <SplitDropZones state={state} overlayInWindow={{ x: 0, y: showsToolbar(state) ? TOP_BAR_HEIGHT : 0 }} /> : null}
+          {state.tabDrag ? <SplitDropZones state={state} overlayInWindow={{ x: 0, y: showsToolbar(state) || showsLockedTitleBar(state) ? TOP_BAR_HEIGHT : 0 }} /> : null}
         </PeekingSidebar>
       )
     case 'title-bar':
       return <TitleBar state={state} />
     case 'find':
-      return <FindBar key={freshOnEachOpen} />
+      return <FindBar key={freshOnEachOpen} request={mode} />
     case 'notice':
       return (
         <div className="notice" role="status" onMouseDown={close}>
@@ -77,55 +118,29 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
     case 'switcher':
       return <Switcher state={state} order={mode.order} index={mode.index} />
     case 'command':
-      return (
-        <>
-          <div className="scrim clear" onMouseDown={close} />
-          <CommandBar key={freshOnEachOpen} state={state} mode={mode} close={close} />
-        </>
-      )
+      return overScrim(<CommandBar key={freshOnEachOpen} state={state} mode={mode} close={close} />, 'scrim clear')
     case 'extensions': {
       const list = <ExtensionsPopover key={freshOnEachOpen} state={state} profileId={mode.profileId} hiddenPins={mode.hiddenPins} anchor={mode.anchor} close={close} />
-      return mode.overSidebar ? <PeekingSidebar state={state} above={<Suspense fallback={null}>{list}</Suspense>} /> : list
+      return mode.overSidebar ? <PeekingSidebar state={state} above={list} /> : list
     }
     case 'adblock':
       return <AdblockPopover key={freshOnEachOpen} state={state} itemId={mode.itemId} anchor={mode.anchor} close={close} />
+    case 'site':
+      return <SitePanel key={freshOnEachOpen} state={state} mode={mode} close={close} />
     case 'ai-hints':
       return <AiHintsPopover key={freshOnEachOpen} state={state} itemId={mode.itemId} anchor={mode.anchor} close={close} />
     case 'settings':
-      return (
-        <>
-          <div className="scrim" onMouseDown={close} />
-          <Settings key={freshOnEachOpen} state={state} section={mode.section} close={close} />
-        </>
-      )
+      return overScrim(<Settings key={freshOnEachOpen} state={state} mode={mode} close={close} />)
     case 'library':
-      return (
-        <>
-          <div className="scrim" onMouseDown={close} />
-          <Library key={`${freshOnEachOpen}-${mode.tab}`} state={state} close={close} initialTab={mode.tab} />
-        </>
-      )
+      return overScrim(<Library key={`${freshOnEachOpen}-${mode.tab}`} state={state} close={close} initialTab={mode.tab} />)
     case 'space-editor':
-      return (
-        <>
-          <div className="scrim" onMouseDown={close} />
-          <SpaceEditor key={`${freshOnEachOpen}-${mode.spaceId}`} state={state} close={close} spaceId={mode.spaceId} />
-        </>
-      )
+      return overScrim(<SpaceEditor day={galleryDay} key={`${freshOnEachOpen}-${mode.spaceId}`} state={state} close={close} spaceId={mode.spaceId} />)
     case 'live-folder':
-      return (
-        <>
-          <div className="scrim" onMouseDown={close} />
-          <LiveFolderEditor key={`${freshOnEachOpen}-${mode.folderId}`} state={state} close={close} folderId={mode.folderId} />
-        </>
-      )
+      return overScrim(<LiveFolderEditor key={`${freshOnEachOpen}-${mode.folderId}`} state={state} close={close} folderId={mode.folderId} />)
+    case 'clear-data':
+      return overScrim(<ClearData key={freshOnEachOpen} state={state} close={close} />)
     case 'share-picker':
-      return (
-        <>
-          <div className="scrim" onMouseDown={close} />
-          <SharePicker key={mode.id} mode={mode} />
-        </>
-      )
+      return overScrim(<SharePicker key={mode.id} mode={mode} />)
     case 'bends':
       return <BendsPopover key={freshOnEachOpen} state={state} anchor={mode.anchor} close={close} />
     case 'bend-editor':
@@ -138,14 +153,9 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
         </>
       )
     case 'bend-import':
-      return (
-        <>
-          <div className="scrim" onMouseDown={close} />
-          <BendImport key={freshOnEachOpen} state={state} close={close} />
-        </>
-      )
+      return overScrim(<BendImport key={freshOnEachOpen} state={state} close={close} />)
     case 'peek':
-      return <PeekFrame card={mode.card} />
+      return <PeekFrame mode={mode} live={state.peek} />
     case 'split-drop':
       return <SplitDropZones state={state} overlayInWindow={state.layout.content} />
     case 'agent-note':
@@ -157,19 +167,9 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
     case 'onboarding':
       return <Onboarding state={state} screen={mode.screen} />
     case 'update':
-      return (
-        <>
-          <div className="scrim intro-scrim" onMouseDown={close} />
-          <UpdateReady key={freshOnEachOpen} update={state.update} close={close} />
-        </>
-      )
+      return overScrim(<UpdateReady key={freshOnEachOpen} update={state.update} close={close} />, 'scrim intro-scrim')
     case 'whats-new':
-      return (
-        <>
-          <div className="scrim intro-scrim" onMouseDown={close} />
-          <WhatsNew key={freshOnEachOpen} releases={mode.releases} spotlights={mode.spotlights} boards={mode.boards} close={close} />
-        </>
-      )
+      return overScrim(<WhatsNew key={freshOnEachOpen} releases={mode.releases} spotlights={mode.spotlights} boards={mode.boards} close={close} />, 'scrim intro-scrim')
   }
 }
 
@@ -247,7 +247,7 @@ function SplitDropZones({ state, overlayInWindow }: { state: AppState; overlayIn
         >
           <span className="split-drop-tab">
             <Favicon url={dragged.url} favicon={state.live[dragged.id]?.favicon ?? dragged.favicon} />
-            <span>{state.live[dragged.id]?.title || dragged.title || displayHost(dragged.url)}</span>
+            <span>{tabTitle(dragged, state.live[dragged.id]?.title) || displayHost(dragged.url)}</span>
           </span>
         </div>
       ) : full ? (
@@ -257,19 +257,29 @@ function SplitDropZones({ state, overlayInWindow }: { state: AppState; overlayIn
   )
 }
 
-function PeekFrame({ card }: { card: Rect }) {
+function PeekFrame({ mode: { card, page, finding }, live }: { mode: Extract<OverlayMode, { kind: 'peek' }>; live?: LiveInfo }) {
   const peek = (op: 'close' | 'expand' | 'split') => () => dispatch({ type: 'peek', op })
+  const { x, y, width, height } = card
   return (
     <>
       <div className="scrim" onMouseDown={peek('close')} />
+      <div className="peek-card" style={{ left: x, top: y, width, height }}>
+        {finding ? (
+          <div className="peek-find" style={{ height: page.y - y }}>
+            <FindBar />
+          </div>
+        ) : null}
+        {live && !live.url ? <span className="spinner" role="progressbar" aria-label="Loading" /> : null}
+      </div>
+      {live?.problem ? <ProblemCard problem={live.problem} rect={page} canGoBack={live.canGoBack} loading={live.loading} onStep={(step) => (step === 'close' ? peek('close')() : takeStep('peek', live.problem!)(step))} /> : null}
       <div className="peek-buttons" style={{ left: card.x + card.width, top: card.y, width: card.x }}>
         <button title="Close (Esc)" onClick={peek('close')}>
           <Icon name="x" />
         </button>
-        <button title={`Open as a tab (${isMac ? '⌘O' : 'Ctrl+O'})`} onClick={peek('expand')}>
+        <button title={`Open as a Tab (${isMac ? '⌘O' : 'Ctrl+O'})`} onClick={peek('expand')}>
           <Icon name="expand" />
         </button>
-        <button title="Open in split view" onClick={peek('split')}>
+        <button title="Open in Split View" onClick={peek('split')}>
           <Icon name="split" />
         </button>
       </div>
@@ -277,70 +287,34 @@ function PeekFrame({ card }: { card: Rect }) {
   )
 }
 
-function FindBar() {
-  const [query, setQuery] = useState('')
-  const [count, setCount] = useState<{ active: number; matches: number }>()
-  const input = useRef<HTMLInputElement>(null)
-  const queryRef = useRef('')
-  queryRef.current = query
-
-  useEffect(() => {
-    input.current?.focus()
-    return arc.onFind((found) => {
-      if (found.step) {
-        if (queryRef.current) dispatch({ type: 'find', query: queryRef.current, forward: found.step > 0, findNext: true })
-        input.current?.focus()
-      } else if (found.matches !== undefined) setCount({ active: found.active ?? 0, matches: found.matches })
-    })
-  }, [])
-
-  return (
-    <div className="findbar">
-      <Icon name="search" size={15} />
-      <input
-        ref={input}
-        value={query}
-        placeholder="Find in page"
-        spellCheck={false}
-        onChange={(event) => {
-          setQuery(event.target.value)
-          if (!event.target.value) setCount(undefined)
-          dispatch({ type: 'find', query: event.target.value })
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && query) dispatch({ type: 'find', query, forward: !event.shiftKey, findNext: true })
-        }}
-      />
-      {count && query ? (
-        <span className="count">
-          {count.matches ? count.active : 0}/{count.matches}
-        </span>
-      ) : null}
-      <button className="icon-btn" title="Previous" onClick={() => query && dispatch({ type: 'find', query, forward: false, findNext: true })}>
-        <Icon name="up" />
-      </button>
-      <button className="icon-btn" title="Next" onClick={() => query && dispatch({ type: 'find', query, forward: true, findNext: true })}>
-        <Icon name="down" />
-      </button>
-      <button className="icon-btn" title="Close" onClick={() => dispatch({ type: 'stopFind' })}>
-        <Icon name="x" />
-      </button>
-    </div>
-  )
-}
-
 function Switcher({ state, order, index }: { state: AppState; order: string[]; index: number }) {
-  const visible = order.slice(0, 8)
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => list.current?.focus(), [])
+  const pointerMoved = usePointerMoved()
+  const openTab = (id: string) => {
+    close()
+    dispatch({ type: 'activate', id })
+  }
   return (
     <>
       <div className="scrim" style={{ background: 'transparent' }} />
-      <div className="panel switcher">
-        {visible.map((id, position) => {
+      <div ref={list} className="panel switcher" role="listbox" tabIndex={-1} aria-label="Recent Tabs" aria-activedescendant={`switch-${order[index]}`}>
+        {order.map((id, position) => {
           const item = findItem(state, id)?.item
           if (!item) return null
           const live = state.live[id]
           return (
-            <div key={id} className={cx('switch-card', position === index % visible.length && 'sel')}>
+            // macOS makes a click with Ctrl held a right click, which never sends onClick.
+            <div
+              key={id}
+              id={`switch-${id}`}
+              className={cx('switch-card', position === index && 'sel')}
+              role="option"
+              aria-selected={position === index}
+              {...spokenTab(item, live)}
+              onMouseMove={() => pointerMoved() && position !== index && dispatch({ type: 'highlightInSwitcher', index: position })}
+              onMouseDown={() => openTab(id)}
+            >
               <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
               <span className="t">{tabTitle(item, live?.title)}</span>
             </div>
@@ -352,9 +326,16 @@ function Switcher({ state, order, index }: { state: AppState; order: string[]; i
 }
 
 // The same element with or without the list over it: React rebuilds what's under a changed one, replaying the slide-in and losing the tab list's scroll.
-function PeekingSidebar({ state, children, above }: { state: AppState; children?: ReactNode; above?: ReactNode }) {
+function PeekingSidebar({ state, focus, opening, children, above }: { state: AppState; focus?: 1 | -1; opening?: string; children?: ReactNode; above?: ReactNode }) {
+  useEffect(() => {
+    if (focus) moveToArea(focus, true)
+  }, [focus, opening])
   return (
-    <div className={cx(isMac ? 'mac' : 'win', state.fullscreen && 'fullscreen', state.settings.sidebarRight && 'sidebar-right')} style={{ height: '100%' }}>
+    <div
+      className={cx(isMac ? 'mac' : 'win', state.fullscreen && 'fullscreen', state.settings.sidebarRight && 'sidebar-right')}
+      style={{ height: '100%' }}
+      onAnimationEnd={({ animationName }) => animationName.startsWith('slide-in') && dispatch({ type: 'peekingSidebarDrawn' })}
+    >
       {children}
       <Sidebar state={state} floating />
       {above}

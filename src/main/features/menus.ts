@@ -1,15 +1,18 @@
-import { app, clipboard, dialog, Menu, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents } from 'electron'
-import { join } from 'node:path'
+import { app, BrowserWindow, clipboard, Menu, type ContextMenuParams, type MenuItemConstructorOptions } from 'electron'
 import { IPC, type EditRequest } from '../../shared/ipc'
 import { paneIds, splitMenuModel } from '../../shared/split'
-import { findCanvas, findFolder, findItem, isAwayFromSaved, spaceCanvases } from '../../shared/tree'
+import { findCanvas, findFolder, findItem, foldersTakingTabs, isAwayFromSaved, spaceCanvases } from '../../shared/tree'
 import { THEMES } from '../../shared/settings'
 import { SEARCH_ENGINES, searchUrl } from '../../shared/url'
-import { bindingLabel, commandTitle, type CommandId } from '../../shared/keymap'
+import { bindingLabel, commandTitle, effectiveKeymap, PAGE_FIRST, pageComesFirst, type CommandId } from '../../shared/keymap'
 import type { Browser } from '../browser'
 import { chromeInstalled } from '../core/chrome'
+import { findPdfViewer } from '../core/page-scripts'
 import type { LiveTab } from '../core/tab'
-import type { Settings } from '../../shared/types'
+import type { PinnedFolder, Settings } from '../../shared/types'
+import { mediaMenuItems } from './media-menu'
+import { canRun, needsPage } from './can-run'
+import { readerTitle, savePage } from './page-actions'
 
 const WEB_LINK = /^https?:/i
 
@@ -39,11 +42,12 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
       items.push({ label: 'Open Link in New Tab', click: () => browser.tabs.open(p.linkURL, 'background', { openerId: tab.itemId }) })
       if (WEB_LINK.test(p.linkURL) && tab.host === browser) items.push({ label: 'Open Link in Peek', click: () => browser.peekLink(tab, p.linkURL) })
       items.push(
-        { label: 'Open Link in Split View', click: () => browser.tabs.open(p.linkURL, 'split') },
+        { label: 'Open Link in Split View', click: () => void browser.dispatch({ type: 'open', url: p.linkURL, where: 'split' }) },
         { label: 'Open Link in a Little Window', click: () => browser.openLittle(p.linkURL) },
         { label: 'Open Link in Incognito Window', click: () => browser.openIncognito(p.linkURL) }
       )
     }
+    if (WEB_LINK.test(p.linkURL)) items.push({ label: 'Save Link As…', click: () => browser.downloads.saveAs(wc, p.linkURL) })
     items.push({ label: 'Copy Link', click: () => clipboard.writeText(p.linkURL) })
     sep()
   }
@@ -55,10 +59,21 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
       items.push(addToCanvasItem(browser, 'Add Image to Canvas', (canvasId) => void browser.canvases.addImage(tab, p.srcURL, canvasId)))
     }
     items.push(
-      { label: 'Save Image As…', click: () => wc.downloadURL(p.srcURL) },
+      { label: 'Save Image As…', click: () => browser.downloads.saveAs(wc, p.srcURL) },
       { label: 'Copy Image', click: () => wc.copyImageAt(p.x, p.y) },
       { label: 'Copy Image Address', click: () => clipboard.writeText(p.srcURL) }
     )
+    sep()
+  }
+  const historyAndReload: MenuItemConstructorOptions[] = [
+    { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
+    { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
+    { label: 'Reload', click: () => tab.reload() }
+  ]
+  if (p.mediaType === 'video' || p.mediaType === 'audio') {
+    items.push(...mediaMenuItems(browser, tab, p))
+    sep()
+    if (!p.linkURL) items.push(...historyAndReload)
     sep()
   }
   if (p.isEditable) {
@@ -91,19 +106,23 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
     if (!browser.incognito) items.push(addToCanvasItem(browser, 'Add Selection to Canvas', (canvasId) => void browser.canvases.addSelection(tab, text, canvasId)))
     sep()
   }
-  if (!p.linkURL && !p.isEditable && !p.selectionText.trim() && p.mediaType === 'none') {
+  const pdfViewer = findPdfViewer(wc, p.frame)
+  if (!p.linkURL && !p.isEditable && !p.selectionText.trim() && (pdfViewer || p.mediaType === 'none')) {
     items.push(
-      { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
-      { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
-      { label: 'Reload', click: () => wc.reload() },
+      ...historyAndReload,
       { type: 'separator' },
-      { label: 'Save Page As…', click: () => void savePageAs(browser, wc) },
+      ...(pdfViewer
+        ? [{ label: 'Save PDF As…', click: () => void savePage(browser, tab, 'shownPdf', p.frame) }]
+        : [
+            { label: 'Save Page As…', click: () => void savePage(browser, tab, 'html') },
+            { label: 'Save as PDF…', click: () => void savePage(browser, tab, 'pdf') }
+          ]),
       { label: 'Print…', click: () => wc.print() },
       { type: 'separator' },
       { label: 'Copy URL', click: () => browser.dispatch({ type: 'copyUrl' }) }
     )
     if (chromeInstalled()) items.push({ label: 'Open in Chrome', click: () => browser.dispatch({ type: 'openInChrome', id: tab.itemId }) })
-    items.push({ type: 'separator' }, { label: 'View Page Source', click: () => browser.tabs.open(`view-source:${wc.getURL()}`, 'tab', { openerId: tab.itemId }) })
+    if (!pdfViewer) items.push({ type: 'separator' }, { label: 'View Page Source', click: () => viewSource(browser, tab) })
     sep()
   }
   const fromExtensions = browser.extensions.contextMenuItems(tab, p)
@@ -116,30 +135,27 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
   return Menu.buildFromTemplate(items)
 }
 
-async function savePageAs(browser: Browser, wc: WebContents): Promise<void> {
-  const name = wc.getTitle().replace(/[\\/:*?"<>|]/g, '-').trim() || 'Page'
-  const { canceled, filePath } = await dialog.showSaveDialog(browser.window.win, {
-    defaultPath: join(app.getPath('downloads'), `${name}.html`),
-    filters: [{ name: 'Web Page, Complete', extensions: ['html'] }]
-  })
-  if (canceled || !filePath) return
-  try {
-    if (wc.isDestroyed()) throw new Error('The tab closed while the dialog was open')
-    await wc.savePage(filePath, 'HTMLComplete')
-  } catch {
-    browser.toast('Couldn’t save the page')
-  }
+export function viewSource(browser: Browser, tab: LiveTab): void {
+  browser.tabs.open(`view-source:${tab.address}`, 'tab', { openerId: tab.itemId })
 }
 
 /** Waits until a reopened window shows: showing moves focus, which would close a just-opened command bar. */
-function commandRunner(browser: Browser): (cmd: CommandId) => () => void {
+function commandRunner(menuOwner: Browser): (cmd: CommandId) => () => void {
   return (cmd) => () => {
+    const pageWindow = needsPage(cmd) ? BrowserWindow.getFocusedWindow() : null
+    const controllers = menuOwner.everyController()
+    const browser = pageWindow ? controllers.find((controller) => controller.isMainWindow(pageWindow)) : menuOwner
+    if (!browser) {
+      const little = controllers.flatMap((controller) => controller.openLittles()).find(({ win }) => win === pageWindow)
+      return little?.whatCommandDoes(cmd)?.()
+    }
     browser.useFocused()
     const win = browser.window?.win
     if (win && !win.isDestroyed()) {
       browser.focusWindow()
       return browser.runCommand(cmd)
     }
+    if (needsPage(cmd)) return
     browser.openWindow()
     browser.window.win.once('show', () => browser.runCommand(cmd))
   }
@@ -171,6 +187,10 @@ export function installDockMenu(browser: Browser): void {
 export function installAppMenu(browser: Browser): void {
   if (process.platform !== 'darwin') {
     Menu.setApplicationMenu(null)
+    for (const controller of browser.everyController()) {
+      for (const { open, main } of controller.wins) if (open) installPageFirstKeys(controller, main.win)
+      for (const { win } of controller.openLittles()) installPageFirstKeys(controller, win)
+    }
     return
   }
   const g = appMenuGroups(browser)
@@ -192,12 +212,24 @@ export function installAppMenu(browser: Browser): void {
         { role: 'quit' }
       ]
     },
-    { label: 'File', submenu: [...g.windows, { type: 'separator' }, ...g.transfer] },
+    { label: 'File', submenu: [...g.windows, { type: 'separator' }, ...g.transfer, { type: 'separator' }, ...g.page] },
     { role: 'editMenu' },
-    { label: 'View', submenu: [g.toggleSidebar, { role: 'togglefullscreen' }, g.devtools] },
+    { label: 'View', submenu: [g.toggleSidebar, { role: 'togglefullscreen' }, g.readPage, g.viewSource, g.devtools] },
+    { label: 'Tab', submenu: g.tab },
     { role: 'windowMenu' }
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+/** Windows, Linux: a frameless window never shows its menu, but the keys in it work. */
+export function installPageFirstKeys(browser: Browser, win: BrowserWindow): void {
+  const submenu = PAGE_FIRST.map((id) => ({ label: commandTitle(id), accelerator: menuKeys(browser, id), click: commandRunner(browser)(id) }))
+  win.setMenu(Menu.buildFromTemplate([{ label: 'Page', submenu }]))
+}
+
+function menuKeys(browser: Browser, id: CommandId): string | undefined {
+  const { shortcuts } = browser.state.settings
+  return pageComesFirst(id, shortcuts) ? effectiveKeymap(process.platform === 'darwin', shortcuts).get(id)?.[0] : undefined
 }
 
 /** The sidebar's menu button, for platforms without a menu bar. */
@@ -207,9 +239,14 @@ export function buildAppMenu(browser: Browser): Menu {
   return Menu.buildFromTemplate([
     ...g.windows,
     sep,
+    ...g.page,
+    { label: 'Tab', submenu: g.tab },
+    sep,
     { label: 'Import and Export', submenu: g.transfer },
     sep,
-    { role: 'togglefullscreen', label: 'Full Screen', accelerator: 'F11', registerAccelerator: false },
+    g.fullScreen,
+    { ...g.readPage, label: readerTitle(browser) },
+    g.viewSource,
     g.devtools,
     sep,
     ...g.about,
@@ -223,10 +260,11 @@ export function buildAppMenu(browser: Browser): Menu {
 /** Shared by the macOS menu bar and the sidebar's menu button. */
 function appMenuGroups(browser: Browser) {
   const run = commandRunner(browser)
-  // Shown, not registered: keymap.ts already handles every shortcut. The macOS menu bar shows none.
+  const isMac = process.platform === 'darwin'
+  // Shown, not registered: keymap.ts already handles every other shortcut. macOS can't show keys without registering them.
   const keys = (id: CommandId) =>
-    process.platform === 'darwin' ? {} : { accelerator: bindingLabel(id, false, browser.state.settings.shortcuts) || undefined, registerAccelerator: false }
-  const item = (id: CommandId, label = commandTitle(id), click = run(id)): MenuItemConstructorOptions => ({ label, click, ...keys(id) })
+    isMac ? { accelerator: menuKeys(browser, id) } : { accelerator: bindingLabel(id, false, browser.state.settings.shortcuts) || undefined, registerAccelerator: false }
+  const item = (id: CommandId, label = commandTitle(id), click = run(id)): MenuItemConstructorOptions => ({ label, click, enabled: isMac || canRun(browser, id), ...keys(id) })
   const opensDialog = (id: CommandId) => item(id, `${commandTitle(id)}…`)
   const { state } = browser.updater.status
   const update =
@@ -249,12 +287,17 @@ function appMenuGroups(browser: Browser) {
       opensDialog('exportBookmarks'),
       opensDialog('exportEverything')
     ],
+    page: [opensDialog('savePage'), opensDialog('savePagePdf'), opensDialog('print')],
+    tab: [opensDialog('renameTab'), item('muteTab'), item('duplicate'), item('togglePin'), { type: 'separator' as const }, item('reopenClosed'), item('closeTab')],
     toggleSidebar: item('toggleSidebar'),
+    fullScreen: item('fullScreen'),
+    readPage: item('readPage'),
+    viewSource: item('viewSource'),
     devtools: item('devtools')
   }
 }
 
-function requestEdit(browser: Browser, req: EditRequest): void {
+export function requestEdit(browser: Browser, req: EditRequest): void {
   browser.window.ui.send(IPC.edit, req)
 }
 
@@ -264,7 +307,7 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
   if (!found) return undefined
   const { item, loc } = found
   const live = browser.live.get(id)
-  const url = live?.wc.getURL() || item.url
+  const url = live?.address || item.url
   const d = (a: Parameters<Browser['dispatch']>[0]) => () => void browser.dispatch(a)
   const space = browser.store.activeSpace
   const items: MenuItemConstructorOptions[] = []
@@ -281,9 +324,10 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
   if (space.splits.some((sp) => paneIds(sp.root).includes(id))) items.push({ label: 'Remove from Split View', click: d({ type: 'unsplit', id }) })
   items.push(
     { label: 'Duplicate', click: d({ type: 'duplicate', id }) },
-    { label: 'Copy URL', click: () => clipboard.writeText(url) },
-    { label: 'Rename…', click: () => requestEdit(browser, { kind: 'rename', id }) }
+    { label: 'Copy URL', click: () => clipboard.writeText(url) }
   )
+  if (loc.kind !== 'favorite') items.push({ label: 'Rename…', click: () => requestEdit(browser, { kind: 'rename', id }) })
+  if (loc.kind !== 'favorite') items.push(moveToFolderItem(browser, id, loc.kind === 'pinned' ? loc.folder : undefined))
   if (loc.kind !== 'favorite' && state.spaces.length > 1) {
     items.push({
       label: 'Move to Space',
@@ -292,11 +336,47 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
         .map((s) => ({ label: `${s.emoji ?? ''} ${s.name}`.trim(), click: d({ type: 'moveToSpace', id, spaceId: s.id }) }))
     })
   }
-  if (live?.info().audible || live?.wc.isAudioMuted()) items.push({ label: live.wc.isAudioMuted() ? 'Unmute Tab' : 'Mute Tab', click: d({ type: 'mute', id }) })
+  const seenBy = browser.sharing?.sitesSeeing(id)
+  if (seenBy) items.push({ label: `Stop Sharing with ${labelShowing(seenBy)}`, click: d({ type: 'stopSharing', id }) })
+  if (live?.info().audible || live?.muted) items.push({ label: live.muted ? 'Unmute Tab' : 'Mute Tab', click: d({ type: 'mute', id }) })
   items.push({ label: 'Open in Chrome', click: d({ type: 'openInChrome', id }) }, { type: 'separator' })
   if (loc.kind !== 'today' && live) items.push({ label: 'Unload Tab', click: d({ type: 'unload', id }) })
   items.push({ label: loc.kind === 'today' ? 'Close Tab' : 'Close (keep in sidebar)', click: d({ type: 'close', id }) })
   return Menu.buildFromTemplate(items)
+}
+
+// A single & in a menu marks the next letter as its key, and isn't shown.
+const labelShowing = (name: string): string => name.replaceAll('&', '&&')
+
+function moveToFolderItem(browser: Browser, tabId: string, current: PinnedFolder | undefined): MenuItemConstructorOptions {
+  const folders = foldersTakingTabs(browser.space, current)
+  return {
+    label: 'Move to Folder',
+    submenu: [
+      ...folders.map((folder) => ({
+        label: labelShowing(folder.name),
+        click: () => void browser.dispatch({ type: 'move', id: tabId, to: { section: 'pinned', folderId: folder.id, index: folder.children.length } })
+      })),
+      ...(folders.length ? [{ type: 'separator' as const }] : []),
+      { label: 'New Folder', click: () => void browser.dispatch({ type: 'newFolder', tabId }) }
+    ]
+  }
+}
+
+const PAGES_IN_MENU = 12
+const PAGE_TITLE_LENGTH = 60
+
+/** The pages Back or Forward leads to, nearest first. */
+export function buildPagesMenu(browser: Browser, tab: LiveTab, step: 'back' | 'forward'): Menu {
+  const history = tab.wc.navigationHistory
+  const current = history.getActiveIndex()
+  const pages = history.getAllEntries().map(({ title, url }, index) => {
+    const name = title || url
+    const short = name.length > PAGE_TITLE_LENGTH ? `${name.slice(0, PAGE_TITLE_LENGTH)}…` : name
+    return { label: labelShowing(short), click: () => history.goToIndex(index) }
+  })
+  const reachable = step === 'back' ? pages.slice(0, current).reverse() : pages.slice(current + 1)
+  return Menu.buildFromTemplate([...reachable.slice(0, PAGES_IN_MENU), { type: 'separator' }, { label: 'Show Full History', click: () => browser.runCommand('history') }])
 }
 
 export function buildSplitMenu(browser: Browser, id: string): Menu | undefined {
@@ -312,9 +392,7 @@ export function buildSplitMenu(browser: Browser, id: string): Menu | undefined {
     { label: m.addBefore.label, enabled: m.canAdd, click: d({ type: 'addSplit', id, side: m.addBefore.side }) },
     { type: 'separator' },
     { label: 'Separate Tab from Split', click: d({ type: 'separateFromSplit', id }) },
-    { label: m.convert, click: d({ type: 'flipSplit', id }) },
-    { type: 'separator' },
-    { label: 'Share Split View…', enabled: false }
+    { label: m.convert, click: d({ type: 'flipSplit', id }) }
   ])
 }
 
@@ -343,11 +421,10 @@ export function buildCanvasMenu(browser: Browser, id: string): Menu | undefined 
     {
       label: 'Delete Canvas…',
       click: async () => {
-        const window = browser.cur
         const yes = await browser.ask({ message: `Delete the canvas “${hit.canvas.name}”?`, detail: 'Its files stay in the profile’s trash folder for 30 days.', button: 'Delete' })
         if (!yes) return
         browser.canvases.delete(id)
-        browser.resumeIn(window, () => browser.layout())
+        browser.relayoutAll()
         browser.changed()
       }
     }
@@ -382,6 +459,7 @@ export function buildSidebarMenu(browser: Browser): Menu {
   const { settings } = browser.store.state
   const patch = (changes: Partial<Settings>) => void browser.dispatch({ type: 'settings', patch: changes })
   return Menu.buildFromTemplate([
+    { label: 'New Folder', click: () => void browser.dispatch({ type: 'newFolder' }) },
     { label: 'New Space…', click: () => browser.setOverlay({ kind: 'space-editor' }) },
     { label: 'Edit Space…', click: () => browser.setOverlay({ kind: 'space-editor', spaceId: browser.store.activeSpace.id }) },
     { type: 'separator' },
@@ -407,9 +485,14 @@ export function buildSpaceMenu(browser: Browser, id: string): Menu | undefined {
   if (!space) return undefined
   const state = browser.store.state
   const profile = browser.store.profile(space.profileId)
+  const index = state.spaces.indexOf(space)
+  const moveTo = (place: number) => void browser.dispatch({ type: 'moveSpace', id, index: place })
   return Menu.buildFromTemplate([
     { label: 'Edit Space…', click: () => browser.setOverlay({ kind: 'space-editor', spaceId: id }) },
     { label: `Profile: ${profile?.name ?? '?'}`, enabled: false },
+    { type: 'separator' },
+    { label: 'Move Left', enabled: index > 0, click: () => moveTo(index - 1) },
+    { label: 'Move Right', enabled: index < state.spaces.length - 1, click: () => moveTo(index + 1) },
     { type: 'separator' },
     {
       label: 'Delete Space…',

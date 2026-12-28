@@ -1,0 +1,32 @@
+.put-away {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  color: var(--text-2);
+}
+
+.put-away-line {
+  font-size: var(--type-md);
+}
+
+.put-away-line > .icon {
+  transition: transform var(--duration-fade) var(--ease);
+}
+
+.put-away-line.open > .icon {
+  transform: rotate(90deg);
+}
+
+.put-away .row:focus-within .icon-btn.close {
+  display: inline-grid;
+  opacity: 1;
+}
+
+.put-away .children :is(.fav-img, .letter) {
+  opacity: 0.75;
+}
+
+.bring-back-all {
+  color: color-mix(in oklab, var(--accent) 40%, var(--text));
+  font-weight: 600;
+}

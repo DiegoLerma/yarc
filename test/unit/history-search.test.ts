@@ -64,6 +64,27 @@ describe('searching history', () => {
     }
   })
 
+  test('typing on narrows down what was found, and finds what was visited or removed in between', () => {
+    const history = new History(undefined)
+    try {
+      const found = (typed: string) => history.search(typed).map((entry) => entry.title).sort()
+      history.visit('https://clinica.example/1', 'Médico general', 1000)
+      history.visit('https://clinica.example/2', 'Medicos de guardia', 2000)
+      assert.deepEqual(found('medico'), ['Medicos de guardia', 'Médico general'])
+      assert.deepEqual(found('Médico g'), ['Medicos de guardia', 'Médico general'])
+      assert.deepEqual(found('medico gen'), ['Médico general'])
+      assert.deepEqual(found('medico gen clinica.example/1'), ['Médico general'])
+
+      history.visit('https://clinica.example/3', 'Médico genetista', 3000)
+      assert.deepEqual(found('medico gene'), ['Médico general', 'Médico genetista'])
+      history.deleteUrl('https://clinica.example/1')
+      assert.deepEqual(found('medico gener'), [])
+      assert.deepEqual(found('medico'), ['Medicos de guardia', 'Médico genetista'])
+    } finally {
+      history.close()
+    }
+  })
+
   test('finds pages in Korean, Greek, and Cyrillic across short and multi-word queries', () => {
     const history = new History(undefined)
     try {
@@ -178,6 +199,48 @@ describe('searching history', () => {
       assert.equal(history.import(batch), 600)
       assert.equal(history.search('pagina principal')[0]?.url, 'https://import.test/0')
       assert.equal(history.search('article 599')[0]?.url, 'https://import.test/599')
+    } finally {
+      history.close()
+    }
+  })
+
+  test('History finds a page by words in any order, in its name or its address, with or without their accents', () => {
+    const history = new History(undefined)
+    try {
+      history.visit('https://energy.example/grants', 'Heat pump running costs', 1000)
+      history.visit('https://clinica.example/2', 'Médico general', 2000)
+      history.visit('https://energy.example/100%25', '100% of the heat', 3000)
+      const found = (typed: string) => history.recent(200, 0, typed).map((visit) => visit.title)
+
+      assert.deepEqual(found('running pump'), ['Heat pump running costs'])
+      assert.deepEqual(found(' PUMP  grants '), ['Heat pump running costs'])
+      assert.deepEqual(found('running medico'), [])
+      assert.deepEqual(found('general medico clinica'), ['Médico general'])
+      assert.deepEqual(found('heat energy'), ['100% of the heat', 'Heat pump running costs'])
+      assert.deepEqual(found('0% heat'), ['100% of the heat'])
+      assert.equal(found('  ').length, 3)
+      const longText = 'heat '.repeat(5000)
+      assert.equal(found(longText).length, 2)
+      assert.equal(history.search(longText).length, 2)
+    } finally {
+      history.close()
+    }
+  })
+
+  test('History finds the latest visits first, for a word on thousands of pages and for one on a few', () => {
+    const history = new History(undefined)
+    try {
+      const pages = Array.from({ length: 3000 }, (_unused, index) => ({ url: `https://notes.test/${index}`, title: index % 1000 ? `Note ${index}` : `Note on boats ${index}` }))
+      history.import(pages.map((page, index) => ({ ...page, time: 1000 + index })))
+      history.visit('https://notes.test/1000', '', 9000)
+      const found = (typed: string, limit: number, offset = 0) => history.recent(limit, offset, typed).map((visit) => visit.url.slice('https://notes.test/'.length))
+
+      assert.deepEqual(found('note', 3), ['1000', '2999', '2998'])
+      assert.deepEqual(found('test note', 2, 2), ['2998', '2997'])
+      assert.deepEqual(found('boats note', 200), ['1000', '2000', '1000', '0'])
+      assert.deepEqual(found('boats note', 2, 1), ['2000', '1000'])
+      assert.deepEqual(history.recent(200, 0, 'boats', 'another computer'), [])
+      assert.equal(history.recent(200, 0, 'boats', '').length, 4)
     } finally {
       history.close()
     }

@@ -25,7 +25,7 @@ describe('a Little Window left in the background closes after the time picked in
   const minute = 60_000
   const hour = 60 * minute
   const leftAt = 0
-  const inBackground = { inFront: false, audible: false, lastActive: leftAt }
+  const inBackground = { inFront: false, inUse: false, lastActive: leftAt }
 
   test('it closes once it has been in the background for that long', () => {
     assert.equal(littleExpired(inBackground, leftAt + 59 * minute, 1), false)
@@ -38,9 +38,9 @@ describe('a Little Window left in the background closes after the time picked in
     assert.equal(littleExpired(usedLater, leftAt + hour + 30 * minute, 1), true)
   })
 
-  test('it stays open while it is in front or playing sound', () => {
+  test('it stays open while it is in front, playing sound or being written in', () => {
     assert.equal(littleExpired({ ...inBackground, inFront: true }, leftAt + 6 * hour, 1), false)
-    assert.equal(littleExpired({ ...inBackground, audible: true }, leftAt + 6 * hour, 1), false)
+    assert.equal(littleExpired({ ...inBackground, inUse: true }, leftAt + 6 * hour, 1), false)
   })
 
   test('"Never" keeps it open', () => {

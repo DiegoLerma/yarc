@@ -93,6 +93,21 @@ test('a tab closed in another window is no longer selected when this window come
   assert.equal(home(state).activeItemId, undefined)
 })
 
+test('an open canvas is still selected when its window comes back, until it is deleted', () => {
+  const state = sidebar()
+  home(state).pinned.push({ kind: 'folder', id: 'trips', name: 'Trips', open: false, children: [{ kind: 'canvas', id: 'holiday', name: 'Holiday', lastActive: 0 }] })
+  home(state).activeItemId = 'holiday'
+  const first = viewFromState(state, 'first')
+
+  applyView(state, newView('second', 'work'))
+  applyView(state, first)
+  assert.equal(home(state).activeItemId, 'holiday')
+
+  home(state).pinned = []
+  applyView(state, first)
+  assert.equal(home(state).activeItemId, undefined)
+})
+
 test('a split loses a tab that moved to another space, and ends when one tab is left', () => {
   const state = sidebar()
   home(state).splits = [split('s1', 'news', 'docs')]
