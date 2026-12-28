@@ -191,8 +191,6 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         const next = event.relatedTarget as Node | null
         if (next && event.currentTarget.contains(next)) return
         clearSectionHint()
-        const rect = event.currentTarget.getBoundingClientRect()
-        if (event.clientY <= rect.top && event.clientX >= rect.left && event.clientX <= rect.right) return
         if (crossTabDrag) setCrossTabDrag(false)
       }}
       onDragEnd={() => {

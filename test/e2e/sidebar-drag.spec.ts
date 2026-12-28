@@ -19,11 +19,12 @@ const rowPositions = (ui: Page) =>
   })
 
 const settleOverlay = (ui: Page) =>
-  ui.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())), 220)
-      })
+  ui.evaluate(() =>
+    Promise.all(
+      [...document.querySelectorAll('.empty-drops, .empty-drop')]
+        .flatMap((el) => el.getAnimations())
+        .map((anim) => anim.finished.catch(() => undefined))
+    )
   )
 
 const waitRowMotion = (ui: Page) =>
@@ -191,19 +192,21 @@ test('empty Favorites and Pin drop targets overlay without moving Today or Pinne
     const fav = document.querySelector('.favorites-drop')!
     const sidebarEl = document.querySelector('.sidebar')!
     const favRect = fav.getBoundingClientRect()
-    const sidebarRect = sidebarEl.getBoundingClientRect()
+    const overshootY = favRect.top - 2
     fav.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer }))
-    fav.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, clientX: favRect.left + 20, clientY: favRect.top - 2, relatedTarget: sidebarEl }))
-    sidebarEl.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: sidebarRect.left + 20, clientY: sidebarRect.top + 2, dataTransfer: transfer }))
+    fav.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, clientX: favRect.left + 20, clientY: overshootY, relatedTarget: sidebarEl }))
+    sidebarEl.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, clientX: favRect.left + 20, clientY: overshootY, dataTransfer: transfer }))
+    sidebarEl.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: favRect.left + 20, clientY: overshootY, dataTransfer: transfer }))
   })
   await expect(ui.locator('.favorites-drop')).toHaveClass(/drop-into/)
 
   await ui.evaluate(() => {
     const transfer = (window as any).__dragTransfer as DataTransfer
+    const fav = document.querySelector('.favorites-drop')!
     const sidebarEl = document.querySelector('.sidebar')!
-    const sidebarRect = sidebarEl.getBoundingClientRect()
+    const favRect = fav.getBoundingClientRect()
     const row = document.querySelector('[aria-label="Today"] .row')!
-    sidebarEl.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: sidebarRect.left + 20, clientY: sidebarRect.top + 2, dataTransfer: transfer }))
+    sidebarEl.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: favRect.left + 20, clientY: favRect.top - 2, dataTransfer: transfer }))
     row.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: transfer }))
   })
   await expect.poll(async () => (await state()).profiles[0].favorites.length).toBe(1)
@@ -274,17 +277,22 @@ test('cross-window drags open empty drop slots only for tabs, reject folders and
   expect(await rowPositions(ui)).toEqual(before)
 
   await ui.evaluate(() => {
+    const transfer = (window as any).__crossTransfer as DataTransfer
+    const fav = document.querySelector('.favorites-drop')!
     const sidebarEl = document.querySelector('.sidebar')!
-    const rect = sidebarEl.getBoundingClientRect()
-    sidebarEl.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, clientX: rect.left + 20, clientY: rect.top - 4, relatedTarget: null }))
+    const favRect = fav.getBoundingClientRect()
+    const overshootY = favRect.top - 2
+    fav.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer }))
+    fav.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, clientX: favRect.left + 20, clientY: overshootY, relatedTarget: sidebarEl }))
+    sidebarEl.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, clientX: favRect.left + 20, clientY: overshootY, dataTransfer: transfer }))
   })
-  await expect(ui.locator('.favorites-drop')).toBeVisible()
+  await expect(ui.locator('.favorites-drop')).toHaveClass(/drop-into/)
   await expect(ui.locator('.pin-drop')).toBeVisible()
 
   await ui.evaluate(() => {
     const sidebarEl = document.querySelector('.sidebar')!
     const rect = sidebarEl.getBoundingClientRect()
-    sidebarEl.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, clientX: rect.right + 20, clientY: rect.top + 40, relatedTarget: null }))
+    sidebarEl.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, clientX: rect.left + 20, clientY: rect.top - 4, relatedTarget: null }))
   })
   await expect(ui.locator('.empty-drops')).toHaveCount(0)
 
