@@ -20,7 +20,7 @@ import { elementBoxAt, selectedText, viewportOf } from '../core/page-scripts'
 import { uiView } from '../core/ui-view'
 import { imageOnPage } from '../net/outbound'
 import { BOARDS, RELEASES_STILL } from './whats-new-boards'
-import releasesStill from './whats-new-releases.png?asset'
+import releasesStill from './whats-new-releases.webp?asset'
 
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 /** YARC shortcuts a focused canvas keeps for itself: ⌘D duplicates, ⌘± and ⌘0 zoom the board. */
@@ -101,6 +101,10 @@ export class Canvases {
     return page
   }
 
+  opened(id: ID): CanvasPage | undefined {
+    return this.pages.get(id)
+  }
+
   find(id: ID, op: CanvasFindOp): void {
     const { wc } = this.page(id)
     wc.focus()
@@ -137,7 +141,7 @@ export class Canvases {
     const canvas = this.create(space, spotlight(spotlightId)?.title)
     canvas.temporary = true
     const files = new CanvasFiles(this.root(space.profileId), canvas.id)
-    files.writeImage(RELEASES_STILL, readFileSync(releasesStill), 'image/png')
+    files.writeImage(RELEASES_STILL, readFileSync(releasesStill), 'image/webp')
     files.writeScene(BOARDS[spotlightId])
     return canvas
   }
@@ -234,7 +238,7 @@ export class Canvases {
 
   /** Read before the first await: once the capture is ready the tab may be closed, and another window the current one. */
   private originOf(tab: LiveTab): CaptureOrigin {
-    return { space: this.browser.space, source: { url: tab.wc.getURL(), title: tab.wc.getTitle(), favicon: this.browser.faviconAsData(tab.favicon) } }
+    return { space: this.browser.space, source: { url: tab.address, title: tab.wc.getTitle(), favicon: this.browser.faviconAsData(tab.favicon) } }
   }
 
   /** `rect` is in device-independent pixels of the tab's view; `whole` captures the full length of the page instead. */
@@ -243,6 +247,7 @@ export class Canvases {
     const origin = this.originOf(tab)
     const zoom = wc.getZoomFactor()
     if (whole) {
+      await tab.backToPage()
       const shot = await wholePage(wc)
       if (!shot) return this.browser.toast('Couldn’t capture this page')
       return this.place(origin, shot.png, to, { width: shot.width, height: shot.height })
@@ -255,7 +260,7 @@ export class Canvases {
       height: Math.round(Math.min(rect.height, bounds.height - rect.y))
     }
     if (r.width < 4 || r.height < 4) return
-    const image = await wc.capturePage(r)
+    const image = await tab.capturePart(r)
     if (image.isEmpty()) return this.browser.toast('Couldn’t capture this page')
     const size = { width: r.width, height: r.height }
     if (to === 'copy' || to === 'save') return this.place(origin, image.toPNG(), to, size)

@@ -1,36 +1,35 @@
-import type { Extension } from 'electron'
-import { writeFileAtomic } from '../core/atomic-file'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { writeFileAtomic } from '../core/atomic-file.ts'
 
 export interface Grant {
   origins: string[]
   permissions: string[]
 }
 
-/** Optional permissions extensions were given at runtime (chrome.permissions.request), per profile. electron-chrome-extensions forgets them at every load. */
+export function readGrants(file: string): Record<string, Grant> {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as Record<string, Grant>
+  } catch {
+    return {}
+  }
+}
+
+/** What the user allowed extensions beyond what their manifests require (chrome.permissions.request), per profile. */
 export class ExtensionGrants {
   private file: string
   private all: Record<string, Grant>
 
-  constructor(file: string) {
+  constructor(file: string, untilSaved: Record<string, Grant> = {}) {
     this.file = file
-    try {
-      this.all = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Grant>
-    } catch {
-      this.all = {}
-    }
+    this.all = existsSync(file) ? readGrants(file) : untilSaved
   }
 
-  get(extensionId: string): Grant | undefined {
-    return this.all[extensionId]
+  get(extensionId: string): Grant {
+    return this.all[extensionId] ?? { origins: [], permissions: [] }
   }
 
-  add(extension: Extension, request: { origins?: string[]; permissions?: string[] }): void {
-    const had = this.all[extension.id] ?? { origins: [], permissions: [] }
-    this.all[extension.id] = {
-      origins: [...new Set([...had.origins, ...(request.origins ?? [])])],
-      permissions: [...new Set([...had.permissions, ...(request.permissions ?? [])])]
-    }
+  set(extensionId: string, grant: Grant): void {
+    this.all[extensionId] = grant
     this.save()
   }
 
@@ -46,13 +45,5 @@ export class ExtensionGrants {
     } catch (err) {
       console.warn('[extensions] could not save granted permissions', err)
     }
-  }
-
-  /** Puts them back into the library's own record, which permissions.contains/getAll answer from. */
-  restore(into: Grant | undefined, extensionId: string): void {
-    const grant = this.all[extensionId]
-    if (!into || !grant) return
-    for (const o of grant.origins) if (!into.origins.includes(o)) into.origins.push(o)
-    for (const p of grant.permissions) if (!into.permissions.includes(p)) into.permissions.push(p)
   }
 }

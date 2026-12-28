@@ -3,6 +3,7 @@ import type { BendRow } from '../../../shared/bend-views'
 import type { AppState } from '../../../shared/types'
 import { cx, dispatch } from '../api'
 import { Icon } from '../icons'
+import { Choice } from './Choice'
 import { Empty, ListHead, Pane, Rows, SearchField } from './library-controls'
 import './bends.css'
 
@@ -10,12 +11,12 @@ type Filter = 'all' | 'space' | 'code' | 'arc' | 'attention'
 
 export const needsAttention = (row: BendRow): boolean => row.lostZaps > 0 || row.script === 'paused'
 
-const FILTERS: { id: Filter; label: string; keeps: (row: BendRow) => boolean }[] = [
-  { id: 'all', label: 'All', keeps: () => true },
-  { id: 'space', label: 'This Space', keeps: (row) => row.inThisSpace },
-  { id: 'code', label: 'Runs code', keeps: (row) => row.script !== 'none' },
-  { id: 'arc', label: 'From Arc', keeps: (row) => row.fromArc },
-  { id: 'attention', label: 'Needs attention', keeps: needsAttention }
+const FILTERS: { value: Filter; label: string; keeps: (row: BendRow) => boolean }[] = [
+  { value: 'all', label: 'All', keeps: () => true },
+  { value: 'space', label: 'This Space', keeps: (row) => row.inThisSpace },
+  { value: 'code', label: 'Runs code', keeps: (row) => row.script !== 'none' },
+  { value: 'arc', label: 'From Arc', keeps: (row) => row.fromArc },
+  { value: 'attention', label: 'Needs attention', keeps: needsAttention }
 ]
 
 const SCRIPT_CHIP: Partial<Record<BendRow['script'], string>> = { on: 'Runs code', off: 'Script off', paused: 'Script paused' }
@@ -58,7 +59,7 @@ export function Bends({ state, close }: { state: AppState; close: () => void }) 
   const rows = state.bends?.rows ?? []
   const shown = useMemo(() => {
     const wanted = query.trim().toLowerCase()
-    const keeps = FILTERS.find((entry) => entry.id === filter)!.keeps
+    const keeps = FILTERS.find((entry) => entry.value === filter)!.keeps
     return rows.filter((row) => keeps(row) && (!wanted || row.name.toLowerCase().includes(wanted) || row.sites.toLowerCase().includes(wanted)))
   }, [rows, query, filter])
   const on = rows.filter((row) => row.on).length
@@ -80,13 +81,7 @@ export function Bends({ state, close }: { state: AppState; close: () => void }) 
       head={
         <ListHead>
           <SearchField placeholder="Search by name or site" value={query} onChange={setQuery} />
-          <div className="lib-pills" role="radiogroup" aria-label="Show">
-            {FILTERS.map((entry) => (
-              <button key={entry.id} role="radio" aria-checked={filter === entry.id} onClick={() => setFilter(entry.id)}>
-                {entry.label}
-              </button>
-            ))}
-          </div>
+          <Choice className="lib-pills" label="Show" value={filter} options={FILTERS} onChange={setFilter} />
         </ListHead>
       }
     >

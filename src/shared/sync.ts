@@ -11,6 +11,8 @@ export type SyncRecord =
   | { kind: 'delete'; seq: number; url: string; time: number }
   /** Every visit at or before `time` is gone. */
   | { kind: 'clear'; seq: number; time: number }
+  /** Every visit from `since` up to `time` is gone. */
+  | { kind: 'clear-since'; seq: number; since: number; time: number }
 
 export type SyncRecordKind = SyncRecord['kind']
 
@@ -28,6 +30,7 @@ const EXPOSURE: Record<SyncRecordKind | SyncFileKind, string[]> = {
   title: ['Page titles'],
   delete: ['URLs deleted from history, and when they were deleted'],
   clear: ['When history was cleared'],
+  'clear-since': ['When history was cleared'],
   profiles: ['The names of synced profiles'],
   devices: ['The name of each computer, and whether it’s a Mac, Windows or Linux computer'],
   sidebar: [

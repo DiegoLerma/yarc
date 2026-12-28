@@ -3,23 +3,7 @@ import { test } from 'node:test'
 import { BINDINGS, commandForInput, type KeyInput } from '../../src/shared/keymap.ts'
 import { findItem, isAwayFromSaved, profileOfItem, spaceItems } from '../../src/shared/tree.ts'
 import type { PersistedState } from '../../src/shared/types.ts'
-import { addressAfterNavigation, directChromeWebStoreUrl, resolveInput, toUrl, withoutTracking } from '../../src/shared/url.ts'
-
-test('a typed URL, host name or localhost is read as an address', () => {
-  assert.equal(toUrl('github.com'), 'https://github.com')
-  assert.equal(toUrl('news.ycombinator.com/item?id=1'), 'https://news.ycombinator.com/item?id=1')
-  assert.equal(toUrl('localhost:5173'), 'http://localhost:5173')
-  assert.equal(toUrl('192.168.1.10/admin'), 'http://192.168.1.10/admin')
-  assert.equal(toUrl('https://example.com/a b'), undefined)
-  assert.equal(toUrl('about:blank'), 'about:blank')
-  assert.equal(toUrl('hello world'), undefined)
-  assert.equal(toUrl('arc'), undefined)
-})
-
-test('typed words that are not an address are searched with the chosen search engine', () => {
-  assert.equal(resolveInput('cats and dogs', 'google'), 'https://www.google.com/search?q=cats%20and%20dogs')
-  assert.equal(resolveInput('cats', 'duckduckgo'), 'https://duckduckgo.com/?q=cats')
-})
+import { addressAfterNavigation, directChromeWebStoreUrl, isAddressAsTitle, withoutTracking } from '../../src/shared/url.ts'
 
 test('a link loses its tracking parameters and keeps the rest as written', () => {
   assert.equal(withoutTracking('https://example.com/a?id=42&utm_source=news&utm_medium=email&fbclid=IwAR3x#top'), 'https://example.com/a?id=42#top')
@@ -30,6 +14,14 @@ test('a link loses its tracking parameters and keeps the rest as written', () =>
   assert.equal(withoutTracking('https://example.com/?si=keep&s=keep'), 'https://example.com/?si=keep&s=keep')
   assert.equal(withoutTracking('https://Example.com/?id=1'), 'https://Example.com/?id=1')
   assert.equal(withoutTracking('about:blank'), 'about:blank')
+})
+
+test('an address in place of a page’s name is told apart from a name', () => {
+  assert.ok(isAddressAsTitle('example.com/a b/é', 'http://example.com/a%20b/%C3%A9'))
+  assert.ok(isAddressAsTitle('https://example.com', 'https://example.com/'))
+  assert.ok(isAddressAsTitle('https://münchen.example/wiki', 'https://xn--mnchen-3ya.example/wiki'))
+  assert.ok(!isAddressAsTitle('Example', 'https://example.com/'))
+  assert.ok(!isAddressAsTitle('example.com: news', 'https://example.com/'))
 })
 
 const key = (code: string, mods: Partial<KeyInput> = {}): KeyInput => ({
@@ -55,6 +47,8 @@ test('keymap matches Arc bindings per platform', () => {
   assert.equal(commandForInput(key('Equal', { control: true, shift: true }), false), 'splitAdd')
   assert.equal(commandForInput(key('KeyC', { meta: true, shift: true, alt: true }), true), 'copyUrlMarkdown')
   assert.equal(commandForInput(key('KeyD', { alt: true }), false), 'editUrl')
+  assert.equal(commandForInput(key('Delete', { control: true, shift: true }), false), 'clearData')
+  assert.equal(commandForInput(key('Backspace', { meta: true, shift: true }), true), 'clearData')
   assert.equal(commandForInput({ ...key('KeyT', { meta: true }), type: 'keyUp' }, true), undefined)
   // Plain typing never triggers commands.
   assert.equal(commandForInput(key('KeyC', { meta: true }), true), undefined)
@@ -136,11 +130,14 @@ test('a space lists its favorites first, then its pinned tabs, then Today', () =
   assert.deepEqual(spaceItems(s, s.spaces[1]).map((i) => i.id), ['t3'])
 })
 
-test('a pinned tab has not left its saved page when only a hash or a trailing slash differs', () => {
+test('a pinned tab has not left its saved page when only a hash, a trailing slash or a name and password differ', () => {
   const item = { id: 'x', url: '', title: '', lastActive: 0, savedUrl: 'https://x.example/app' }
   assert.equal(isAwayFromSaved(item, 'https://x.example/app/#inbox'), false)
   assert.equal(isAwayFromSaved(item, 'https://x.example/app/settings'), true)
   assert.equal(isAwayFromSaved({ ...item, savedUrl: undefined }, 'https://y.example'), false)
+  const withPassword = 'https://name:secret@x.example/app'
+  assert.equal(isAwayFromSaved({ ...item, savedUrl: withPassword }, 'https://x.example/app'), false)
+  assert.equal(isAwayFromSaved({ ...item, url: withPassword, savedUrl: withPassword }), false)
 })
 
 test('a tab showing a page’s source keeps its view-source address as it navigates', () => {

@@ -1,6 +1,6 @@
 // The state's `activeSpaceId`, `activeItemId`, `splits` and `sidebarVisible` are always the current window's (docs/multi-window.md).
 import { paneIds, removePane, splitOf } from '../../shared/split.ts'
-import { spaceItems } from '../../shared/tree.ts'
+import { spaceCanvases, spaceItems } from '../../shared/tree.ts'
 import type { ID, PersistedState, Rect, Space, Split, WindowView } from '../../shared/types'
 
 export function viewFromState(state: PersistedState, id: ID): WindowView {
@@ -79,7 +79,7 @@ export function spaceOf(state: PersistedState, view: WindowView): ID {
 
 export function selectedIn(state: PersistedState, space: Space, view: WindowView): ID | undefined {
   const id = view.selected[space.id]
-  return id && spaceItems(state, space).some((i) => i.id === id) ? id : undefined
+  return id && [...spaceItems(state, space), ...spaceCanvases(space)].some((shown) => shown.id === id) ? id : undefined
 }
 
 export function splitsIn(state: PersistedState, space: Space, view: WindowView): Split[] {

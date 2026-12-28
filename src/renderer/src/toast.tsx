@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
-import { TOAST_MS, type ToastMessage, type ToastPress } from '../../shared/ipc'
-import { arc } from './api'
+import { toastMs, type ToastMessage, type ToastPress } from '../../shared/ipc'
+import { arc, useSpaceTheme } from './api'
 import './base.css'
 import './toast.css'
 
@@ -10,6 +10,8 @@ const MAX_SHOWN = 3
 const ACTION_LABELS: Partial<Record<ToastPress['kind'], string>> = {
   openPopup: 'Open',
   undo: 'Undo',
+  activate: 'Undo',
+  downloadAgain: 'Try Again',
   adblockOn: 'Undo',
   aiHintsOn: 'Undo'
 }
@@ -22,7 +24,9 @@ interface Toast extends ToastMessage {
 let nextId = 1
 
 function Card({ toast, paused, onDone }: { toast: Toast; paused: boolean; onDone: () => void }) {
-  const duration = toast.ms ?? TOAST_MS
+  const press = toast.press
+  const actionLabel = press && ACTION_LABELS[press.kind]
+  const duration = toast.ms ?? toastMs(toast.text, !!actionLabel)
   const left = useRef(duration)
   useEffect(() => {
     left.current = duration
@@ -36,7 +40,6 @@ function Card({ toast, paused, onDone }: { toast: Toast; paused: boolean; onDone
       left.current -= Date.now() - started
     }
   }, [paused, toast.revision, duration])
-  const press = toast.press
   const pressed = () => {
     if (press) void arc.toast({ kind: 'press', press })
     onDone()
@@ -49,7 +52,6 @@ function Card({ toast, paused, onDone }: { toast: Toast; paused: boolean; onDone
         </button>
       </div>
     )
-  const actionLabel = press ? ACTION_LABELS[press.kind] : undefined
   return (
     <div className="toast" role="status" onMouseDown={onDone}>
       {toast.text}
@@ -76,6 +78,7 @@ function App() {
   const stack = useRef<HTMLDivElement>(null)
   const reported = useRef({ width: 0, height: 0 })
   const shown = toasts.slice(0, MAX_SHOWN)
+  useSpaceTheme(toasts.at(-1)?.theme)
 
   useEffect(() => {
     const off = arc.onToast((message) =>

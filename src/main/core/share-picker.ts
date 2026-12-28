@@ -1,69 +1,95 @@
-import { desktopCapturer, webContents, type DesktopCapturerSource, type DisplayMediaRequestHandlerHandlerRequest, type Session, type Streams, type WebContents } from 'electron'
+import { desktopCapturer, shell, systemPreferences, webContents, type DesktopCapturerSource, type Streams, type WebContents } from 'electron'
 import { siteName } from '../../shared/permissions'
-import type { OverlayMode } from '../../shared/types'
+import type { ID, OverlayMode, ShareSource, SystemSources } from '../../shared/types'
+import type { ShareReply, ShareRequest } from './share-requests'
 import { newId } from './store'
+import { captureSource } from './tab-captures'
 
 const hasSystemAudioCapture = process.platform === 'win32'
 
-type Reply = (streams: Streams | null) => void
 type PickerMode = Extract<OverlayMode, { kind: 'share-picker' }>
 
+interface Asked {
+  id: string
+  site: string
+  asker: WebContents | undefined
+  sources: ShareSource[]
+  wantsSound: boolean
+  reply: ShareReply
+}
+
+export interface ShareHost {
+  showPicker(mode: PickerMode, asker: WebContents | undefined): void
+  /** What may be offered to a page of this profile: the profile's other tabs. */
+  tabsFor(profileId: ID, asker: WebContents | undefined): ShareSource[]
+  shareTab(id: ID, asker: WebContents, site: string): Promise<WebContents | undefined>
+  startsCapturing(asker: WebContents): void
+}
+
 export class SharePicker {
-  private pending: { id: string; sources: Map<string, DesktopCapturerSource>; audio: boolean; reply: Reply } | undefined
+  private asked: Asked | undefined
 
-  constructor(private show: (mode: PickerMode, page: WebContents | undefined) => void) {}
+  constructor(private host: ShareHost) {}
 
-  answerFor(session: Session): void {
-    // Not macOS's own picker (useSystemPicker) until Electron 46: Electron 45 shows it again whenever a page restarts the capture, as Meet does right after the first pick.
-    session.setDisplayMediaRequestHandler((request, reply) => void this.pick(request, reply))
+  ask(request: ShareRequest, reply: ShareReply, profileId: ID): void {
+    if (!request.videoRequested) return reply(null)
+    const asker = request.frame ? webContents.fromFrame(request.frame) : undefined
+    const tabs = this.host.tabsFor(profileId, asker)
+    if (this.asked) this.answer(this.asked.id)
+    const id = newId()
+    const site = siteName(request.securityOrigin)
+    this.asked = { id, site, asker, sources: [...tabs], wantsSound: request.audioRequested, reply }
+    const withSound: ShareSource['kind'][] = hasSystemAudioCapture ? ['tab', 'window', 'screen'] : ['tab']
+    this.host.showPicker({ kind: 'share-picker', id, site, tabs, withSound: request.audioRequested ? withSound : [] }, asker)
   }
 
-  private async pick(req: DisplayMediaRequestHandlerHandlerRequest, reply: Reply): Promise<void> {
-    if (!req.videoRequested) return reply(null)
-    let sources: DesktopCapturerSource[]
-    try {
-      sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 } })
-    } catch (err) {
-      console.warn('[share] no screens or windows to offer', err)
-      return reply(null)
-    }
-    if (!sources.length) return reply(null)
-    if (this.pending) this.answer(this.pending.id)
-    const id = newId()
-    this.pending = { id, sources: new Map(sources.map((s) => [s.id, s])), audio: req.audioRequested, reply }
-    this.show(
-      {
-        kind: 'share-picker',
-        id,
-        site: siteName(req.securityOrigin),
-        systemAudio: req.audioRequested && hasSystemAudioCapture,
-        sources: sources.map((s) => ({
-          id: s.id,
-          name: s.name,
-          screen: s.id.startsWith('screen:'),
-          thumbnail: s.thumbnail.isEmpty() ? '' : `data:image/jpeg;base64,${s.thumbnail.toJPEG(70).toString('base64')}`
-        }))
-      },
-      req.frame ? webContents.fromFrame(req.frame) : undefined
-    )
+  /** Asked for only once the person goes to them: looking makes macOS ask for its permission, and Wayland open a picker of its own. */
+  async systemSources(kind: 'window' | 'screen'): Promise<SystemSources> {
+    const { asked } = this
+    const sources = await windowsOrScreens(kind)
+    asked?.sources.push(...sources)
+    // Electron has no getMediaAccessStatus on Linux.
+    const allowed = (systemPreferences.getMediaAccessStatus?.('screen') ?? 'granted') === 'granted'
+    return allowed ? sources : 'not-allowed'
+  }
+
+  openScreenRecordingSettings(): Promise<void> {
+    return shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')
   }
 
   /** False when `id` isn't the picker waiting for an answer. */
-  answer(id: string, sourceId?: string, systemAudio = false): boolean {
-    const pick = this.pending
-    if (!pick || pick.id !== id) return false
-    this.pending = undefined
-    const source = sourceId ? pick.sources.get(sourceId) : undefined
-    let streams: Streams | null = null
-    if (source) {
-      streams = { video: source }
-      if (systemAudio && pick.audio && hasSystemAudioCapture) streams.audio = 'loopback'
-    }
-    try {
-      pick.reply(streams)
-    } catch (err) {
-      console.warn('[share] the page is gone', err)
-    }
+  answer(id: string, sourceId?: string, withSound = false): boolean {
+    const { asked } = this
+    if (!asked || asked.id !== id) return false
+    this.asked = undefined
+    const source = asked.sources.find((offered) => offered.id === sourceId)
+    void this.streams(asked, source, withSound && asked.wantsSound)
+      .then((streams) => asked.reply(streams))
+      .catch((err) => console.warn('[share] the page is gone', err))
     return true
   }
+
+  private async streams({ asker, site }: Asked, source: ShareSource | undefined, withSound: boolean): Promise<Streams | null> {
+    if (!source || !asker || asker.isDestroyed()) return null
+    this.host.startsCapturing(asker)
+    if (source.kind !== 'tab') return { video: { id: source.id, name: source.name }, ...(withSound && hasSystemAudioCapture && { audio: 'loopback' as const }) }
+    const page = await this.host.shareTab(source.id, asker, site)
+    if (!page) return null
+    // The site can read this name; given the frame itself, Electron would tell it the tab's title.
+    const video = { id: captureSource(page), name: 'Tab' }
+    return { video, ...(withSound && { audio: page.mainFrame, enableLocalEcho: true }) }
+  }
+}
+
+async function windowsOrScreens(kind: 'window' | 'screen'): Promise<ShareSource[]> {
+  const sources = await desktopCapturer.getSources({ types: [kind], thumbnailSize: { width: 320, height: 200 } }).catch((err): DesktopCapturerSource[] => {
+    console.warn(`[share] no ${kind}s to offer`, err)
+    return []
+  })
+  return sources.map(({ id, name, thumbnail }) => ({
+    id,
+    name,
+    kind,
+    thumbnail: thumbnail.isEmpty() ? '' : `data:image/jpeg;base64,${thumbnail.toJPEG(70).toString('base64')}`
+  }))
 }

@@ -1,4 +1,4 @@
-// Runs in a utility process (AdBlock.load): parsing the lists peaks at ~150 MB, which V8 would keep in the main process for a minute.
+// Runs in a utility process: parsing the lists peaks at ~150 MB, which V8 would keep in the main process for a minute.
 import { ElectronBlocker } from '@ghostery/adblocker-electron'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
@@ -12,8 +12,11 @@ const LISTS = [
   'https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&mimetype=plaintext'
 ]
 
+const ALL_LISTS_TIME_LIMIT = 120_000
+
 async function build(file: string): Promise<void> {
-  const engine = await ElectronBlocker.fromLists(fetch, LISTS)
+  const signal = AbortSignal.timeout(ALL_LISTS_TIME_LIMIT)
+  const engine = await ElectronBlocker.fromLists((url) => fetch(url, { signal }), LISTS)
   await mkdir(dirname(file), { recursive: true })
   await writeFile(`${file}.tmp`, engine.serialize())
   await rename(`${file}.tmp`, file)

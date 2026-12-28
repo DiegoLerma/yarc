@@ -1,4 +1,4 @@
-import { isIPv4 } from 'node:net'
+import { isLocalHost } from '../core/local-host.ts'
 import { requestBody, SignedOutError, type RemoteStore } from './remote.ts'
 
 export interface ServerOptions {
@@ -128,17 +128,6 @@ export function serverFolder(typed: string): URL {
   url.search = ''
   url.hash = ''
   return url
-}
-
-function isLocalHost(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, '')
-  return (
-    host === 'localhost' ||
-    host.endsWith('.local') ||
-    host === '::1' ||
-    (isIPv4(host) && /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) ||
-    /^f[cd][0-9a-f]{2}:/i.test(host)
-  )
 }
 
 interface DavEntry {

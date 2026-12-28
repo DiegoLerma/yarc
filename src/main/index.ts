@@ -1,4 +1,4 @@
-import { app, BrowserWindow, crashReporter } from 'electron'
+import { app, BrowserWindow, crashReporter, dialog, powerMonitor } from 'electron'
 import { rmSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -14,7 +14,8 @@ import { perf, savePerfReport } from './core/perf'
 import { installAppMenu, installDockMenu } from './features/menus'
 import { profileDir } from './core/profile-dir'
 import { Profiles } from './core/profiles'
-import { registerUiScheme, serveUi } from './core/ui-origin'
+import { UnreadableStateError } from './core/store'
+import { registerSchemes, serveUi } from './core/ui-origin'
 import { browserUserAgent, googleSignInAgent, userAgentFor } from './core/useragent'
 
 // Another program could start YARC with a DevTools port and read every page and cookie.
@@ -45,7 +46,7 @@ if (process.env.YARC_CRASH_DUMPS) {
 }
 
 app.userAgentFallback = browserUserAgent(app.userAgentFallback)
-registerUiScheme()
+registerSchemes()
 askForClientCertificates()
 refuseCertificateErrors()
 app.setAboutPanelOptions({
@@ -57,6 +58,8 @@ app.setAboutPanelOptions({
 app.on('web-contents-created', (_e, wc) => {
   // A <webview> could carry its own preload and preferences.
   wc.on('will-attach-webview', (e) => e.preventDefault())
+  // Chrome hides local addresses behind mDNS names; Electron's default gives any page every network interface's IP.
+  wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
   wc.on('did-start-navigation', (e) => {
     if (!e.isMainFrame || e.isSameDocument) return
     const current = wc.getUserAgent()
@@ -66,8 +69,23 @@ app.on('web-contents-created', (_e, wc) => {
     if (current !== ua) wc.setUserAgent(ua)
   })
 })
-// Matches electron-builder's appId.
-if (process.platform === 'win32') app.setAppUserModelId('org.arcshell.browser')
+// electron-builder's appId. A run from source gets its own: Windows gives the taskbar button to any Start Menu shortcut with the same ID.
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'org.arcshell.browser' : 'org.arcshell.browser.dev')
+
+function openBrowser(favicons: FaviconCache): Browser | undefined {
+  try {
+    return new Browser(undefined, favicons)
+  } catch (err) {
+    if (!(err instanceof UnreadableStateError)) throw err
+    console.error('[store] could not read state, quitting so that nothing is saved over it', err)
+    dialog.showErrorBox(
+      'YARC couldn’t read your spaces and tabs',
+      `YARC will quit, so that nothing is saved over them. Another program, such as a virus scanner or a backup, may be using the file. Wait a moment, then open YARC again.\n\n${err.message}`
+    )
+    app.quit()
+    return undefined
+  }
+}
 
 type LaunchTask = 'newTab' | 'newWindow' | 'littleArc' | 'incognito'
 function taskArg(argv: string[]): LaunchTask | undefined {
@@ -111,6 +129,7 @@ if (!app.requestSingleInstanceLock()) {
   let browser: Browser | undefined
   const pendingUrls = [urlArg(process.argv, process.cwd())].filter((u) => u !== undefined)
   let pendingTask: LaunchTask | undefined = taskArg(process.argv)
+  let computerShutsDown = false
   const openUrl = (url: string): void => {
     if (browser) browser.openExternalUrl(url)
     else pendingUrls.push(url)
@@ -143,7 +162,8 @@ if (!app.requestSingleInstanceLock()) {
     const favicons = new FaviconCache(join(app.getPath('userData'), 'Favicons'))
     serveUi(favicons)
     Extensions.prepareUiSession()
-    const b = new Browser(undefined, favicons)
+    const b = openBrowser(favicons)
+    if (!b) return
     perf?.mark('state read')
     await b.restoreSessions()
     perf?.mark('cookies restored')
@@ -158,13 +178,20 @@ if (!app.requestSingleInstanceLock()) {
     else if (pendingTask) runTask(browser, pendingTask)
     pendingTask = undefined
 
+    powerMonitor.on('shutdown', () => {
+      computerShutsDown = true
+    })
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) browser?.openWindow()
       else browser?.focusWindow()
     })
   })
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
+    if (browser?.runningDownloads().length && !computerShutsDown) {
+      event.preventDefault()
+      return void browser.mayQuit().then((yes) => yes && app.quit())
+    }
     browser?.shutdown()
     savePerfReport()
   })

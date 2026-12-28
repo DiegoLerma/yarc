@@ -1,34 +1,21 @@
-import { memo, useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
 import { locationName, type HistorySyncStatus } from '../../shared/sync'
+import { findCanvas } from '../../shared/tree'
 import { SIDEBAR_WIDTH, type AppState, type ID, type FeatureBoard, type UpdateStatus } from '../../shared/types'
 import { activeSpace, arc, cx, dispatch, isMac, motionReduced, openMenu, showsToolbar, withShortcut } from './api'
+import { escapeToPage } from './focus-areas'
 import { Icon } from './icons'
-import { MediaCards } from './media-cards'
+import { lazyPanel } from './lazy-panel'
+import { RovingGroup } from './roving-group'
+import { useSpaceSwipe } from './space-motion'
 import { AddressField, MenuButton, NavButtons, SidebarToggle } from './toolbar'
-import { FavoriteTile, findTab, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
+import { FavoriteTile, findTab, hasDragItem, hasDragTab, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
+import { hasDragSpace, SpaceIcons } from './space-icons'
 
-const SWIPE_MIN_HORIZONTAL_RATIO = 1.5
-const SWIPE_GESTURE_GAP_MS = 400
-const SWIPE_DISTANCE = 120
-const SWIPE_COOLDOWN_MS = 500
-const SIDEBAR_DRAG_TYPE = 'application/x-arc-item'
-
-function isSidebarDrag(event: DragEvent): boolean {
-  return Array.from(event.dataTransfer.types).includes(SIDEBAR_DRAG_TYPE)
-}
-
-function acceptMoveDrag(event: DragEvent): void {
-  event.preventDefault()
-  event.dataTransfer.dropEffect = 'move'
-}
-
-function leftUpperDrop(event: DragEvent): boolean {
-  const next = event.relatedTarget
-  const element = next instanceof Element ? next : next instanceof Node ? next.parentElement : null
-  return !element?.closest('[data-upper-drop]')
-}
+const MediaCards = lazyPanel(() => import('./media-cards'), (cardsModule) => cardsModule.MediaCards)
+const PutAwayLine = lazyPanel(() => import('./PutAwayLine'), (line) => line.PutAwayLine)
 
 export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppState; floating?: boolean }) {
   const space = activeSpace(state)
@@ -36,49 +23,84 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const [edit, setEdit] = useState<EditRequest>()
   const [hint, setHint] = useState<DropHint>()
   const [dragging, setDragging] = useState(false)
+  const [crossTabDrag, setCrossTabDrag] = useState(false)
+  const [dropPending, setDropPending] = useState<string>()
   const [dragId, setDragId] = useState<ID>()
-  const [favRevealed, setFavRevealed] = useState(false)
-  const swipe = useRef({ distance: 0, at: 0 })
-  const newTabRow = useRef<HTMLDivElement>(null)
+  const switchSpaceOnSwipe = useSpaceSwipe(state)
+  const sidebarRef = useRef<HTMLDivElement>(null)
+  const newTabRow = useRef<HTMLButtonElement>(null)
+  const tabList = useRef<HTMLDivElement>(null)
+  const listedSpace = useRef<ID>(undefined)
+
+  const clearSectionHint = (section?: 'favorites' | 'pinned') =>
+    setHint((current) => (current && 'section' in current && (!section || current.section === section) ? undefined : current))
+  const setSectionHint = (section: 'favorites' | 'pinned') =>
+    setHint((current) => (current && 'section' in current && current.section === section ? current : { section }))
 
   useEffect(() => arc.onEdit(setEdit), [])
   useEffect(() => {
+    if (!crossTabDrag) return
+    const clear = (event: Event) => {
+      if (event.type === 'blur' || event.type === 'mousedown' || (event instanceof MouseEvent && event.buttons === 0)) {
+        setCrossTabDrag(false)
+        clearSectionHint()
+      }
+    }
+    const events = ['mousemove', 'mousedown', 'blur'] as const
+    for (const type of events) window.addEventListener(type, clear)
+    return () => {
+      for (const type of events) window.removeEventListener(type, clear)
+    }
+  }, [crossTabDrag])
+  useEffect(() => {
+    if (!dropPending) return
+    const timer = setTimeout(() => setDropPending(undefined), 150)
+    return () => clearTimeout(timer)
+  }, [dropPending])
+  useLayoutEffect(() => {
+    if (state.pagesMoving && !floating) requestAnimationFrame(() => dispatch({ type: 'sidebarDrawn' }))
+  }, [state.pagesMoving, state.settings.sidebarVisible])
+  useEffect(() => {
     if (state.newTabOpen) newTabRow.current?.scrollIntoView({ block: 'nearest', behavior: motionReduced() ? 'instant' : 'smooth' })
   }, [state.newTabOpen])
+  useLayoutEffect(() => {
+    const list = tabList.current!
+    const row = list.querySelector<HTMLElement>('.row.active:not(.newtab)')
+    const sameList = listedSpace.current === space.id
+    listedSpace.current = space.id
+    if (!row || dragging || row.matches(':hover')) return
+    // scrollIntoView would measure a row that is still sliding where it is drawn.
+    const top = row.offsetTop
+    const fade = parseFloat(getComputedStyle(list).scrollPaddingTop)
+    const lowest = top + row.offsetHeight + fade - list.clientHeight
+    list.scrollTo({ top: Math.min(top - fade, Math.max(lowest, list.scrollTop)), behavior: sameList && !motionReduced() ? 'smooth' : 'instant' })
+  }, [space.id, space.activeItemId])
+  useEffect(() => {
+    const list = tabList.current!
+    void import('./row-motion').then((rowMotion) => rowMotion.easeRows(list))
+  }, [])
+  useEffect(() => {
+    const newCanvasOnItsWay = edit?.kind === 'renameCanvas' && !findCanvas(state, edit.id)
+    if (edit && !newCanvasOnItsWay && !tabList.current?.querySelector('.rename')) setEdit(undefined)
+  })
 
   const dragTab = dragId ? findTab(state, space, dragId) : undefined
-  const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab }
+  const heardOrSeen = Object.keys(state.live).filter((id) => state.live[id]?.audible || state.live[id]?.sharedWith)
+  const shownInClosedFolders = new Set([space.activeItemId, edit?.id, ...heardOrSeen])
+  const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab, shownInClosedFolders }
   const favorites = profile?.favorites ?? []
   const right = state.settings.sidebarRight && !floating
-  const canDropFavorite = favorites.length === 0 && (!dragId || !!dragTab)
-  const canDropEmptyPin = space.pinned.length === 0
-  const favDropActive = Boolean(canDropFavorite && hint && 'section' in hint && hint.section === 'favorites')
-  const pinDropActive = Boolean(canDropEmptyPin && hint && 'section' in hint && hint.section === 'pinned')
-  const upperActive = favDropActive || pinDropActive
-  const favSlotOpen = canDropFavorite && upperActive && (favDropActive || favRevealed)
-  const pinSlotOpen = canDropEmptyPin && upperActive
-
-  const switchSpaceOnSwipe = (event: React.WheelEvent) => {
-    if (Math.abs(event.deltaX) < Math.abs(event.deltaY) * SWIPE_MIN_HORIZONTAL_RATIO) return
-    const now = Date.now()
-    if (now - swipe.current.at > SWIPE_GESTURE_GAP_MS) swipe.current.distance = 0
-    swipe.current.at = now
-    swipe.current.distance += event.deltaX
-    if (Math.abs(swipe.current.distance) > SWIPE_DISTANCE) {
-      dispatch({ type: 'switchSpaceRelative', delta: swipe.current.distance > 0 ? 1 : -1 })
-      swipe.current.distance = 0
-      swipe.current.at = now + SWIPE_COOLDOWN_MS
-    }
-  }
-
-  const setSectionHint = useCallback((section: 'favorites' | 'pinned') => {
-    setHint((current) => (current && 'section' in current && current.section === section ? current : { section }))
-  }, [])
-
-  const clearUpperDrop = useCallback(() => {
-    setFavRevealed(false)
-    setHint((current) => (current && 'section' in current && (current.section === 'favorites' || current.section === 'pinned') ? undefined : current))
-  }, [])
+  const emptyKey = `${space.id}:${favorites.length}:${space.pinned.length}`
+  const tabDragActive = Boolean((dragging && dragTab) || crossTabDrag || dropPending === emptyKey)
+  const emptyDropMode = !tabDragActive
+    ? undefined
+    : favorites.length === 0 && space.pinned.length === 0
+      ? 'both'
+      : favorites.length === 0
+        ? 'favorites'
+        : space.pinned.length === 0
+          ? 'pinned'
+          : undefined
 
   const onDrop = useCallback((event: DragEvent, to: DropTarget) => {
     event.preventDefault()
@@ -86,112 +108,98 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
     const id = readDrag(event)
     setHint(undefined)
     setDragging(false)
+    setCrossTabDrag(false)
     setDragId(undefined)
-    setFavRevealed(false)
     if (id) dispatch({ type: 'move', id, to })
   }, [])
 
-  const favoritesDropHandlers = (enabled: boolean) => ({
-    onDragEnter: (event: DragEvent) => {
-      if (!enabled || !isSidebarDrag(event)) return
-      acceptMoveDrag(event)
-      event.stopPropagation()
-      setFavRevealed(true)
-      setSectionHint('favorites')
-    },
-    onDragOver: (event: DragEvent) => {
-      if (!enabled || !isSidebarDrag(event)) return
-      acceptMoveDrag(event)
-      event.stopPropagation()
-      setFavRevealed(true)
-      setSectionHint('favorites')
-    },
-    onDragLeave: (event: DragEvent) => {
-      if (enabled && leftUpperDrop(event)) clearUpperDrop()
-    },
-    onDrop: (event: DragEvent) => {
-      if (enabled && isSidebarDrag(event)) onDrop(event, { section: 'favorites', index: 0 })
+  const inUpperFavoritesZone = (event: DragEvent): boolean => {
+    if ((emptyDropMode !== 'both' && emptyDropMode !== 'favorites') || !hasDragTab(event)) return false
+    const sidebarEl = sidebarRef.current
+    const listTop = tabList.current?.getBoundingClientRect().top
+    if (!sidebarEl || listTop === undefined) return false
+    const upperBound = sidebarEl.querySelector<HTMLElement>('.urlbar')?.getBoundingClientRect().bottom ?? sidebarEl.getBoundingClientRect().top
+    return event.clientY >= upperBound && event.clientY <= listTop
+  }
+
+  const acceptUpperFavorites = (event: DragEvent) => {
+    if (!inUpperFavoritesZone(event)) {
+      if (event.clientY < (tabList.current?.getBoundingClientRect().top ?? 0)) clearSectionHint('favorites')
+      return
     }
-  })
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    setSectionHint('favorites')
+  }
 
-  const pinDropHandlers = (enabled: boolean) => ({
-    onDragEnter: (event: DragEvent) => {
-      if (!enabled || !isSidebarDrag(event)) return
-      acceptMoveDrag(event)
+  const dropEmpty = (event: DragEvent, section: 'favorites' | 'pinned') => {
+    setDropPending(emptyKey)
+    onDrop(event, { section, index: 0 })
+  }
+
+  const emptyDropHandlers = (section: 'favorites' | 'pinned') => {
+    const accept = (event: DragEvent) => {
+      if (!hasDragTab(event)) return
+      event.preventDefault()
       event.stopPropagation()
-      if (!upperActive) setFavRevealed(false)
-      setSectionHint('pinned')
-    },
-    onDragOver: (event: DragEvent) => {
-      if (!enabled || !isSidebarDrag(event)) return
-      acceptMoveDrag(event)
-      event.stopPropagation()
-      setSectionHint('pinned')
-    },
-    onDragLeave: (event: DragEvent) => {
-      if (enabled && leftUpperDrop(event)) clearUpperDrop()
-    },
-    onDrop: (event: DragEvent) => {
-      if (enabled && isSidebarDrag(event)) onDrop(event, { section: 'pinned', index: 0 })
+      event.dataTransfer.dropEffect = 'move'
+      setSectionHint(section)
     }
-  })
-
-  const clearButton =
-    space.today.length > 0 ? (
-      <button
-        className={cx(state.clearTodayArmed && 'armed')}
-        onKeyDown={(event) => {
-          if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
-        }}
-        onClick={(event) => {
-          if (event.detail > 1) return
-          dispatch({ type: 'clearToday' })
-        }}
-        title={withShortcut(state.clearTodayArmed ? 'Clear remaining unpinned tabs' : 'Clear unpinned tabs not in use', 'clearToday')}
-      >
-        {state.clearTodayArmed ? '↓ Clear all' : '↓ Clear'}
-      </button>
-    ) : null
-
-  const spaceNameRow = (
-    <div
-      className="space-name"
-      data-upper-drop={canDropFavorite ? '' : undefined}
-      onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}
-      {...favoritesDropHandlers(canDropFavorite)}
-    >
-      {space.emoji ? <span>{space.emoji}</span> : null}
-      {space.name}
-    </div>
-  )
-
-  const dividerRow = (
-    <div className="divider">
-      <hr />
-      {clearButton}
-    </div>
-  )
+    return {
+      onDragEnter: accept,
+      onDragOver: accept,
+      onDragLeave: (event: DragEvent) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+        if (section === 'favorites' && event.clientY <= event.currentTarget.getBoundingClientRect().top) return
+        clearSectionHint(section)
+      },
+      onDrop: (event: DragEvent) => hasDragTab(event) && dropEmpty(event, section)
+    }
+  }
 
   return (
     <div
+      ref={sidebarRef}
       className={cx('sidebar', floating && 'floating', right && 'right', !floating && state.sidebarEntrance)}
+      role="navigation"
+      aria-label="Sidebar"
+      onKeyDown={escapeToPage}
       style={{ width: state.settings.sidebarWidth, [right ? 'right' : 'left']: 0 }}
       onWheel={switchSpaceOnSwipe}
       onContextMenu={(event) => {
-        if (!event.defaultPrevented) dispatch({ type: 'sidebarMenu' })
+        if (!event.defaultPrevented) openMenu({ type: 'sidebarMenu' })(event)
       }}
       onDragStart={(event) => {
+        if (!hasDragItem(event)) return
         setDragging(true)
+        setCrossTabDrag(false)
         // The row's own handler has just set what's dragged.
         const id = readDrag(event)
         setDragId(id)
         if (id && findTab(state, space, id)) dispatch({ type: 'tabDrag', id })
       }}
+      onDragEnterCapture={(event) => {
+        if (!dragging && hasDragTab(event)) setCrossTabDrag(true)
+      }}
+      onDragOverCapture={(event) => {
+        if (!dragging && hasDragTab(event) && !crossTabDrag) setCrossTabDrag(true)
+      }}
+      onDragEnter={acceptUpperFavorites}
+      onDragOver={acceptUpperFavorites}
+      onDrop={(event) => inUpperFavoritesZone(event) && dropEmpty(event, 'favorites')}
+      onDragLeave={(event) => {
+        const next = event.relatedTarget as Node | null
+        if (next && event.currentTarget.contains(next)) return
+        clearSectionHint()
+        const rect = event.currentTarget.getBoundingClientRect()
+        if (event.clientY <= rect.top && event.clientX >= rect.left && event.clientX <= rect.right) return
+        if (crossTabDrag) setCrossTabDrag(false)
+      }}
       onDragEnd={() => {
         // Fires however the drag ends, even with Escape or outside the window.
         setDragging(false)
+        setCrossTabDrag(false)
         setDragId(undefined)
-        setFavRevealed(false)
         setHint(undefined)
         dispatch({ type: 'tabDrag' })
       }}
@@ -204,18 +212,18 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         </>
       )}
 
-      {canDropFavorite ? (
-        <div className="favorites-drop-zone" data-upper-drop="" {...favoritesDropHandlers(true)}>
-          <div className={cx('drop-slot favorites-drop-slot', favSlotOpen && 'open', favDropActive && 'active')} aria-hidden={!favSlotOpen}>
-            <div className="drop-slot-inner">
-              <div className="drop-slot-box">Drop to add to Favorites</div>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       {favorites.length > 0 ? (
-        <div className="favorites" onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDrop(event, { section: 'favorites', index: favorites.length })}>
+        <RovingGroup
+          role="tablist"
+          aria-label="Favorites"
+          className="favorites"
+          onDragOver={(event) => {
+            if (hasDragTab(event)) event.preventDefault()
+          }}
+          onDrop={(event) => {
+            if (hasDragTab(event)) onDrop(event, { section: 'favorites', index: favorites.length })
+          }}
+        >
           {favorites.map((favorite, index) => (
             <FavoriteTile
               key={favorite.id}
@@ -228,48 +236,75 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
               onDrop={onDrop}
             />
           ))}
-        </div>
+        </RovingGroup>
       ) : null}
 
-      <div className="scroll">
-        {canDropEmptyPin ? (
-          <div className="pin-band empty-pin">
-            {canDropFavorite ? spaceNameRow : null}
-            <div className="pin-drop-zone" data-upper-drop="" {...pinDropHandlers(true)}>
-              {canDropFavorite ? null : spaceNameRow}
-              <div className={cx('drop-slot pin-drop-slot', pinSlotOpen && 'open', pinDropActive && 'active')} aria-hidden={!pinSlotOpen}>
-                <div className="drop-slot-inner">
-                  <div className="drop-slot-box">Drop to pin</div>
-                </div>
-              </div>
-              {dividerRow}
-            </div>
-          </div>
-        ) : (
-          <div className="pin-band">
-            {spaceNameRow}
-            <div>
-              <PinnedList nodes={space.pinned} ctx={ctx} onDrop={onDrop} />
-            </div>
-            {dividerRow}
-          </div>
-        )}
-
-        <div ref={newTabRow} className={cx('row newtab', state.newTabOpen && 'active')} onClick={() => dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })}>
-          <Icon name="plus" size={15} />
-          <span className="title">New Tab</span>
+      <div ref={tabList} className="scroll" data-drop-slots={emptyDropMode} onDragOverCapture={(event) => hasDragSpace(event) && event.stopPropagation()}>
+        <div className="space-name" onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}>
+          {space.emoji ? <span>{space.emoji}</span> : null}
+          {space.name}
         </div>
 
-        <div
-          style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minHeight: 40 }}
+        <RovingGroup
+          role="tree"
+          aria-label="Pinned Tabs"
+          onDrop={(event) => space.pinned.length > 0 && onDrop(event, { section: 'pinned', index: space.pinned.length })}
+        >
+          <PinnedList nodes={space.pinned} ctx={ctx} onDrop={onDrop} />
+        </RovingGroup>
+
+        <div className="divider">
+          <hr />
+          {space.today.length > 0 ? (
+            <button
+              className={cx(state.clearTodayArmed && 'armed')}
+              onKeyDown={(event) => {
+                if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+              }}
+              onClick={(event) => {
+                if (event.detail > 1) return
+                dispatch({ type: 'clearToday' })
+              }}
+              title={withShortcut(state.clearTodayArmed ? 'Clear remaining unpinned tabs' : 'Clear unpinned tabs not in use', 'clearToday')}
+            >
+              {state.clearTodayArmed ? '↓ Clear all' : '↓ Clear'}
+            </button>
+          ) : null}
+        </div>
+
+        <button ref={newTabRow} className={cx('row newtab', state.newTabOpen && 'active')} onClick={() => dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })}>
+          <Icon name="plus" size={15} />
+          <span className="title">New Tab</span>
+        </button>
+
+        <RovingGroup
+          role="tree"
+          aria-label="Today"
+          style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: '1 0 auto', minHeight: 40 }}
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => onDrop(event, { section: 'today', index: space.today.length })}
         >
           <SidebarList list={space.today} ctx={ctx} section="today" onDrop={onDrop} />
-        </div>
+          {state.putAway.length > 0 && <PutAwayLine key={space.id} tabs={state.putAway} />}
+        </RovingGroup>
+
+        {emptyDropMode ? (
+          <div className="empty-drops">
+            {emptyDropMode === 'both' || emptyDropMode === 'favorites' ? (
+              <div className={cx('empty-drop favorites-drop', hint && 'section' in hint && hint.section === 'favorites' && 'drop-into')} {...emptyDropHandlers('favorites')}>
+                Drop to add to Favorites
+              </div>
+            ) : null}
+            {emptyDropMode === 'both' || emptyDropMode === 'pinned' ? (
+              <div className={cx('empty-drop pin-drop', hint && 'section' in hint && hint.section === 'pinned' && 'drop-into')} {...emptyDropHandlers('pinned')}>
+                Drop here to pin
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
-      <MediaCards state={state} />
+      {state.media.cards.length > 0 && <MediaCards state={state} />}
       <SignInPill sync={state.historySync} />
       <UpdatePill update={state.update} />
       {state.whatsNew && (state.update.state === 'none' || state.update.state === 'downloading') ? <WhatsNewPill boards={state.whatsNew.boards} /> : null}
@@ -393,45 +428,14 @@ function TopBar({ state }: { state: AppState }) {
 }
 
 function BottomBar({ ctx }: { ctx: Ctx }) {
-  const { state, space: currentSpace, hint, setHint, dragging } = ctx
-  const downloading = state.downloads.some((download) => download.state === 'progressing')
+  const downloading = ctx.state.downloads.some((download) => download.state === 'progressing')
   return (
     <div className="bottombar">
-      <button className="icon-btn" title="Library" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'library', tab: downloading ? 'downloads' : 'archive' } })}>
+      <button className="icon-btn" title={withShortcut('Library', 'library')} onClick={() => dispatch({ type: 'overlay', mode: { kind: 'library', tab: downloading ? 'downloads' : 'archive' } })}>
         <Icon name={downloading ? 'download' : 'archive'} />
       </button>
-      <div className="spaces">
-        {state.spaces.map((space) => {
-          const over = dragging && hint && 'section' in hint && hint.section === `space:${space.id}`
-          return (
-            <button
-              key={space.id}
-              className={cx('space-dot', space.id === currentSpace.id && 'active', over && 'drop-into')}
-              title={space.name}
-              onClick={(event) => event.detail <= 1 && dispatch({ type: 'clickSpaceIcon', id: space.id })}
-              onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}
-              onDragOver={(event) => {
-                event.preventDefault()
-                setHint({ section: `space:${space.id}` })
-              }}
-              onDrop={(event) => {
-                event.preventDefault()
-                const id = readDrag(event)
-                setHint(undefined)
-                if (id) dispatch({ type: 'moveToSpace', id, spaceId: space.id })
-              }}
-            >
-              {space.emoji ? <span className="emoji">{space.emoji}</span> : <span className="dot" />}
-              {space.agentAccess && state.settings.agentControl && (
-                <span className="space-agent" title="AI apps can read this space">
-                  <Icon name="sparkle" size={9} stroke={2} />
-                </span>
-              )}
-            </button>
-          )
-        })}
-      </div>
-      <button className="icon-btn" title="New space" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'space-editor' } })}>
+      <SpaceIcons ctx={ctx} />
+      <button className="icon-btn" title="New Space" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'space-editor' } })}>
         <Icon name="plus" />
       </button>
     </div>

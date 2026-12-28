@@ -46,28 +46,29 @@
 }
 
 .pane-nav {
+  align-items: center;
   gap: var(--spacing-sm);
+}
+
+.pane-nav .link {
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
 }
 
 .pane-host {
   flex: 0 1 auto;
-  position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
 }
 
-.pane-host .icon-btn.link {
-  position: absolute;
-  right: 100%;
-  width: 22px;
-  height: 22px;
+.pane-host .host {
+  overflow: hidden;
 }
 
-.pane-host .host {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.pane-host .not-secure {
+  margin: 0 var(--spacing-sm) 0 var(--spacing-2xs);
 }
 
 .pane-end {
@@ -95,6 +96,39 @@
   opacity: 1;
 }
 
+.pane-bar:has(> .pane-nav) {
+  container-type: inline-size;
+}
+
+@container (width < 300px) {
+  .pane-host .not-secure,
+  .pane-nav .link {
+    display: none;
+  }
+}
+
+@container (width < 220px) {
+  .pane-host {
+    display: none;
+  }
+
+  .pane-nav {
+    gap: 0;
+  }
+}
+
+@container (width < 144px) {
+  .pane-bar .icon-btn {
+    width: var(--spacing-3xl);
+  }
+}
+
+@container (width < 104px) {
+  .pane-nav {
+    display: none;
+  }
+}
+
 .devtools-resize {
   position: absolute;
   cursor: col-resize;
@@ -105,6 +139,7 @@
   cursor: row-resize;
 }
 
+.pane-bar.plain,
 .devtools-bar,
 .side-panel-bar {
   --pane-text: var(--text-2);

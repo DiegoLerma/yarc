@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { isShortcut } from '../api'
 import { Icon, type IconName } from '../icons'
 
 /** One of the Library's lists: its title and actions, what stays above the rows (`head`), and the rows, which scroll. */
@@ -26,10 +27,21 @@ export function ListHead({ children }: { children: ReactNode }) {
 }
 
 export function SearchField({ placeholder, value, onChange }: { placeholder: string; value: string; onChange: (value: string) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isShortcut(event, 'find')) return
+      event.preventDefault()
+      input.current?.focus()
+      input.current?.select()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
   return (
     <label className="lib-search">
       <Icon name="search" />
-      <input placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} autoFocus />
+      <input ref={input} placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} autoFocus />
     </label>
   )
 }

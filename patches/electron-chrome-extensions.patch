@@ -1,3 +1,100 @@
+diff --git a/dist/chrome-extension-api.preload.js b/dist/chrome-extension-api.preload.js
+index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f8372d6bf20d93da214d062ac74667632235a43a 100644
+--- a/dist/chrome-extension-api.preload.js
++++ b/dist/chrome-extension-api.preload.js
+@@ -59,6 +59,9 @@
+       try {
+         result = await import_electron2.ipcRenderer.invoke("crx-msg", extensionId, fnName, ...args);
+       } catch (e) {
++        // YARC: what the app refuses reaches the extension as an error, as in Chrome (see invokeExtension2).
++        const refusal = /: Refused: (.*)$/s.exec(e.message);
++        if (refusal) throw new Error(refusal[1]);
+         console.error(e);
+         result = void 0;
+       }
+@@ -75,7 +78,7 @@
+       const connectionId = import_electron2.contextBridge.executeInMainWorld({
+         func: () => crypto.randomUUID()
+       });
+-      invokeExtension(extensionId, "runtime.connectNative", {}, connectionId, application);
++      invokeExtension(extensionId, "runtime.connectNative", {}, connectionId, application).catch(disconnect);
+       const onMessage = (_event, message) => {
+         receive(message);
+       };
+@@ -90,7 +93,8 @@
+       callback(connectionId, send);
+     };
+     const disconnectNative = (extensionId, connectionId) => {
+-      invokeExtension(extensionId, "runtime.disconnectNative", {}, connectionId);
++      invokeExtension(extensionId, "runtime.disconnectNative", {}, connectionId).catch(() => {
++      });
+     };
+     const electronContext = {
+       invokeExtension,
+@@ -104,7 +108,20 @@
+       const chrome = globalThis.chrome || {};
+       const extensionId = chrome.runtime?.id;
+       const manifest = extensionId && chrome.runtime.getManifest?.() || {};
+-      const invokeExtension2 = (fnName, opts = {}) => (...args) => electron.invokeExtension(extensionId, fnName, opts, ...args);
++      const invokeExtension2 = (fnName, opts = {}) => (...args) => {
++        const callback = typeof args[args.length - 1] === "function" ? args.pop() : void 0;
++        const answer = electron.invokeExtension(extensionId, fnName, opts, ...args);
++        if (!callback) return answer;
++        answer.then(callback, (error) => {
++          chrome.runtime.lastError = { message: error.message };
++          try {
++            callback();
++          } finally {
++            delete chrome.runtime.lastError;
++          }
++        });
++      };
++      const mayUse = (permission) => [manifest.permissions, manifest.optional_permissions].some((list) => list?.includes(permission));
+       function imageData2base64(imageData) {
+         const canvas = document.createElement("canvas");
+         const ctx = canvas.getContext("2d");
+@@ -272,6 +289,7 @@
+           }
+         },
+         contextMenus: {
++          shouldInject: () => mayUse("contextMenus"),
+           factory: (base) => {
+             let menuCounter = 0;
+             const menuCallbacks = {};
+@@ -295,7 +313,8 @@
+                   menuCallbacks[createProperties.id] = createProperties.onclick;
+                   delete createProperties.onclick;
+                 }
+-                menuCreate(createProperties, callback);
++                menuCreate(createProperties, callback || (() => {
++                }));
+                 return createProperties.id;
+               },
+               update: invokeExtension2("contextMenus.update", { noop: true }),
+@@ -307,6 +326,7 @@
+           }
+         },
+         cookies: {
++          shouldInject: () => mayUse("cookies"),
+           factory: (base) => {
+             return {
+               ...base,
+@@ -382,6 +402,7 @@
+           }
+         },
+         notifications: {
++          shouldInject: () => mayUse("notifications"),
+           factory: (base) => {
+             return {
+               ...base,
+@@ -505,6 +526,7 @@
+           }
+         },
+         webNavigation: {
++          shouldInject: () => mayUse("webNavigation"),
+           factory: (base) => {
+             return {
+               ...base,
 diff --git a/dist/cjs/browser-action.js b/dist/cjs/browser-action.js
 index c20b7dc693640cd0e809aa7c8904e804ed8fcb97..8d82bedb5d2bbbb1c51bc41718b577fa85bbe7a5 100644
 --- a/dist/cjs/browser-action.js
@@ -59,11 +156,14 @@ index c20b7dc693640cd0e809aa7c8904e804ed8fcb97..8d82bedb5d2bbbb1c51bc41718b577fa
        updateIcon(info) {
          const iconSize = 32;
 diff --git a/dist/cjs/index.js b/dist/cjs/index.js
-index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad1594e726f7 100644
+index a91ca8fd07194abb081e9bb35fad0060fefddf91..1e77a0ac941556ca71b066da1f8f21b3632fd3b0 100644
 --- a/dist/cjs/index.js
 +++ b/dist/cjs/index.js
-@@ -137,10 +137,12 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
+@@ -135,12 +135,15 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
+     super();
+     this.destroyed = false;
      this.hidden = true;
++    this.aside = false;
      /** Preferred size changes are only received in Electron v12+ */
      this.usingPreferredSize = supportsPreferredSize();
 +    this.unwatchOutside = void 0;
@@ -75,15 +175,15 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
        if (this.parent) {
          if (!this.parent.isDestroyed()) {
            this.parent.off("closed", this.destroy);
-@@ -160,6 +162,7 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
+@@ -160,6 +163,7 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
        }
      };
      this.maybeClose = () => {
-+      if (this.destroyed) return;
++      if (this.destroyed || this.aside) return;
        if (!this.browserWindow?.isDestroyed() && this.browserWindow?.webContents.isDevToolsOpened()) {
          d("preventing close due to DevTools being open");
          return;
-@@ -168,6 +171,8 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
+@@ -168,6 +172,8 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
          d("preventing close due to focus residing outside of the app");
          return;
        }
@@ -92,7 +192,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
        this.destroy();
      };
      this.updatePreferredSize = (event, size) => {
-@@ -193,7 +198,8 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
+@@ -193,7 +199,8 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
        resizable: false,
        skipTaskbar: true,
        backgroundColor: "#ffffff",
@@ -102,13 +202,27 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
        webPreferences: {
          session: opts.session,
          sandbox: true,
-@@ -213,8 +219,33 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
+@@ -212,9 +219,47 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
+     this.readyPromise = this.load(opts.url);
    }
    show() {
++    if (this.aside) return;
      this.hidden = false;
 +    this.watchOutsideClicks();
      this.browserWindow?.show();
    }
++  // YARC: off the screen while the user answers what the extension asks, so it can't cover the question, with its page still running.
++  setAside() {
++    this.aside = true;
++    this.unwatchOutside?.();
++    this.browserWindow?.hide();
++  }
++  bringBack() {
++    if (this.destroyed) return;
++    this.aside = false;
++    this.updatePosition();
++    this.show();
++  }
 +  // YARC: X11 delivers FocusOut before FocusIn (aborting blur) and GNOME Alt+Tab/dialogs focus the parent; close on an actual click in any other app view (#234).
 +  watchOutsideClicks() {
 +    if (this.destroyed || this.unwatchOutside) return;
@@ -136,7 +250,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
    async load(url) {
      const win = this.browserWindow;
      try {
-@@ -223,6 +254,7 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
+@@ -223,6 +268,7 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
        console.error(e);
      }
      if (this.destroyed) return;
@@ -144,7 +258,17 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
      if (this.usingPreferredSize) {
        this.setSize({ width: _PopupView.BOUNDS.minWidth, height: _PopupView.BOUNDS.minHeight });
      } else {
-@@ -578,19 +610,92 @@ var BrowserActionAPI = class {
+@@ -543,7 +589,8 @@ var BrowserActionAPI = class {
+       } catch {
+       }
+     }
+-    return url;
++    // YARC: only the extension's own pages.
++    return url?.startsWith(`chrome-extension://${extensionId}/`) ? url : void 0;
+   }
+   // TODO: Make private for v4 major release.
+   processExtension(extension) {
+@@ -578,19 +625,92 @@ var BrowserActionAPI = class {
      );
      switch (eventType) {
        case "click":
@@ -231,7 +355,8 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
 +      return;
 +    }
      if (this.popup) {
-       const toggleExtension = !this.popup.isDestroyed() && this.popup.extensionId === extensionId;
+-      const toggleExtension = !this.popup.isDestroyed() && this.popup.extensionId === extensionId;
++      const toggleExtension = !this.popup.isDestroyed() && !this.popup.aside && this.popup.extensionId === extensionId;
 +      // YARC: a popup still loading keeps one more click (the second of a double click; closing it then made it flash open and shut). The click after closes it, so one that never loads can still be closed.
 +      if (toggleExtension && this.popup.hidden && !this.popup.finishedLoading && !this.popup.keptThroughClick) {
 +        this.popup.keptThroughClick = true;
@@ -240,7 +365,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
        this.popup.destroy();
        this.popup = void 0;
        if (toggleExtension) {
-@@ -602,13 +707,19 @@ var BrowserActionAPI = class {
+@@ -602,13 +722,19 @@ var BrowserActionAPI = class {
      if (!tab) {
        throw new Error(`Unable to get active tab`);
      }
@@ -261,7 +386,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
          extensionId,
          session: this.ctx.session,
          parent: win,
-@@ -616,6 +727,10 @@ var BrowserActionAPI = class {
+@@ -616,6 +742,10 @@ var BrowserActionAPI = class {
          anchorRect,
          alignment
        });
@@ -272,7 +397,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
        d2(`opened popup: ${popupUrl}`);
        this.ctx.emit("browser-action-popup-created", this.popup);
      } else {
-@@ -669,6 +784,8 @@ var BrowserActionAPI = class {
+@@ -669,6 +799,8 @@ var BrowserActionAPI = class {
          }
        });
      }
@@ -281,7 +406,42 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
      menu.popup({
        x: Math.floor(anchorRect.x),
        y: Math.floor(anchorRect.y + anchorRect.height)
-@@ -1829,7 +1946,8 @@ async function readNativeMessagingHostConfig(application) {
+@@ -894,6 +1026,7 @@ var _TabsAPI = class _TabsAPI {
+     const faviconHandler = (event, favicons) => {
+       ;
+       tab.favicon = favicons[0];
++      tab.faviconOrigin = URL.parse(tab.getURL())?.origin;
+       this.onUpdated(tabId);
+     };
+     tab.on("page-favicon-updated", faviconHandler);
+@@ -920,7 +1053,8 @@ var _TabsAPI = class _TabsAPI {
+       audible: tab.isCurrentlyAudible(),
+       autoDiscardable: true,
+       discarded: false,
+-      favIconUrl: tab.favicon || void 0,
++      // YARC: Electron says nothing when a page has no icon; an icon goes with its site.
++      favIconUrl: tab.faviconOrigin === URL.parse(tab.getURL())?.origin && tab.favicon || void 0,
+       frozen: false,
+       height,
+       highlighted: false,
+@@ -992,6 +1126,7 @@ var _TabsAPI = class _TabsAPI {
+     const isSet = (value) => typeof value !== "undefined";
+     const filteredTabs = Array.from(this.ctx.store.tabs).map(this.getTabDetails.bind(this)).filter((tab) => {
+       if (!tab) return false;
++      if ((isSet(info.url) || isSet(info.title)) && this.ctx.router.guard?.seesTab(event.extension.id, tab) === false) return false;
+       if (isSet(info.active) && info.active !== tab.active) return false;
+       if (isSet(info.pinned) && info.pinned !== tab.pinned) return false;
+       if (isSet(info.audible) && info.audible !== tab.audible) return false;
+@@ -1723,6 +1858,8 @@ var ContextMenusAPI = class {
+       // TODO
+       srcUrl: params?.srcURL
+     };
++    // YARC: before the event, so that the extension already has activeTab when it hears of the click.
++    this.ctx.emit("context-menu-clicked", { extensionId, tab: webContents2 });
+     this.ctx.router.sendEvent(extensionId, "contextMenus.onClicked", data, tab);
+   }
+ };
+@@ -1829,7 +1966,8 @@ async function readNativeMessagingHostConfig(application) {
        const config = JSON.parse(data.toString());
        if (isValidConfig(config)) {
          d7("read config in %s", filePath, config);
@@ -291,7 +451,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
        } else {
          d7("%s contained invalid config", filePath, config);
        }
-@@ -1849,14 +1967,23 @@ var NativeMessagingHost = class {
+@@ -1849,14 +1987,23 @@ var NativeMessagingHost = class {
      this.receiveExtensionMessage = (_event, message) => {
        this.send(message);
      };
@@ -322,7 +482,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
        }
      };
      this.keepAlive = keepAlive;
-@@ -1907,6 +2034,10 @@ var NativeMessagingHost = class {
+@@ -1907,6 +2054,10 @@ var NativeMessagingHost = class {
      this.process = (0, import_node_child_process.spawn)(config.path, [extensionUrl], {
        shell: false
      });
@@ -333,7 +493,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
      this.process.stdout.on("data", this.receive);
      this.process.stderr.on("data", (data) => {
        d7("stderr: %s", data.toString());
-@@ -1934,10 +2065,11 @@ var NativeMessagingHost = class {
+@@ -1934,10 +2085,11 @@ var NativeMessagingHost = class {
        d7("send: pending");
        return;
      }
@@ -347,6 +507,83 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..8c9d4fcf2c7ebdcae073626664a4ad15
      this.process.stdin.write(buffer);
    }
    sendAndReceive(message) {
+@@ -2283,6 +2435,7 @@ var RoutingDelegate = class _RoutingDelegate {
+     };
+     this.onAddListener = (event, extensionId, eventName) => {
+       const observer = this.sessionMap.get(getSessionFromEvent(event));
++      if (observer?.guard && !observer.guard.speaksFor(event, extensionId)) return;
+       const listener = event.type === "frame" ? {
+         type: event.type,
+         extensionId,
+@@ -2295,6 +2448,7 @@ var RoutingDelegate = class _RoutingDelegate {
+     };
+     this.onRemoveListener = (event, extensionId, eventName) => {
+       const observer = this.sessionMap.get(getSessionFromEvent(event));
++      if (observer?.guard && !observer.guard.speaksFor(event, extensionId)) return;
+       const listener = event.type === "frame" ? {
+         type: event.type,
+         extensionId,
+@@ -2464,11 +2618,16 @@ var ExtensionRouter = class {
+     if (eventSession !== session2 && !handler.allowRemote) {
+       throw new Error(`${handlerName} does not support calling from a remote session`);
+     }
++    // YARC: the app's guard says who may call what, and what they are told (src/main/net/extension-guard.ts).
++    const { guard } = this;
++    if (guard && !guard.speaksFor(event, handler.extensionContext ? extensionId : void 0)) {
++      throw new Error(`${handlerName} was sent from another context`);
++    }
+     const extension = extensionId ? eventSessionExtensions.getExtension(extensionId) : void 0;
+     if (!extension && handler.extensionContext) {
+       throw new Error(`${handlerName} was sent from an unknown extension context`);
+     }
+-    if (handler.permission) {
++    if (handler.permission && !guard) {
+       const manifest = extension?.manifest;
+       if (!extension || !manifest.permissions?.includes(handler.permission)) {
+         throw new Error(
+@@ -2477,7 +2636,8 @@ var ExtensionRouter = class {
+       }
+     }
+     const extEvent = event.type === "frame" ? { type: event.type, sender: event.sender, extension } : { type: event.type, sender: event.serviceWorker, extension };
+-    const result = await handler.callback(extEvent, ...args);
++    const run = () => handler.callback(extEvent, ...args);
++    const result = await (guard && extension ? guard.call(extension, handlerName, args, run) : run());
+     d8(`${handlerName} result: %r`, result);
+     return result;
+   }
+@@ -2512,10 +2672,12 @@ var ExtensionRouter = class {
+       if (targetExtensionId && targetExtensionId !== extensionId) {
+         continue;
+       }
++      const told = this.guard ? this.guard.event(extensionId, eventName, args) : args;
++      if (!told) continue;
+       if (type === "service-worker") {
+         const scope = `chrome-extension://${extensionId}/`;
+         this.session.serviceWorkers.startWorkerForScope(scope).then((serviceWorker) => {
+-          serviceWorker.send(ipcName, ...args);
++          serviceWorker.send(ipcName, ...told);
+         }).catch((error) => {
+           d8("failed to send %s to %s", eventName, extensionId);
+           console.error(error);
+@@ -2525,7 +2687,9 @@ var ExtensionRouter = class {
+           console.error(`Unable to send '${eventName}' to extension host for ${extensionId}`);
+           return;
+         }
+-        listener.host.send(ipcName, ...args);
++        // YARC: only the extension's own page is told.
++        if (!listener.host.getURL().startsWith(`chrome-extension://${extensionId}/`)) continue;
++        listener.host.send(ipcName, ...told);
+       }
+       sentCount++;
+     }
+@@ -2703,6 +2867,7 @@ var ElectronChromeExtensions = class _ElectronChromeExtensions extends import_no
+     }
+     sessionMap.set(session2, this);
+     const router = new ExtensionRouter(session2);
++    router.guard = impl.guard;
+     const store = new ExtensionStore(impl);
+     this.ctx = {
+       emit: this.emit.bind(this),
 diff --git a/dist/esm/browser-action.mjs b/dist/esm/browser-action.mjs
 index cc2e3ece8344bb82d23c4895462e1191a231d137..15eda6273f0dc3ea5a1ae8156cb7f79425e5ac9c 100644
 --- a/dist/esm/browser-action.mjs
@@ -408,11 +645,14 @@ index cc2e3ece8344bb82d23c4895462e1191a231d137..15eda6273f0dc3ea5a1ae8156cb7f794
        updateIcon(info) {
          const iconSize = 32;
 diff --git a/dist/esm/index.mjs b/dist/esm/index.mjs
-index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f69d22d5da 100644
+index 43929222572e4d6875cc192aca0750da79d8ff14..060a8cc0888de42fdb90fc4330d03ea12b3575e3 100644
 --- a/dist/esm/index.mjs
 +++ b/dist/esm/index.mjs
-@@ -100,10 +100,12 @@ var _PopupView = class _PopupView extends EventEmitter {
+@@ -98,12 +98,15 @@ var _PopupView = class _PopupView extends EventEmitter {
+     super();
+     this.destroyed = false;
      this.hidden = true;
++    this.aside = false;
      /** Preferred size changes are only received in Electron v12+ */
      this.usingPreferredSize = supportsPreferredSize();
 +    this.unwatchOutside = void 0;
@@ -424,15 +664,15 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
        if (this.parent) {
          if (!this.parent.isDestroyed()) {
            this.parent.off("closed", this.destroy);
-@@ -123,6 +125,7 @@ var _PopupView = class _PopupView extends EventEmitter {
+@@ -123,6 +126,7 @@ var _PopupView = class _PopupView extends EventEmitter {
        }
      };
      this.maybeClose = () => {
-+      if (this.destroyed) return;
++      if (this.destroyed || this.aside) return;
        if (!this.browserWindow?.isDestroyed() && this.browserWindow?.webContents.isDevToolsOpened()) {
          d("preventing close due to DevTools being open");
          return;
-@@ -131,6 +134,8 @@ var _PopupView = class _PopupView extends EventEmitter {
+@@ -131,6 +135,8 @@ var _PopupView = class _PopupView extends EventEmitter {
          d("preventing close due to focus residing outside of the app");
          return;
        }
@@ -441,7 +681,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
        this.destroy();
      };
      this.updatePreferredSize = (event, size) => {
-@@ -156,7 +161,8 @@ var _PopupView = class _PopupView extends EventEmitter {
+@@ -156,7 +162,8 @@ var _PopupView = class _PopupView extends EventEmitter {
        resizable: false,
        skipTaskbar: true,
        backgroundColor: "#ffffff",
@@ -451,13 +691,27 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
        webPreferences: {
          session: opts.session,
          sandbox: true,
-@@ -176,8 +182,33 @@ var _PopupView = class _PopupView extends EventEmitter {
+@@ -175,9 +182,47 @@ var _PopupView = class _PopupView extends EventEmitter {
+     this.readyPromise = this.load(opts.url);
    }
    show() {
++    if (this.aside) return;
      this.hidden = false;
 +    this.watchOutsideClicks();
      this.browserWindow?.show();
    }
++  // YARC: off the screen while the user answers what the extension asks, so it can't cover the question, with its page still running.
++  setAside() {
++    this.aside = true;
++    this.unwatchOutside?.();
++    this.browserWindow?.hide();
++  }
++  bringBack() {
++    if (this.destroyed) return;
++    this.aside = false;
++    this.updatePosition();
++    this.show();
++  }
 +  // YARC: X11 delivers FocusOut before FocusIn (aborting blur) and GNOME Alt+Tab/dialogs focus the parent; close on an actual click in any other app view (#234).
 +  watchOutsideClicks() {
 +    if (this.destroyed || this.unwatchOutside) return;
@@ -485,7 +739,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
    async load(url) {
      const win = this.browserWindow;
      try {
-@@ -186,6 +217,7 @@ var _PopupView = class _PopupView extends EventEmitter {
+@@ -186,6 +231,7 @@ var _PopupView = class _PopupView extends EventEmitter {
        console.error(e);
      }
      if (this.destroyed) return;
@@ -493,7 +747,17 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
      if (this.usingPreferredSize) {
        this.setSize({ width: _PopupView.BOUNDS.minWidth, height: _PopupView.BOUNDS.minHeight });
      } else {
-@@ -541,19 +573,92 @@ var BrowserActionAPI = class {
+@@ -506,7 +552,8 @@ var BrowserActionAPI = class {
+       } catch {
+       }
+     }
+-    return url;
++    // YARC: only the extension's own pages.
++    return url?.startsWith(`chrome-extension://${extensionId}/`) ? url : void 0;
+   }
+   // TODO: Make private for v4 major release.
+   processExtension(extension) {
+@@ -541,19 +588,92 @@ var BrowserActionAPI = class {
      );
      switch (eventType) {
        case "click":
@@ -580,7 +844,8 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
 +      return;
 +    }
      if (this.popup) {
-       const toggleExtension = !this.popup.isDestroyed() && this.popup.extensionId === extensionId;
+-      const toggleExtension = !this.popup.isDestroyed() && this.popup.extensionId === extensionId;
++      const toggleExtension = !this.popup.isDestroyed() && !this.popup.aside && this.popup.extensionId === extensionId;
 +      // YARC: a popup still loading keeps one more click (the second of a double click; closing it then made it flash open and shut). The click after closes it, so one that never loads can still be closed.
 +      if (toggleExtension && this.popup.hidden && !this.popup.finishedLoading && !this.popup.keptThroughClick) {
 +        this.popup.keptThroughClick = true;
@@ -589,7 +854,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
        this.popup.destroy();
        this.popup = void 0;
        if (toggleExtension) {
-@@ -565,13 +670,19 @@ var BrowserActionAPI = class {
+@@ -565,13 +685,19 @@ var BrowserActionAPI = class {
      if (!tab) {
        throw new Error(`Unable to get active tab`);
      }
@@ -610,7 +875,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
          extensionId,
          session: this.ctx.session,
          parent: win,
-@@ -579,6 +690,10 @@ var BrowserActionAPI = class {
+@@ -579,6 +705,10 @@ var BrowserActionAPI = class {
          anchorRect,
          alignment
        });
@@ -621,7 +886,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
        d2(`opened popup: ${popupUrl}`);
        this.ctx.emit("browser-action-popup-created", this.popup);
      } else {
-@@ -632,6 +747,8 @@ var BrowserActionAPI = class {
+@@ -632,6 +762,8 @@ var BrowserActionAPI = class {
          }
        });
      }
@@ -630,7 +895,42 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
      menu.popup({
        x: Math.floor(anchorRect.x),
        y: Math.floor(anchorRect.y + anchorRect.height)
-@@ -1792,7 +1909,8 @@ async function readNativeMessagingHostConfig(application) {
+@@ -857,6 +989,7 @@ var _TabsAPI = class _TabsAPI {
+     const faviconHandler = (event, favicons) => {
+       ;
+       tab.favicon = favicons[0];
++      tab.faviconOrigin = URL.parse(tab.getURL())?.origin;
+       this.onUpdated(tabId);
+     };
+     tab.on("page-favicon-updated", faviconHandler);
+@@ -883,7 +1016,8 @@ var _TabsAPI = class _TabsAPI {
+       audible: tab.isCurrentlyAudible(),
+       autoDiscardable: true,
+       discarded: false,
+-      favIconUrl: tab.favicon || void 0,
++      // YARC: Electron says nothing when a page has no icon; an icon goes with its site.
++      favIconUrl: tab.faviconOrigin === URL.parse(tab.getURL())?.origin && tab.favicon || void 0,
+       frozen: false,
+       height,
+       highlighted: false,
+@@ -955,6 +1089,7 @@ var _TabsAPI = class _TabsAPI {
+     const isSet = (value) => typeof value !== "undefined";
+     const filteredTabs = Array.from(this.ctx.store.tabs).map(this.getTabDetails.bind(this)).filter((tab) => {
+       if (!tab) return false;
++      if ((isSet(info.url) || isSet(info.title)) && this.ctx.router.guard?.seesTab(event.extension.id, tab) === false) return false;
+       if (isSet(info.active) && info.active !== tab.active) return false;
+       if (isSet(info.pinned) && info.pinned !== tab.pinned) return false;
+       if (isSet(info.audible) && info.audible !== tab.audible) return false;
+@@ -1686,6 +1821,8 @@ var ContextMenusAPI = class {
+       // TODO
+       srcUrl: params?.srcURL
+     };
++    // YARC: before the event, so that the extension already has activeTab when it hears of the click.
++    this.ctx.emit("context-menu-clicked", { extensionId, tab: webContents2 });
+     this.ctx.router.sendEvent(extensionId, "contextMenus.onClicked", data, tab);
+   }
+ };
+@@ -1792,7 +1929,8 @@ async function readNativeMessagingHostConfig(application) {
        const config = JSON.parse(data.toString());
        if (isValidConfig(config)) {
          d7("read config in %s", filePath, config);
@@ -640,7 +940,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
        } else {
          d7("%s contained invalid config", filePath, config);
        }
-@@ -1812,14 +1930,23 @@ var NativeMessagingHost = class {
+@@ -1812,14 +1950,23 @@ var NativeMessagingHost = class {
      this.receiveExtensionMessage = (_event, message) => {
        this.send(message);
      };
@@ -671,7 +971,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
        }
      };
      this.keepAlive = keepAlive;
-@@ -1870,6 +1997,10 @@ var NativeMessagingHost = class {
+@@ -1870,6 +2017,10 @@ var NativeMessagingHost = class {
      this.process = spawn2(config.path, [extensionUrl], {
        shell: false
      });
@@ -682,7 +982,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
      this.process.stdout.on("data", this.receive);
      this.process.stderr.on("data", (data) => {
        d7("stderr: %s", data.toString());
-@@ -1897,10 +2028,11 @@ var NativeMessagingHost = class {
+@@ -1897,10 +2048,11 @@ var NativeMessagingHost = class {
        d7("send: pending");
        return;
      }
@@ -696,3 +996,99 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..e154fac7cc31c3ea038858f2514566f6
      this.process.stdin.write(buffer);
    }
    sendAndReceive(message) {
+@@ -2246,6 +2398,7 @@ var RoutingDelegate = class _RoutingDelegate {
+     };
+     this.onAddListener = (event, extensionId, eventName) => {
+       const observer = this.sessionMap.get(getSessionFromEvent(event));
++      if (observer?.guard && !observer.guard.speaksFor(event, extensionId)) return;
+       const listener = event.type === "frame" ? {
+         type: event.type,
+         extensionId,
+@@ -2258,6 +2411,7 @@ var RoutingDelegate = class _RoutingDelegate {
+     };
+     this.onRemoveListener = (event, extensionId, eventName) => {
+       const observer = this.sessionMap.get(getSessionFromEvent(event));
++      if (observer?.guard && !observer.guard.speaksFor(event, extensionId)) return;
+       const listener = event.type === "frame" ? {
+         type: event.type,
+         extensionId,
+@@ -2427,11 +2581,16 @@ var ExtensionRouter = class {
+     if (eventSession !== session2 && !handler.allowRemote) {
+       throw new Error(`${handlerName} does not support calling from a remote session`);
+     }
++    // YARC: the app's guard says who may call what, and what they are told (src/main/net/extension-guard.ts).
++    const { guard } = this;
++    if (guard && !guard.speaksFor(event, handler.extensionContext ? extensionId : void 0)) {
++      throw new Error(`${handlerName} was sent from another context`);
++    }
+     const extension = extensionId ? eventSessionExtensions.getExtension(extensionId) : void 0;
+     if (!extension && handler.extensionContext) {
+       throw new Error(`${handlerName} was sent from an unknown extension context`);
+     }
+-    if (handler.permission) {
++    if (handler.permission && !guard) {
+       const manifest = extension?.manifest;
+       if (!extension || !manifest.permissions?.includes(handler.permission)) {
+         throw new Error(
+@@ -2440,7 +2599,8 @@ var ExtensionRouter = class {
+       }
+     }
+     const extEvent = event.type === "frame" ? { type: event.type, sender: event.sender, extension } : { type: event.type, sender: event.serviceWorker, extension };
+-    const result = await handler.callback(extEvent, ...args);
++    const run = () => handler.callback(extEvent, ...args);
++    const result = await (guard && extension ? guard.call(extension, handlerName, args, run) : run());
+     d8(`${handlerName} result: %r`, result);
+     return result;
+   }
+@@ -2475,10 +2635,12 @@ var ExtensionRouter = class {
+       if (targetExtensionId && targetExtensionId !== extensionId) {
+         continue;
+       }
++      const told = this.guard ? this.guard.event(extensionId, eventName, args) : args;
++      if (!told) continue;
+       if (type === "service-worker") {
+         const scope = `chrome-extension://${extensionId}/`;
+         this.session.serviceWorkers.startWorkerForScope(scope).then((serviceWorker) => {
+-          serviceWorker.send(ipcName, ...args);
++          serviceWorker.send(ipcName, ...told);
+         }).catch((error) => {
+           d8("failed to send %s to %s", eventName, extensionId);
+           console.error(error);
+@@ -2488,7 +2650,9 @@ var ExtensionRouter = class {
+           console.error(`Unable to send '${eventName}' to extension host for ${extensionId}`);
+           return;
+         }
+-        listener.host.send(ipcName, ...args);
++        // YARC: only the extension's own page is told.
++        if (!listener.host.getURL().startsWith(`chrome-extension://${extensionId}/`)) continue;
++        listener.host.send(ipcName, ...told);
+       }
+       sentCount++;
+     }
+@@ -2666,6 +2830,7 @@ var ElectronChromeExtensions = class _ElectronChromeExtensions extends EventEmit
+     }
+     sessionMap.set(session2, this);
+     const router = new ExtensionRouter(session2);
++    router.guard = impl.guard;
+     const store = new ExtensionStore(impl);
+     this.ctx = {
+       emit: this.emit.bind(this),
+diff --git a/dist/types/browser/impl.d.ts b/dist/types/browser/impl.d.ts
+index 28dcab4817e9a14057da54b4e37bd48878aa678c..6f9c1707cfcf8d062e7ea8f7619dff28300b32ea 100644
+--- a/dist/types/browser/impl.d.ts
++++ b/dist/types/browser/impl.d.ts
+@@ -11,5 +11,14 @@ export interface ChromeExtensionImpl {
+     assignTabDetails?(details: chrome.tabs.Tab, tab: Electron.WebContents): void;
+     createWindow?(details: chrome.windows.CreateData): Promise<Electron.BaseWindow>;
+     removeWindow?(window: Electron.BaseWindow): void;
++    /** YARC: asked before anything is done for an extension, and before it is told anything. */
++    guard?: {
++        /** Whether a message comes from the extension it names, or from the app's own UI when it names none. */
++        speaksFor(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent | Electron.IpcMainServiceWorkerEvent | Electron.IpcMainServiceWorkerInvokeEvent, extensionId?: string): boolean;
++        call(extension: Electron.Extension, api: string, args: unknown[], run: () => unknown): Promise<unknown>;
++        /** What the extension is told of an event; undefined when nothing. */
++        event(extensionId: string, name: string, args: unknown[]): unknown[] | undefined;
++        seesTab(extensionId: string, tab: chrome.tabs.Tab): boolean;
++    };
+     requestPermissions?(extension: Electron.Extension, permissions: chrome.permissions.Permissions): Promise<boolean>;
+ }

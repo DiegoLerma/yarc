@@ -4,10 +4,11 @@ import { matches } from '../../shared/keymap'
 import type { Browser } from '../browser'
 import { buildContextMenu } from './menus'
 import type { ProfileRuntime } from '../core/profiles'
-import { LiveTab, type OpenDisposition, type TabHost } from '../core/tab'
+import { LiveTab, type OpenDisposition, type TabChange, type TabHost } from '../core/tab'
 
 export class Peek implements TabHost {
   readonly tab: LiveTab
+  finding = false
   private done = false
 
   constructor(
@@ -16,11 +17,15 @@ export class Peek implements TabHost {
     url: string
   ) {
     this.tab = new LiveTab(this, 'peek', profile.id, profile.session, url)
+    // Until the first page arrives, the overlay's spinner shows through.
+    this.tab.view.setBackgroundColor('#00000000')
+    this.tab.wc.once('did-navigate', () => this.tab.view.setBackgroundColor('#ffffff'))
     browser.extensions.addTab(this.tab, browser.window.win)
   }
 
   release(): LiveTab {
     this.done = true
+    if (this.finding) this.tab.wc.stopFindInPage('keepSelection')
     this.tab.host = this.browser
     return this.tab
   }
@@ -30,9 +35,11 @@ export class Peek implements TabHost {
     this.tab.destroy()
   }
 
-  onTabChanged = (tab: LiveTab, change: { url?: string; navigated?: boolean }) => this.browser.onPeekChanged(tab, change)
+  onTabChanged = (tab: LiveTab, change: TabChange) => this.browser.onPeekChanged(tab, change)
+  onTabProblem = (tab: LiveTab) => this.browser.onPeekProblem(tab)
   storeFavicon = (dataUrl: string) => this.browser.storeFavicon(dataUrl)
   onFoundInPage = (tab: LiveTab, result: Result) => this.browser.onFoundInPage(tab, result)
+  onTabZoom = (tab: LiveTab, delta: 1 | -1) => this.browser.onTabZoom(tab, delta)
   adoptOpenedPage = (opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string) =>
     this.browser.adoptOpenedPage(opener, options, disposition, url)
   shortcuts = () => this.browser.shortcuts()
@@ -40,7 +47,9 @@ export class Peek implements TabHost {
   onSitePermissionsChanged = () => this.browser.onSitePermissionsChanged()
   onTabFocus(): void {}
 
-  onTabInput(_tab: LiveTab, e: Event, input: Input): void {
+  onTabInput(tab: LiveTab, e: Event, input: Input): void {
+    const closesReader = tab.reader === 'open' && input.key === 'Escape'
+    if (closesReader) return
     if (input.type === 'keyDown' && matches(input, process.platform === 'darwin' ? 'Cmd+O' : 'Ctrl+O')) {
       e.preventDefault()
       return this.browser.expandPeek()

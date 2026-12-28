@@ -1,33 +1,40 @@
-import { useEffect, useRef, useState } from 'react'
-import { appearanceOf, hasLandscape } from '../../shared/sea'
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { hasLandscape, themeForSpace } from '../../shared/sea'
 import { createRoot } from 'react-dom/client'
 import { devtoolsHeightWithin, devtoolsWidthWithin } from '../../shared/devtools-layout'
 import { sidePanelWidthWithin } from '../../shared/side-panel-layout'
-import { titleBarStart } from '../../shared/sidebar-geometry'
+import { titleBarInsets } from '../../shared/sidebar-geometry'
 import { dividers, dragBorder, SPLIT_GAP, type Divider } from '../../shared/split'
+import type { CommandId } from '../../shared/keymap'
 import { findItem } from '../../shared/tree'
+import { windowTitle } from '../../shared/window-title'
 import type { SwipeHint } from '../../shared/ipc'
-import type { AppState, Rect, SidePanelLayout } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, showsToolbar, useAppState, useSpaceTheme } from './api'
+import type { AppState, Rect, SidePanelLayout, Space } from '../../shared/types'
+import { activeSpace, arc, cx, dispatch, isMac, pressedKeys, showsLockedTitleBar, showsToolbar, useAppState, useSpaceTheme, withAnchor, withShortcut } from './api'
 import { DebuggerBars, partitionOf } from './ExtensionBar'
+import { useFocusAreas } from './focus-areas'
+import { HostName, NotSecure } from './HostName'
 import { Icon } from './icons'
-import { SpaceLandscape } from './sea/Sea'
+import { GalleryImage, usePhotoCleanup } from './sea/Gallery'
+import { SceneFade, SpaceLandscape } from './sea/Sea'
 import { useSeaNow } from './sea/useSeaNow'
 import { Sidebar } from './Sidebar'
+import { useSpaceMotion } from './space-motion'
 import { TitleBar } from './title-bar'
-import { PageProblems } from './PageProblems'
 import { StartSurface } from './StartSurface'
-import { Toolbar } from './toolbar'
+import { StepButton, Toolbar } from './toolbar'
 import './styles.css'
 
 if (isMac) document.body.classList.add('vibrant')
+
+const PageProblems = lazy(() => import('./PageProblems').then((problemsModule) => ({ default: problemsModule.PageProblems })))
 
 /** In the sidebar, outside a text field: there the key undoes typing. */
 function useUndoKey(): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))
-      const undoKey = event.code === 'KeyZ' && (isMac ? event.metaKey : event.ctrlKey) && !event.shiftKey && !event.altKey
+      const undoKey = pressedKeys(event).accel === (isMac ? 'Cmd+Z' : 'Ctrl+Z')
       if (!undoKey || typing) return
       event.preventDefault()
       dispatch({ type: 'undo' })
@@ -37,15 +44,26 @@ function useUndoKey(): void {
   }, [])
 }
 
+/** Every space on Harbour shows the same one; a sea has its space's colours, and a gallery its picture. */
+function sceneId({ id, background }: Space): string | undefined {
+  return background === 'harbour' ? background : background && `${background}-${id}`
+}
+
 function App() {
   const state = useAppState()
   useUndoKey()
+  useFocusAreas()
   const space = state ? activeSpace(state) : undefined
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
-  useSpaceTheme(space, space && appearanceOf(space, sea.dark))
+  usePhotoCleanup(state?.galleryPhotos)
+  useSpaceMotion(state)
+  useSpaceTheme(space && themeForSpace(space, sea.dark, sea.galleryDay))
+  const title = state && space ? windowTitle(state, space) : document.title
+  useEffect(() => void (document.title = title), [title])
   if (!state || !space) return null
   const s = state.settings
-  const hidden = !s.sidebarVisible
+  const hidden = !s.sidebarVisible && !state.pagesMoving
+  const sidebarColumn = hidden ? 0 : s.sidebarWidth
   const fullscreenPage =
     state.layout.views.length === 1 &&
     state.layout.content.x === 0 &&
@@ -53,8 +71,15 @@ function App() {
   const toolbar = showsToolbar(state)
 
   return (
-    <div className={cx(isMac ? 'mac' : 'win', toolbar && 'with-toolbar', hidden && 'sidebar-hidden', s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%' }}>
-      <SpaceLandscape space={space} sea={sea} moving={state.seaMoving} home={state.layout.views.length === 0 ? state.layout.content : undefined} sidebar={hidden ? 0 : s.sidebarWidth} />
+    <div className={cx(isMac ? 'mac' : 'win', toolbar && 'with-toolbar', showsLockedTitleBar(state) && 'with-title-bar', hidden && 'sidebar-hidden', state.pagesMoving, s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%', '--sidebar-column': `${sidebarColumn}px` } as CSSProperties}>
+      <SceneFade id={sceneId(space)} background={space.background}>
+        {space.background === 'gallery' ? (
+          <GalleryImage choice={space.gallery} day={sea.galleryDay} />
+        ) : (
+          <SpaceLandscape space={space} sea={sea} moving={state.seaMoving} home={state.layout.views.length === 0 ? state.layout.content : undefined} sidebar={sidebarColumn} />
+        )}
+      </SceneFade>
+      <div className={cx('page-frost', state.layout.views.length > 0 && 'on')} />
       {!hidden && !fullscreenPage ? <Sidebar state={state} /> : null}
       {toolbar && !fullscreenPage ? <Toolbar state={state} /> : null}
       {hidden ? (
@@ -69,11 +94,11 @@ function App() {
       ) : null}
       {!isMac && !toolbar && !fullscreenPage ? (
         s.titleBarLocked ? (
-          <div className="title-bar-place" style={{ left: titleBarStart(s, state.layout.content) }}>
+          <div className="title-bar-place" style={titleBarInsets(s)}>
             <TitleBar state={state} />
           </div>
         ) : state.fullscreen ? null : (
-          <div className="title-bar-edge" style={{ left: titleBarStart(s, state.layout.content) }} onMouseEnter={() => dispatch({ type: 'showTitleBar' })} />
+          <div className="title-bar-edge" style={titleBarInsets(s)} onMouseEnter={() => dispatch({ type: 'showTitleBar' })} />
         )
       ) : null}
       <ContentDecor state={state} />
@@ -137,9 +162,10 @@ type PaneView = AppState['layout']['views'][number] & { bar: Rect }
 function PaneBar({ state, view, active }: { state: AppState; view: PaneView; active: boolean }) {
   const live = state.live[view.id]
   const item = findItem(state, view.id)?.item
-  const url = live?.url || item?.url || ''
+  const url = live?.address ?? item?.url ?? ''
   const { bar } = view
-  const color = live?.barColor
+  const color = live?.problem ? undefined : live?.barColor
+  const hint = (text: string, command: CommandId) => (active ? withShortcut(text, command) : text)
   const focus = () => {
     if (!active) dispatch({ type: 'activate', id: view.id })
   }
@@ -148,32 +174,29 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
       {/* Shows in the page's rounded corners, so bar and page read as one card. */}
       <div className="pane-card" style={{ left: bar.x, top: bar.y, width: bar.width, height: view.rect.y + view.rect.height - bar.y, background: color }} />
       <div
-        className={cx('pane-bar', active && 'active', isDarkRgb(color) && 'dark')}
+        className={cx('pane-bar', active && 'active', !color && 'plain', isDarkRgb(color) && 'dark')}
         style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height, background: color }}
         onMouseDown={focus}
       >
         <div className="pane-nav">
-          <button className="icon-btn" title="Back" disabled={!live?.canGoBack} onClick={() => dispatch({ type: 'back', id: view.id })}>
-            <Icon name="back" size={15} />
-          </button>
-          <button className="icon-btn" title="Forward" disabled={!live?.canGoForward} onClick={() => dispatch({ type: 'forward', id: view.id })}>
-            <Icon name="forward" size={15} />
-          </button>
+          <StepButton step="back" live={live} id={view.id} title={hint('Back', 'back')} size={15} />
+          <StepButton step="forward" live={live} id={view.id} title={hint('Forward', 'forward')} size={15} />
           {active ? (
             <button
               className="icon-btn"
-              title={live?.loading ? 'Stop' : 'Reload'}
+              title={live?.loading ? hint('Stop', 'stop') : hint('Reload', 'reload')}
               disabled={!live}
               onClick={(e) => dispatch(live?.loading ? { type: 'stop', id: view.id } : { type: 'reload', id: view.id, hard: e.shiftKey })}
             >
               <Icon name={live?.loading ? 'x' : 'reload'} size={14} />
             </button>
           ) : null}
-        </div>
-        <div className="pane-host" title={url}>
-          <button className="icon-btn link" title="Copy URL" onClick={() => dispatch({ type: 'copyUrl', id: view.id })}>
+          <button className="icon-btn link" title={hint('Copy URL', 'copyUrl')} onClick={() => dispatch({ type: 'copyUrl', id: view.id })}>
             <Icon name="link" size={13} />
           </button>
+        </div>
+        <div className="pane-host" title={live?.notSecure ? `Not secure: ${url}` : url}>
+          {live?.notSecure && <NotSecure />}
           <span
             className="host"
             onClick={() => {
@@ -181,21 +204,18 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
               dispatch({ type: 'command', id: 'editUrl' })
             }}
           >
-            {url ? displayHost(url) : item?.title}
+            {url ? <HostName url={url} site={live?.site} /> : item?.title}
           </span>
         </div>
         <div className="pane-end">
           <button
             className="icon-btn split-menu"
             title="Split View"
-            onClick={(e) => {
-              const r = e.currentTarget.getBoundingClientRect()
-              dispatch({ type: 'splitMenu', id: view.id, x: r.left, y: r.bottom + 4 })
-            }}
+            onClick={withAnchor(({ x, y, height }) => ({ type: 'splitMenu', id: view.id, x, y: y + height + 4 }))}
           >
             <Icon name="split" size={15} />
           </button>
-          <button className="icon-btn" title="Close tab" onClick={() => dispatch({ type: 'close', id: view.id })}>
+          <button className="icon-btn" title={hint('Close Tab', 'closeTab')} onClick={() => dispatch({ type: 'close', id: view.id })}>
             <Icon name="x" size={15} />
           </button>
         </div>
@@ -204,12 +224,12 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
   )
 }
 
-/** Behind the page, in the gap around it: a page an AI app is working in is ringed, so it reads at a glance as not quite the user's own. */
+/** Behind the page, in the gap around it: a page an AI app is working in or a site is being shown is ringed, so it reads at a glance as not quite the user's own. */
 function AgentEdges({ state }: { state: AppState }) {
   return (
     <>
       {state.layout.views
-        .filter((view) => !view.elsewhere && state.live[view.id]?.agent)
+        .filter((view) => !view.elsewhere && (state.live[view.id]?.agent || state.live[view.id]?.sharedWith))
         .map((view) => (
           <div key={view.id} className="agent-edge" style={{ left: view.rect.x, top: view.rect.y, width: view.rect.width, height: view.rect.height }} />
         ))}
@@ -224,11 +244,10 @@ function ContentDecor({ state }: { state: AppState }) {
   const stills = useStills()
 
   if (views.length === 0) return <StartSurface state={state} rect={content} />
-  const blanks = (
-    <>
-      <PageBlanks state={state} />
+  const problems = (
+    <Suspense>
       <PageProblems state={state} />
-    </>
+    </Suspense>
   )
   const elsewhere = views
     .filter((v) => v.elsewhere)
@@ -247,7 +266,8 @@ function ContentDecor({ state }: { state: AppState }) {
   if (!split || views.length < 2)
     return (
       <>
-        {blanks}
+        <PageBlanks state={state} />
+        {problems}
         {elsewhere}
       </>
     )
@@ -257,10 +277,11 @@ function ContentDecor({ state }: { state: AppState }) {
 
   return (
     <>
-      {blanks}
+      <PageBlanks state={state} />
       {panes.map((v) => (
         <PaneBar key={`bar-${v.id}`} state={state} view={v} active={v === active} />
       ))}
+      {problems}
       {elsewhere}
       {active ? (
         <div
@@ -401,7 +422,7 @@ function SidePanelBar({ panel, areaSpan }: { panel: SidePanelLayout; areaSpan: n
           {missingIcon ? <Icon name="puzzle" size={14} /> : <img src={iconSrc} alt="" onError={() => setMissingIcon(true)} />}
         </span>
         <span className="devtools-title">{title}</span>
-        <button className="icon-btn" title="Close side panel" aria-label="Close side panel" onClick={() => dispatch({ type: 'closeSidePanel' })}>
+        <button className="icon-btn" title="Close Side Panel" aria-label="Close Side Panel" onClick={() => dispatch({ type: 'closeSidePanel' })}>
           <Icon name="x" size={14} />
         </button>
       </div>

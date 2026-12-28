@@ -8,7 +8,7 @@ Status (2026-11-21): phase 1 (MVP) is built on our own board (section 2), releas
 
 **What phase 2a has** (`src/main/features/capture-live.ts`): ▶ in a capture card's footer (cards with capture geometry only) plays the real page in the card's picture box, ⏸ goes back to the still; saved as `CardItem.live`, so a live card plays again when its canvas opens. Section 4.1 says what's built and what's left. Tried in the running app through `YARC_TEST` on a local test page and on vclock.com (the live card matches the still and keeps ticking; zoom, a card half off the board, a click on a link opening Peek, switching to a tab and back, pause); not with a real mouse and trackpad.
 
-**Not in phase 1:** canvases in the command bar's search results, a still of a canvas shown in a second window (the other window shows nothing there), canvases in split view, an undo toast for Delete.
+**Not in phase 1:** canvases in the command bar's search results, canvases in split view, an undo toast for Delete.
 
 The short answer: an MVP (a board with text, shapes, drawings, images and static captures of a page element or region, saved per profile, exported to PNG) is about **3–4 weeks** of work. The target uses are a moodboard like Arc's "Good Chairs" example (section 1.1) and, with live captures, a dashboard made of pieces of several sites (section 4). Live captures (press play to see the live page in the capture's box, like Arc) add about **3–4 weeks**. More export formats (SVG/PDF/HTML) add about **1 week**. There is no sharing: everything stays on the user's machine. Nothing in the design is macOS-only, so Windows gets the feature at the same time.
 
@@ -199,7 +199,7 @@ Profiles/<profileId>/Canvases/<canvasId>/
   images/<sha256>.png captures and pasted images, named by content hash (deduplicates)
 ```
 
-- `canvas.json` is written the way `store.ts` writes `state.json`: temp file, fsync, rename. Save 1 s after the last change and on close.
+- `canvas.json` is written the way `store.ts` writes `state.json`: temp file, fsync, rename. Save 1 s after the last change and on close. A board that can't be read shows “This canvas couldn’t be opened.”, isn't saved over, and is read again when you come back to it.
 - Image data is not kept in the JSON. The canvas page gets the images with the canvas (`IPC`, as data URLs) and sends new ones (pasted, dropped, picked) with the next save. Orphaned images are deleted when a canvas is saved.
 - Capture metadata lives on the image element: `customData.yarc = { sourceUrl, title, favicon?, imageUrl?, viewport, rect, scroll, selector?, offset?, playing, muted, refreshedAt, status }`. `imageUrl` is set for "Add image to canvas"; `favicon` is a small data URL.
 - Deleting a canvas moves its folder to `Canvases/.trash/` for 30 days (undo with a toast), like closed tabs going to the archive.
@@ -257,7 +257,7 @@ EaselExportViewer.js/.css, fonts/
 
 **Importer** (about 3–4 days): **Import Easels** picks the export folder (or its `easel.json` files) and makes one canvas per Easel, in the space whose sidebar had an Easel with that title (else the current space). Mapping to board items, with 1 Easel point = 1 board pixel: `text` → text (sizes from the style: `ultra` 80, `h0` 60, `h1` 44, `h2` 24, `body` 15–18); `richText` → text, formatting dropped, links kept as the element's link; `shape` → rectangle, ellipse, arrow or drawing (triangle and line once the board has them); `image` → image; `webCard` → a capture card (and live once phase 2 exists); `link` → its thumbnail as an image with the link, or a text card; `browser` → a capture placeholder with the URL. Colors map from the palette names to the board's palette.
 
-**Tell users now:** export your Easels from Arc's Library before Arc's servers shut down (2026-12-22); without the export there is nothing to import. The README says so.
+Arc's servers shut down on 2026-12-22, so only Easels exported from Arc's Library before then can be imported. The README says so.
 
 ---
 
@@ -312,7 +312,7 @@ Sizes are for one person who knows the codebase, including unit and e2e tests, a
 - Not in MVP: live captures, full-page capture, other exports, canvas in a split, incognito canvases.
 
 ### Phase 1b: import Arc's Easel export (about 3–4 days)
-- **Import Easels** reads the folder Arc's Library exports (`easel.json` per Easel, section 5.3) into canvases. Do this before 2026-12-22 so users know to export.
+- **Import Easels** reads the folder Arc's Library exports (`easel.json` per Easel, section 5.3) into canvases. Arc closed on 2026-12-22, so only Easels exported before then can come in.
 
 ### Phase 2: live captures (about 3–4 weeks)
 - **Phase 2a (built):** play / pause with live views placed over the card, as described at the top of 4.1.
@@ -437,7 +437,7 @@ At most one canvas per split. Two boards side by side have no use we know of, an
 
 ### 10.3 State, persistence and layout
 
-**State.** No new fields. `Space.splits` and `WindowView.splits` already store pane ids; a canvas id fits. What changes is the code that checks a pane is a tab: `selectedIn` and `splitsIn` in `window-state.ts` drop ids that aren't in `spaceItems` (tabs only), so they need the space's canvases too. The selection half of that is a bug today: a selected canvas is dropped whenever another window is focused, and at relaunch. `splitWith`, `placeInSplit` and the layout use `findItem` and need the same.
+**State.** No new fields. `Space.splits` and `WindowView.splits` already store pane ids; a canvas id fits. What changes is the code that checks a pane is a tab: `selectedIn` and `splitsIn` in `window-state.ts` drop ids that aren't in `spaceItems` (tabs only), so they need the space's canvases too. The selection half is done. `splitWith`, `placeInSplit` and the layout use `findItem` and need the same.
 
 **Older builds.** An older build opening a `state.json` with a canvas pane drops that pane in `splitsIn` and the split with it, since it has one tab left. Nothing breaks and no migration is needed.
 
@@ -460,7 +460,7 @@ At most one canvas per split. Two boards side by side have no use we know of, an
 
 **Capturing into the canvas beside.** Capture (⌘⇧2) captures the split's tab even when the canvas pane is focused (`startCapture` uses the active tab today, which would be the canvas). The Send To list puts the canvas beside first. A capture or an "Add Selection to Canvas" (9.4 step 2) that goes to the canvas beside lands where the user can see it: at the middle of the board's visible part, selected, without the "Added to" toast. Dragging an image or a link from the page pane onto the canvas pane is a normal OS drop between two views; it should work already and needs testing.
 
-**A second window showing the same split.** A canvas is in one window at a time, as a tab is (5.2). The focused window takes the stage; the other window marks the pane `elsewhere` and shows a still, as for a tab: `lend()` and `Mirror` look up `LiveTab`s today and need to accept the canvas page's webContents. The still is the page without its live cards (they are other webContents), so live cards show their last picture there. Clicking the still or focusing that window takes the canvas back, and its live cards load again (`setShown`).
+**A second window showing the same split.** A canvas is in one window at a time, as a tab is (5.2). The focused window takes the stage; the other window marks the pane `elsewhere` and shows a still, as for a tab (`shownAs` in `browser.ts` finds the page of either). The still is the page without its live cards (they are other webContents), so live cards show their last picture there. Clicking the still or focusing that window takes the canvas back, and its live cards load again (`setShown`).
 
 **Incognito.** No. An incognito window has no canvases (Open Canvas Beside isn't shown, and a canvas row dragged from a normal window's sidebar onto an incognito page does nothing), because a capture from an incognito page beside a canvas would write that page to disk.
 

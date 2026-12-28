@@ -27,6 +27,8 @@ const outlineOf = (arrangement: SidebarArrangement): string =>
 /** A page that loaded or a title that changed moved nothing. */
 export const sameArrangement = (one: SidebarArrangement, other: SidebarArrangement): boolean => outlineOf(one) === outlineOf(other)
 
+const spaceOrder = (arrangement: SidebarArrangement): ID[] => arrangement.spaces.map((space) => space.id)
+
 function* nodesIn(arrangement: SidebarArrangement): Generator<PinnedNode | TabItem> {
   for (const space of arrangement.spaces) {
     yield* walkPinned(space.pinned)
@@ -94,6 +96,12 @@ export function takeBack(state: PersistedState, step: SidebarStep): { cameBack: 
   for (const profile of state.profiles) {
     const was = earlier.favorites.find((candidate) => candidate.profileId === profile.id)
     profile.favorites = [...(was?.items ?? []).filter((tab) => !wentAwaySince(tab)).map(tabAsNow), ...profile.favorites.filter(stays)]
+  }
+
+  const orderBefore = spaceOrder(step.before)
+  if (orderBefore.join() !== spaceOrder(step.after).join()) {
+    const inOrderBefore = orderBefore.flatMap((id) => state.spaces.find((space) => space.id === id) ?? [])
+    state.spaces = state.spaces.map((space) => (orderBefore.includes(space.id) ? inOrderBefore.shift()! : space))
   }
 
   const restored = idsIn(arrangementNow(state))

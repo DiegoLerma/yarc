@@ -2,6 +2,7 @@ import { skyPosition, type SunClock } from '../../../shared/sea.ts'
 
 export const WIDTH = 1586
 export const HEIGHT = 992
+const BEHIND_THE_HILLS = 700
 export const POLARIS = { x: WIDTH * 0.824, y: HEIGHT * 0.163 }
 const clamp = (value: number) => Math.min(1, Math.max(0, value))
 const mix = (from: number, to: number, amount: number) => from + (to - from) * amount
@@ -39,13 +40,14 @@ function skyAt(position: ReturnType<typeof skyPosition>, lift: number, night: nu
   const moonX = WIDTH * mix(0.15, 0.746, across)
   const moonY = 224 + (sunIsUp ? 96 : -103) * lift
   const lightX = sunIsUp ? WIDTH * mix(0.15, 0.854, across) : moonX
-  const lightY = sunIsUp ? mix(mix(224, 649, across), 136, lift) : moonY
+  const sinking = fade(hour, 15.5, 17.1)
+  const lightY = sunIsUp ? mix(mix(mix(224, 649, across), 136, lift), BEHIND_THE_HILLS, sinking) : moonY
 
   const sunset = fade(hour, 17, 18)
   const dawn = hour < 6
   const moon = dawn ? 1 - fade(hour, 4.9, 5.55) : fade(hour, 17.14, 17.6)
   const solar = dawn ? fade(hour, 5.55, 6) : 1 - fade(hour, 17.24, 18)
-  const sunDisc = 1 - fade(hour, 16.96, 17.14)
+  const sunDisc = fade(hour, 6, 6.35) * (1 - fade(hour, 16.75, 17.14))
   const moonlight = mix(0.14, 0.92, night)
   const brightness = mix(moonlight, Math.sqrt(daylight + 0.32 * lastLight), solar)
   return { moonX, moonY, lightX, lightY, sunset, solar, sunDisc, moon, brightness, polaris }
@@ -91,7 +93,7 @@ export function skyHeight(view: HarbourView, right: number, width: number) {
   const radius = 84 * sunScale(view)
   const clearance = gap - (WIDTH - view.lightX + radius) / WIDTH
   const above = Math.min(HEIGHT * 0.33 - radius, view.lightY)
-  return mix(above, view.lightY, smooth(clearance / 0.044))
+  return mix(above, view.lightY, smooth(clearance / 0.02))
 }
 
 const berths = [

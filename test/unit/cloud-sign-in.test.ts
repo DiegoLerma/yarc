@@ -74,7 +74,7 @@ describe('staying signed in to a cloud drive', () => {
       return new Response('', { status: answers.shift() ?? 200 })
     }
     const saved: string[] = []
-    return { session: new OAuthSession(DRIVE, 'lasting', (token) => saved.push(token), network), sentWith, saved }
+    return { session: new OAuthSession(DRIVE, 'lasting', (token) => void saved.push(token), network), sentWith, saved }
   }
 
   test('access is asked for once and used for the requests that follow', async () => {

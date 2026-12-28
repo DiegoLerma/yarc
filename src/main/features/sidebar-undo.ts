@@ -1,7 +1,7 @@
 import { arrangementOf, faviconsIn, sameArrangement, takeBack, type SidebarArrangement, type SidebarStep } from '../../shared/sidebar-undo'
 import type { ID } from '../../shared/types'
-import { removeFromSplits } from '../../shared/split'
-import { findItem, profileOfItem, spaceCanvases } from '../../shared/tree'
+import { paneIds, removeFromSplits } from '../../shared/split'
+import { findItem, profileOfItem, spaceCanvases, spaceItems } from '../../shared/tree'
 import type { Browser } from '../browser'
 
 const MAX_STEPS = 50
@@ -36,6 +36,10 @@ export class SidebarUndo {
     return this.lastId
   }
 
+  hasSteps(): boolean {
+    return this.steps.length > 0
+  }
+
   undoLast(): void {
     if (!this.steps.length) return this.browser.toast('Nothing to undo')
     this.takeBackLast()
@@ -65,11 +69,15 @@ export class SidebarUndo {
     for (const { id, profileId } of profilesBefore) if (profileOf(id) !== profileId) browser.dropLive(id)
     for (const id of left) browser.forgetSleep(id)
     for (const space of browser.state.spaces) {
-      for (const id of left) space.splits = removeFromSplits(space.splits, id)
-      if (space.activeItemId && left.includes(space.activeItemId)) space.activeItemId = undefined
+      const inSpace = new Set([...spaceItems(browser.state, space), ...spaceCanvases(space)].map(({ id }) => id))
+      for (const id of space.splits.flatMap(({ root }) => paneIds(root))) if (!inSpace.has(id)) space.splits = removeFromSplits(space.splits, id)
+      if (space.activeItemId && !inSpace.has(space.activeItemId)) space.activeItemId = undefined
     }
     const returned = cameBack.flatMap((id) => findItem(browser.state, id) ?? [])
-    for (const { item, loc } of returned) if (loc.kind === 'today') browser.tabs.cameBack(item, loc.spaceId)
+    for (const { item, loc } of returned) {
+      if (loc.kind === 'today') browser.tabs.cameBack(item.id)
+      browser.closedPages?.takeBack(item, profileOfItem(browser.state, item.id))
+    }
     const here = returned.filter(({ loc }) => loc.kind === 'favorite' || loc.spaceId === browser.space.id).map(({ item }) => item.id)
     const selectedThen = step.was.spaceId === browser.space.id ? here.find((id) => id === step.was.selected) : undefined
     const toSelect = selectedThen ?? (!browser.space.activeItemId && here.length === 1 ? here[0] : undefined)

@@ -1,6 +1,6 @@
 import type { Point, Rectangle } from 'electron'
 import { AI_NOTICE } from '../../shared/ai-sites'
-import { FLOATING_SIDEBAR_INSET, SIDEBAR_GAP, SIDEBAR_PAD, TOP_BAR_HEIGHT, URL_FIELD_HEIGHT, titleBarStart } from '../../shared/sidebar-geometry'
+import { FLOATING_SIDEBAR_INSET, SIDEBAR_GAP, SIDEBAR_PAD, TOP_BAR_HEIGHT, URL_FIELD_HEIGHT, titleBarInsets } from '../../shared/sidebar-geometry'
 import type { OverlayMode, Rect, Settings } from '../../shared/types'
 import { PROMPT_WIDTH, type PromptAnchor } from '../core/prompt-view'
 import { PAD, TRAFFIC_LIGHTS, TRAFFIC_LIGHTS_WIDTH } from '../core/window'
@@ -8,8 +8,10 @@ import { PAD, TRAFFIC_LIGHTS, TRAFFIC_LIGHTS_WIDTH } from '../core/window'
 export interface WindowFrame {
   size: { width: number; height: number }
   content: Rect
+  /** The active pane's in a split. */
+  activePage: Rect
   peekArea: Rect
-  settings: Pick<Settings, 'sidebarVisible' | 'sidebarWidth' | 'sidebarRight'>
+  settings: Pick<Settings, 'sidebarVisible' | 'sidebarWidth' | 'sidebarRight' | 'titleBarLocked'>
   sidebarRevealed: boolean
   /** The toolbar's strip, which holds the address. */
   captionHeight: number
@@ -33,8 +35,8 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
     case 'sidebar':
       return tabDrag ? { x: 0, y: frame.topBarHeight, width, height: height - frame.topBarHeight } : peekingSidebarStrip(frame)
     case 'title-bar': {
-      const start = titleBarStart(settings, content)
-      return { x: start, y: 0, width: width - start, height: TOP_BAR_HEIGHT }
+      const { left, right } = titleBarInsets(settings)
+      return { x: left, y: 0, width: width - left - right, height: TOP_BAR_HEIGHT }
     }
     case 'extensions':
       return mode.overSidebar ? peekingSidebarStrip(frame) : whole
@@ -63,12 +65,13 @@ export function overlayRect(mode: OverlayMode, frame: WindowFrame, tabDrag: bool
       return { x: centeredX(width), y: content.y, width, height: AI_NOTICE.height + (mode.explained ? AI_NOTICE.explanationRoom : AI_NOTICE.shadowRoom) }
     }
     case 'find': {
-      const cardWidth = Math.min(380, content.width - 16)
-      return { x: content.x + content.width - cardWidth - 12, y: content.y + 12, width: cardWidth, height: 60 }
+      const page = frame.activePage
+      const cardWidth = Math.min(380, page.width - 24)
+      return { x: page.x + page.width - cardWidth - 12, y: page.y + 12, width: cardWidth, height: 60 }
     }
     case 'tour': {
-      const cardWidth = Math.min(460, content.width - 24)
-      const cardHeight = 176
+      const cardWidth = Math.min(488, Math.max(360, Math.round(content.width * 0.46)), content.width - 24)
+      const cardHeight = cardWidth < 300 ? 148 : 136
       return { x: centeredX(cardWidth), y: content.y + content.height - cardHeight - 16, width: cardWidth, height: cardHeight }
     }
     default:
@@ -92,15 +95,20 @@ export function promptAnchor(frame: WindowFrame, fullscreenPage: boolean): Promp
   if ((settings.sidebarVisible || sidebarRevealed) && !fullscreenPage) {
     const inset = sidebarRevealed ? FLOATING_SIDEBAR_INSET : 0
     const fieldRight = settings.sidebarRight ? frame.size.width - 10 : inset + settings.sidebarWidth - 6
-    const fieldBottom = inset + (sidebarRevealed ? frame.topBarHeight : 0) + SIDEBAR_PAD + TOP_BAR_HEIGHT + SIDEBAR_GAP + URL_FIELD_HEIGHT
+    const sidebarTop = sidebarRevealed || settings.sidebarRight ? frame.topBarHeight : 0
+    const fieldBottom = inset + sidebarTop + SIDEBAR_PAD + TOP_BAR_HEIGHT + SIDEBAR_GAP + URL_FIELD_HEIGHT
     return { arrow: true, x: fieldRight - 22, y: fieldBottom + 2 }
   }
   const x = settings.sidebarRight ? content.x + content.width - PROMPT_WIDTH - 12 : content.x + 12
   return { arrow: false, x, y: content.y + 12 }
 }
 
-export function peekRects(content: Rect): { card: Rectangle; local: Rect } {
-  const margin = Math.round(Math.max(56, content.width * 0.08))
-  const local = { x: margin, y: 4, width: Math.max(100, content.width - 2 * margin), height: Math.max(100, content.height - 8) }
-  return { card: { ...local, x: content.x + local.x, y: content.y + local.y }, local }
+const PEEK_FIND_BAR = 44
+
+export function peekRects(area: Rect, finding: boolean): { card: Rect; page: Rect; pageInWindow: Rectangle } {
+  const margin = Math.round(Math.max(56, area.width * 0.08))
+  const card = { x: margin, y: 4, width: Math.max(100, area.width - 2 * margin), height: Math.max(100, area.height - 8) }
+  const findBar = finding ? PEEK_FIND_BAR : 0
+  const page = { ...card, y: card.y + findBar, height: card.height - findBar }
+  return { card, page, pageInWindow: { ...page, x: area.x + page.x, y: area.y + page.y } }
 }

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { AGENT_DEFAULT_PORT } from '../../shared/agent.ts'
 import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors.ts'
-import { writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
+import { pruneAbandonedTemps, readSavedFile, writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
 import type { FaviconCache } from './favicon-cache.ts'
 import { perf, timed } from './perf.ts'
+import { TEXT_SIZE } from '../../shared/reader.ts'
 import { SIDE_PANEL_WIDTH } from '../../shared/side-panel-layout.ts'
 import { upgradeSplit } from '../../shared/split.ts'
 import type { PersistedState, Profile, Settings, Space } from '../../shared/types.ts'
@@ -49,7 +50,9 @@ export const DEFAULT_SETTINGS: Settings = {
   agentControl: false,
   agentPort: AGENT_DEFAULT_PORT,
   startSurfaceHidden: false,
-  seaFollowsSun: false
+  seaFollowsSun: false,
+  readerTextSize: TEXT_SIZE.usual,
+  readerSans: false
 }
 
 export function defaultState(): PersistedState {
@@ -109,6 +112,8 @@ export function incognitoState(settings: Settings): PersistedState {
   return state
 }
 
+export class UnreadableStateError extends Error {}
+
 export class Store {
   state: PersistedState
   readonly firstRun: boolean
@@ -130,8 +135,15 @@ export class Store {
   private load(): PersistedState {
     if (!this.file) return defaultState()
     pruneAbandonedTemps(this.file)
+    let saved: string | undefined
     try {
-      if (existsSync(this.file)) return normalize(JSON.parse(readFileSync(this.file, 'utf8')))
+      saved = readSavedFile(this.file)
+    } catch (err) {
+      throw new UnreadableStateError((err as Error).message)
+    }
+    if (saved === undefined) return defaultState()
+    try {
+      return normalize(JSON.parse(saved))
     } catch (err) {
       console.error('[store] could not read state, keeping a backup and starting fresh', err)
       try {
@@ -209,18 +221,4 @@ function pruneBackups(file: string): void {
     .filter((name) => name.startsWith(prefix))
     .sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)))
   for (const old of backups.slice(3)) rmSync(join(dir, old), { force: true })
-}
-
-/** An abrupt exit during an async save leaves `state.json.<pid>.<n>.tmp` behind. */
-function pruneAbandonedTemps(file: string): void {
-  const dir = dirname(file)
-  if (!existsSync(dir)) return
-  const prefix = `${basename(file)}.`
-  try {
-    for (const name of readdirSync(dir)) {
-      if (name.startsWith(prefix) && name.endsWith('.tmp')) rmSync(join(dir, name), { force: true })
-    }
-  } catch (err) {
-    console.warn('[store] could not remove old temp file', err)
-  }
 }

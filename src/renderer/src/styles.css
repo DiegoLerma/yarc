@@ -1,12 +1,9 @@
 @import './base.css';
 @import './sidebar.css';
 @import './sidebar-tree.css';
-@import './media-cards.css';
+@import './space-icons.css';
 @import './pane.css';
-
-body.page-index.sea-space {
-  background: none;
-}
+@import './accessibility.css';
 
 body.page-index.sea-space::before {
   display: none;
@@ -16,16 +13,83 @@ body.page-index.sea-space::before {
   --sea-frost: var(--sea-frost-night);
 }
 
-body.sea-space .sidebar:not(.floating) {
-  background: var(--sea-frost);
+body.sea-space .sidebar {
+  --tint: var(--sea-frost);
+  --tint-2: var(--sea-frost);
+}
+
+.toolbar {
+  background: linear-gradient(to var(--page-side, right), var(--tint-2) var(--sidebar-column), var(--tint) 0);
+}
+
+.sidebar-right .toolbar {
+  --page-side: left;
 }
 
 body.sea-space .toolbar {
-  background: linear-gradient(to right, transparent var(--sidebar-column-start, 0), var(--sea-frost) var(--sidebar-column-start, 0) var(--sidebar-column-end, 0), transparent var(--sidebar-column-end, 0));
+  --tint-2: var(--sea-frost);
 }
 
-body.sea-space .sidebar.floating {
-  background: linear-gradient(var(--sea-frost), var(--sea-frost)), var(--panel);
+.scenes,
+.scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.scene {
+  transition: opacity var(--duration-space) var(--ease);
+}
+
+.scene.loading,
+.scene.leaving {
+  opacity: 0;
+}
+
+/* From opacity 0 to 0, a scene that leaves before it was ever seen, no transition runs or ends; for visibility one always does. */
+.scene.leaving {
+  visibility: hidden;
+  transition-property: opacity, visibility;
+}
+
+@starting-style {
+  .scene:not(.instant) {
+    opacity: 0;
+    visibility: visible;
+  }
+}
+
+.page-frost {
+  position: absolute;
+  inset: 0 0 0 var(--sidebar-column);
+  background: var(--tint);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-space) var(--ease);
+}
+
+.sidebar-right .page-frost {
+  inset: 0 var(--sidebar-column) 0 0;
+}
+
+.page-frost.on {
+  opacity: 1;
+}
+
+body.sea-space .page-frost {
+  --tint: var(--sea-frost);
+}
+
+/* They go along with the pages (src/main/core/page-slide.ts). */
+.sliding > [style*='left: '],
+.sliding > .toolbar > * {
+  transition: left var(--duration-slide) var(--ease), width var(--duration-slide) var(--ease);
+}
+
+/* Main moves the page a frame earlier or later: one would show as a white strip over the sidebar, the other beside its page. */
+:is(.sliding, .jumping) > :is(.page-blank, .pane-card),
+.sliding > .agent-edge {
+  display: none;
 }
 
 /* White like the tab view's own background (src/main/core/tab.ts), which it doesn't draw before the first paint. */
@@ -68,6 +132,10 @@ body.sea-space .sidebar.floating {
   background: var(--field);
   border: 1px solid var(--line);
   color: var(--text-2);
+}
+
+.kbd:empty {
+  display: none;
 }
 
 .split-handle {
@@ -172,11 +240,21 @@ body.sea-space .sidebar.floating {
   left: 50%;
   transform: translateX(-50%);
   background: var(--panel);
-  border-radius: var(--radius-2xl);
-  box-shadow: var(--shadow-lg);
+  border-radius: var(--radius-3xl);
+  box-shadow: var(--panel-edge), var(--shadow-lg);
   border: 1px solid var(--panel-line);
   overflow: hidden;
   animation: pop var(--duration-pop) var(--ease);
+}
+
+/* The sidebar's white hover and fields don't show on a panel's near-white sheet. */
+.panel,
+.popover,
+.bends-popover,
+.findbar,
+select::picker(select) {
+  --hover: color-mix(in srgb, var(--text) 7%, transparent);
+  --field: color-mix(in srgb, var(--text) 4%, transparent);
 }
 
 @keyframes pop {
@@ -189,6 +267,30 @@ body.sea-space .sidebar.floating {
 .scrim.clear {
   background: transparent;
   animation: none;
+}
+
+.peek-card {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  animation: pop-in-place var(--duration-pop) var(--ease);
+}
+
+.peek-card .spinner {
+  width: 24px;
+  height: 24px;
+}
+
+.peek-find {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.peek-find .findbar {
+  border: 0;
+  background: none;
 }
 
 .peek-buttons {
@@ -235,7 +337,7 @@ body.sea-space .sidebar.floating {
 }
 
 .findbar {
-  position: fixed;
+  position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
@@ -261,12 +363,27 @@ body.sea-space .sidebar.floating {
   font-variant-numeric: tabular-nums;
 }
 
+@media (max-width: 280px) {
+  .findbar > .icon {
+    display: none;
+  }
+}
+
+@media (max-width: 220px) {
+  .findbar .icon-btn:not(:last-child) {
+    display: none;
+  }
+}
+
 .switcher {
   top: 50%;
   transform: translate(-50%, -50%);
   padding: var(--spacing-md);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: var(--spacing-sm);
+  width: max-content;
   max-width: calc(100vw - 48px);
   animation: none;
 }
@@ -348,10 +465,19 @@ select:focus {
   border-color: var(--accent);
 }
 
+select:has(+ .icon) {
+  align-items: center;
+  appearance: none;
+}
+
 /* Windows and Linux draw a native select's list in the OS's light colors, whatever the page's color-scheme. */
 :root:not([data-platform='darwin']) select,
 :root:not([data-platform='darwin']) select::picker(select) {
   appearance: base-select;
+}
+
+:root:not([data-platform='darwin']) select:has(+ .icon)::picker-icon {
+  display: none;
 }
 
 :root:not([data-platform='darwin']) select::picker(select) {
@@ -375,6 +501,10 @@ select:focus {
   outline: none;
 }
 
+:root:not([data-platform='darwin']) select option:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+
 .btn {
   padding: var(--spacing-xs) var(--spacing-xl);
   border-radius: var(--radius-md);
@@ -393,7 +523,7 @@ select:focus {
 }
 
 .btn.danger {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* Overrides .icon-btn:hover, so it stays after it here: little.css loads before this shared stylesheet. */

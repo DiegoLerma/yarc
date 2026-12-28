@@ -52,8 +52,6 @@ function indent(event: KeyboardEvent<HTMLDivElement>, text: string, caret: numbe
 
 /** Keys in a text being typed: Escape or ⌘Enter finishes it, Enter and Tab know about lists. The edits go through `execCommand`, so the browser's own undo takes them back. */
 export function keepTypingOrFinish(event: KeyboardEvent<HTMLDivElement>): void {
-  // An Enter that picks a word in an input method isn't a new line.
-  if (event.nativeEvent.isComposing) return
   const node = event.currentTarget
   const finishes = event.key === 'Escape' || (event.key === 'Enter' && (event.metaKey || event.ctrlKey))
   if (finishes) {

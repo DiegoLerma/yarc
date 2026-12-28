@@ -1,0 +1,99 @@
+.site-who {
+  padding: var(--spacing-xs) var(--spacing-sm);
+}
+
+/* Whole, over as many lines as it takes: this is where you check a name. */
+.site-who .host-name {
+  display: block;
+  direction: ltr;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--type-xl);
+}
+
+.site-who bdi,
+.site-note {
+  color: var(--text-2);
+}
+
+.site-who b {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--text);
+}
+
+.site-note {
+  margin-top: var(--spacing-3xs);
+  font-size: var(--type-sm);
+  overflow-wrap: anywhere;
+}
+
+.site-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-lg);
+  padding: var(--spacing-xs) var(--spacing-sm);
+}
+
+.site-row > .icon {
+  color: var(--text-2);
+}
+
+.site-row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.site-blocked {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-3xs);
+  border-radius: var(--radius-xs);
+}
+
+.site-blocked:hover {
+  color: var(--text);
+}
+
+.site-blocked[aria-expanded='true'] .icon {
+  transform: rotate(90deg);
+}
+
+/* Under the row's text. */
+.site-hosts {
+  --icon-width: 16px;
+  padding: 0 0 var(--spacing-xs) calc(var(--icon-width) + var(--spacing-lg));
+}
+
+.site-open {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-md);
+  text-align: start;
+}
+
+.site-open:hover {
+  background: var(--hover);
+}
+
+.site-row .btn,
+.site-row select {
+  font-size: var(--type-md);
+  padding: var(--spacing-3xs) var(--spacing-sm);
+}
+
+.site-row select {
+  padding-right: var(--spacing-5xl);
+}
+
+.site-zoom {
+  min-width: 48px;
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  border-radius: var(--radius-sm);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.site-zoom:hover {
+  background: var(--hover);
+}

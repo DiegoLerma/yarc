@@ -1,0 +1,103 @@
+.sheet.clear-data {
+  width: min(460px, calc(100vw - 48px));
+}
+
+.sheet.clear-data header {
+  padding-bottom: 0;
+}
+
+.sheet.clear-data .body {
+  padding: 0 0 var(--spacing-xl);
+}
+
+.clear-data .note {
+  margin: 0;
+  padding: 0 var(--spacing-3xl);
+}
+
+.clear-ranges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-lg) var(--spacing-3xl) var(--spacing-2xl);
+  border-bottom: 1px solid var(--panel-line);
+}
+
+.clear-ranges button {
+  padding: var(--spacing-xs) var(--spacing-lg);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius-pill);
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+.clear-ranges button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.clear-ranges button[aria-checked='true'] {
+  background: color-mix(in oklab, var(--space) 22%, transparent);
+  border-color: transparent;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.clear-kinds {
+  padding: var(--spacing-2xs) 0;
+  border-bottom: 1px solid var(--panel-line);
+}
+
+.clear-kinds label {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-lg);
+  padding: var(--spacing-md) var(--spacing-3xl);
+}
+
+.clear-kinds label:hover {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
+.clear-kinds input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.clear-kinds span {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  font-weight: 500;
+}
+
+.clear-kinds small {
+  font-size: var(--type-sm);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.clear-data .clear-note {
+  min-height: 2lh;
+  margin-top: var(--spacing-lg);
+  font-size: var(--type-sm);
+}
+
+.sheet.clear-data .actions {
+  padding: var(--spacing-xs) var(--spacing-3xl) 0;
+}
+
+.sheet .btn.clear-now {
+  background: color-mix(in oklab, var(--danger) 94%, var(--black));
+  border-color: transparent;
+  color: var(--white);
+  font-weight: 700;
+}
+
+.sheet .btn.clear-now:hover:enabled {
+  background: color-mix(in oklab, var(--danger) 86%, var(--black));
+}

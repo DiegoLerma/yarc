@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlay, pageWithUrl, restart, scratchFolder, sidebar, space, state, toasts, useApp } from './app'
+import { HORIZON } from '../../src/shared/sea'
+import { answerQuestion, answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, moveAddressTo, openTab, overlay, pageWithUrl, question, restart, scratchFolder, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -88,6 +89,151 @@ test('pressing Enter on another space icon switches to it', async () => {
   await expect(ui.locator('.space-dot.active')).toHaveAttribute('title', 'Personal')
 })
 
+/** Holds everything that starts to move from now on at its first moment, so a test can look at it halfway. */
+async function holdMotion(page: Page): Promise<void> {
+  const inspector = await page.context().newCDPSession(page)
+  await inspector.send('Animation.enable')
+  await inspector.send('Animation.setPlaybackRate', { playbackRate: 0 })
+}
+
+/** The window's gradient with every color as sRGB: Chromium writes the same color in another color space while it moves. */
+const windowColor = (page: Page) =>
+  page.evaluate(() => {
+    const paint = document.createElement('canvas').getContext('2d')!
+    const asSrgb = (color: string) => {
+      paint.fillStyle = `color(from ${color} srgb r g b / alpha)`
+      return String(paint.fillStyle).replace(/-?\d[\d.e-]*/g, (channel) => String(Math.round(Number(channel) * 1000) / 1000))
+    }
+    return getComputedStyle(document.body).backgroundImage.replace(/\w+\([^()]+\)/g, asSrgb)
+  })
+
+const letMotionGetTo = (page: Page, progress: number) =>
+  page.evaluate((part) => {
+    for (const animation of document.getAnimations()) {
+      const { duration, iterations } = animation.effect!.getTiming()
+      const followsScrolling = animation.timeline !== document.timeline
+      if (iterations === 1 && !followsScrolling) animation.currentTime = part * Number(duration)
+    }
+  }, progress)
+
+test("another space's tabs come in from the side it is on while the window's color moves over and the favorites stand still, and with Reduce Motion it is there at once", async () => {
+  await dispatch({ type: 'addFavorite', id: await openTab('/mail') })
+  const personal = await space()
+  await dispatch({ type: 'updateSpace', id: personal.id, color: '#c2410c' })
+  const ui = await sidebar()
+  const list = ui.locator('.sidebar > .scroll')
+  const leftOf = async (part: Locator) => (await part.boundingBox())!.x
+  await expect.poll(() => cssVariable(ui, '--space')).toBe('#c2410c')
+  const personalColor = await windowColor(ui)
+  const [listInPlace, favorites] = [await leftOf(list), await leftOf(ui.locator('.favorites'))]
+  await holdMotion(ui)
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#1d4ed8', profileId: personal.profileId })
+  const work = (await space()).id
+  await expect.poll(() => cssVariable(ui, '--space')).toBe('#1d4ed8')
+  await letMotionGetTo(ui, 1)
+  const workColor = await windowColor(ui)
+
+  await dispatch({ type: 'switchSpace', id: personal.id })
+  await expect.poll(() => cssVariable(ui, '--space')).toBe('#c2410c')
+
+  expect(await leftOf(list)).toBeLessThan(listInPlace)
+  expect(await windowColor(ui)).toBe(workColor)
+  await letMotionGetTo(ui, 0.5)
+  expect([personalColor, workColor]).not.toContain(await windowColor(ui))
+  expect(await leftOf(ui.locator('.favorites'))).toBe(favorites)
+  await letMotionGetTo(ui, 1)
+  expect(await leftOf(list)).toBe(listInPlace)
+  expect(await windowColor(ui)).toBe(personalColor)
+
+  await dispatch({ type: 'switchSpace', id: work })
+  await expect.poll(() => cssVariable(ui, '--space')).toBe('#1d4ed8')
+  expect(await leftOf(list)).toBeGreaterThan(listInPlace)
+
+  await letMotionGetTo(ui, 1)
+  await dispatch({ type: 'settings', patch: { reduceMotion: true } })
+  await dispatch({ type: 'switchSpace', id: personal.id })
+  await expect.poll(() => cssVariable(ui, '--space')).toBe('#c2410c')
+  expect(await leftOf(list)).toBe(listInPlace)
+  expect(await windowColor(ui)).toBe(personalColor)
+})
+
+test("a space's tabs and its colors are there at the same moment, so a slow computer never draws one without the other", async () => {
+  // With the toolbar, which measures itself, React often catches up before the window is drawn.
+  await moveAddressTo('sidebar')
+  const ui = await sidebar()
+  await ui.evaluate(() => {
+    const lookWithTheTabs = new Promise((tabsCame) => {
+      new MutationObserver(() => {
+        const { style, dataset } = document.documentElement
+        if (document.querySelector('.space-name')?.textContent === 'Mexico') tabsCame([style.getPropertyValue('--space'), dataset.appearance, dataset.scene])
+      }).observe(document.body, { childList: true, characterData: true, subtree: true })
+    })
+    Object.assign(globalThis, { lookWithTheTabs: () => lookWithTheTabs })
+  })
+
+  await dispatch({ type: 'createSpace', name: 'Mexico', color: '#1d4ed8', background: 'gallery', gallery: 'luz' })
+
+  expect(await ui.evaluate(() => (globalThis as any).lookWithTheTabs())).toEqual(['#1d4ed8', 'dark', 'luz'])
+})
+
+test('two fingers on the sidebar pull its tabs along: a short swipe lets them back, and a long one goes one space, however hard it was', async () => {
+  const { profileId } = await space()
+  for (const name of ['Work', 'Travel']) await dispatch({ type: 'createSpace', name, color: '#3fa7d6', profileId })
+  for (const delta of [-1, -1] as const) await dispatch({ type: 'switchSpaceRelative', delta })
+  const ui = await sidebar()
+  const list = ui.locator('.sidebar > .scroll')
+  const leftOfList = async () => (await list.boundingBox())!.x
+  await expect(ui.locator('.space-name')).toContainText('Personal')
+  await holdMotion(ui)
+  await letMotionGetTo(ui, 1)
+  const inPlace = await leftOfList()
+  const swipeToTheNextSpace = (events: number) =>
+    app.evaluate((_electron, count) => {
+      const contents = (globalThis as any).arcBrowser.window.win.webContents
+      for (let sent = 0; sent < count; sent++) contents.sendInputEvent({ type: 'mouseWheel', x: 100, y: 300, deltaX: -20, deltaY: 0, hasPreciseScrollingDeltas: true, canScroll: true })
+    }, events)
+
+  await swipeToTheNextSpace(3)
+  await expect.poll(leftOfList).toBeLessThan(inPlace)
+  await expect.poll(() => list.evaluate((element) => element.getAnimations().some(({ timeline }) => timeline === document.timeline)), { message: 'the fingers are gone' }).toBe(true)
+  await letMotionGetTo(ui, 1)
+  expect(await leftOfList()).toBe(inPlace)
+  await expect(ui.locator('.space-name')).toContainText('Personal')
+
+  await swipeToTheNextSpace(30)
+  await expect(ui.locator('.space-name')).toContainText('Work')
+  await expect.poll(leftOfList, { message: 'its tabs come in from the other side' }).toBeGreaterThan(inPlace)
+  await letMotionGetTo(ui, 1)
+  expect((await space()).name).toBe('Work')
+})
+
+test("a space's landscape stays until the next one has faded in over it, and many quick switches leave only the last one", async () => {
+  const { id: sea, profileId } = await space()
+  await dispatch({ type: 'updateSpace', id: sea, background: 'sea' })
+  await openTab('/reading')
+  await dispatch({ type: 'createSpace', name: 'Port', color: '#0f766e', background: 'harbour', profileId })
+  await openTab('/boats')
+  const ui = await sidebar()
+  await expect(ui.locator('.harbour')).toBeVisible()
+  await expect(ui.locator('.sea')).toHaveCount(0)
+  await holdMotion(ui)
+
+  await dispatch({ type: 'switchSpace', id: sea })
+
+  await expect(ui.locator('.scene', { has: ui.locator('.sea') })).toHaveCSS('opacity', '0')
+  await expect(ui.locator('.scene', { has: ui.locator('.harbour') })).toHaveCSS('opacity', '1')
+  await letMotionGetTo(ui, 1)
+  await expect(ui.locator('.harbour')).toHaveCount(0)
+  await expect(ui.locator('.scene', { has: ui.locator('.sea') })).toHaveCSS('opacity', '1')
+
+  for (const delta of [1, -1, 1, -1, 1, -1, 1, -1, 1] as const) await dispatch({ type: 'switchSpaceRelative', delta })
+  await expect(ui.locator('.space-name')).toContainText('Port')
+  await expect(ui.locator('.scene:not(.loading)', { has: ui.locator('.harbour') })).toHaveCount(1)
+  await letMotionGetTo(ui, 1)
+  await expect(ui.locator('.scene')).toHaveCount(1)
+  await expect(ui.locator('.harbour')).toBeVisible()
+})
+
 test("a bookmarks file with only a restyled first space gives the new install's space that look, and says so", async () => {
   await importBookmarksFile(`<DL><p><DT><H3 YARC_SPACE="" YARC_EMOJI="📚" YARC_COLOR="#e8590c">📚 Personal</H3><DL><p></DL><p></DL><p>`)
 
@@ -99,7 +245,7 @@ test("the space editor saves a custom color from its own picker, and a second co
   const { id } = await space()
   await dispatch({ type: 'updateSpace', id, background: '' })
   let editor = await openSpaceEditor()
-  const colors = editor.getByRole('group', { name: 'Color', exact: true })
+  const colors = editor.getByRole('radiogroup', { name: 'Color', exact: true })
   const picker = colors.locator('.color-picker')
   await colors.getByRole('button', { name: 'Custom color' }).click()
   await expect(picker).toBeVisible()
@@ -110,14 +256,14 @@ test("the space editor saves a custom color from its own picker, and a second co
   await expect(colors.locator('.hex')).toHaveText('#993333')
   await editor.locator('.space-editor header').click()
   await expect(picker).toBeHidden()
-  await expect(colors.getByRole('button', { name: 'Custom color' })).toHaveClass(/\bon\b/)
+  await expect(colors.getByRole('button', { name: 'Custom color' })).toHaveAttribute('aria-current', 'true')
   await saveSpaceEditor(editor)
 
   await expect.poll(async () => (await saved(id)).color).toBe('#993333')
 
   editor = await openSpaceEditor()
-  await editor.getByRole('button', { name: 'Second color', exact: true }).click()
-  await editor.getByRole('button', { name: 'Second color #3dbb8a' }).click()
+  await editor.getByRole('button', { name: 'Second Color', exact: true }).click()
+  await editor.getByRole('radiogroup', { name: 'Second color' }).getByRole('radio', { name: 'Green' }).click()
   await saveSpaceEditor(editor)
 
   await expect.poll(async () => (await saved(id)).color2).toBe('#3dbb8a')
@@ -141,7 +287,7 @@ test("a color picked in the space editor shows in the sidebar before it is saved
     (editor: Page) => editor.locator('.scrim').click({ position: { x: 5, y: 5 } })
   ]) {
     const editor = await openSpaceEditor()
-    await editor.getByRole('button', { name: 'Color #e0607e', exact: true }).click()
+    await editor.getByRole('radio', { name: 'Rose' }).click()
     await expect.poll(() => cssVariable(ui, '--space')).toBe('#e0607e')
     expect((await saved(id)).color).toBe(color)
 
@@ -295,11 +441,9 @@ async function filledButtonIn(page: Page, holder: string) {
   }
 }
 
-async function openSettings(appearance: 'light' | 'dark'): Promise<Page> {
+async function openSettings(): Promise<Page> {
   await dispatch({ type: 'overlay', mode: { kind: 'settings' } })
   const settings = await overlay()
-  // Panels follow the system's appearance, not the space's.
-  await settings.emulateMedia({ colorScheme: appearance })
   await expect(settings.locator('.panel.sheet.settings')).toBeVisible()
   return settings
 }
@@ -307,7 +451,7 @@ async function openSettings(appearance: 'light' | 'dark'): Promise<Page> {
 for (const appearance of ['light', 'dark'] as const)
   test(`filled buttons in the sidebar and in Settings, and switches that are on, stay readable on any space color, also on hover, in ${appearance} appearance`, async () => {
     const ui = await sidebar()
-    const settings = await openSettings(appearance)
+    const settings = await openSettings()
     for (const { color, ...expected } of READABLE_ON) {
       await paintSpace(color, appearance, ui, settings)
 
@@ -330,6 +474,70 @@ for (const appearance of ['light', 'dark'] as const)
     }
   })
 
+const themeShown = (page: Page) => page.evaluate(() => [document.documentElement.dataset.appearance, document.documentElement.dataset.scene])
+
+test('a panel, a question and a toast are dark over the harbour at night and light over a light space, whatever the system shows', async () => {
+  await restart({ YARC_SEA_HOUR: '23' })
+  const { id } = await space()
+  await dispatch({ type: 'updateSpace', id, background: 'harbour' })
+  const settings = await openSettings()
+  await settings.emulateMedia({ colorScheme: 'light' })
+  await expect.poll(() => themeShown(settings)).toEqual(['dark', 'harbour'])
+
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#3fa7d6', profileId: (await space()).profileId })
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'harbour' })
+  // Not waited for: it ends with the answer.
+  await app.evaluate((_electron, spaceId) => void (globalThis as any).arcBrowser.dispatch({ type: 'deleteSpace', id: spaceId, ask: true }), id)
+  await expect(await question()).toBeVisible()
+  expect(await themeShown(await pageWithUrl('question.html'))).toEqual(['dark', 'harbour'])
+  await answerQuestion('Cancel')
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.toast('Saved'))
+  await expect((await toasts()).locator('.toast', { hasText: 'Saved' })).toBeVisible()
+  await expect.poll(async () => themeShown(await toasts())).toEqual(['dark', 'harbour'])
+
+  await openSettings()
+  await settings.emulateMedia({ colorScheme: 'dark' })
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: '', appearance: 'light' })
+  await expect.poll(() => themeShown(settings)).toEqual(['light', ''])
+})
+
+test('the quietest text on a panel has 4.5:1 contrast over every scene, by day and by night', async () => {
+  const settings = await openSettings()
+  const lowest = await settings.evaluate(() => {
+    const root = document.documentElement
+    const swatch = document.body.appendChild(document.createElement('i'))
+    const paint = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!
+    const resolved = (token: string) => {
+      swatch.style.color = `var(${token})`
+      return getComputedStyle(swatch).color
+    }
+    const luminance = (...layers: string[]) => {
+      for (const layer of layers) {
+        paint.fillStyle = layer
+        paint.fillRect(0, 0, 1, 1)
+      }
+      const [red, green, blue] = [...paint.getImageData(0, 0, 1, 1).data].map((channel) => (channel / 255 <= 0.04045 ? channel / 255 / 12.92 : ((channel / 255 + 0.055) / 1.055) ** 2.4))
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    }
+    const contrast = (text: string, background: string) => {
+      const [darker, lighter] = [luminance(resolved(background)), luminance(resolved(background), resolved(text))].sort((one, other) => one - other)
+      return (lighter + 0.05) / (darker + 0.05)
+    }
+    const scenes = [['light', ['', 'sea', 'harbour', 'seto', 'nordland', 'amalfi', 'vik']], ['dark', ['', 'sea', 'harbour', 'luz']]] as const
+    return scenes.flatMap(([appearance, names]) =>
+      names.flatMap((scene) => {
+        root.dataset.appearance = appearance
+        root.dataset.scene = scene
+        return ['--panel', '--panel-frame-top', '--panel-frame-bottom'].map((background) => ({ where: `${appearance} ${scene} ${background}`, ratio: contrast('--text-3', background) }))
+      })
+    )
+  })
+  expect(lowest.filter(({ ratio }) => ratio < 4.5)).toEqual([])
+})
+
+const hideWindowWithoutBlur = () => app.evaluate(() => (globalThis as any).arcBrowser.window.win.removeAllListeners('blur').hide())
+
 test("a space's Sea background is drawn behind the sidebar until it's turned off, then the start surface shows the sea; its waves move while the window is in front, and stop once it is hidden", async () => {
   const ui = await sidebar()
   const { id } = await space()
@@ -342,10 +550,10 @@ test("a space's Sea background is drawn behind the sidebar until it's turned off
   await dispatch({ type: 'updateSpace', id, background: '' })
 
   await expect(ui.locator('body')).not.toHaveClass(/\bsea-space\b/)
-  await expect(ui.locator('.start-surface .sea')).toHaveCount(1)
+  await expect(ui.locator('.start-surface .sea')).toHaveCSS('background-image', /rgb\(205, 196, 251\)/)
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(1)
 
-  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.hide())
+  await hideWindowWithoutBlur()
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(0)
 })
 
@@ -377,6 +585,61 @@ test('Harbour stays selected after a restart and Captain is still there at night
   await expect(ui.locator('.harbour-boat')).toHaveCount(3)
 })
 
+/** The strip under the page, and the bottom of the sidebar beside it. */
+const colorsUnderThePage = (): Promise<number[][]> =>
+  app.evaluate(async () => {
+    const { window, state, cur } = (globalThis as any).arcBrowser
+    const { x, width } = cur.layout.content
+    const colorAt = async (left: number) => {
+      const bitmap: Buffer = (await window.ui.capturePage({ x: Math.round(left), y: window.size().height - 6, width: 4, height: 4 })).toBitmap()
+      return [...bitmap.subarray(0, 3)]
+    }
+    return [await colorAt(x + width / 2), await colorAt(state.settings.sidebarRight ? x + width + 20 : x - 20)]
+  })
+
+/** In the channel that differs most. */
+const stepBetween = ([one, other]: number[][]) => Math.max(...one.map((channel, index) => Math.abs(channel - other[index])))
+const stepUnderThePage = async () => stepBetween(await colorsUnderThePage())
+
+test('over a landscape, the frame around an open page has the colors of the sidebar beside it, on either side, and the start page shows the picture clear', async () => {
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'harbour' })
+  await openTab('/reading')
+
+  await expect.poll(stepUnderThePage).toBeLessThan(12)
+  await dispatch({ type: 'settings', patch: { sidebarRight: true } })
+  await expect.poll(stepUnderThePage).toBeLessThan(12)
+  await dispatch({ type: 'showStart' })
+  await expect.poll(stepUnderThePage).toBeGreaterThan(40)
+})
+
+test('going from the harbour at night to a light space, the frame around the page fades there with the sidebar and does not flash', async () => {
+  await restart({ YARC_SEA_HOUR: '23' })
+  const harbour = (await space()).id
+  await dispatch({ type: 'updateSpace', id: harbour, background: 'harbour' })
+  await openTab('/night')
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#fde68a', appearance: 'light' })
+  const work = (await space()).id
+  await openTab('/day')
+  const ui = await sidebar()
+  const landscape = ui.locator('.scene', { has: ui.locator('.harbour') })
+  await expect(landscape).toHaveCount(0)
+  await dispatch({ type: 'switchSpace', id: harbour })
+  await expect(landscape).toHaveCSS('opacity', '1')
+  const brightest = async () => Math.max(...(await colorsUnderThePage()).flat())
+  await expect.poll(brightest).toBeLessThan(60)
+  const [night] = await colorsUnderThePage()
+  await holdMotion(ui)
+
+  await dispatch({ type: 'switchSpace', id: work })
+
+  await expect(ui.locator(':root')).toHaveAttribute('data-appearance', 'light')
+  const [frame] = await colorsUnderThePage()
+  expect(stepBetween([frame, night])).toBeLessThan(12)
+  await letMotionGetTo(ui, 0.5)
+  await expect.poll(brightest).toBeGreaterThan(60)
+  await expect.poll(stepUnderThePage).toBeLessThan(12)
+})
+
 test('Harbour stops moving on battery and with Reduce Motion', async () => {
   await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'harbour' })
   const ui = await sidebar()
@@ -405,16 +668,79 @@ test('Harbour stops moving on battery and with Reduce Motion', async () => {
   await expect(captain).toHaveAttribute('src', /watch-breeze\.svg$/)
 })
 
+test('the sun and its reflection stay in place when a tab opens and closes, with the sidebar on either side', async () => {
+  const ui = await sidebar()
+  const { id } = await space()
+  await dispatch({ type: 'updateSpace', id, background: 'sea', color: '#336699' })
+  const sea = ui.locator('.sea[data-light="sun"]')
+  await expect(sea.locator('.sea-wave linearGradient')).toHaveCount(4)
+  await expect.poll(() => sea.locator('.sea-glow img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  const centre = (selector: string) => sea.locator(selector).evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    return box.x + box.width / 2
+  })
+  for (const sidebarRight of [false, true]) {
+    await dispatch({ type: 'settings', patch: { sidebarRight, sidebarWidth: 260 } })
+    await expect(sea.locator('.sea-sky')).toHaveCSS('left', sidebarRight ? '0px' : '260px')
+    await expect(sea.locator('.sea-reflection')).toHaveCSS('left', sidebarRight ? '0px' : '260px')
+    const sun = await centre('.sea-sun')
+    expect(await centre('.sea-glow')).toBeCloseTo(sun, 0)
+    const tab = await openTab('/reading')
+    await expect(ui.locator('.start-surface')).toBeHidden()
+    expect(await centre('.sea-sun')).toBeCloseTo(sun, 0)
+    expect(await centre('.sea-glow')).toBeCloseTo(sun, 0)
+    await dispatch({ type: 'close', id: tab })
+    await expect(ui.locator('.start-surface')).toBeVisible()
+    expect(await centre('.sea-sun')).toBeCloseTo(sun, 0)
+    expect(await centre('.sea-glow')).toBeCloseTo(sun, 0)
+  }
+
+  const wave = sea.locator('.sea-wave stop').first()
+  const water = await wave.evaluate((stop) => getComputedStyle(stop).stopColor)
+  const sky = await sea.evaluate((box) => getComputedStyle(box).backgroundImage)
+  await dispatch({ type: 'updateSpace', id, color: '#337755', color2: '#ffbb88' })
+  await expect(wave).not.toHaveCSS('stop-color', water)
+  await expect(sea.locator('.sea-wave stop').nth(1)).toHaveCSS('stop-color', 'rgb(51, 119, 85)')
+  await expect(sea).not.toHaveCSS('background-image', sky)
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.focus())
+  await expect(sea.locator('.sea-wave').first()).toHaveCSS('animation-play-state', 'running')
+  await dispatch({ type: 'settings', patch: { reduceMotion: true } })
+  await expect(sea.locator('.sea-wave').first()).toHaveCSS('animation-play-state', 'paused')
+})
+
+test('both Dippers fit in a narrow night sky with the sidebar on either side', async () => {
+  await restart({ YARC_SEA_HOUR: '23' })
+  const ui = await sidebar()
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'sea' })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(520, 360))
+  const sky = ui.locator('.sea-sky')
+  for (const sidebarRight of [false, true]) {
+    await dispatch({ type: 'settings', patch: { sidebarRight, sidebarWidth: 260 } })
+    await expect(sky).toHaveCSS('left', sidebarRight ? '0px' : '260px')
+    await expect.poll(() => sky.evaluate((box) => box.clientWidth)).toBeLessThanOrEqual(260)
+    const starsInView = await sky.evaluate((box) => {
+      const bounds = box.getBoundingClientRect()
+      return Array.from(box.querySelectorAll('.big-dipper, .little-dipper, .sea-north-star')).filter((point) => {
+        const star = point.getBoundingClientRect()
+        return star.left >= bounds.left && star.right <= bounds.right && star.top >= bounds.top && star.bottom <= bounds.bottom
+      }).length
+    })
+    expect(starsInView).toBe(14)
+  }
+})
+
 test('late at night a Sea space is dark, with the moon and the North Star up and the sun under the waves; Edit Space switches the sun to the real times', async () => {
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'sea' })
   await restart({ YARC_SEA_HOUR: '23' })
   const ui = await sidebar()
   const percentFromTop = (disc: string) => ui.locator(disc).evaluate((element) => parseFloat((element as HTMLElement).style.top))
-  const horizon = 56.5
 
   await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
   await expect(ui.locator('.sea-north-star')).toBeVisible()
-  expect(await percentFromTop('.sea-moon')).toBeLessThan(horizon)
-  expect(await percentFromTop('.sea-sun')).toBeGreaterThan(horizon)
+  await expect(ui.locator('.sea[data-light="moon"] .sea-glow img')).toBeVisible()
+  await expect(ui.locator('.sea-sun')).toBeHidden()
+  expect(await percentFromTop('.sea-moon')).toBeLessThan(HORIZON)
+  expect(await percentFromTop('.sea-sun')).toBeGreaterThan(HORIZON)
 
   const editor = await openSpaceEditor()
   await expect(editor.locator('.sun-row')).toContainText('07:00')
@@ -422,4 +748,211 @@ test('late at night a Sea space is dark, with the moon and the North Star up and
   await saveSpaceEditor(editor)
 
   await expect.poll(async () => (await state()).settings.seaFollowsSun).toBe(true)
+})
+
+test('a Colour space keeps the indigo waves on its start page at night', async () => {
+  await restart({ YARC_SEA_HOUR: '23' })
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: '' })
+  const sea = (await sidebar()).locator('.start-surface .sea')
+  await expect(sea.locator('.sea-wave path').first()).toHaveCSS('fill', 'rgb(38, 44, 150)')
+})
+
+test('Gallery previews a coast, discards it on Cancel and remembers a fixed coast after a restart', async () => {
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'sea' })
+  const ui = await sidebar()
+  const editor = await openSpaceEditor()
+  await editor.getByRole('radio', { name: 'Gallery' }).click()
+  await editor.getByRole('button', { name: 'Italy' }).click()
+  await expect(ui.locator('.gallery-image')).toHaveAttribute('src', /amalfi\.webp$/)
+  await editor.getByRole('button', { name: 'Cancel' }).last().click()
+  await expect(ui.locator('.gallery-image')).toHaveCount(0)
+  await expect(ui.locator('.sea')).toBeVisible()
+
+  await openSpaceEditor()
+  await editor.getByRole('radio', { name: 'Gallery' }).click()
+  await editor.getByRole('button', { name: 'Mexico' }).click()
+  await expect(editor.getByRole('switch', { name: 'Follow the sun where I am' })).toHaveCount(0)
+  await saveSpaceEditor(editor)
+  await expect.poll(async () => (await space()).gallery).toBe('luz')
+  await restart()
+  const after = await sidebar()
+  await expect(after.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await expect(after.locator('.gallery-image')).toHaveAttribute('src', /luz\.webp$/)
+  await expect.poll(() => after.locator('.gallery-image').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  await expect(after.locator('.sea, .harbour')).toHaveCount(0)
+})
+
+test('a new Gallery space keeps the same daily picture through tab and space changes', async () => {
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'sea' })
+  const original = (await space()).id
+  const ui = await sidebar()
+  const editor = await overlay()
+  await app.context().clock.setFixedTime(new Date(2026, 5, 5, 12))
+  // Each view keeps the date it read on mount until the next minute.
+  await Promise.all([ui.reload(), editor.reload()])
+  await dispatch({ type: 'overlay', mode: { kind: 'space-editor' } })
+  await editor.getByRole('radio', { name: 'Gallery' }).click()
+  await editor.getByRole('switch', { name: 'Shuffle daily' }).check()
+  await editor.getByRole('button', { name: 'Create Space' }).click()
+  await expect(editor.locator('.space-editor')).toBeHidden()
+  await expect.poll(async () => (await space()).gallery).toBe('daily')
+  const created = (await space()).id
+  const picture = ui.locator('.gallery-image')
+  await expect(picture).toHaveCount(1)
+  const coast = (await picture.getAttribute('src'))!
+  const tab = await openTab('/reading')
+  await expect(ui.getByRole('treeitem', { name: 'Page reading' })).toBeVisible()
+  await expect(ui.locator('.scene')).toHaveCount(1)
+  await dispatch({ type: 'close', id: tab })
+  await dispatch({ type: 'switchSpace', id: original })
+  await expect(ui.locator('.sea')).toBeVisible()
+  await dispatch({ type: 'switchSpace', id: created })
+  await expect(picture).toHaveAttribute('src', coast)
+  await openSpaceEditor()
+  await expect(editor.getByRole('switch', { name: 'Shuffle daily' })).toBeChecked()
+  await expect(editor.locator('.gallery-coasts [aria-pressed=true]')).toHaveCount(0)
+  const today = editor.locator('.gallery-coasts [aria-current=true]')
+  await expect(today.locator('img')).toHaveAttribute('src', coast.replace('.webp', '-small.webp'))
+  await today.click()
+  await expect(editor.getByRole('switch', { name: 'Shuffle daily' })).not.toBeChecked()
+  await expect(picture).toHaveAttribute('src', coast)
+  await editor.getByRole('switch', { name: 'Shuffle daily' }).check()
+  await editor.getByRole('button', { name: 'Japan' }).click()
+  await expect(editor.getByRole('switch', { name: 'Shuffle daily' })).not.toBeChecked()
+  await saveSpaceEditor(editor)
+  await expect(picture).toHaveAttribute('src', /seto\.webp$/)
+})
+
+test('a personal Gallery picture survives a restart without its source file and an unreadable image leaves it alone', async () => {
+  const editor = await openSpaceEditor()
+  await editor.getByRole('radio', { name: 'Gallery' }).click()
+  const chooser = editor.waitForEvent('filechooser')
+  await editor.getByRole('button', { name: 'Use My Image…' }).click()
+  await (await chooser).setFiles({ name: 'personal.png', mimeType: 'image/png', buffer: readFileSync(join(process.cwd(), 'build', 'icon.png')) })
+  const ui = await sidebar()
+  await expect(editor.getByRole('button', { name: 'Replace Image…' })).toBeVisible()
+  await expect(ui.locator('.gallery-image')).toHaveAttribute('src', /^blob:/)
+  await saveSpaceEditor(editor)
+  await expect.poll(async () => typeof (await space()).gallery).toBe('object')
+  const saved = (await space()).gallery
+  expect(saved).toEqual({ local: expect.stringMatching(/^[a-f0-9-]{36}$/), dark: expect.any(Boolean) })
+  await restart()
+  const reopened = await sidebar()
+  await expect(reopened.locator('.gallery-image')).toHaveAttribute('src', /^blob:/)
+  await expect.poll(() => reopened.locator('.gallery-image').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  const again = await openSpaceEditor()
+  await again.locator('input[type=file]').setInputFiles({ name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('bad') })
+  await expect(again.getByRole('alert')).toBeVisible()
+  await saveSpaceEditor(again)
+  expect((await space()).gallery).toEqual(saved)
+})
+
+test('a missing local picture falls back to a bundled coast and can be replaced', async () => {
+  const local = '11111111-1111-4111-8111-111111111111'
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'gallery', gallery: { local, dark: true } })
+  const image = (await sidebar()).locator('.gallery-image')
+  await expect(image).toHaveAttribute('src', /luz\.webp$/)
+  const editor = await openSpaceEditor()
+  await expect(editor.getByRole('alert')).toBeVisible()
+  await editor.getByRole('button', { name: 'Iceland' }).click()
+  await expect(editor.getByRole('alert')).toHaveCount(0)
+  await saveSpaceEditor(editor)
+  await expect(image).toHaveAttribute('src', /vik\.webp$/)
+  await expect.poll(async () => (await space()).gallery).toBe('vik')
+})
+
+test("renaming a Gallery space on another computer does not save Japan over the owner's photo", async () => {
+  const id = (await space()).id
+  await dispatch({ type: 'updateSpace', id, background: 'gallery' })
+  const ui = await sidebar()
+  await expect(ui.locator('.gallery-image')).toHaveAttribute('src', /seto\.webp$/)
+  const editor = await openSpaceEditor()
+  await editor.getByLabel('Name', { exact: true }).fill('Renamed')
+  await saveSpaceEditor(editor)
+  expect((await space()).gallery).toBeUndefined()
+  expect((await space()).name).toBe('Renamed')
+
+  await openSpaceEditor()
+  await editor.getByRole('button', { name: 'Japan' }).click()
+  await saveSpaceEditor(editor)
+  expect((await space()).gallery).toBe('seto')
+})
+
+const photoFiles = (ui: Page) => ui.evaluate(async () => {
+  const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('gallery')
+  const names: string[] = []
+  for await (const name of dir.keys()) names.push(name)
+  return names.sort()
+})
+
+test('only saving a replacement or removing the last space using a picture deletes its file', async () => {
+  const ui = await sidebar()
+  const first = await space()
+  const savePicture = async () => {
+    const editor = await openSpaceEditor()
+    await editor.getByRole('radio', { name: 'Gallery' }).click()
+    await editor.locator('input[type=file]').setInputFiles(join(process.cwd(), 'build', 'icon.png'))
+    await expect(ui.locator('.gallery-image')).toHaveAttribute('src', /^blob:/)
+    await saveSpaceEditor(editor)
+    await expect.poll(async () => typeof (await space()).gallery).toBe('object')
+    const choice = (await space()).gallery
+    if (!choice || typeof choice !== 'object') throw new Error('Picture was not saved')
+    await expect.poll(() => photoFiles(ui)).toEqual([choice.local])
+    return choice
+  }
+  const photo = await savePicture()
+  const editor = await openSpaceEditor()
+  await editor.getByRole('button', { name: 'Iceland' }).click()
+  await expect(ui.locator('.gallery-image')).toHaveAttribute('src', /vik\.webp$/)
+  await editor.locator('button[title="Cancel"]').click()
+  await expect(ui.locator('.gallery-image')).toHaveAttribute('src', /^blob:/)
+  expect(await photoFiles(ui)).toEqual([photo.local])
+  const replacement = await savePicture()
+  expect(replacement.local).not.toBe(photo.local)
+  await dispatch({ type: 'createSpace', name: 'Shared', color: first.color, profileId: first.profileId, background: 'gallery', gallery: replacement })
+  await expect.poll(async () => (await space()).id).not.toBe(first.id)
+  const other = (await space()).id
+  await dispatch({ type: 'updateSpace', id: first.id, background: 'gallery', gallery: 'vik' })
+  expect(await photoFiles(ui)).toEqual([replacement.local])
+  await dispatch({ type: 'deleteSpace', id: other })
+  await expect.poll(() => photoFiles(ui)).toEqual([])
+  await savePicture()
+  await openSpaceEditor()
+  await editor.getByRole('button', { name: 'Norway' }).click()
+  await saveSpaceEditor(editor)
+  await expect.poll(() => photoFiles(ui)).toEqual([])
+})
+
+test('startup keeps recent writes and protects photos when the profile might be recovering', async () => {
+  const ui = await sidebar()
+  const write = () => ui.evaluate(async () => {
+    const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('gallery', { create: true })
+    const name = crypto.randomUUID()
+    const file = await directory.getFileHandle(name, { create: true })
+    const writer = await file.createWritable()
+    await writer.write('unreferenced')
+    await writer.close()
+    return name
+  })
+  const orphan = await write()
+  await app.context().clock.setFixedTime(new Date(Date.now() + 2 * 86_400_000))
+  await ui.reload()
+  await expect(ui.locator('.sidebar')).toBeVisible()
+  expect(await photoFiles(ui)).toEqual([orphan])
+
+  const editor = await openSpaceEditor()
+  await editor.getByRole('radio', { name: 'Gallery' }).click()
+  await editor.locator('input[type=file]').setInputFiles(join(process.cwd(), 'build', 'icon.png'))
+  await expect(ui.locator('img.gallery-image')).toHaveAttribute('src', /^blob:/)
+  await saveSpaceEditor(editor)
+  const saved = (await space()).gallery
+  if (!saved || typeof saved !== 'object') throw new Error('Picture was not saved')
+  await ui.reload()
+  await expect(ui.locator('img.gallery-image')).toHaveAttribute('src', /^blob:/)
+  await expect.poll(() => photoFiles(ui)).toEqual([saved.local])
+  const recent = await write()
+  await app.context().clock.setFixedTime(new Date())
+  await ui.reload()
+  await expect(ui.locator('img.gallery-image')).toHaveAttribute('src', /^blob:/)
+  expect(await photoFiles(ui)).toEqual([saved.local, recent].sort())
 })

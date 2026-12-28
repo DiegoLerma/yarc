@@ -2,6 +2,13 @@
 import { useState, type ReactNode } from 'react'
 import { displayHost, faviconFor } from './api'
 
+const openFolder = (
+  <>
+    <path d="M5 19a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v2" fill="none" />
+    <path d="M5 19l1.7-6.5A2 2 0 0 1 8.6 11h11.6a1.3 1.3 0 0 1 1.26 1.6l-1.3 4.9A2 2 0 0 1 18.2 19z" />
+  </>
+)
+
 const paths: Record<string, ReactNode> = {
   sidebar: (
     <>
@@ -53,6 +60,13 @@ const paths: Record<string, ReactNode> = {
       <path d="M6.5 13.5h2.5l1.5-3 2 5 1.5-2h3.5" />
     </>
   ),
+  folderOpen: openFolder,
+  liveFolderOpen: (
+    <>
+      {openFolder}
+      <path d="M9 15.5h1.5l1-1.8 1.4 3 1-1.2h2" fill="none" />
+    </>
+  ),
   canvas: (
     <>
       <rect x="3" y="4" width="18" height="16" rx="3" />
@@ -90,7 +104,7 @@ const paths: Record<string, ReactNode> = {
       <path d="M20.5 15.5l-5-4.5-8 8" />
     </>
   ),
-  more: <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" />,
+  more: <path strokeWidth={3.2} d="M5.5 12h.01M12 12h.01M18.5 12h.01" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   home: <path d="M4 11l8-7 8 7M6 9.5V20h4.5v-5h3v5H18V9.5" />,
   speaker: (
@@ -115,6 +129,12 @@ const paths: Record<string, ReactNode> = {
     <>
       <circle cx="11" cy="11" r="7" />
       <path d="M20 20l-4-4" />
+    </>
+  ),
+  compass: (
+    <>
+      <circle cx="12" cy="12" r="9.5" />
+      <path d="m16.5 7.5-2.8 6.2-6.2 2.8 2.8-6.2z" />
     </>
   ),
   globe: (
@@ -144,6 +164,7 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   command: <path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z" />,
+  layers: <path d="M12 4 3 8.5l9 4.5 9-4.5zM3 13l9 4.5 9-4.5" />,
   up: <path d="M6 15l6-6 6 6" />,
   down: <path d="M6 9l6 6 6-6" />,
   copy: (
@@ -255,6 +276,7 @@ const paths: Record<string, ReactNode> = {
       <rect x="11.5" y="11.5" width="6.5" height="4.5" rx="1" fill="currentColor" stroke="none" />
     </>
   ),
+  book: <path d="M12 19.5C10 18 7 17.5 3.5 18V5c3.5-.5 6.5 0 8.5 1.5zc2-1.5 5-2 8.5-1.5V5c-3.5-.5-6.5 0-8.5 1.5" />,
   bend: <path d="M3 17c5 0 12-4 12-8a3 3 0 0 0-6 0c0 4 7 8 12 8" />,
   sparkle: <path d="M12 3c.5 4.5 2.5 6.5 7 7-4.5.5-6.5 2.5-7 7-.5-4.5-2.5-6.5-7-7 4.5-.5 6.5-2.5 7-7zM19 16c.2 1.6.9 2.3 2.5 2.5-1.6.2-2.3.9-2.5 2.5-.2-1.6-.9-2.3-2.5-2.5 1.6-.2 2.3-.9 2.5-2.5z" />,
   bolt: <path d="M13 3 5 13h6l-1 8 8-10h-6z" />,

@@ -88,6 +88,12 @@ body.page-prompt #root {
   color: var(--perm-icon);
 }
 
+.perm-icon img {
+  --extension-icon: 20px;
+  width: var(--extension-icon);
+  height: var(--extension-icon);
+}
+
 .perm-text {
   margin: 0;
   padding-top: var(--spacing-4xs);
@@ -96,6 +102,30 @@ body.page-prompt #root {
   font-weight: 400;
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+.perm-name {
+  display: block;
+  margin-bottom: var(--spacing-xs);
+  overflow: hidden;
+  font-weight: 600;
+}
+
+.perm-wants {
+  --tallest-list: 240px;
+  max-height: var(--tallest-list);
+  margin: var(--spacing-xs) 0 0;
+  padding: 0 0 var(--spacing-3xs) var(--spacing-3xl);
+  overflow-y: auto;
+  list-style: disc;
+}
+
+.perm-wants li::first-letter {
+  text-transform: uppercase;
+}
+
+.perm-wants li + li {
+  margin-top: var(--spacing-2xs);
 }
 
 .perm-buttons {

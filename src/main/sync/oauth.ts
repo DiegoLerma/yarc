@@ -47,13 +47,13 @@ export async function signIn(app: OAuthApp, open: (url: string) => void, signal:
 export class OAuthSession {
   private readonly app: OAuthApp
   private readonly fetchImpl: typeof fetch
-  private readonly onRefreshToken: (token: string) => void
+  private readonly onRefreshToken: (token: string) => void | Promise<void>
   private refreshToken: string
   private accessToken = ''
   private expiresAt = 0
 
   /** `onRefreshToken`: the provider replaced the refresh token (Microsoft does on every refresh); save the new one. */
-  constructor(app: OAuthApp, refreshToken: string, onRefreshToken: (token: string) => void, fetchImpl: typeof fetch = fetch) {
+  constructor(app: OAuthApp, refreshToken: string, onRefreshToken: (token: string) => void | Promise<void>, fetchImpl: typeof fetch = fetch) {
     this.app = app
     this.refreshToken = refreshToken
     this.onRefreshToken = onRefreshToken
@@ -81,7 +81,7 @@ export class OAuthSession {
     this.expiresAt = expiry(tokens)
     if (tokens.refresh_token && tokens.refresh_token !== this.refreshToken) {
       this.refreshToken = tokens.refresh_token
-      this.onRefreshToken(tokens.refresh_token)
+      await this.onRefreshToken(tokens.refresh_token)
     }
   }
 }

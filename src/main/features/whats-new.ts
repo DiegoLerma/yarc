@@ -21,7 +21,6 @@ export class WhatsNew {
   }
 
   showStartupScreen(): void {
-    this.browser.canvases.discardTemporary()
     const current = whatsNewVersion()
     const state = this.browser.state
     const seen = state.whatsNewSeenVersion ?? state.lastSeenVersion
@@ -88,5 +87,6 @@ export class WhatsNew {
     if (this.browser.incognito || !hasBoard(spotlightId)) return
     this.browser.setOverlay({ kind: 'none' })
     this.browser.activate(this.browser.canvases.createWhatsNew(this.browser.space, spotlightId).id)
+    this.browser.relayoutAll()
   }
 }

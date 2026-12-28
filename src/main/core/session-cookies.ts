@@ -1,12 +1,18 @@
 // Electron never writes session cookies to the Cookies database, so Microsoft/Entra logins were gone after a quit (docs/electron-notes.md section 10).
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Cookie, CookiesSetDetails, Session } from 'electron'
-import { writeFileAtomic } from './atomic-file.ts'
+import { pruneAbandonedTemps, readSavedFile, removeSavedFile, writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
+
+export interface EncryptedCookies {
+  /** Itself encrypted by the system. */
+  key: string
+  data: string
+}
 
 export interface Cipher {
-  encrypt(text: string): Buffer
-  decrypt(data: Buffer): string
+  encrypt(text: string): EncryptedCookies
+  decrypt(saved: EncryptedCookies | string): Promise<string>
 }
 
 export function cookieKey(c: Pick<Cookie, 'name' | 'domain' | 'path'>): string {
@@ -51,25 +57,27 @@ export class SessionCookieJar {
 
 interface SavedFile {
   version: 1
-  /** Base64 when encrypted. */
-  cookies: Cookie[] | string
+  /** A string when saved before December 2026: the system encrypted the cookies themselves. */
+  cookies: Cookie[] | EncryptedCookies | string
 }
 
 export function encodeCookies(cookies: Cookie[], cipher?: Cipher): string {
-  const file: SavedFile = { version: 1, cookies: cipher ? cipher.encrypt(JSON.stringify(cookies)).toString('base64') : cookies }
+  const file: SavedFile = { version: 1, cookies: cipher ? cipher.encrypt(JSON.stringify(cookies)) : cookies }
   return JSON.stringify(file)
 }
 
 /** None if it can't be read (another version, another machine's key). */
-export function decodeCookies(text: string, cipher?: Cipher): Cookie[] {
+export async function decodeCookies(text: string, cipher?: Cipher): Promise<Cookie[]> {
   try {
     const file = JSON.parse(text) as SavedFile
     if (file.version !== 1) return []
-    if (typeof file.cookies !== 'string') return Array.isArray(file.cookies) ? file.cookies : []
+    if (Array.isArray(file.cookies)) return file.cookies
     if (!cipher) return []
-    const cookies = JSON.parse(cipher.decrypt(Buffer.from(file.cookies, 'base64'))) as unknown
+    const cookies = JSON.parse(await cipher.decrypt(file.cookies)) as unknown
     return Array.isArray(cookies) ? (cookies as Cookie[]) : []
-  } catch {
+  } catch (err) {
+    // Not the error itself: one from reading JSON quotes a piece of the file.
+    console.warn('[cookies] could not read the saved session cookies, starting without them:', (err as Error).name)
     return []
   }
 }
@@ -79,7 +87,8 @@ const SAVE_DELAY = 2000
 /** Never for incognito profiles: their cookies must go when the window closes. */
 export class SessionCookies {
   private jar = new SessionCookieJar()
-  private dirty = false
+  private changes = 0
+  private savedChanges = 0
   private timer: ReturnType<typeof setTimeout> | undefined
   private stopped = false
   private readonly session: Session
@@ -98,14 +107,8 @@ export class SessionCookies {
 
   /** Call before the profile's pages load. */
   async restore(): Promise<void> {
-    if (!existsSync(this.file)) return
-    let text = ''
-    try {
-      text = readFileSync(this.file, 'utf8')
-    } catch {
-      return
-    }
-    const saved = decodeCookies(text, this.cipher)
+    const saved = await this.readSaved()
+    if (this.stopped) return
     let refused = 0
     await Promise.all(
       saved.map(async (c) => {
@@ -121,15 +124,37 @@ export class SessionCookies {
     if (refused) console.warn(`[cookies] ${refused} of ${saved.length} session cookies could not be restored`)
   }
 
-  /** Synchronous: it runs as the app quits. */
+  private async readSaved(): Promise<Cookie[]> {
+    pruneAbandonedTemps(this.file)
+    try {
+      const text = readSavedFile(this.file)
+      return text === undefined ? [] : await decodeCookies(text, this.cipher)
+    } catch (err) {
+      console.error('[cookies] could not open the saved session cookies, leaving the file as it is:', (err as NodeJS.ErrnoException).code)
+      this.stopped = true
+      return []
+    }
+  }
+
+  /** Synchronous: it runs as the app quits, and overtakes a save still on its way. */
   save(): void {
     clearTimeout(this.timer)
     this.timer = undefined
-    if (!this.dirty || this.stopped) return
-    this.dirty = false
+    if (this.savedChanges === this.changes || this.stopped) return
     try {
       mkdirSync(dirname(this.file), { recursive: true })
       writeFileAtomic(this.file, encodeCookies(this.jar.list(), this.cipher))
+      this.savedChanges = this.changes
+    } catch (err) {
+      console.error('Could not save session cookies', err)
+    }
+  }
+
+  private async saveInBackground(): Promise<void> {
+    this.timer = undefined
+    const { changes } = this
+    try {
+      if (await writeFileAtomicAsync(this.file, encodeCookies(this.jar.list(), this.cipher))) this.savedChanges = changes
     } catch (err) {
       console.error('Could not save session cookies', err)
     }
@@ -139,11 +164,11 @@ export class SessionCookies {
     this.stopped = true
     clearTimeout(this.timer)
     this.session.cookies.off('changed', this.onChanged)
-    rmSync(this.file, { force: true })
+    removeSavedFile(this.file)
   }
 
   private changed(): void {
-    this.dirty = true
-    if (!this.timer && !this.stopped) this.timer = setTimeout(() => this.save(), SAVE_DELAY)
+    this.changes++
+    if (!this.timer && !this.stopped) this.timer = setTimeout(() => void this.saveInBackground(), SAVE_DELAY)
   }
 }

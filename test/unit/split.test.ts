@@ -6,6 +6,7 @@ import {
   dragBorder,
   flipSplit,
   gather,
+  isFullSplit,
   layoutPanes,
   movePane,
   newSplitRoot,
@@ -70,6 +71,19 @@ test('a split holds at most four tabs', () => {
   const four = placePane(placePane(newSplitRoot('A', 'B', 'right'), 'B', 'C', 'right'), 'C', 'D', 'right')
   assert.equal(paneIds(four!).length, 4)
   assert.equal(placePane(four, 'A', 'E', 'bottom'), undefined)
+})
+
+test('a split of four is full for a fifth tab, not for one of its own; a tab on its own and a split of three have room', () => {
+  const three = placePane(newSplitRoot('A', 'B', 'right'), 'B', 'C', 'right')!
+  const splits = [
+    { id: 'full', root: placePane(three, 'C', 'D', 'right')! },
+    { id: 'three', root: { ...three, children: ['E', 'F', 'G'].map((itemId) => ({ itemId })) } }
+  ]
+  assert.equal(isFullSplit(splits, 'A', 'new'), true)
+  assert.equal(isFullSplit(splits, 'A'), true)
+  assert.equal(isFullSplit(splits, 'A', 'D'), false)
+  assert.equal(isFullSplit(splits, 'E', 'new'), false)
+  assert.equal(isFullSplit(splits, 'alone', 'new'), false)
 })
 
 test('dropping a page on itself changes nothing', () => {

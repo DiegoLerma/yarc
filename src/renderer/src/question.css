@@ -3,7 +3,7 @@ body.page-question #root {
   background: transparent;
 }
 
-/* The window sinks into its own space's colour, so the card is the one thing left in the light. */
+/* The window sinks into its own scene's colour, so the card is the one thing left in the light. */
 .question-scrim {
   position: fixed;
   inset: 0;
@@ -11,7 +11,7 @@ body.page-question #root {
   place-items: center;
   --lift-above-middle: 8vh;
   padding-bottom: var(--lift-above-middle);
-  background: color-mix(in oklab, var(--space-strong) 46%, var(--scrim));
+  background: color-mix(in oklab, oklch(from var(--scene-sky) calc(l * 0.5) c h) 46%, var(--scrim));
   animation: question-dim var(--duration-fade) var(--ease);
 }
 
@@ -19,9 +19,9 @@ body.page-question #root {
   width: min(420px, calc(100vw - 48px));
   padding: var(--spacing-4xl) var(--spacing-4xl) var(--spacing-2xl);
   border: 1px solid var(--panel-line);
-  border-radius: var(--radius-2xl);
+  border-radius: var(--radius-3xl);
   background: var(--panel);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--panel-edge), var(--shadow-lg);
   color: var(--text);
   animation: question-rise var(--duration-pop) var(--ease);
 }
@@ -34,6 +34,7 @@ body.page-question #root {
   line-height: 1.2;
   letter-spacing: -0.01em;
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .question p {
@@ -42,6 +43,7 @@ body.page-question #root {
   line-height: 1.5;
   color: var(--text-2);
   text-wrap: pretty;
+  overflow-wrap: anywhere;
 }
 
 .question-buttons {
@@ -83,7 +85,7 @@ body.page-question #root {
   color: var(--text-3);
 }
 
-/* White, where --text-on() would pick near-black: this card is the one place a button is filled with red, and it should read as that at a glance.
+/* White, where --text-on() would pick near-black: a button filled with red (here and in Clear Browsing Data) should read as that at a glance.
    A little black in the red brings white on it from 4.6:1 to 5.3:1; the token stays as it is for red text. */
 .question-yes {
   background: color-mix(in oklab, var(--danger) 94%, var(--black));
@@ -93,6 +95,15 @@ body.page-question #root {
 
 .question-yes:hover {
   background: color-mix(in oklab, var(--danger) 86%, var(--black));
+}
+
+.question-yes.harmless {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.question-yes.harmless:hover {
+  background: color-mix(in oklab, var(--accent) 86%, var(--black));
 }
 
 @keyframes question-dim {

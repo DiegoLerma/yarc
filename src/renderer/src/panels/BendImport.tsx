@@ -4,6 +4,7 @@ import type { AppState } from '../../../shared/types'
 import { activeSpace, cx, dispatch } from '../api'
 import { Icon } from '../icons'
 import { SpaceChoiceRow } from './bend-controls'
+import { Dialog } from './Dialog'
 import './panels.css'
 import './bends.css'
 
@@ -29,7 +30,7 @@ export function BendImport({ state, close }: { state: AppState; close: () => voi
   const toggle = (id: string) => setSkipped((before) => new Set(before.has(id) ? [...before].filter((other) => other !== id) : [...before, id]))
   const scan = () => dispatch({ type: 'bend', op: 'scanBoosts' })
   return (
-    <div className="panel sheet bend-sheet" role="dialog" aria-label="Bring Boosts from Arc">
+    <Dialog className="panel sheet bend-sheet" aria-label="Bring Boosts from Arc">
       <header>
         <span className="bend-mark">
           <Icon name="bend" />
@@ -73,7 +74,7 @@ export function BendImport({ state, close }: { state: AppState; close: () => voi
           </div>
         )}
         <div className="bend-notes">
-          <Note title="Colours come close, not identical.">Arc recoloured pages inside its own engine. Open a Bend afterwards to compare and adjust.</Note>
+          <Note title="Colors come close, not identical.">Arc recolored pages inside its own engine. Open a Bend afterwards to compare and adjust.</Note>
           <Note title="Fonts are your Mac’s.">On Windows and Linux each one falls back to the nearest font there.</Note>
           <Note title="Missing a Boost?">Arc keeps only a copy on this Mac. Open Arc, visit that site once, then scan again.</Note>
         </div>
@@ -101,6 +102,6 @@ export function BendImport({ state, close }: { state: AppState; close: () => voi
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   )
 }

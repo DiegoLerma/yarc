@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState, type MouseEvent } from 'react'
 import type { Action } from '../../shared/actions'
 import type { ArcApi } from '../../shared/ipc'
 import { SIDEBAR_CSS_LENGTHS } from '../../shared/sidebar-geometry'
-import { hasLandscape } from '../../shared/sea'
-import { bindingLabel, type CommandId, type Shortcuts } from '../../shared/keymap'
+import type { SpaceTheme } from '../../shared/sea'
+import { bindingLabel, commandForInput, pressed, type CommandId, type Shortcuts } from '../../shared/keymap'
 import { reconcileState, type IncomingAppState } from '../../shared/state-sync'
-import type { AppState, OverlayMode, Space } from '../../shared/types'
+import type { AppState, ID, OverlayMode, Rect, Space } from '../../shared/types'
 
 declare global {
   interface Window {
@@ -17,6 +17,7 @@ export const arc = window.arc
 export const isMac = arc.platform === 'darwin'
 /** Windows, Linux: the strip across the top with the address, unless the setting moved it to the sidebar. */
 export const showsToolbar = (state: AppState): boolean => !isMac && !state.settings.addressInSidebar
+export const showsLockedTitleBar = (state: AppState): boolean => !isMac && state.settings.addressInSidebar && state.settings.titleBarLocked
 document.documentElement.dataset.platform = arc.platform
 const applyReduceMotion = (on: boolean) => document.documentElement.toggleAttribute('data-reduce-motion', on)
 applyReduceMotion(arc.reduceMotion)
@@ -24,18 +25,33 @@ arc.onReduceMotion(applyReduceMotion)
 const systemReducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 export const motionReduced = (): boolean => document.documentElement.hasAttribute('data-reduce-motion') || systemReducedMotion.matches
 for (const [name, pixels] of Object.entries(SIDEBAR_CSS_LENGTHS)) document.documentElement.style.setProperty(name, `${pixels}px`)
+// Chromium also gives the page the keys an input method uses, such as the Enter that accepts a word.
+window.addEventListener('keydown', (event) => event.isComposing && event.stopImmediatePropagation(), true)
 export const dispatch = (a: Action) => void arc.dispatch(a)
-export const openMenu = (action: Action) => (event: { preventDefault(): void }) => {
+type SidebarMenu = { type: 'itemMenu' | 'folderMenu' | 'canvasMenu' | 'spaceMenu'; id: ID } | { type: 'sidebarMenu' }
+export const openMenu = (menu: SidebarMenu) => (event: { preventDefault(): void; clientX: number; clientY: number }) => {
   event.preventDefault()
-  dispatch(action)
+  dispatch({ ...menu, x: event.clientX, y: event.clientY })
 }
+
+export const pressedKeys = (event: KeyboardEvent) =>
+  pressed({ code: event.code, key: event.key, control: event.ctrlKey, meta: event.metaKey, alt: event.altKey, shift: event.shiftKey })
 
 let shortcuts: Shortcuts = {}
 export const shortcutLabel = (id: CommandId): string => bindingLabel(id, isMac, shortcuts)
+/** For a key main leaves to the page that has the keyboard. */
+export const isShortcut = ({ code, key, ctrlKey, metaKey, altKey, shiftKey }: KeyboardEvent, id: CommandId): boolean =>
+  commandForInput({ type: 'keyDown', code, key, control: ctrlKey, meta: metaKey, alt: altKey, shift: shiftKey }, isMac, shortcuts) === id
 /** "Toggle sidebar (⌘S)" with the keys the command has now, and without the brackets once it has none. */
 export function withShortcut(text: string, id: CommandId): string {
   const keys = shortcutLabel(id)
   return keys ? `${text} (${keys})` : text
+}
+
+/** The click of a button something opens under. */
+export const withAnchor = (open: (anchor: Rect) => Action) => (event: MouseEvent<HTMLElement>) => {
+  event.stopPropagation()
+  dispatch(open(event.currentTarget.getBoundingClientRect().toJSON()))
 }
 
 export function useAppState(): AppState | undefined {
@@ -80,19 +96,21 @@ function applyAppearance(): void {
 applyAppearance()
 systemDark.addEventListener('change', applyAppearance)
 
-export function useSpaceTheme(space: Pick<Space, 'color' | 'color2' | 'background'> | undefined, appearance: Space['appearance']): void {
-  useEffect(() => {
-    if (!space?.color) return
-    document.documentElement.style.setProperty('--space', space.color)
-    document.documentElement.style.setProperty('--space-2', space.color2 ?? space.color)
-  }, [space?.color, space?.color2])
-  useEffect(() => {
-    document.body.classList.toggle('sea-space', hasLandscape(space?.background))
-  }, [space?.background])
-  useEffect(() => {
-    spaceAppearance = appearance
+export function useSpaceTheme(theme: SpaceTheme | undefined): void {
+  // React may let the window be drawn before a useEffect runs: the next space's tabs then come in the last one's colours, and the fade jumps.
+  useLayoutEffect(() => {
+    if (!theme?.color) return
+    document.documentElement.style.setProperty('--space', theme.color)
+    document.documentElement.style.setProperty('--space-2', theme.color2 ?? theme.color)
+  }, [theme?.color, theme?.color2])
+  useLayoutEffect(() => {
+    document.documentElement.dataset.scene = theme?.scene ?? ''
+    document.body.classList.toggle('sea-space', Boolean(theme?.scene))
+  }, [theme?.scene])
+  useLayoutEffect(() => {
+    spaceAppearance = theme?.appearance
     applyAppearance()
-  }, [appearance])
+  }, [theme?.appearance])
 }
 
 export function cx(...names: (string | false | null | undefined)[]): string {

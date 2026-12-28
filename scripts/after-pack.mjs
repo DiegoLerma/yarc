@@ -1,9 +1,15 @@
-// electron-builder's afterPack hook (electron-builder.yml): flips Electron fuses in the packaged
-// binary, before it's signed. Not with the `electronFuses` option because the fuses differ per
-// platform: cookie encryption must stay off on macOS (docs/electron-notes.md section 8).
+// electron-builder's afterPack hook (electron-builder.yml): stops a build whose app.asar grew, and
+// flips Electron fuses in the packaged binary, before it's signed. Not with the `electronFuses`
+// option because the fuses differ per platform: cookie encryption must stay off on macOS
+// (docs/electron-notes.md section 8).
+import { statSync } from 'node:fs'
+import { join } from 'node:path'
 import { FuseV1Options, FuseVersion } from '@electron/fuses'
 
+const MAX_APP_MB = 7
+
 export default async function afterPack(context) {
+  failWhenTooBig(join(context.packager.getResourcesDir(context.appOutDir), 'app.asar'))
   const mac = context.electronPlatformName === 'darwin'
   await context.packager.addElectronFuses(context, {
     version: FuseVersion.V1,
@@ -22,4 +28,9 @@ export default async function afterPack(context) {
     // every update would ask for the login password before the browser can read its cookies.
     [FuseV1Options.EnableCookieEncryption]: !mac
   })
+}
+
+function failWhenTooBig(asar) {
+  const megabytes = statSync(asar).size / 1e6
+  if (megabytes > MAX_APP_MB) throw new Error(`app.asar is ${megabytes.toFixed(1)} MB, over the ${MAX_APP_MB} MB in scripts/after-pack.mjs: was something packed that the app doesn't load?`)
 }

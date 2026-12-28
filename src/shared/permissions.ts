@@ -1,10 +1,28 @@
-export type PromptIcon = 'bell' | 'camera' | 'mic' | 'location' | 'clipboard' | 'screen' | 'device'
+export type PromptIcon = 'bell' | 'camera' | 'mic' | 'location' | 'clipboard' | 'screen' | 'device' | 'download' | 'folder'
+
+export interface FileQuestion {
+  name: string
+  isDirectory: boolean
+  fileAccessType: 'readable' | 'writable'
+}
+
+/** An extension that asks for more than it was installed with. */
+export interface AskingExtension {
+  name: string
+  /** A data: URL. */
+  icon?: string
+  /** What it would be allowed to do, each as it reads after "This extension wants to:". */
+  wants: string[]
+}
 
 export interface PermissionPrompt {
   id: string
   origin: string
   permission: string
   mediaTypes?: ('video' | 'audio')[]
+  extension?: AskingExtension
+  file?: FileQuestion
+  pageMustTryAgain?: boolean
   /** Where the arrow points, in px from the view's left edge; absent = a free-floating prompt without one. */
   arrowX?: number
 }
@@ -15,12 +33,12 @@ export type PromptOp =
   | { kind: 'size'; id: string; height: number }
   | { kind: 'answer'; id: string; answer: 'allow' | 'deny' | 'dismiss' }
 
-/** `quiet` = refused for a while after several Not Nows, until `until`. */
+/** `notNow` = refused, but the site may ask again; `quiet` = refused for a while after several Not Nows, until `until`. */
 export interface SitePermissionRow {
   origin: string
   /** A key of PERMISSIONS. */
   key: string
-  setting: 'allow' | 'block' | 'quiet'
+  setting: 'allow' | 'block' | 'notNow' | 'quiet'
   until?: number
 }
 
@@ -28,6 +46,8 @@ interface PromptText {
   icon: PromptIcon
   wants: string
 }
+
+export const SEVERAL_DOWNLOADS = 'several-downloads'
 
 const PERMISSIONS: Record<string, PromptText & { label: string }> = {
   notifications: { label: 'Notifications', icon: 'bell', wants: 'send you notifications' },
@@ -42,7 +62,8 @@ const PERMISSIONS: Record<string, PromptText & { label: string }> = {
   hid: { label: 'HID devices', icon: 'device', wants: 'connect to HID devices' },
   serial: { label: 'Serial ports', icon: 'device', wants: 'connect to serial ports' },
   usb: { label: 'USB devices', icon: 'device', wants: 'connect to USB devices' },
-  'window-management': { label: 'Window management', icon: 'screen', wants: 'manage windows on all your displays' }
+  'window-management': { label: 'Window management', icon: 'screen', wants: 'manage windows on all your displays' },
+  [SEVERAL_DOWNLOADS]: { label: 'Several downloads', icon: 'download', wants: 'download several files' }
 }
 
 const EXTERNAL_APPS: Record<string, string> = {
@@ -92,8 +113,11 @@ export function permissionOrigin(url: string): string {
   return ''
 }
 
+export const PAGES_FROM_DISK = 'file://'
+
 /** The site as people know it: "meet.google.com", "localhost:8765"; other origins as they are. */
 export function siteName(origin: string): string {
+  if (origin === PAGES_FROM_DISK) return 'this page'
   const u = URL.parse(origin)
   return u && /^https?:$/.test(u.protocol) && u.host ? u.host : origin
 }
@@ -104,11 +128,17 @@ export function permissionLabel(key: string): string {
   return Object.hasOwn(PERMISSIONS, key) ? PERMISSIONS[key].label : key
 }
 
-export function promptText(permission: string, mediaTypes?: ('video' | 'audio')[]): PromptText {
+function wantsWithFile({ name, isDirectory, fileAccessType }: FileQuestion): string {
+  if (fileAccessType === 'readable') return `see the files in “${name}”`
+  return `save changes ${isDirectory ? 'in' : 'to'} “${name}”`
+}
+
+export function promptText(permission: string, mediaTypes?: ('video' | 'audio')[], file?: FileQuestion): PromptText {
+  if (file) return { icon: 'folder', wants: wantsWithFile(file) }
   if (permission === 'media') {
     const camera = !mediaTypes?.length || mediaTypes.includes('video')
     const mic = !mediaTypes?.length || mediaTypes.includes('audio')
-    if (camera && mic) return { icon: 'camera', wants: 'access your camera, microphone' }
+    if (camera && mic) return { icon: 'camera', wants: 'access your camera and microphone' }
     return promptText(camera ? 'media:video' : 'media:audio')
   }
   const { icon, wants } = PERMISSIONS[permission] ?? { icon: 'device', wants: `use ${permission}` }

@@ -6,9 +6,16 @@ export interface Question {
   detail: string
   /** What saying yes does: the button's name. Cancel is the other one, and the default. */
   button: string
+  harmless?: boolean
 }
 
 export const CLEARING_THE_ARCHIVE: Question = { message: 'Clear the archive?', detail: 'Archived tabs from every space will be removed. This can’t be undone.', button: 'Clear' }
+
+export const PROTECTED_FOLDER: Question = { message: 'Websites can’t use this folder', detail: 'It holds files that belong to your computer. Choose another one.', button: 'Choose Another', harmless: true }
+
+export const SAVING_WITHOUT_EDITS: Question = { message: 'Save the PDF without what you filled in?', detail: 'YARC couldn’t copy your changes. They are still in the tab.', button: 'Save Without Changes', harmless: true }
+
+export const openingManyPages = (count: number): Question => ({ message: `Open ${count} pages?`, detail: 'Each gets a tab of its own.', button: `Open ${count} Pages`, harmless: true })
 
 export function deletingSpace(browser: Browser, id: ID): Question | undefined {
   const { spaces } = browser.state
@@ -20,6 +27,12 @@ export function deletingSpace(browser: Browser, id: ID): Question | undefined {
     ? `The profile “${profile}” is kept, because ${sharing.join(', ')} still use${sharing.length === 1 ? 's' : ''} it.`
     : `No other space uses the profile “${profile}”, so its logins, cookies, history, favorites and extensions will be deleted too.`
   return { message: `Delete the space “${space.name}”?`, detail: `Its pinned and open tabs will be removed. ${whatOfTheProfile}`, button: 'Delete' }
+}
+
+export function forgettingSite(site: string, page: string, losesText: boolean, losesClosedPage: boolean): Question {
+  const gone = page === site ? 'You’ll be signed out, and what it saved is deleted.' : `You’ll be signed out of everything on ${site}, and what ${page} saved is deleted.`
+  const lost = losesClosedPage ? ', and what you typed there or in a tab you just closed is lost' : losesText ? ', and what you typed there is lost' : ''
+  return { message: `Forget ${site}?`, detail: `${gone} Its open tabs reload${lost}.`, button: 'Forget' }
 }
 
 export function removingExtension(browser: Browser, profileId: ID, id: string): Question {

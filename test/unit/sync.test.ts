@@ -16,8 +16,8 @@ import {
 import { defaultDeviceName, deviceName, platformOf, saveDeviceName } from '../../src/main/sync/device.ts'
 import { HEADER_FILE, newSyncId, readHeader, removeSyncFiles, SyncEngine, writeAtomic, writeHeader } from '../../src/main/sync/engine.ts'
 import { FolderHashes, isDeviceFile, ownerOf, SYNC_PATH } from '../../src/main/sync/paths.ts'
-import { gzipSync } from 'node:zlib'
-import { chunkContext, encodeChunk } from '../../src/main/sync/log.ts'
+import { gunzipSync, gzipSync } from 'node:zlib'
+import { chunkContext, decodeChunk, encodeChunk } from '../../src/main/sync/log.ts'
 import { locationName, syncExposure, type SyncRecord } from '../../src/shared/sync.ts'
 
 /** Cheap key derivation, so tests stay fast; real folders use DEFAULT_KDF_COST. */
@@ -251,6 +251,50 @@ describe('merging another computer’s history', () => {
     assert.equal(pc.visitsTo('https://example.com/three'), 1)
   })
 
+  test('clearing the last hour on one computer clears that hour everywhere, and nothing older', async () => {
+    const { mac, pc } = await twoComputers()
+    mac.history.visit('https://example.com/often', 'Often', Date.now() - 5 * HOUR)
+    mac.history.visit('https://example.com/often', 'Often')
+    await mac.sync()
+    pc.history.visit('https://example.com/new', 'New')
+    await pc.sync()
+    await mac.sync()
+    pc.history.clearSince(Date.now() - HOUR)
+    await pc.sync()
+    await mac.sync()
+    assert.equal(mac.visitsTo('https://example.com/often'), 1)
+    assert.equal(mac.visitsTo('https://example.com/new'), 0)
+    mac.history.visit('https://example.com/new', 'New')
+    await mac.sync()
+    await pc.sync()
+    assert.equal(pc.visitsTo('https://example.com/new'), 1, 'a visit made after the clear is kept')
+  })
+
+  test('a visit inside the cleared hour that arrives later from a computer that was offline is removed too', async () => {
+    const { mac, pc } = await twoComputers()
+    pc.history.visit('https://example.com/older', 'Older', Date.now() - 2 * HOUR)
+    pc.history.visit('https://example.com/inside', 'Inside', Date.now() - HOUR / 2)
+    mac.history.clearSince(Date.now() - HOUR)
+    await pc.sync()
+    await mac.sync()
+    assert.equal(mac.visitsTo('https://example.com/older'), 1)
+    assert.equal(mac.visitsTo('https://example.com/inside'), 0)
+  })
+
+  test('a YARC that doesn’t know a cleared hour can’t read past it, so it applies it once it is updated', async () => {
+    const { root, keyring, mac } = await twoComputers()
+    mac.history.visit('https://example.com/', 'Example')
+    await mac.sync()
+    mac.history.clearSince(Date.now() - HOUR)
+    await mac.sync()
+    const log = join(root, 'history', PROFILE, mac.engine.deviceId)
+    const versions = readdirSync(log).map((name) => {
+      const sealed = readFileSync(join(log, name))
+      return JSON.parse(gunzipSync(unsealWith(keyring, sealed, chunkContext(PROFILE, mac.engine.deviceId))).toString()).version as number
+    })
+    assert.deepEqual(versions.sort(), [1, 2])
+  })
+
   test('a computer whose clock runs ahead doesn’t make later visits elsewhere look deleted', async () => {
     const { mac } = await twoComputers()
     // The laptop's clock is 2 hours fast: its deletion is stamped in this computer's future.
@@ -334,6 +378,25 @@ describe('keeping logs small', () => {
         .sort(),
       ['https://example.com/1', 'https://example.com/2', 'https://example.com/3', 'https://example.com/4', 'https://example.com/5']
     )
+  })
+
+  test('compaction drops the visits of a cleared hour and keeps the clearing, for computers that haven’t read it', async () => {
+    const { root, keyring, mac, pc } = await twoComputers()
+    mac.engine = new SyncEngine({ root, deviceId: mac.engine.deviceId, keyring, compactAfter: 2 })
+    mac.history.visit('https://example.com/older', 'Older', Date.now() - 2 * HOUR)
+    mac.history.visit('https://example.com/inside', 'Inside')
+    await mac.sync()
+    mac.history.clearSince(Date.now() - HOUR)
+    await mac.sync()
+    assert.equal(await mac.engine.compact(PROFILE, mac.history), true)
+    const log = join(root, 'history', PROFILE, mac.engine.deviceId)
+    const [records, ...others] = readdirSync(log).map((name) => decodeChunk(readFileSync(join(log, name)), keyring, chunkContext(PROFILE, mac.engine.deviceId)).records)
+    assert.equal(others.length, 0)
+    assert.deepEqual(records.map((record) => (record.kind === 'visit' ? record.url : record.kind)), ['https://example.com/older', 'clear-since'])
+    pc.history.visit('https://example.com/inside', 'Inside', Date.now() - HOUR / 2)
+    await pc.sync()
+    assert.equal(pc.visitsTo('https://example.com/inside'), 0)
+    assert.equal(pc.visitsTo('https://example.com/older'), 1)
   })
 
   test('numbering continues after sync is turned off and on, so other computers don’t skip new visits', async () => {

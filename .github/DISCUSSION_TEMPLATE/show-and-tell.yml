@@ -1,0 +1,31 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 💎 Show your treasure
+
+        Bends, space setups, extensions that sail well, scripts: anything you made with or for YARC. Leave a map so others can find it too.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 🗝️ What is it?
+      options:
+        - A Bend
+        - A setup (spaces, themes, shortcuts)
+        - An extension that works well in YARC
+        - A tool or script
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 🔭 Show it
+      description: What it does, with a screenshot or recording.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: 🗺️ How can others get it?
+      description: A link, the files, or the steps to set it up.

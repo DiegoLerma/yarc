@@ -3,6 +3,7 @@ import logo from '../../../../build/icon.svg'
 import { spotlight, type Spotlight } from '../../../shared/spotlights'
 import type { ReleaseNotes, UpdateStatus } from '../../../shared/types'
 import { cx, dispatch } from '../api'
+import { Dialog } from './Dialog'
 import './panels.css'
 import './intro.css'
 import { SpotlightPicture } from './spotlight-pictures'
@@ -12,11 +13,11 @@ export function UpdateReady({ update, close }: { update: UpdateStatus; close: ()
   const releases = update.notes ?? []
   const count = Math.max(1, releases.length)
   return (
-    <div className="panel intro whats-new update-ready" onMouseDown={(e) => e.stopPropagation()}>
+    <Dialog className="panel intro whats-new update-ready" aria-label="Restart to Update" onMouseDown={(e) => e.stopPropagation()}>
       <div className="intro-hero compact">
         <img className="logo" src={logo} alt="" />
         <h1>{count > 1 ? `${count} updates are ready` : 'An update is ready'}</h1>
-        <p>Relaunch to get YARC {update.version}. Your spaces and tabs come right back.</p>
+        <p>Restart to get YARC {update.version}. Your spaces and tabs come right back.</p>
       </div>
       <div className="intro-body">
         {releases.some((r) => r.changes.length) ? (
@@ -46,10 +47,10 @@ export function UpdateReady({ update, close }: { update: UpdateStatus; close: ()
           Later
         </button>
         <button className="btn primary" onClick={() => dispatch({ type: 'relaunchUpdate' })}>
-          Relaunch now
+          Restart to Update
         </button>
       </footer>
-    </div>
+    </Dialog>
   )
 }
 
@@ -67,6 +68,8 @@ export function WhatsNew({ releases, spotlights, boards, close }: { releases: Re
   return (
     <div
       className={cx('panel intro whats-new', card && 'spotlit')}
+      role="dialog"
+      aria-label="What’s New"
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight') turn(page + 1)
@@ -74,13 +77,12 @@ export function WhatsNew({ releases, spotlights, boards, close }: { releases: Re
       }}
     >
       {card ? <SpotlightCard key={card.id} card={card} hasBoard={boards.includes(card.id)} /> : <ReleaseList releases={releases} title={cards.length ? 'Also in this update' : "What's New"} />}
-      <footer className="intro-footer">
+      <footer className="intro-footer turns-pages">
         {page > 0 ? (
           <button className="btn ghost" onClick={() => turn(page - 1)}>
             Back
           </button>
         ) : null}
-        <span className="spacer" />
         {pages > 1 ? (
           <span className="tour-dots" aria-label={`Page ${page + 1} of ${pages}`}>
             {Array.from({ length: pages }, (_, i) => (
@@ -88,7 +90,6 @@ export function WhatsNew({ releases, spotlights, boards, close }: { releases: Re
             ))}
           </span>
         ) : null}
-        <span className="spacer" />
         <button ref={primary} className="btn primary" onClick={last ? close : () => turn(page + 1)}>
           {last ? 'Continue' : 'Next'}
         </button>
@@ -99,7 +100,7 @@ export function WhatsNew({ releases, spotlights, boards, close }: { releases: Re
 
 function SpotlightCard({ card, hasBoard }: { card: Spotlight; hasBoard: boolean }) {
   return (
-    <>
+    <div className="spotlight-card">
       <SpotlightPicture id={card.id} />
       <div className="spotlight-text">
         <span className="eyebrow">New in YARC</span>
@@ -120,7 +121,7 @@ function SpotlightCard({ card, hasBoard }: { card: Spotlight; hasBoard: boolean 
           </div>
         ) : null}
       </div>
-    </>
+    </div>
   )
 }
 

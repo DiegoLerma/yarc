@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { AGENT_CONNECT_FORMATS, AGENT_LEVELS, agentConnectFormat, agentConnectSnippet, type AgentConnectFormat } from '../../../shared/agent'
-import type { AppState, Space } from '../../../shared/types'
+import type { AgentAccess, AppState, Space } from '../../../shared/types'
 import { dispatch } from '../api'
 import { Icon } from '../icons'
-import { Group, patch, Row, ToggleRow } from './settings-controls'
+import { Choice } from './Choice'
+import { Group, patch, Row, rowText, ToggleRow } from './settings-controls'
 
 const AGENT_RISKS = [
   'What a page says reaches the AI app, and a page can try to steer it (prompt injection). Only share spaces whose pages you’d show the app.',
@@ -35,18 +36,12 @@ export function AgentSettings({ state }: { state: AppState }) {
         </ul>
       </div>
       <Group>
-        <ToggleRow title="Let AI apps use YARC" hint="Turns itself off when YARC quits, so it's on only while you want it. Nothing listens while it's off." checked={settings.agentControl} onChange={(on) => patch({ agentControl: on })} />
+        <ToggleRow {...rowText('agentControl')} checked={settings.agentControl} onChange={(on) => patch({ agentControl: on })} />
         {settings.agentControl && (
           <>
             {connect?.listening && (
               <Row title="Format">
-                <div className="set-seg" role="radiogroup" aria-label="Connection format">
-                  {AGENT_CONNECT_FORMATS.map(({ value, label }) => (
-                    <button key={value} type="button" role="radio" aria-checked={format === value} className={format === value ? 'on' : ''} onClick={() => setFormat(value)}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                <Choice className="set-seg" label="Connection format" value={format} options={AGENT_CONNECT_FORMATS} onChange={setFormat} />
               </Row>
             )}
             {connect?.listening && format === 'header' && (
@@ -94,16 +89,10 @@ export function AgentSettings({ state }: { state: AppState }) {
 }
 
 function SpaceAccessRow({ space }: { space: Space }) {
-  const level = space.agentAccess ?? ''
+  const setLevel = (agentAccess: AgentAccess | '') => dispatch({ type: 'updateSpace', id: space.id, agentAccess })
   return (
     <Row title={`${space.emoji ? `${space.emoji} ` : ''}${space.name}`}>
-      <div className="set-seg" role="radiogroup" aria-label={`AI apps in ${space.name}`}>
-        {AGENT_LEVELS.map(({ value, label }) => (
-          <button key={label} role="radio" aria-checked={level === value} className={level === value ? 'on' : ''} onClick={() => dispatch({ type: 'updateSpace', id: space.id, agentAccess: value })}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Choice className="set-seg" label={`AI apps in ${space.name}`} value={space.agentAccess ?? ''} options={AGENT_LEVELS} onChange={setLevel} />
     </Row>
   )
 }

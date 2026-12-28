@@ -10,6 +10,8 @@ overrides:
   # The 3.x/5.x copies (glob 7, @electron/asar 3, dir-compare, filelist) use the default
   # export that 11 dropped, so they stay until electron-builder moves off them.
   "minimatch@>=9 <11.0.8": 11.0.10
+  # electron-updater asks for ~7.7.3 (GHSA-rfgr-cjwv-66j6).
+  "semver@>=7 <7.8.6": 7.8.6
 
 patchedDependencies:
   # A native messaging host that exits at once (e.g. on extension install) made stdin.write throw an uncaught EPIPE; drop once upstream handles it.
@@ -20,6 +22,11 @@ patchedDependencies:
   # Native messaging: a host path relative to its manifest (1Password on Windows), messages split or joined by the pipe,
   # a byte-length prefix, and a one-off message's host ending once it answers.
   # Action clicks emit browser-action-clicked on real user clicks so chrome.sidePanel openPanelOnActionClick can toggle the side panel.
+  # The app's guard answers every call and sees every event first (src/main/net/extension-guard.ts); what it refuses is an error or runtime.lastError.
+  # cookies, notifications, contextMenus and webNavigation exist only for extensions that list them. A context menu item's click emits context-menu-clicked.
+  # A tab's icon goes with its site; an action's popup is one of the extension's own pages, and can be set aside and brought back.
   electron-chrome-extensions: patches/electron-chrome-extensions.patch
   # Scope "Chrome" -> appName branding to the item's main action buttons so it never rewrites "Install Chrome" or unrelated spans.
+  # Only the store's own origin gets its API. An extension removed on the store's page is removed as in Settings (uninstall).
+  # checkForUpdates and downloadExtensionFromURL are exported, for the new versions YARC keeps apart until they may load.
   electron-chrome-web-store: patches/electron-chrome-web-store.patch

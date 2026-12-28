@@ -27,7 +27,7 @@ pnpm dev             # start with hot reload
 
 **Day cycle icons.** Edit [the shared drawing](../scripts/day-cycle/artwork.mts) and run `node scripts/day-cycle/export.mjs ../my-cycle` with a fresh directory.
 You can edit a single SVG there and save it in `scripts/day-cycle/` (for example, `1415.svg`) to keep that edit across exports.
-Run `pnpm exec electron scripts/render-icons.mjs --day-cycle ../my-cycle`. Review the PNGs and copy the changed ones to `src/renderer/public/day-cycle/`. For the macOS Dock, copy the matching PNGs from `../my-cycle/mac/` to `build/mac/day-cycle/`.
+Run `pnpm exec electron scripts/render-icons.mjs --day-cycle ../my-cycle`. Then run `python3 scripts/day-cycle/shrink.py ../my-cycle/*.png ../my-cycle/mac/*.png` (a palette of 256 colors, a third of the size). Review the PNGs and copy the changed ones to `src/renderer/public/day-cycle/`. For the macOS Dock, copy the matching PNGs from `../my-cycle/mac/` to `build/mac/day-cycle/`.
 
 ## Releasing
 
@@ -92,8 +92,10 @@ Details and gaps are in [docs/electron-notes.md](electron-notes.md#6-security-up
 - The **main process** owns all state (`src/main/browser.ts`). The UI renderers get a full snapshot whenever something changes, and send back typed actions (`src/shared/actions.ts`).
 - **Several windows** share that state; each has its own space, selected tabs, splits and sidebar visibility (`src/main/features/window-state.ts`, see `docs/multi-window.md`). A page lives in one window at a time.
 - Every **profile** is an Electron session partition (`persist:profile-<id>`). Each one has its own extension host (`electron-chrome-extensions`, `electron-chrome-web-store`) and its own SQLite history (`node:sqlite`, so there are no native modules).
-- Every **sidebar item** can have a live `WebContentsView`. Pages load lazily and unload when closed or archived, which keeps memory down.
-- **Shortcuts** are caught in `before-input-event` on every web contents and matched on physical key codes, so they work regardless of keyboard layout or which page has focus.
+- Every **sidebar item** can have a live `WebContentsView`. Pages load once they are selected (a link opened in the background loads at once) and unload when closed, archived or an hour out of sight, which keeps memory down. A page with text typed in it (`core/typed-text.ts` asks the page whether, never what) and a pinned tab or favorite that may notify stay loaded until memory is short; one closed with text in it waits frozen for Undo (`features/closed-pages.ts`).
+- **Shortcuts** are caught in `before-input-event` on every web contents, so they work whichever page has focus. A shortcut goes by the letter or symbol the key types, as in other browsers; digits, and keys that type no Latin letter (Cyrillic, Greek, Option on a Mac), go by their place on a US keyboard (`keyName` in `src/shared/keymap.ts`). A view that leaves the window takes the keyboard along, so `returnKeyboard` (`src/main/browser.ts`) then gives it to what is shown.
+- **With a panel in front**, Close Tab closes the panel, commands that change the tab it covers do nothing, and Find and Escape reach the panel's own page: Escape closes an open dropdown or popover there first, then the panel.
+- **Print, Save Page As and View Page Source** are the exception: pages use those keys themselves, so a menu holds them (`PAGE_FIRST` in `src/shared/keymap.ts`) and acts only on what the page leaves.
 
 Where each of these lives, which folders are security-sensitive and what checks that: [architecture.md](architecture.md).
 
@@ -106,7 +108,7 @@ pnpm build
 node scripts/perf.mjs          # --tabs=100 --archive=1000 --history=20000 --favicon=700 --launches=3 --json
 ```
 
-[`scripts/perf.mjs`](../scripts/perf.mjs) fills a throwaway profile, starts the built app on it and prints what startup, loading 20 tabs, switching tabs, searching as letters are typed (main's side of it), resizing, saving, loading a 100-asset page and switching tabs with Library open cost, with each process's CPU time and memory (including after a pressure-sleep pass). The defaults are the size of a profile in daily use. It answers only from its own local server. Run it before and after a change that should make something faster, on the same machine with little else running: the numbers compare runs, they aren't absolute (Playwright starts the app with a debugger attached).
+[`scripts/perf.mjs`](../scripts/perf.mjs) fills a throwaway profile, starts the built app on it and prints what startup, loading 20 tabs, switching tabs and spaces, searching as letters are typed (main's side of it), resizing, saving, loading a 100-asset page and switching tabs with Library open cost, with each process's CPU time and memory (including after a pressure-sleep pass). The defaults are the size of a profile in daily use. It answers only from its own local server. Run it before and after a change that should make something faster, on the same machine with little else running: the numbers compare runs, they aren't absolute (Playwright starts the app with a debugger attached).
 
 A new thing to time is one line where the work happens: `timed('name', () => work())`, `stopwatch('name')` around a longer stretch, or `perf?.mark('name')` for a step of startup.
 
@@ -118,12 +120,32 @@ Before opening a PR, run `pnpm typecheck && pnpm test && pnpm test:e2e`. `main` 
 
 ## README pictures
 
-The GIFs and screenshots in `docs/screenshots` are recorded from the real app, on demo pages in [`scripts/readme-media/site`](../scripts/readme-media/site) served under invented `.test` domains. On a Mac, with Pillow installed (`pip3 install pillow`):
+The clips and screenshots in `docs/screenshots` are filmed in the real app, on demo pages in [`scripts/readme-media/site`](../scripts/readme-media/site) served under invented `.test` domains, in a profile that is thrown away. With ffmpeg, Python 3, Pillow and NumPy installed (`pip3 install pillow numpy`):
 
 ```bash
 pnpm build
-node scripts/readme-media/record.mjs          # or name some: spaces command split peek canvases hero little floating
-python3 scripts/readme-media/make.py
+node scripts/readme-media/record.mjs          # or name some: start-page spaces split-view peek command-bar canvases floating-player
 ```
 
-Leave the window alone while it records: macOS stops redrawing a covered window.
+Every clip is a short scene in `scenes.mjs` that reads like a script: `film.press('.space-dot[title="Work"]')`, `film.wait(1.3)`. The camera (`film.mjs`, with `film-camera.mjs` in the app's main process, `film-page.mjs` in every page and `film-table.mjs` where the frames are put together) stops the app's clock and draws it one frame at a time, so a clip is smooth however slow the computer is, and nothing on your screen gets in it. All pictures have the address in the sidebar and no bar across the top.
+
+What a scene can ask of `film`:
+
+- `press`, `moveTo` and `grab` take a selector (and the `text` it must hold) or a point in the window. `moveTo` carries what was grabbed, `drop` lets it go.
+- `act(change)` asks something of the app between two frames; what then moves starts in the next one. `cut(change)` does it off camera, with ten seconds passing unseen. After every step the camera waits until no page loads or changes any more; `openSlowly` films the waiting too.
+- `wait(seconds, during)` films, and calls `during` before every frame with the share of the time that has passed. `mix(share, change)` leaves that much of the picture from before the change over the next frame.
+- `still(name)` writes the window as it is now.
+
+These move with film time: CSS transitions and animations, `element.animate()`, drawings that move inside an `<img>`, the caret, `Date`, `setInterval`, timers of 0.4 s and longer, and a web page's `requestAnimationFrame`. A demo page can also define `window.filmTime(seconds)`. These go on by themselves, so look twice at them: shorter timers (filmed once they are done), `<video>`, animated GIFs, SVG's `<animate>`, smooth scrolling, and what the main process moves or times itself.
+
+A clip is an animated WebP, because GitHub plays no video in a README; keep it under 2 MB (the start page: 4.5 MB), and all that the README loads at once under 10 MB. `develop.mjs` makes the files a page shows from what was filmed, `webp.py` writes the animated ones, and `frame.py` puts the README's frame round every picture: a strip of the banner's evening sky with a brass line. Beside every clip is a `<name>-still.webp`, a moment of the clip that its scene picks with `film.still()`: people who asked their system for less motion see it instead.
+
+In the README every picture takes the full width, under the words about it. Don't float one beside them: GitHub breaks words anywhere, so on a tablet or in a narrow window the text next to a picture falls apart into a column of single letters.
+
+The pictures of yarc.app are made the same way, without the frame: `record.mjs --site=<folder>` writes them there and leaves `docs/screenshots` alone, the README's clips as MP4, WebM and a poster, stills as WebP, and the ones only the site has (`siteScenes`: `little-window`, `site-demo`, `sidebar`, `agents-working`, `bend-editor`, `tour-player`).
+
+Look at every picture before you commit it. So far they have only been filmed on Windows: on a Mac the camera draws the traffic lights itself, and neither that nor the rest has been tried there.
+
+The picture a shared link shows to the repository (`docs/screenshots/social-preview.png`) is the banner's evening, words and ship beside the window in `split-view-still.webp`, drawn on any platform with `pnpm exec electron scripts/social-preview.mjs`. GitHub has no API for a repository's social preview, so upload the file by hand under **Settings › General › Social preview** after it changes.
+
+The download buttons (`docs/site/download/`, also on the website) and the README's drawings (`docs/screenshots/readme/`) are SVGs in the banner's colours: still, letters as outlines, at most about 25 KB each. The two strips and the sunrise have no size of their own, so a phone shows their middle at full height: 324 of the 838 px on a phone 390 px wide, 294 on one of 360. Keep what matters between x 274 and 564. A promise's `-phone` picture has more of nothing below it, so its words keep to their own column there.

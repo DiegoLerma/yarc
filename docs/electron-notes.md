@@ -95,7 +95,7 @@ For `chrome.tabs.onUpdated` of custom props, emit `'tab-updated'` on the tab's `
 import { app, session, BaseWindow, WebContentsView, Session } from 'electron'
 import path from 'node:path'
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
-import { installChromeWebStore, updateExtensions } from 'electron-chrome-web-store'
+import { installChromeWebStore } from 'electron-chrome-web-store'
 
 export interface Profile { id: string; ses: Session; ext: ElectronChromeExtensions }
 const profiles = new Map<string, Profile>()
@@ -260,7 +260,8 @@ Other exports: `installExtension(id, { session, extensionsPath, loadExtensionOpt
 
 - **Storage layout.** Extensions are stored at `<extensionsPath>/<extensionId>/<version>_0/`. Updates
   write next to the old version, then delete the old directory. The updater derives the root from
-  `path.join(ext.path, '..', '..')`. **Always pass a per-profile `extensionsPath`.** Otherwise every
+  `path.join(ext.path, '..', '..')`. YARC downloads a new version to a folder of its own first
+  (`net/extension-updates.ts`). **Always pass a per-profile `extensionsPath`.** Otherwise every
   profile loads every profile's extensions.
 - **Loading previously installed extensions.** `installChromeWebStore` does this when
   `loadExtensions` is left at `true`. It skips IDs already loaded, keeps the newest version, and
@@ -275,8 +276,8 @@ Other exports: `installExtension(id, { session, extensionsPath, loadExtensionOpt
   `installChromeWebStore({ autoUpdate: true })` also adds its own `app.on('browser-window-focus' |
   'did-become-active')` listener and a 5 h `setInterval`. The result is that only the first profile
   to fire gets updated. It also skips checks while the system has been idle for an hour or more.
-  **Recommendation:** `autoUpdate: false`, plus your own scheduler that runs
-  `for (const p of profiles) await updateExtensions(p.ses)` at startup and every ~5 h. Updates use
+  **Recommendation:** `autoUpdate: false`, plus your own scheduler for every profile, a minute after
+  it starts and every 5 h (`net/extension-updates.ts`). Updates use
   only `https://clients2.google.com/service/update2/crx` and require `manifest.key` and
   `update_url`.
 - **Web store page UA & banner.** The store's preload overrides `navigator.userAgent` on
@@ -517,7 +518,14 @@ https://www.bleepingcomputer.com/news/google/google-to-kill-chrome-sync-feature-
 - Electron 44 removed **macOS 12** support (the minimum is macOS 13) and **Windows ia32**.
 - Electron 45 deprecated the synchronous `safeStorage.encryptString`, `decryptString` and
   `isEncryptionAvailable` (removal in 46). Use `encryptStringAsync`, `decryptStringAsync` and
-  `isAsyncEncryptionAvailable`.
+  `isAsyncEncryptionAvailable`. YARC does since December 2026. **[tested 2026-12-24, Windows 11,
+  Electron 45.8.2, a separate run for each step]** Both use the key in `Local State` and write
+  `v10…`, so each reads what the other wrote. Chromium writes `Local State` a moment later: a
+  process that ends at once (`app.exit()`, a kill) on a new profile loses the key, and with it
+  everything encrypted in that run. Not tested on Linux with a keyring; Electron documents that the
+  asynchronous call reads the old data there. Without one, `isEncryptionAvailable` was false there,
+  but `isAsyncEncryptionAvailable` is true on every platform once the app is ready: the text is then
+  encrypted with a key everyone knows, as Chrome does.
 
 ### `electron-builder.yml`
 
@@ -630,6 +638,10 @@ This is the same layout Firefox and Chrome per-user installs use: HKCU `StartMen
   `shell.openExternal('ms-settings:defaultapps?registeredAppUser=' + encodeURIComponent('YARC'))`.
   The value must equal the `RegisteredApplications` value name. Microsoft documents it for Windows
   11 21H2/22H2 with the 2023-04 CU and later. Use `registeredAppMachine=` for per-machine installs.
+- **Asking which browser is the default blocks the main process on Windows.** The first
+  `app.getApplicationNameForProtocol('https://')` of a run takes about 120 ms, later ones about 1 ms
+  (45.8.2). So YARC asks a few seconds after its windows are open, or when the welcome moves on from
+  its first screen, never before either is drawn.
 - **macOS:** `app.setAsDefaultProtocolClient('http')` and then `('https')` trigger the system's
   "change default web browser?" confirmation. Check with `app.isDefaultProtocolClient('https')`.
 - **Linux:** in Electron 45 (`shell/browser/browser_linux.cc`), `app.setAsDefaultProtocolClient`
@@ -757,6 +769,9 @@ are what catch them.
      start of the wait is kept in `state.json` (`waitingUpdate`), so a restart that didn't install
      doesn't reset it. While an update is ready, no newer release is downloaded, so a newer one
      never causes a second notice; it arrives with the next check after the restart.
+     After the install, the first check empties electron-updater's `pending` folder
+     (`src/main/update/installed-download.ts`). `installer.exe` and `current.blockmap` next to it stay: the
+     next update downloads only what differs from them.
    - macOS does the same with its own updater (section 7), since Squirrel.Mac refuses ad-hoc
      signatures.
    - Linux only gets a notice and a download link; users replace the AppImage by hand.
@@ -901,9 +916,9 @@ granted the microphone by a person, then updated with `mac-update.ts`:
   and service kTCCServiceMicrophone` and asked again.
 
 Not tested: the camera (same check), and Screen Recording. Pages share the screen through YARC's
-own picker (`core/share-picker.ts`) on macOS too, so YARC needs that permission, and macOS 15+
-asks every so often whether YARC may keep recording the screen. macOS's own picker
-(`useSystemPicker`) needs neither, but Electron 45 shows it again every time a page restarts the
+own picker (`core/share-picker.ts`) on macOS too, so YARC needs that permission for a window or a
+screen (not for a tab, section 15), and macOS 15+ asks every so often whether YARC may keep
+recording the screen. macOS's own picker (`useSystemPicker`) needs neither, but Electron 45 shows it again every time a page restarts the
 capture (Meet does, right after the first pick), so every share took two picks (2026-12-02).
 Electron's 46 branch fixes that (patch
 `feat_use_the_macos_native_picker_only_for_picker-issued_capture_ids`); go back to
@@ -1003,15 +1018,20 @@ Cookies database about every 30 s and at a normal quit); Chrome does the same.
 
 **Fix (`src/main/core/session-cookies.ts`):** per profile, a mirror of the session cookies kept from
 `session.cookies` `changed` events, written to `Profiles/<id>/session-cookies.json` (mode 600)
-2 s after a change and at quit (`Profiles.closeAll()`, synchronous, from `before-quit`). At launch
-`Browser.restoreSessions()` sets them again with `cookies.set` before `start()` opens any window
-(at most 1 s, so a broken file never holds the launch up). Host-only cookies are set without a
+2 s after a change (in the background) and at quit (`Profiles.closeAll()`, synchronous, from
+`before-quit`; it overtakes a save still on its way). At launch `Browser.restoreSessions()` sets
+them again with `cookies.set` before `start()` opens any window (at most 1 s once they are
+decrypted, so a broken file never holds the launch up). Host-only cookies are set without a
 `domain` (so `__Host-` cookies stay valid); `HttpOnly`, `Secure` and `SameSite` are kept. Each
 restored cookie is a session cookie again, so a site's sign-out removes it from the file too.
-Not for incognito profiles. The file is encrypted with `safeStorage` where the Cookies database
-is (Windows, Linux); plain text on macOS like the Cookies database (section 8: the Keychain would
-ask for the password after every update). Cookie partitions (CHIPS) aren't in Electron's `Cookie`
-object, so a partitioned session cookie comes back unpartitioned; logins don't use those.
+Not for incognito profiles. The file is encrypted where the Cookies database is (Windows, Linux).
+`safeStorage` only answers asynchronously and a quit can't wait, so at launch it encrypts a new
+random key, and that key encrypts the cookies (AES-256-GCM, `src/main/core/cookie-cipher.ts`); the
+file holds both. Until December 2026 `safeStorage` encrypted the cookies themselves; that form is
+still read, but a version from before then can't read today's. The file is plain text on macOS like
+the Cookies database (section 8: the Keychain would ask for the password after every update).
+Cookie partitions (CHIPS) aren't in Electron's `Cookie` object, so a partitioned session cookie
+comes back unpartitioned; logins don't use those.
 
 **`sessionStorage` is not restored.** It belongs to a tab (a session-storage namespace), and
 Chromium only restores it through its own session restore, which Electron doesn't have. Doing it
@@ -1047,6 +1067,32 @@ APIs Electron 45 already provides, checked by calling them, not by `typeof` (`te
 `chrome.privacy.services.*` (present, but `get()` returns nothing). Electron still logs
 *"Permission 'privacy' is unknown"* and the same for the library's permissions (contextMenus,
 notifications, webNavigation…); the APIs work regardless. `chrome.identity` doesn't exist.
+Neither do `chrome.gcm` and `chrome.instanceID` (push messages through Google's service, which only Chrome
+has, as Edge says of itself): an extension with the `gcm` permission gets the answers Chromium gives without
+that service (`src/preload/extension-apis.ts`), as in Brave with Google's push off. Superhuman's extension
+(2026-12-17) subscribes at the top of its service worker; with `chrome.gcm` missing the rest of it never ran
+and Superhuman's page stopped at *"Superhuman Mail failed to load"*. With *"Instance ID is currently disabled."*
+it takes its no-push path, the one it takes in Edge. `gcm.register` answers *"Server error occurred."*,
+`gcm.unregister` *"Function was called with invalid parameters."* and `gcm.send` the message's id: what Chromium
+itself answers since it turned the three off for every extension (`kExtensionGcmMakeRegisterNoOp` and
+`kExtensionGcmMakeSendNoOp` in `gcm_api.cc`, 2026-11-30; Firebase retired that server API in 2019).
+
+Extensions' origin-private file system (`navigator.storage.getDirectory()`) threw `SecurityError` in every
+extension context, service worker, offscreen document and their workers alike, while web pages had it
+**[tested 2026-12-17, Electron 45]**: Electron only allows it for the schemes in
+`GetAdditionalAllowedSchemesForFileSystem`, which are the standard ones registered through
+`protocol.registerSchemesAsPrivileged`, and `chrome-extension:` isn't one unless it is listed there
+(`src/main/core/ui-origin.ts`). Superhuman runs its mail database (SQLite over this file system) in a worker of
+its offscreen document; without it the page stopped at *"Superhuman Mail needs to connect to the internet"*,
+its message for a background that couldn't start.
+The same registration also makes `chrome-extension:` web-safe (`RegisterWebSafeScheme`, where Chrome uses the
+isolated variant), so what keeps web pages out of an extension's files is the extension URL loader and navigation
+throttle, which only serve `web_accessible_resources`; `test/e2e/extension-apis.spec.ts` checks it. Drop the entry
+once Electron lists the extension scheme for the file system itself.
+It changes no extension's origin, since Electron already made `chrome-extension:` standard in every process
+(`ElectronContentClient::AddAdditionalSchemes`), so what an extension saved before keeps working
+**[tested 2026-12-20, Electron 45]**: on one profile started without the entry and then with it, `localStorage`,
+IndexedDB, Cache Storage and `chrome.storage.local` kept their values; extension pages have no cookies either way.
 
 Gaps seen in the extensions' logs, none of which stopped them: `contextMenus.update` and
 `extension.isAllowedFileSchemeAccess` aren't implemented by the library, `downloads.search` fails, and
@@ -1091,12 +1137,204 @@ plus an extension's deepest file must stay under it (a test profile in a deep te
 
 ---
 
+## 12. WebRTC hides this computer's addresses **[tested 2026-12-21, Linux, Electron 45.8.2]**
+
+With Electron's default policy, any page that opens an `RTCPeerConnection` (no permission, no ICE
+server) gets a host candidate for every network interface: on the test machine 31 private IPv4
+addresses (Wi-Fi, Docker and VPN bridges) and the public IPv6 address. Chrome and Brave give the same
+page one random `<uuid>.local` name instead: they hide local addresses behind mDNS, which lives in
+Chrome's own layer, so `--enable-features=WebRtcHideLocalIpsWithMdns` changes nothing in Electron.
+
+So every webContents gets `setWebRTCIPHandlingPolicy('default_public_interface_only')`
+(`src/main/index.ts`): the page sees no local address, and a call still connects through the default
+route's public address from STUN, as in Chrome. Two computers on one network without a STUN or TURN
+server may no longer find each other directly.
+
+---
+
+## 13. Media device labels stay hidden before permission **[tested 2026-12-21 & 2026-12-22, Linux, Electron 45.8.2]**
+
+Electron's `setPermissionCheckHandler` only returns `GRANTED` or `DENIED` (`electron_permission_manager.cc`
+never returns `PermissionStatus::ASK`), so `media` returns `true` for undecided sites to keep sites like
+Google Meet from reading `navigator.permissions.query({ name: 'camera' | 'microphone' })` as permanently
+blocked. Returning `true` unconditionally also satisfied Chromium's device-enumeration checks, exposing
+every camera, microphone and speaker name and device ID via `navigator.mediaDevices.enumerateDevices()`
+without permission; auto-granting `speaker-selection` leaked audio outputs separately.
+
+In Electron 45's C++ layer, `permissions.query` passes `embeddingOrigin` without `securityOrigin`, whereas
+`CheckMediaAccessPermission` (`enumerateDevices`) always passes `securityOrigin` (`web_contents_permission_helper.cc`).
+Denying undecided `media` checks when `details.securityOrigin !== undefined` and removing `speaker-selection`
+from `AUTO_GRANT` (`src/main/core/profiles.ts`) hides all device labels and IDs until granted—matching
+Chrome, Brave and Helium—while `permissions.query` still reports `granted` for Meet and Teams (a
+deliberate trade-off of Electron's boolean check API: sites that trust `granted` without calling
+`getUserMedia` first see unnamed devices until they request access). `navigator.mediaDevices.selectAudioOutput`
+is `undefined` in Electron 45.8.2 / Chromium 156; once microphone access is granted, Chromium exposes
+both microphones and speakers and allows `HTMLMediaElement.prototype.setSinkId()`, matching Chrome.
+
+### Notifications nobody has answered yet **[tested 2026-12-24, Windows 11, Electron 45.8.2]**
+
+The same yes-or-no check makes `Notification.permission` and a `notifications` or `push` query read "denied"
+for a site the user hasn't answered, where Chrome says "default" and "prompt". WhatsApp Web only offers
+notifications on "default", so it never asked (#338). Answering `true` doesn't work here: a site then believes
+it is allowed. DevTools' `Browser.setPermission` with "prompt" changes nothing in Electron.
+
+So `src/preload/undecided-notifications.ts` corrects what the page reads. Both getters are the native ones
+in a Proxy: when the native answer is "denied", the page's preload asks main whether the user can still be
+asked (one synchronous message, 0.1 ms, none on a page that never looks). Not corrected:
+
+- Workers and `pushManager.permissionState()` still say "denied" until the user allows it.
+- A frame with an address or `srcdoc` of its own is corrected from its `load` event, so its first scripts
+  read "denied"; one inside another frame or a shadow root, and an `<object>`, keep reading it. Electron runs no
+  preload in frames, and watching for new ones doubled what adding elements costs.
+- Location, clipboard, MIDI and others have the same fault with `permissions.query`.
+- A `PermissionStatus` got no `change` event from Electron, whoever answered and however.
+
+What a site can still run into:
+
+- Push messages don't arrive: Electron has no push service (`pushManager.subscribe()` fails with "push service
+  not available"), so a site can only notify the user while its page is open.
+- A live card on a canvas has nowhere to show the question: its request is refused without an answer, and the
+  page reads "default" again.
+- A Proxy prints as `function () { [native code] }`, without the getter's name, so a site that looks closely can tell.
+
+---
+
+## 14. A page that hangs **[tested 2026-12-23, Windows 11, Electron 45.8.2]**
+
+Chromium's `unresponsive` comes about 15 seconds after input the page doesn't answer, only while the page
+is on screen, and never while a debugger is attached to it (DevTools, Playwright, an AI app's control).
+`responsive` follows when the page recovers, also when its view has been taken off the window since.
+
+A hanging page holds up its own tab: `reload()`, `goBack()` and `loadURL()` start and never arrive. So
+YARC ends its process first (`endProcess` in `src/main/core/tab.ts`) and waits for
+`render-process-gone`: a navigation in the same tick finds a disposed frame, on which
+electron-chrome-extensions' `webNavigation` throws. After that the same webContents loads as usual, with
+its history. `reload()` does nothing on a page that came from a form, so it never sends one twice.
+
+## 15. Sharing a tab with a site **[tested 2026-12-24, Windows 11, Electron 45.8.2]**
+
+`setDisplayMediaRequestHandler` also takes a tab: `video: { id: 'web-contents-media-stream://<process>:<routing>', name }`
+and `audio: page.mainFrame` (`core/share-picker.ts`). With the frame as `video` it works too, but the
+site then reads the tab's title from the track's label; `name` is what it reads here.
+
+- `desktopCapturer.getSources` is what makes macOS ask for Screen Recording, and what opens the
+  system's own picker on Wayland; on Windows it takes 0.6 to 1 second. So the picker opens with the tabs
+  alone and asks for windows or screens once somebody goes to them. Without the permission macOS lists
+  nothing and `getMediaAccessStatus('screen')` isn't `granted`.
+- Chromium draws only pages that are in a window. A tab in none starts no picture at all, and a
+  running one stands still while its sound goes on. Attached with one pixel inside the window it
+  is drawn at full speed (30 a second, with 1 to 4 pixels alike); just outside the window, 1 to 24.
+  So a shared tab out of sight sits past the window's bottom right corner with one pixel inside,
+  which its own round corner cuts off (`MainWindow.show`).
+- With the window minimised the picture slows down, at worst to about 5 a second, and comes back with
+  the window. Under another app's window nothing changes.
+- The share outlives the tab going to another address, on another site too. It ends when the tab or
+  the page that asked goes away.
+- Nothing tells the app that a site started or stopped: `wc.isBeingCaptured()` is true while a site has
+  the picture or only the sound, so `features/sharing.ts` asks four times a second while a tab is
+  shared. A site whose page is busy starts when it is done, seconds after the pick, so a share that
+  wasn't seen yet isn't over. Playwright counts as a capturer of every page, so in an e2e test it is
+  always true.
+- Chromium 156 loses count of a capture that fails, and then sends nothing more of a page that stands
+  still, so the site may never get a first picture. One fails when the window draws the page while a site
+  already waits for it: for the first time, or because the page is back in the window. So a site gets the
+  tab only once it is drawn, which `capturePage` tells: it is refused until then, and answers once the window
+  draws. It has to be the whole page: a page of which one pixel was captured is one pixel large in full screen
+  for as long as the site sees it. Then the tab stays in the window for half a minute, for a site that starts late;
+  not for as long as the site hasn't started, because one that stops at once or reloads never does. Fixed in
+  Chromium 160 (`af45de43c371`), which Electron 46 has: `capturePage` in `isReadyToShow` and `inWindow` in
+  `features/sharing.ts` can go then.
+- `capturePage` also answers for a page that hangs, with its last picture, when the page was drawn before (macOS and
+  Linux). So YARC also asks the page itself something before a site gets it (`pageAnswers`).
+- There is no way to end a capture either. YARC stops the page's own tracks through DevTools' protocol,
+  in every frame (`core/tab-captures.ts`): `MediaStreamTrack` has a prototype per frame, and another
+  site's frame has a DevTools session of its own (`Target.setAutoAttach`). `Runtime.queryObjects` finds
+  no track the site never touched: those come from its streams and players. What a page that hangs or a
+  dropped `MediaStreamTrackProcessor` still holds only ends with the shared page itself, so then the
+  tab loads again.
+- With `enableLocalEcho` the person who shares goes on hearing the tab: the computer's own sound,
+  recorded meanwhile, had the tab's tone about as loud as before.
+- Not tested on macOS and Linux.
+
+---
+
+## 15. Who clicked, and who saves a file **[tested 2026-12-24, Windows 11, Electron 45.8.2]**
+
+`loadURL()` gives the page that is still there a click nobody made, so that it may
+ask to stay. For five seconds, or until the next page arrives, `item.hasUserGesture()` is true for what
+that page and frames of its own origin save. `reload()`, going back and frames of other origins don't get
+one. The file can also come in another tab: the page can send its address to a tab it opened, or to the one that
+opened it. So `savesWhileLeft` in `src/main/core/tab.ts` is asked of every tab, and leaves that click out until
+there is a real one. `input-event` alone can't tell: Electron sends the tab none for a click in a frame of another
+site.
+
+`item.getInitiatorOrigin()` is the frame's origin, also for `blob:` and `data:` files and in a blank frame
+(the page's). It is `null` for a sandboxed frame, a `data:` frame and a page whose own policy sandboxes
+it, and empty for an address YARC loaded. An empty tab and an error page have the origin `null` too. Any frame can
+send itself to a `data:` address, and a sandboxed one to a `blob:null/` address, so neither may be taken for the
+page around it. `webContents.downloadURL()` gives the page's origin, not the
+empty string the documentation promises. When the page is gone before the site answers, `will-download`
+comes without a webContents.
+
+---
+
+## 16. Files a page was given **[tested 2026-12-24, Windows 11, Electron 45.8.2]**
+
+The File System Access API (`showOpenFilePicker`, `showSaveFilePicker`, `showDirectoryPicker`, a dropped
+file's handle) reaches the app as the permission `fileSystem`:
+
+- Choosing or dropping a file asks nothing, and the app isn't told. So a file just chosen looks the same
+  as one the site kept in IndexedDB from an earlier visit.
+- After that every read, write, `createWritable()` and `close()` goes to `setPermissionCheckHandler`,
+  without a webContents. Its no is final: the page gets `NotAllowedError`, never a second try through the
+  request handler. A yes is asked again the next time, so an answer can be taken back.
+- Only `showDirectoryPicker` comes to `setPermissionRequestHandler`: for writing first (`mode:
+  'readwrite'`), then for reading, unless the check handler already allows that.
+- A file inside a folder is checked by the folder's path, with `isDirectory` true.
+- `move()` on a file checks, without a pause, writing to the file itself (twice), to the new name and, when
+  that is refused, to the folder around it. A yes to the new name is enough to replace the file that has it.
+- The save dialog empties the chosen file before the page may write; refusing the write leaves it empty.
+  Another program that saves a file empties it for a moment too, and a page knows when: a dropped `File`
+  can't be read any more once the file changes, without any check. So being empty doesn't show that a file
+  comes from the save dialog. Only Chromium's PDF viewer, whose code is not a website's, may count on it.
+- In Chrome the save dialog is itself the permission. Electron doesn't say which file was chosen, and
+  `webUtils.getPathForFile` is empty for a file from a handle; only a check carries the path. So YARC opens the
+  dialog itself. A proxy stands in for the page's `showSaveFilePicker` and hands its options to
+  `src/preload/save-dialog.ts`, whose isolated world calls the real one. Before the page gets the handle, that
+  world asks `queryPermission()` about it, between two messages to main. The first says the file's name, the second
+  whether the site may save to it already. A page that is writing or checking another file has checks at that
+  moment too, so main looks only at files of that name which the site may not save to yet. When that is one file
+  and it is empty, it is the one chosen, and the site may save to it. When the page asked about a second one, YARC
+  tries once more, and then the usual question comes.
+- The browser reads the dialog's options one by one, so an app may give a reactive object (a `Proxy`), or one with
+  functions in it. No message takes those: the stand-in reads the same options and hands over a plain copy.
+- The page's own world can't be trusted with this, not even with the functions kept from before its scripts ran:
+  a `then` put on `FileSystemFileHandle.prototype` makes the dialog's promise give any other file.
+- A handle crosses worlds in a `MessagePort` message or an event's `data`, not over `contextBridge`, which makes
+  an empty object of it.
+- A preload runs in the top frame only, so YARC doesn't stand in front of the dialog of a frame of the page's own
+  site: there the file stays empty until Allow and a second save. A frame of another site can't open the dialog.
+- Chromium opens no such dialog while other windows cover the page's whole window, and cancels an open one when
+  that happens. `Page.setInterceptFileChooserDialog` cancels it as well, which Playwright's `filechooser` turns on.
+- A folder Chromium keeps from websites (the system's, the profile's) fires the session's
+  `file-system-access-restricted`. Until its callback is called the page can't open another picker.
+- Chromium's PDF viewer saves a filled-in form this way too, as its own origin (`PDF_VIEWER` in
+  `src/main/core/page-scripts.ts`).
+- A page writes to `name.crswap` (`name.1.crswap` when that one is taken) beside the file, and `close()` puts it
+  in the file's place. Chromium then marks the file as coming from the internet by itself on Windows, but on
+  macOS only for an app with a quarantine service, which Electron doesn't have (read in Chromium's
+  `file_system_access_safe_move_helper.cc`, 2026-12-24). `src/main/core/saved-files.ts` does it there.
+
+The rules YARC makes of it are in `src/main/core/file-access.ts`.
+
+---
+
 ## Summary of choices
 
 | Topic | Choice |
 |---|---|
 | Extensions lib | `electron-chrome-extensions@^4.10.0` (MIT, **no `license` option**), one instance per profile session, `addTab(view.webContents, baseWindow)` |
-| Web store | `electron-chrome-web-store@0.13.0`, **per-profile `extensionsPath`**, `autoUpdate: false` + own `updateExtensions(ses)` loop |
+| Web store | `electron-chrome-web-store@0.13.0`, **per-profile `extensionsPath`**, `autoUpdate: false` + own check (`net/extension-updates.ts`) |
 | Extension APIs | Use `ses.extensions.*`, because `ses.loadExtension` is deprecated in 45 |
 | Ad blocking | Electron 45's DNR ignores static rulesets; YARC's own DNR makes uBO Lite block (section 11), next to the built-in Ghostery blocker |
 | UA | Keep Electron by default. Fresh Google Accounts tabs identify YARC. See section 3 for site-specific behavior. |

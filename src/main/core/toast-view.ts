@@ -18,7 +18,8 @@ export class ToastView {
   constructor(
     private win: BrowserWindow,
     private onShortcut: (e: Event, input: Input) => void,
-    private onPress: (press: ToastPress) => void
+    private onPress: (press: ToastPress) => void,
+    private onGone: () => void
   ) {
     ToastView.registerIpc()
   }
@@ -70,9 +71,10 @@ export class ToastView {
     if (!view || this.win.isDestroyed()) return
     const area = this.area
     if (!area || !this.size.width || !this.size.height) {
-      if (this.attached) this.win.contentView.removeChildView(view)
+      if (!this.attached) return
       this.attached = false
-      return
+      this.win.contentView.removeChildView(view)
+      return this.onGone()
     }
     const width = Math.min(Math.ceil(this.size.width), area.width)
     const height = Math.min(Math.ceil(this.size.height), area.height)

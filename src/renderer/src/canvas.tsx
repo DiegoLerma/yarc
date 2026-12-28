@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 import { createRoot } from 'react-dom/client'
 import { boundsOf, IMAGE_TYPES, intersects, resized, smoothPath, snapMove, withBox, type BoardItem, type Box, type CanvasLoad, type DrawItem, type Guide, type Handle } from '../../shared/canvas'
 import { MIN_WRAP_WIDTH, NOTE_WIDTH, rewrapped, toggledCheckbox } from '../../shared/canvas-notes'
+import { keyName } from '../../shared/keymap'
 import { arc, cx, isMac } from './api'
 import { boardActions, useStyle } from './canvas-actions'
 import { StyleBar, Toolbar, TOOLS, ZoomBar } from './canvas-bars'
@@ -259,8 +260,9 @@ function BoardView({ loaded }: { loaded: CanvasLoad }) {
   const pickImage = () => fileInput.current?.click()
   const onKey = (event: KeyboardEvent) => {
     if (editingRef.current || isTyping(event.target)) return
-    const commandHeld = isMac ? event.metaKey : event.ctrlKey
-    const key = event.key.toLowerCase()
+    // On Windows and Linux AltGr arrives as Ctrl+Alt, and it types characters.
+    const commandHeld = isMac ? event.metaKey : event.ctrlKey && !event.altKey
+    const key = keyName(event)
     const run = (action: () => void) => {
       event.preventDefault()
       action()
@@ -270,15 +272,15 @@ function BoardView({ loaded }: { loaded: CanvasLoad }) {
       return run(() => setPanning(true))
     }
     if (commandHeld) {
-      if (key === 'z') return run(() => board.undo(event.shiftKey))
-      if (key === 'y') return run(() => board.undo(true))
-      if (key === 'a') return run(actions.selectAll)
-      if (key === 'd') return run(actions.duplicate)
-      if (key === '=' || key === '+') return run(() => zoomBy(1.25))
-      if (key === '-') return run(() => zoomBy(0.8))
-      if (key === '0') return run(() => zoomAt(middle(), 1))
-      if (event.shiftKey && event.code === 'BracketRight') return run(() => actions.reorder(true))
-      if (event.shiftKey && event.code === 'BracketLeft') return run(() => actions.reorder(false))
+      if (key === 'Z') return run(() => board.undo(event.shiftKey))
+      if (key === 'Y') return run(() => board.undo(true))
+      if (key === 'A') return run(actions.selectAll)
+      if (key === 'D') return run(actions.duplicate)
+      if (key === 'Equal' || key === 'NumpadAdd' || event.key === '=') return run(() => zoomBy(1.25))
+      if (key === 'Minus' || key === 'NumpadSubtract') return run(() => zoomBy(0.8))
+      if (key === '0' || key === 'Numpad0') return run(() => zoomAt(middle(), 1))
+      if (event.shiftKey && key === 'BracketRight') return run(() => actions.reorder(true))
+      if (event.shiftKey && key === 'BracketLeft') return run(() => actions.reorder(false))
       return
     }
     if (event.altKey) return
@@ -300,9 +302,9 @@ function BoardView({ loaded }: { loaded: CanvasLoad }) {
     if (event.key === 'ArrowRight') return run(() => actions.nudge(step, 0))
     if (event.key === 'ArrowUp') return run(() => actions.nudge(0, -step))
     if (event.key === 'ArrowDown') return run(() => actions.nudge(0, step))
-    if (event.shiftKey && event.code === 'Digit1') return run(actions.zoomToFit)
-    if (key === 'i') return run(pickImage)
-    const toolForKey = TOOLS.find((entry) => entry.key.toLowerCase() === key)
+    if (event.shiftKey && key === '1') return run(actions.zoomToFit)
+    if (key === 'I') return run(pickImage)
+    const toolForKey = TOOLS.find((entry) => entry.key === key)
     if (toolForKey) return run(() => setTool(toolForKey.tool))
   }
   const latestOnKey = useRef(onKey)
@@ -392,7 +394,7 @@ function BoardView({ loaded }: { loaded: CanvasLoad }) {
 
       <button
         className="board-menu-button appearance-button"
-        title={dark ? 'Light board' : 'Dark board'}
+        title={dark ? 'Light Board' : 'Dark Board'}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={() => setAppearance(dark ? 'light' : 'dark')}
       >
@@ -433,11 +435,11 @@ function BoardView({ loaded }: { loaded: CanvasLoad }) {
 function App() {
   const [loaded, setLoaded] = useState<CanvasLoad>()
   const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    arc.canvasLoad().then(setLoaded, () => setFailed(true))
-  }, [])
-  if (failed) return <div className="board-message">This canvas couldn’t be opened.</div>
-  return loaded ? <BoardView loaded={loaded} /> : null
+  const load = () => void arc.canvasLoad().then(setLoaded, () => setFailed(true))
+  useEffect(load, [])
+  useEffect(() => (failed ? arc.onCanvasShown((shown) => shown && load()) : undefined), [failed])
+  if (loaded) return <BoardView loaded={loaded} />
+  return failed ? <div className="board-message">This canvas couldn’t be opened.</div> : null
 }
 
 createRoot(document.getElementById('root')!).render(<App />)

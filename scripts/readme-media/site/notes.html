@@ -1,4 +1,156 @@
-<!doctype html><title>Design notes · Paper</title><link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📝</text></svg>"><link rel=stylesheet href=_page.css><style>
-article{max-width:640px;margin:40px auto;background:#fff;padding:40px 48px;border-radius:12px;box-shadow:0 1px 4px rgb(0 0 0/.08)}h1{margin:0 0 6px}p{color:#444}small{color:#999}</style>
-<header><b>📝 Paper</b><span>Docs</span><span>Shared</span></header><article><h1>Q1 design notes</h1><small>Edited 2 hours ago</small>
-<p>The sidebar stays the home of everything: tabs, folders and spaces. New icons should read at 16 px and in both themes.</p><p>For onboarding, show one thing at a time and let people try it right away.</p><p>Next review: Thursday.</p></article>
+<!doctype html>
+<html lang=en>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width">
+<title>Design notes · Paper</title>
+<link rel=icon href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><path d=%22M5 2h15l8 8v20H5z%22 fill=%22%232743c4%22/><path d=%22M20 2v8h8z%22 fill=%22%23ffdf4d%22/><path d=%22M10 16h13M10 21h13M10 26h7%22 stroke=%22%23fff%22 stroke-width=%222.4%22/></svg>">
+<style>
+:root {
+  color-scheme: light dark;
+  --desk: #dbe2e6; --side: #e9eef0; --sheet: #fff; --ink: #17212e; --soft: #4d5a68; --line: #cbd4d9; --pen: #2743c4; --marker: #ffe867; --marked: #17212e; --chosen: #fff; --lift: 0 1px 2px rgb(20 35 50/.16), 0 8px 24px rgb(20 35 50/.09); --dots: #c9d3e4;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --desk: #0d1218; --side: #131a22; --sheet: #1a222c; --ink: #e4e9ee; --soft: #a2aeba; --line: #28323e; --pen: #9fb2ff; --marker: #6b5c14; --marked: #fff5c4; --chosen: #232e3b; --lift: 0 1px 2px #0006, 0 10px 28px #0005; --dots: #333f52 }
+}
+* { box-sizing: border-box; margin: 0 }
+body { height: 100vh; overflow: hidden; display: grid; grid: 48px 1fr / 200px 1fr; background: var(--desk); color: var(--ink); font: 13px/1.45 "Avenir Next", "Segoe UI Variable Text", "Segoe UI", sans-serif }
+a { color: inherit; text-decoration: none }
+.bar { grid-column: 1/-1; display: flex; align-items: center; gap: 8px; padding: 0 18px; background: var(--sheet); border-bottom: 1px solid var(--line); color: var(--soft); white-space: nowrap }
+.logo { display: flex; align-items: center; gap: 9px; width: 174px; color: var(--ink); font: 600 20px/1 Charter, "Sitka Text", Georgia, serif; letter-spacing: -.02em }
+.bar b { color: var(--ink); font-weight: 600 }
+.edited { margin-left: auto }
+.face { width: 26px; height: 26px; border-radius: 50%; flex: none; display: block }
+.bar .face { border: 2px solid var(--sheet); width: 30px; height: 30px; margin-left: -8px }
+.share { margin-left: 8px; padding: 6px 15px; border-radius: 5px; background: #2743c4; color: #fff; font-weight: 600 }
+.side { background: var(--side); border-right: 1px solid var(--line); padding: 16px 10px 14px; display: flex; flex-direction: column; overflow: hidden }
+.side h2 { font-size: 12px; font-weight: 600; color: var(--soft); padding: 0 8px 5px }
+.side a { display: block; padding: 5px 8px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.side [aria-current] { background: var(--chosen); font-weight: 600; box-shadow: 0 1px 2px rgb(20 35 50/.12) }
+.side nav { margin: 3px 0 5px 15px; border-left: 1.5px solid var(--line) }
+.side nav a { padding: 3px 10px; margin-left: -1.5px; border-radius: 0; color: var(--soft) }
+.side nav a:first-child { color: var(--pen); font-weight: 600; border-left: 1.5px solid var(--pen) }
+.side h2:nth-of-type(n+2) { margin-top: 18px }
+.side ul { margin-top: auto; padding: 12px 8px 0; list-style: none; color: var(--soft); font-size: 12px; border-top: 1px solid var(--line) }
+.side li + li { margin-top: 5px }
+.side li b { color: var(--ink); font-weight: 600 }
+main { overflow: hidden auto; scrollbar-width: none; padding: 16px 236px 40px 22px }
+.sheet { position: relative; max-width: 640px; min-height: 860px; margin: 0 auto 18px; padding: 32px 46px 54px; background: var(--sheet); border-radius: 2px; box-shadow: var(--lift); font: 15.5px/1.55 Charter, "Sitka Text", Georgia, serif }
+.sheet::after { content: attr(data-page); position: absolute; bottom: 20px; right: 46px; color: var(--soft); font-size: 13px }
+h1 { font-size: 37px; line-height: 1.05; font-weight: 600; letter-spacing: -.028em }
+.by { color: var(--soft); font-size: 14px; margin: 5px 0 15px }
+.sheet h2 { font-size: 20px; line-height: 1.2; font-weight: 600; letter-spacing: -.012em; margin: 20px 0 6px }
+.sheet p { text-wrap: pretty }
+.sheet p + p { margin-top: 11px }
+u { text-decoration: underline 1.5px var(--pen); text-underline-offset: 3px }
+mark { background: linear-gradient(transparent 8%, var(--marker) 8% 92%, transparent 92%); color: var(--marked) }
+figure { margin: 14px -10px 15px; border-radius: 3px; background: radial-gradient(var(--dots) .8px, transparent 1.1px) 0 0/15px 15px }
+figure svg { display: block; width: 100%; color: var(--pen); font-family: "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive; font-weight: 600 }
+figcaption { padding: 0 10px 2px; color: var(--soft); font-size: 13px; background: var(--sheet) }
+blockquote { margin: 15px 0 0; padding-left: 17px; border-left: 4px solid var(--pen); font-size: 19px; line-height: 1.32; font-style: italic; letter-spacing: -.01em; text-wrap: balance }
+blockquote span { display: inline-block }
+blockquote cite { display: block; margin-top: 4px; font: normal 13px/1.4 "Avenir Next", "Segoe UI Variable Text", "Segoe UI", sans-serif; letter-spacing: 0; color: var(--soft) }
+.checks { list-style: none; padding: 2px 0 0 }
+.checks li { position: relative; padding: 2px 0 2px 27px }
+.checks li::before { content: ""; position: absolute; left: 0; top: 6px; width: 16px; height: 16px; border: 1.6px solid var(--soft); border-radius: 4px }
+.checks .ticked { color: var(--soft); text-decoration: line-through; text-decoration-thickness: 1px }
+.checks .ticked::before { border-color: #2743c4; background: #2743c4 url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M3.5 8l3 3 5.5-6' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/></svg>") center/110% }
+aside { position: absolute; left: calc(100% + 16px); width: 202px; margin-top: -50px; padding: 11px 12px 12px; border-radius: 9px; background: var(--sheet); box-shadow: var(--lift); font: 13px/1.42 "Avenir Next", "Segoe UI Variable Text", "Segoe UI", sans-serif }
+.early { margin-top: -68px }
+aside::before { content: ""; position: absolute; left: -52px; top: 23px; width: 52px; border-top: 1.5px dashed var(--pen); opacity: .65 }
+aside div { display: grid; grid-template-columns: 26px 1fr; column-gap: 8px; align-items: center }
+aside div + div { margin-top: 11px; padding-top: 11px; border-top: 1px solid var(--line) }
+aside time { color: var(--soft); font-weight: 400; margin-left: 4px }
+aside p { grid-column: 1/-1; margin-top: 5px }
+@media (max-width: 1050px) { body { grid-template-columns: 184px 1fr } .logo { width: 158px } main { padding-left: 16px; padding-right: 224px } .sheet { padding: 26px 36px 54px; font-size: 15px; line-height: 1.52 } h1 { font-size: 34px } }
+@media (max-width: 860px) { .side, .where { display: none } body { grid-template-columns: 1fr } .logo { width: auto; margin-right: 10px } .sheet { padding: 24px 30px 54px } }
+@media (max-width: 640px) {
+  .edited { visibility: hidden }
+  main { padding: 14px 14px 30px }
+  .sheet { padding: 28px 28px 50px }
+  .early { display: none }
+  aside { position: relative; left: 0; width: auto; margin: 13px 0 4px; background: var(--side); box-shadow: none }
+  aside::before { left: 20px; top: -9px; width: 0; height: 9px; border: 0; border-left: 1.5px dashed var(--pen) }
+}
+</style>
+
+<svg width=0 height=0 style=position:absolute>
+  <symbol id=mira viewBox="0 0 40 40"><path fill=#f7c0a6 d="M0 0h40v40H0z"/><path fill=#59271d d="M8 35V19C8 4 32 4 32 19v16z"/><path fill=#22756f d="M3 43c1-9 8-12 17-12s16 3 17 12z"/><path fill=#d99f7c d="M16 24h8v8c-1 3-7 3-8 0z"/><path fill=#f4c8a8 d="M12.5 17c0-10 15-10 15 0 0 7-3 11-7.5 11s-7.5-4-7.5-11z"/><path fill=#59271d d="M12 19c-1-13 17-13 16 0-2-1-4-3-5-6-2 3-6 5-11 6z"/><path fill=none stroke=#43211a stroke-linecap=round stroke-width=1.4 d="M17 19.2v.6M23 19.2v.6"/><path fill=none stroke=#b5583f stroke-linecap=round d="M17.5 23.5c1.5 1.4 3.5 1.4 5 0"/></symbol>
+  <symbol id=joost viewBox="0 0 40 40"><path fill=#a9cde6 d="M0 0h40v40H0z"/><path fill=#e9b23a d="M2 43c1-9 8-12 18-12s17 3 18 12z"/><path fill=#dfa283 d="M16 24h8v8c-1 3-7 3-8 0z"/><path fill=#f6cfb4 d="M12.3 16c0-9 15.4-9 15.4 0 0 8-3 12.5-7.7 12.5S12.3 24 12.3 16z"/><path fill=#c07a35 d="M12.3 18c1 3 3 3.5 7.7 3.5s6.7-.5 7.7-3.5c.5 8-3 12-7.7 12s-8.2-4-7.7-12z"/><path fill=#c98a42 d="M11.5 17C9 6 19 4 23 6c5 0 7 5 5.5 11-1-3-2-4.5-4-5-4 1-9 0-11 0-1 1-1.5 3-2 5z"/><path fill=none stroke=#3a3340 d="M13.5 17.5h5v3h-5zM21.5 17.5h5v3h-5zM18.5 18.5h3"/><path fill=none stroke=#fff3e6 stroke-linecap=round d="M17.8 24.3c1.4.9 3 .9 4.4 0"/></symbol>
+  <symbol id=ada viewBox="0 0 40 40"><path fill=#f5d06a d="M0 0h40v40H0z"/><circle cx=20 cy=6.5 r=5.5 fill=#241a1c /><path fill=#241a1c d="M10.5 19C8 5 32 5 29.5 19z"/><path fill=#c4405a d="M3 43c1-9 8-12 17-12s16 3 17 12z"/><path fill=#6e4028 d="M16 24h8v8c-1 3-7 3-8 0z"/><path fill=#8d5637 d="M12.5 17c0-9 15-9 15 0 0 7-3 11.5-7.5 11.5S12.5 24 12.5 17z"/><path fill=#241a1c d="M12 17c0-9 16-9 16 0-3-4-13-4-16 0z"/><path fill=none stroke=#1f1214 stroke-linecap=round stroke-width=1.4 d="M17 19v.6M23 19v.6"/><path fill=none stroke=#f3d9c9 stroke-linecap=round stroke-width=1.2 d="M17.3 23.3c1.6 1.5 3.8 1.5 5.4 0"/><circle cx=12.3 cy=22.5 r=1.1 fill=#ffe9a8 /><circle cx=27.7 cy=22.5 r=1.1 fill=#ffe9a8 /></symbol>
+  <symbol id=wen viewBox="0 0 40 40"><path fill=#c5c4ea d="M0 0h40v40H0z"/><path fill=#1c1b2a d="M9.5 27V17C9.5 3 30.5 3 30.5 17v10z"/><path fill=#e8714d d="M3 43c1-9 8-12 17-12s16 3 17 12z"/><path fill=#dba87f d="M16 24h8v8c-1 3-7 3-8 0z"/><path fill=#f5d2ae d="M12.8 17h14.4c.4 7-2.7 11.3-7.2 11.3S12.4 24 12.8 17z"/><path fill=#1c1b2a d="M11.5 18.5C11 7 29 7 28.5 18.5c-4-1.6-13-1.6-17 0z"/><path fill=none stroke=#1c1b2a stroke-linecap=round stroke-width=1.4 d="M17 20.3v.5M23 20.3v.5"/><path fill=none stroke=#b34f41 stroke-linecap=round d="M18 24.3c1.2.8 2.8.8 4 0"/></symbol>
+</svg>
+
+<header class=bar>
+  <a class=logo href=#><svg width=21 height=22 viewBox="4 1 25 30"><path fill=#2743c4 d="M5 2h15l8 8v20H5z"/><path fill=#ffdf4d d="M20 2v8h8z"/><path stroke=#fff stroke-width=2.4 d="M10 16h13M10 21h13M10 26h7"/></svg>Paper</a>
+  <span class=where>Ternway Ferries&ensp;/&ensp;Winter timetable&ensp;/</span><b>Design notes</b>
+  <span class=edited>Edited 2 hours ago</span>
+  <span style=display:flex;margin-left:14px><svg class=face><use href=#joost /></svg><svg class=face><use href=#ada /></svg><svg class=face><use href=#wen /></svg></span>
+  <a class=share href=#>Share</a>
+</header>
+
+<div class=side>
+  <h2>Winter timetable</h2>
+  <a href=# aria-current=page>Design notes</a>
+  <nav><a href=#once>Say it once</a><a href=#fits>What has to fit</a><a href=#open>Still open</a><a href=#next>Next</a></nav>
+  <a href=#>Twelve interviews, 06:40</a><a href=#>Names of the piers</a><a href=#>Printing and frames</a><a href=#>Storm notice, draft</a>
+  <h2>Elsewhere</h2>
+  <a href=#>Summer timetable</a><a href=#>Crew handbook</a><a href=#>Harbour office letters</a><a href=#>Poster drafts</a><a href=#>Pier visit, 8 September</a>
+  <ul><li><b>Joost</b> redrew the sketch</li><li><b>You</b> ticked two boxes</li><li><b>Wen</b> measured the paper</li></ul>
+</div>
+
+<main>
+  <article class=sheet data-page=1>
+    <h1>Design notes</h1>
+    <p class=by>Winter timetable, for the piers and the app. Joost, 21 September</p>
+    <p>The old sheet lists 214 departures, fourteen footnotes and three lengths of dash. On Friday <u>I watched a man</u> read it for a minute, give up and ask the crew. The answer was five words long: “Ten past, every hour, love.”</p>
+    <aside class=early><div><svg class=face><use href=#mira /></svg><b>Mira<time>10:31</time></b><p>I know him. He is my uncle.</p></div></aside>
+    <h2 id=once>Say it once</h2>
+    <p>That answer is the design. If the boat leaves at ten past every hour, the sheet says so one time, very large, and keeps the rest of the paper for the exceptions. <mark>The last boat is always bold</mark>, so nobody has to work out whether they can stay for dessert.</p>
+    <aside>
+      <div><svg class=face><use href=#ada /></svg><b>Ada<time>10:57</time></b><p>My father only takes the 05:50. Can the first boat be just as bold?</p></div>
+      <div><svg class=face><use href=#joost /></svg><b>Joost<time>11:04</time></b><p>It is now. Tell him hello.</p></div>
+    </aside>
+    <figure>
+      <svg viewBox="0 0 600 214" role=img aria-label="Pen sketch of one timetable strip: a large :10, a ferry and four piers with arrival times">
+        <defs><filter id=hand x=-5% y=-5% width=110% height=110%><feTurbulence baseFrequency=.022 numOctaves=2 seed=7 /><feDisplacementMap in=SourceGraphic scale=5 /></filter></defs>
+        <g filter=url(#hand) fill=none stroke=currentColor stroke-width=2 stroke-linecap=round stroke-linejoin=round>
+          <path fill=var(--marker) stroke=none d="M30 58l160-9 6 22-7 34-158 8-7-25z"/>
+          <path stroke-width=1.6 d="M12 14l574-4 3 192-577 4zM15 11l3 196M10 203l580-3"/>
+          <path stroke-width=1.3 d="M208 14l-1 190"/>
+          <path stroke-width=11 d="M44 66v1M44 98v1M72 58l20-16v72M150 42c-32 0-34 72-1 72s35-72 1-72z"/>
+          <path stroke-width=1.3 d="M222 114q8-6 16 0t16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0M238 122q8-6 16 0t16 0 16 0M420 123q8-6 16 0t16 0 16 0"/>
+          <g fill=var(--sheet)><path d="M300 90h118l-14 23H314z"/><path d="M314 73h80l7 17h-91zM328 58h46l6 15h-56z"/><path fill=currentColor d="M376 44h13v29h-13z"/></g>
+          <path stroke-width=1.5 d="M326 79h7v6h-7zM342 79h7v6h-7zM358 79h7v6h-7zM374 79h7v6h-7zM338 63h6v5h-6zM353 63h6v5h-6zM308 98h100M312 104l5-6M322 107l8-9M335 108l9-10M348 108l9-10M361 108l9-10M374 108l9-10M387 107l8-9"/>
+          <path stroke-width=1.4 d="M382 38c4-9 14-5 18-11s16-2 19-7M250 52q6-8 12 0 6-8 12 0M276 36q5-6 9 0 5-6 9 0M556 34a13 13 0 1 0 1 0M556 24v-6M573 47h6M568 34l5-5M543 33l-4-5M538 48h-5"/>
+          <path stroke-width=1.4 d="M258 142h279"/>
+          <g fill=var(--sheet)><circle cx=258 cy=142 r=6 /><circle cx=351 cy=142 r=6 /><circle cx=444 cy=142 r=6 /><circle cx=537 cy=142 r=6 fill=currentColor /></g>
+          <path stroke-width=1.5 d="M452 62c-16-4-24 2-30 10M421 63l1 10 9-3"/>
+        </g>
+        <g fill=currentColor font-size=15 text-anchor=middle>
+          <text x=110 y=153>every hour,</text><text x=110 y=174>06 until 23</text>
+          <text x=258 y=168>Harbour St</text><text x=351 y=168>Old Mill</text><text x=444 y=168>Skerry Pt</text><text x=537 y=168>Tern Isle</text><g font-size=17><text x=258 y=189>:10</text><text x=351 y=189>:18</text><text x=444 y=189>:26</text><text x=537 y=189>:41</text></g>
+          <text x=490 y=62>legible</text><text x=490 y=80>from here</text>
+        </g>
+      </svg>
+      <figcaption>One strip for each pier, here at a third of its real size.</figcaption>
+    </figure>
+    <blockquote><span>“I don’t want a timetable.</span> <span>I want to know if I should run.”</span><cite>Commuter on the 06:40, interview seven</cite></blockquote>
+    <h2 id=fits>What has to fit</h2>
+    <ul class=checks>
+      <li class=ticked>The minute, as big as the paper allows
+      <li class=ticked>First and last boat in bold
+      <li>School days in a box of their own
+      <li>A bicycle, if there is room for bicycles
+    </ul>
+    <aside style=margin-top:-46px><div><svg class=face><use href=#wen /></svg><b>Wen<time>11:20</time></b><p>There is room. I measured.</p></div></aside>
+  </article>
+  <article class=sheet data-page=2>
+    <h2 id=open style=margin-top:0>Still open</h2>
+    <p>Arrival time or crossing time? At Skerry Point the bus leaves at :31, so people there want to know when they land. On Tern Isle nobody minds: there is one café, and it waits for the boat. I would print arrival times everywhere and let Tern Isle shrug.</p>
+    <p>Then the paper. The test sheet goes out in the rain tonight. If the ink is still there on Wednesday, we order forty frames. If it isn’t, we laminate, and lose the matte finish we all liked.</p>
+    <p>The map can wait. Most people on the pier know where they are; they are less sure about when.</p>
+    <h2 id=next>Next</h2>
+    <p>We look at the second version on Thursday, on the 09:10 from Harbour Street. That gives us sixteen minutes to Skerry Point and a table by the window. Bring a pencil and somebody who has never taken the boat.</p>
+  </article>
+</main>
+</html>

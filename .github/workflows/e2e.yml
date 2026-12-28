@@ -1,7 +1,7 @@
 name: e2e
 
 # The e2e tests on one OS, split into parts that run on as many machines at once. Called by ci.yml, which
-# reports each OS as one check. macOS and Windows run one test at a time (one desktop), so splitting is what keeps them short.
+# reports each OS as one check, and by e2e-macos-daily.yml. macOS and Windows run one test at a time (one desktop), so splitting is what keeps them short.
 on:
   workflow_call:
     inputs:
@@ -12,6 +12,10 @@ on:
       shards:
         required: true
         type: string
+      # Paths of test files, with spaces between them. Without it, all of them.
+      tests:
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -38,8 +42,11 @@ jobs:
       # Ubuntu 24.04 lets only AppArmor-profiled apps make user namespaces, which Chromium's sandbox needs.
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Playwright says nothing about a file that isn't there, such as one that got another name.
+      - if: inputs.tests != ''
+        run: ls ${{ inputs.tests }}
       # On Linux the tests start an Xvfb screen per worker (test/e2e/screen.ts).
-      - run: pnpm test:e2e --shard=${{ matrix.shard }}
+      - run: pnpm test:e2e ${{ inputs.tests }} --shard=${{ matrix.shard }}
         env:
           YARC_CRASH_DUMPS: ${{ runner.temp }}/crash-dumps
       # The app crashes on macOS CI now and then and never locally: the dump says where.

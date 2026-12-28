@@ -154,12 +154,12 @@ export function BendCode({ edit }: { edit: BendEdit }) {
         {part === 'styles' && (
           <button className="btn" aria-pressed={!!mode.picking} onClick={() => show({ picking: !mode.picking, repick: PICK_FOR_STYLES })}>
             <Icon name="target" />
-            Pick a selector
+            Pick a Selector
           </button>
         )}
         <button className="btn" onClick={() => tell({ op: 'openOutside', id: bend.id, file: part === 'styles' ? 'style' : 'script' })}>
           <Icon name="external" />
-          Open in your editor
+          Open in Your Editor
         </button>
       </div>
       {editing.editedOutside && <span className="bend-sub">Its files are open for another editor. YARC applies each save.</span>}

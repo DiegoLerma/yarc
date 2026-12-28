@@ -1,6 +1,7 @@
 // Chromium's two-finger history swipe is Chrome's code, not Electron's: report the page's sideways scrolls to main, which slides the page and decides when the fingers lift.
 import { ipcRenderer } from 'electron'
 import { PAGE_IPC } from '../shared/ipc'
+import './undecided-notifications'
 
 /** Main says when the fingers lift; without that, a pause this long starts a new gesture. */
 const LOST_END_MS = 3000

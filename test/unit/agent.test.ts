@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { agentConnectFormat, agentConnectSnippet, agentTabs, approvalNeeded, axLines, axNoticeSecretCandidates, axSecretCandidates, axWaitSecretCandidates, hasSecretIdentifier, isSecretAttributes, nodeHasSecretAttributes, siteOf, findInPage, historyReadable, matchesRoleAndText, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, readableArchive, rowLimit, noteBlocks, pageNotices, pageText, pageTree, readableItem, secretRefsFrom, untrusted, type AxNode } from '../../src/shared/agent.ts'
+import { ALL_SPACES, agentConnectFormat, agentConnectSnippet, agentTabs, approvalNeeded, axLines, axNoticeSecretCandidates, axSecretCandidates, axWaitSecretCandidates, hasSecretIdentifier, isSecretAttributes, nodeHasSecretAttributes, siteOf, findInPage, historyReadable, matchesRoleAndText, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, readableArchive, rowLimit, noteBlocks, pageNotices, pageText, pageTree, readableItem, secretRefsFrom, untrusted, type AxNode } from '../../src/shared/agent.ts'
 import { LIVE_SECRET_PREAMBLE, SECRET_DESCENDANT_SELECTOR } from '../../src/shared/agent-secrets.ts'
 import { isSupportedProtocolVersion, negotiatedProtocolVersion, PROTOCOL_VERSIONS, readOrCreateToken, refusal } from '../../src/main/net/agent-server.ts'
 import type { PersistedState, Space } from '../../src/shared/types.ts'
@@ -23,10 +23,10 @@ const state = {
 } as unknown as PersistedState
 
 test('only tabs of a readable space are reachable, never favorites', () => {
-  assert.equal(readableItem(state, 'read-today')?.space.id, 'read')
-  assert.equal(readableItem(state, 'read-pinned')?.space.id, 'read')
-  assert.equal(readableItem(state, 'none-today'), undefined)
-  assert.equal(readableItem(state, 'fav'), undefined)
+  assert.equal(readableItem(state, 'read-today', ALL_SPACES)?.space.id, 'read')
+  assert.equal(readableItem(state, 'read-pinned', ALL_SPACES)?.space.id, 'read')
+  assert.equal(readableItem(state, 'none-today', ALL_SPACES), undefined)
+  assert.equal(readableItem(state, 'fav', ALL_SPACES), undefined)
   assert.deepEqual(
     agentTabs(state, state.spaces[0]).map((row) => [row.id, row.section, row.folder]),
     [
@@ -39,12 +39,12 @@ test('only tabs of a readable space are reachable, never favorites', () => {
 test('the archive shows only what was closed in a readable space', () => {
   const archived = (spaceId: string) => ({ id: `${spaceId}-gone`, url: 'https://example.com/', title: '', spaceId, archivedAt: 0 })
   const withArchive = { ...state, archive: [archived('read'), archived('none'), archived('deleted')] } as unknown as PersistedState
-  assert.deepEqual(readableArchive(withArchive).map((entry) => entry.spaceId), ['read'])
+  assert.deepEqual(readableArchive(withArchive, ALL_SPACES).map((entry) => entry.spaceId), ['read'])
 })
 
 test("history is offered only for a profile whose every space is readable", () => {
-  assert.equal(historyReadable(state, 'p1'), false)
-  assert.equal(historyReadable(state, 'p2'), true)
+  assert.equal(historyReadable(state, 'p1', ALL_SPACES), false)
+  assert.equal(historyReadable(state, 'p2', ALL_SPACES), true)
 })
 
 const nodes: AxNode[] = [

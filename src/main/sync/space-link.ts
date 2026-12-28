@@ -82,6 +82,8 @@ export function foldLinkedSpaces(state: PersistedState, links: Record<ID, ID>): 
     const here = state.spaces.find((space) => space.id === hereId)
     const target = state.spaces.find((space) => space.id === syncedId)
     if (!here || !target || here === target) continue
+    // A synced personal picture has no file on this computer yet. Keep this space's local copy.
+    if (target.background === 'gallery' && !target.gallery && typeof here.gallery === 'object') target.gallery = here.gallery
     dropped.push(...mergePinned(target.pinned, here.pinned))
     target.today = [...here.today, ...target.today]
     linkedProfiles.add(target.profileId)

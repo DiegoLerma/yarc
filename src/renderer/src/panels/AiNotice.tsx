@@ -42,9 +42,9 @@ export function AiNotice({ itemId, site, close }: { itemId: ID; site: string; cl
           Says who?
         </button>
         <button className="ai-notice-quiet" onClick={() => dispatch({ type: 'aiHintsQuietSite', id: itemId })}>
-          Don’t show for this site
+          Don’t Show for This Site
         </button>
-        <button className="icon-btn" title="Got it" onClick={close}>
+        <button className="icon-btn" title="Got It" onClick={close}>
           <Icon name="x" size={13} />
         </button>
       </div>

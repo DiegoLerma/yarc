@@ -1,43 +1,24 @@
 import type { Extension, WebContents } from 'electron'
+import type { ExtensionAccess } from './extension-access'
 import type { ExtensionApis } from './extension-apis'
-import { ActiveTabGrants, hasAllUrlsPermission, webOriginOf } from './extension-capture-policy'
+import { hasAllUrlsPermission, webOriginOf } from './extension-capture-policy'
 
 const WINDOW_ID_CURRENT = -2
 const MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND = 2
 const CAPTURE_QUOTA_WINDOW_MS = 1_000
 
-export interface CaptureTabHost {
-  activeTabInWindow(windowId?: number): WebContents | undefined
-  granted(extensionId: string): { origins: string[]; permissions: string[] } | undefined
-}
-
 export class ExtensionCaptureTab {
-  private readonly activeTabGrants = new ActiveTabGrants()
-  private readonly watchedTabs = new WeakSet<WebContents>()
   private readonly captureTimestamps = new Map<string, number[]>()
 
   constructor(
     private readonly apis: ExtensionApis,
-    private readonly host: CaptureTabHost
+    private readonly access: ExtensionAccess,
+    private readonly activeTabInWindow: (windowId?: number) => WebContents | undefined
   ) {
     apis.register('tabs.captureVisibleTab', (extension, args) => this.captureVisibleTab(extension, args[0], args[1]))
   }
 
-  grantActiveTab(extensionId: string, wc: WebContents): void {
-    if (wc.isDestroyed()) return
-    const extension = this.apis.session.extensions.getExtension(extensionId)
-    if (!extension || !this.apis.hasPermission(extension, 'activeTab')) return
-    const tabId = wc.id
-    if (!this.activeTabGrants.grant(extensionId, tabId, wc.getURL())) return
-    if (this.watchedTabs.has(wc)) return
-    this.watchedTabs.add(wc)
-    // Chrome revokes temporary activeTab access on any main-frame navigation or tab close.
-    wc.on('did-navigate', () => this.activeTabGrants.clearTab(tabId))
-    wc.once('destroyed', () => this.activeTabGrants.clearTab(tabId))
-  }
-
-  revokeExtension(extensionId: string): void {
-    this.activeTabGrants.clearExtension(extensionId)
+  forgetExtension(extensionId: string): void {
     this.captureTimestamps.delete(extensionId)
   }
 
@@ -49,7 +30,7 @@ export class ExtensionCaptureTab {
       }
       windowId = rawWindowId === WINDOW_ID_CURRENT ? undefined : rawWindowId
     }
-    const wc = this.host.activeTabInWindow(windowId)
+    const wc = this.activeTabInWindow(windowId)
     if (!wc || wc.isDestroyed()) throw new Error('No active tab in the target window.')
     const urlBefore = wc.getURL()
     if (!webOriginOf(urlBefore)) throw new Error('Cannot access contents of this page.')
@@ -83,16 +64,8 @@ export class ExtensionCaptureTab {
 
   private canCapture(extension: Extension, wc: WebContents, url: string): boolean {
     if (!webOriginOf(url)) return false
-    if (this.apis.hasPermission(extension, 'activeTab') && this.activeTabGrants.has(extension.id, wc.id, url)) {
-      return true
-    }
+    if (this.access.onActiveTab(extension.id, wc.id, url)) return true
     // capturePage screenshots cross-origin subframes too, so Chrome requires all-sites host access (not a single host).
-    const manifest = extension.manifest as { host_permissions?: string[]; permissions?: string[] }
-    const patterns = [
-      ...(manifest.host_permissions ?? []),
-      ...(manifest.permissions ?? []),
-      ...(this.host.granted(extension.id)?.origins ?? [])
-    ]
-    return hasAllUrlsPermission(patterns)
+    return hasAllUrlsPermission(this.access.held(extension.id).origins)
   }
 }

@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PinnedFolder } from '../../src/shared/types'
@@ -6,22 +6,27 @@ import {
   activeTabId,
   answerSaveDialogWith,
   app,
+  askForFullScreen,
   base,
   captureNextMenu,
   capturedMenuLabels,
   chooseFromCapturedMenu,
   dispatch,
   downloadsGoToNewFolder,
+  fillsWindow,
   hits,
   inActiveTab,
+  mod,
   openTab,
   otherSite,
   overlay,
   overlayKind,
+  pageHasClosed,
   pageWithUrl,
+  publicSite,
+  pressInActiveTab,
   restart,
   scratchFolder,
-  selfSignedSite,
   serveFeed,
   sidebar,
   space,
@@ -152,41 +157,291 @@ test('closing a Today tab archives it, and it can be reopened', async () => {
   await expect.poll(async () => (await space()).today[0]?.url).toBe(`${base}/left`)
 })
 
-test('find in page counts the matches', async () => {
-  await openTab('/findpage')
+const archivedPaths = () => app.evaluate((_electron, site) => (globalThis as any).arcBrowser.state.archive.map((tab: { url: string }) => tab.url.replace(site, '')), base)
+const todayPaths = async () => (await space()).today.map((tab) => tab.url.replace(base, ''))
 
-  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
-  await (await overlay()).locator('.findbar input').fill('findme')
+test('a reopened tab can still go back to the pages before it, and is no longer in the archive', async () => {
+  const id = await openTab('/first')
+  const closedPage = await pageWithUrl('/first')
+  await closedPage.locator('#same').click()
+  await expect.poll(async () => (await state()).live[id]).toMatchObject({ url: `${base}/next-first`, loading: false })
+  await dispatch({ type: 'close', id })
+  expect(await archivedPaths()).toEqual(['/next-first'])
 
-  await expect((await overlay()).locator('.findbar .count')).toHaveText(/\/3$/)
+  await dispatch({ type: 'reopenClosed' })
+  await pageHasClosed(closedPage)
+
+  await expect((await pageWithUrl('/next-first')).locator('h1')).toHaveText('next-first')
+  expect(await archivedPaths()).toEqual([])
+  await dispatch({ type: 'back' })
+  await expect((await pageWithUrl('/first')).locator('h1')).toHaveText('first')
 })
 
-test('letting go of Ctrl after a few Ctrl+Tabs selects the tab the switcher shows', async () => {
-  // Chromium drops a view's key-ups after a key-down the browser handled: once the overlay had
-  // handled a Ctrl+Tab, releasing Ctrl never arrived and the switcher stayed open.
+test('after a restart the last tab closed by hand can be reopened, not one YARC archived by itself, and with none left it says so', async () => {
+  const closedByHand = await openTab('/closed-by-hand')
+  const forgotten = await openTab('/forgotten')
+  await openTab('/in-front')
+  await dispatch({ type: 'close', id: closedByHand })
+  await app.evaluate((_electron, id) => {
+    const browser = (globalThis as any).arcBrowser
+    browser.space.today.find((tab: { id: string }) => tab.id === id).lastActive = 0
+    browser.tabs.autoArchive()
+  }, forgotten)
+  expect(await archivedPaths()).toEqual(['/forgotten', '/closed-by-hand'])
+  await restart()
+
+  await dispatch({ type: 'reopenClosed' })
+
+  expect(await todayPaths()).toEqual(['/closed-by-hand', '/in-front'])
+  await expect((await pageWithUrl('/closed-by-hand')).locator('h1')).toHaveText('closed-by-hand')
+  expect(await archivedPaths()).toEqual(['/forgotten'])
+
+  await dispatch({ type: 'reopenClosed' })
+
+  await expect((await toasts()).locator('.toast')).toHaveText('No closed tab to reopen')
+  expect(await todayPaths()).toEqual(['/closed-by-hand', '/in-front'])
+})
+
+test('a tab restored from the archive isn’t reopened a second time', async () => {
+  const id = await openTab('/restored')
+  await dispatch({ type: 'close', id })
+  await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'archive' } })
+
+  await (await overlay()).locator('.lib-row', { hasText: 'Page restored' }).click()
+
+  await expect.poll(todayPaths).toEqual(['/restored'])
+  await dispatch({ type: 'reopenClosed' })
+  await expect((await toasts()).locator('.toast')).toHaveText('No closed tab to reopen')
+  expect(await todayPaths()).toEqual(['/restored'])
+})
+
+test('a cleared archive leaves no closed tab to reopen', async () => {
+  const id = await openTab('/cleared')
+  await dispatch({ type: 'close', id })
+  await dispatch({ type: 'archiveClear' })
+
+  await dispatch({ type: 'reopenClosed' })
+
+  await expect((await toasts()).locator('.toast')).toHaveText('No closed tab to reopen')
+  expect(await todayPaths()).toEqual([])
+})
+
+test('a tab closed in an incognito window is reopened there, never in a normal window', async () => {
+  await app.evaluate((_electron, url) => void ((globalThis as any).incognito = (globalThis as any).arcBrowser.openIncognito(url)), `${base}/secret`)
+  const secret = await pageWithUrl('/secret')
+  await secret.locator('#same').click()
+  await expect((await pageWithUrl('/next-secret')).locator('h1')).toHaveText('next-secret')
+  const incognitoPaths = () => app.evaluate((_electron, site) => (globalThis as any).incognito.space.today.map((tab: { url: string }) => tab.url.replace(site, '')), base)
+  await app.evaluate(() => {
+    const { incognito } = globalThis as any
+    incognito.dispatch({ type: 'close', id: incognito.space.activeItemId })
+  })
+  expect(await incognitoPaths()).toEqual([])
+
+  await dispatch({ type: 'reopenClosed' })
+  await expect((await toasts()).locator('.toast')).toHaveText('No closed tab to reopen')
+  expect(await todayPaths()).toEqual([])
+
+  await app.evaluate(() => (globalThis as any).incognito.dispatch({ type: 'reopenClosed' }))
+  expect(await incognitoPaths()).toEqual(['/next-secret'])
+  await expect.poll(() => app.evaluate(() => (globalThis as any).incognito.activeTab().wc.navigationHistory.canGoBack())).toBe(true)
+})
+
+test('find in page counts the matches and steps through them, forward and back, starting over after the last', async () => {
+  await openTab('/findpage')
+  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
+  const bar = (await overlay()).locator('.findbar')
+  const query = bar.getByPlaceholder('Find in page')
+  const count = bar.locator('.count')
+
+  await query.fill('findme')
+  await expect(count).toHaveText('1/3')
+  for (const match of ['2/3', '3/3', '1/3', '2/3', '3/3']) {
+    await query.press('Enter')
+    await expect(count).toHaveText(match)
+  }
+  for (const match of ['2/3', '1/3', '3/3']) {
+    await query.press('Shift+Enter')
+    await expect(count).toHaveText(match)
+  }
+  await bar.getByTitle('Next').click()
+  await expect(count).toHaveText('1/3')
+  await bar.getByTitle('Previous').click()
+  await expect(count).toHaveText('3/3')
+  await (process.platform === 'darwin' ? pressInActiveTab('G', ['meta']) : pressInActiveTab('F3', []))
+  await expect(count).toHaveText('1/3')
+})
+
+test('Find in Page shows its count when the page answers before the bar is drawn', async () => {
+  await openTab('/findpage')
+  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
+  const bar = (await overlay()).locator('.findbar')
+  await bar.getByPlaceholder('Find in page').fill('findme')
+  await expect(bar.locator('.count')).toHaveText('1/3')
+  await bar.getByTitle('Close').click()
+  await expect(bar).toHaveCount(0)
+
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.window.sendToOverlay('arc:find', { matches: 3, active: 2 })
+    browser.setOverlay({ kind: 'find' })
+  })
+
+  await expect(bar.locator('.count')).toHaveText('2/3')
+})
+
+test('Find in Page opens with the words it had, and F3 with its bar closed opens it and goes on from the last match', async () => {
+  await openTab('/findpage')
+  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
+  const bar = (await overlay()).locator('.findbar')
+  const words = bar.getByPlaceholder('Find in page')
+  const count = bar.locator('.count')
+  const closeBar = async () => {
+    await bar.getByTitle('Close').click()
+    await expect(bar).toHaveCount(0)
+  }
+  const pressFindNext = (...held: string[]) => (process.platform === 'darwin' ? pressInActiveTab('G', ['meta', ...held]) : pressInActiveTab('F3', held))
+  await words.fill('findme')
+  await expect(count).toHaveText('1/3')
+
+  await closeBar()
+  await pressFindNext()
+  await expect(count).toHaveText('2/3')
+  await expect(words).toBeFocused()
+
+  await closeBar()
+  await pressFindNext('shift')
+  await expect(count).toHaveText('1/3')
+
+  await closeBar()
+  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
+  await expect(words).toHaveValue('findme')
+  await words.press('Enter')
+  await expect(count).toHaveText('2/3')
+
+  await closeBar()
+  await openTab('/findme')
+  await pressFindNext()
+  await expect(count).toHaveText('1/4')
+})
+
+test('the find bar counts the page under it, after switching tabs, waking one and following a link, and goes where there is no page', async () => {
+  const four = await openTab('/findme')
+  const three = await openTab('/other')
+  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
+  const bar = (await overlay()).locator('.findbar')
+  await bar.locator('input').fill('findme')
+  await expect(bar.locator('.count')).toHaveText(/\/3$/)
+
+  await dispatch({ type: 'activate', id: four })
+  await expect(bar.locator('.count')).toHaveText(/\/4$/)
+  await dispatch({ type: 'activate', id: three })
+  await expect(bar.locator('.count')).toHaveText(/\/3$/)
+  await dispatch({ type: 'unload', id: four })
+  await dispatch({ type: 'activate', id: four })
+  await expect(bar.locator('.count')).toHaveText(/\/4$/)
+
+  await dispatch({ type: 'activate', id: three })
+  await bar.locator('input').fill('next-other')
+  await expect(bar.locator('.count')).toHaveText('0/0')
+  await inActiveTab(`document.getElementById('same').click()`)
+  await expect(bar.locator('.count')).toHaveText('1/1')
+
+  await dispatch({ type: 'showStart' })
+  await expect.poll(overlayKind).toBe('none')
+})
+
+test('Find in Page again, with its bar open, selects what was typed so the next words replace it', async () => {
+  await openTab('/findpage')
+  await dispatch({ type: 'overlay', mode: { kind: 'find' } })
+  const input = (await overlay()).locator('.findbar input')
+  await input.fill('findme')
+  const selected = () => input.evaluate((field: HTMLInputElement) => field.value.slice(field.selectionStart!, field.selectionEnd!))
+  expect(await selected()).toBe('')
+
+  await app.evaluate((_electron, held) => (globalThis as any).arcBrowser.window.overlay.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F', modifiers: [held] }), mod)
+
+  await expect.poll(selected).toBe('findme')
+})
+
+const switcherKey = (view: 'page' | 'switcher', type: 'keyDown' | 'keyUp', keyCode: string, modifiers: string[]) =>
+  app.evaluate(
+    (_electron, [view, type, keyCode, modifiers]) => {
+      const browser = (globalThis as any).arcBrowser
+      const wc = view === 'page' ? browser.activeTab().wc : browser.window.overlay.webContents
+      wc.sendInputEvent({ type, keyCode, modifiers })
+    },
+    [view, type, keyCode, modifiers] as const
+  )
+const titleOfOpenTab = async () => (await state()).live[await activeTabId()].title
+
+test('letting go of Ctrl opens the tab the switcher highlights, forward and back, with more tabs open than it shows', async () => {
   // A page still loading takes the keyboard when it finishes, which would close the switcher: openTab waits for each.
-  for (const path of ['/switch-a', '/switch-b', '/switch-c']) await openTab(path)
-  const key = (view: 'page' | 'overlay', type: 'keyDown' | 'keyUp', keyCode: string, modifiers: string[]) =>
+  for (let number = 1; number <= 10; number++) await openTab(`/switch-${number}`)
+
+  await switcherKey('page', 'keyDown', 'Tab', ['control'])
+  const highlighted = (await overlay()).locator('.switch-card.sel')
+  await expect(highlighted).toContainText('Page switch-9')
+  // Chromium drops a view's key-ups after a key-down the browser handled: the switcher has the keyboard now, so it handles the next Tab, and must still hear Ctrl go up.
+  for (const next of [8, 7, 6, 5, 4, 3, 10, 9]) {
+    await switcherKey('switcher', 'keyDown', 'Tab', ['control'])
+    await expect(highlighted).toContainText(`Page switch-${next}`)
+  }
+  await switcherKey('switcher', 'keyUp', 'Control', [])
+  await expect.poll(overlayKind).toBe('none')
+  expect(await titleOfOpenTab()).toBe('Page switch-9')
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(620, 600))
+  await switcherKey('page', 'keyDown', 'Tab', ['control', 'shift'])
+  await expect(highlighted).toContainText('Page switch-3')
+  await expect(highlighted, 'the last card shows in a narrow window too').toBeInViewport({ ratio: 1 })
+  await switcherKey('switcher', 'keyUp', 'Control', [])
+  await expect.poll(overlayKind).toBe('none')
+  expect(await titleOfOpenTab()).toBe('Page switch-3')
+})
+
+test('in the tab switcher, moving the pointer over a card selects it and clicking a card opens its tab', async () => {
+  for (const path of ['/point-a', '/point-b', '/point-c']) await openTab(path)
+  await switcherKey('page', 'keyDown', 'Tab', ['control'])
+  const cards = (await overlay()).locator('.switch-card')
+  await expect(cards).toHaveCount(3)
+
+  await cards.nth(2).hover({ position: { x: 20, y: 20 } })
+  await cards.nth(2).hover({ position: { x: 60, y: 40 } })
+  await expect(cards.nth(2)).toHaveClass(/sel/)
+  await switcherKey('switcher', 'keyUp', 'Control', [])
+  await expect.poll(overlayKind).toBe('none')
+  expect(await titleOfOpenTab()).toBe('Page point-a')
+
+  await switcherKey('page', 'keyDown', 'Tab', ['control'])
+  await expect(cards.nth(1)).toHaveClass(/sel/)
+  await cards.filter({ hasText: 'point-b' }).click()
+  await expect.poll(overlayKind).toBe('none')
+  await expect.poll(titleOfOpenTab).toBe('Page point-b')
+})
+
+test('Ctrl and the mouse wheel zoom the page in and out, and one message says how far', async () => {
+  test.skip(process.platform === 'darwin', 'macOS zooms with a pinch: Chromium reports no wheel zoom there')
+  await openTab('/wheel-zoom')
+  const turnWheel = (ticks: 1 | -1) =>
     app.evaluate(
-      (_electron, [view, type, keyCode, modifiers]) => {
-        const browser = (globalThis as any).arcBrowser
-        const wc = view === 'page' ? browser.activeTab().wc : browser.window.overlay.webContents
-        wc.sendInputEvent({ type, keyCode, modifiers })
-      },
-      [view, type, keyCode, modifiers] as const
+      (_electron, ticks) => (globalThis as any).arcBrowser.activeTab().wc.sendInputEvent({ type: 'mouseWheel', x: 200, y: 200, deltaX: 0, deltaY: ticks * 120, wheelTicksY: ticks, modifiers: ['control'] }),
+      ticks
     )
-  const switcher = () => app.evaluate(() => (globalThis as any).arcBrowser.cur.switcher as { order: string[]; index: number } | undefined)
+  const zoom = () => app.evaluate(() => Math.round((globalThis as any).arcBrowser.activeTab().wc.getZoomFactor() * 100))
+  const messageSaysTheZoom = async () => (await (await toasts()).locator('.toast').allTextContents()).join() === `Zoom ${await zoom()}%`
 
-  await key('page', 'keyDown', 'Tab', ['control'])
-  await expect.poll(async () => (await switcher())?.index).toBe(1)
-  // The overlay has the keyboard now: the next Tab is the one it handles.
-  await key('overlay', 'keyDown', 'Tab', ['control'])
-  await expect.poll(async () => (await switcher())?.index).toBe(2)
-  const { order, index } = (await switcher())!
-  await key('overlay', 'keyUp', 'Control', [])
+  await turnWheel(1)
+  await expect.poll(zoom).toBeGreaterThan(100)
+  await expect.poll(messageSaysTheZoom).toBe(true)
 
-  await expect.poll(switcher).toBeUndefined()
-  expect((await space()).activeItemId).toBe(order[index])
+  await expect
+    .poll(async () => {
+      await turnWheel(-1)
+      return zoom()
+    })
+    .toBeLessThan(100)
+  await expect.poll(messageSaysTheZoom).toBe(true)
 })
 
 test('a finished download can be dragged out of the Downloads panel as its file', async () => {
@@ -262,6 +517,50 @@ test('Whole Page captures the full length of a page, past what is on screen', as
   expect(tab.attached, 'the debugger it borrows is let go').toBe(false)
 })
 
+test('an area captured for a canvas is that part of the page, and the page still fills the whole screen after', async () => {
+  await openTab(`data:text/html,${encodeURIComponent('<!doctype html><title>Blue square</title><body style="margin:0;background:red"><div style="position:absolute;left:100px;top:60px;width:80px;height:50px;background:blue"></div>')}`)
+  const page = await pageWithUrl('data:text/html')
+  const square = { x: 100, y: 60, width: 80, height: 50 }
+  const captured = () =>
+    app.evaluate(async (_electron, rect) => {
+      const picture = await (globalThis as any).arcBrowser.activeTab().capturePart(rect).catch(() => undefined)
+      if (!picture) return 'not drawn yet'
+      const { width, height } = picture.getSize()
+      const pixels: Buffer = picture.toBitmap()
+      const isBlue = (at: number) => pixels[at] > 200 && pixels[at + 2] < 50
+      return { shape: width / height, blue: Array.from({ length: pixels.length / 4 }, (_pixel, index) => isBlue(index * 4)).every(Boolean) }
+    }, square)
+  await expect.poll(captured).toEqual({ shape: 80 / 50, blue: true })
+
+  await app.evaluate((_electron, rect) => {
+    const browser = (globalThis as any).arcBrowser
+    return browser.canvases.capture(browser.activeTab(), rect, 'new')
+  }, square)
+  await expect((await toasts()).locator('.toast').last()).toContainText('Added to')
+  await askForFullScreen('body')
+
+  await expect.poll(() => fillsWindow(page)).toBe(true)
+})
+
+test('Whole Page gives no picture when the page moves on before it is taken', async () => {
+  await openTab('/before-moving-on')
+
+  await app.evaluate((_electron, elsewhere) => {
+    const browser = (globalThis as any).arcBrowser
+    const tab = browser.activeTab()
+    const send = tab.wc.debugger.sendCommand.bind(tab.wc.debugger)
+    // As Chromium answers for a page that hasn't drawn yet.
+    tab.wc.debugger.sendCommand = async (method: string, params: object) => {
+      if (method !== 'Page.captureScreenshot' || tab.wc.getURL() === elsewhere) return send(method, params)
+      tab.load(elsewhere)
+      throw new Error('Unable to capture screenshot')
+    }
+    return browser.canvases.capture(tab, { x: 0, y: 0, width: 10, height: 10 }, 'copy', true)
+  }, `${base}/moved-on`)
+
+  await expect((await toasts()).locator('.toast').last()).toContainText('Couldn’t capture this page')
+})
+
 test('the menu of a page offers to print it, saves it to a file and shows its source in a new tab, which it still shows after a restart', async () => {
   await openTab('/page-menu')
   const page = await pageWithUrl('/page-menu')
@@ -291,67 +590,6 @@ test('the menu of a page offers to print it, saves it to a file and shows its so
   await restart()
 
   expect((await space()).today.map((tab) => tab.url)).toContain(`view-source:${base}/page-menu`)
-})
-
-test('a page that can’t be reached says so where the page would be, and Try Again shows it once the site is back', async () => {
-  await openTab('/down-once')
-  const problem = (await sidebar()).getByRole('alert')
-  await expect(problem.getByRole('heading')).toHaveText('Can’t reach 127.0.0.1')
-
-  await problem.getByRole('button', { name: 'Try Again' }).click()
-
-  await expect((await pageWithUrl('/down-once')).locator('h1')).toHaveText('down-once')
-  await expect(problem).toHaveCount(0)
-})
-
-test('a site whose certificate can’t be checked says it isn’t safe, and Open Anyway shows the page, marked not secure', async () => {
-  await openTab(`${selfSignedSite}/nas`)
-  const problem = (await sidebar()).getByRole('alert')
-  await expect(problem.getByRole('heading')).toHaveText('127.0.0.1 isn’t safe to open')
-  const addressField = (await sidebar()).getByTitle(`Not secure: ${selfSignedSite}/nas`)
-  await expect(addressField).toBeVisible()
-
-  await problem.getByRole('button', { name: 'Open Anyway' }).click()
-
-  await expect((await pageWithUrl('/nas')).locator('h1')).toHaveText('nas')
-  await expect(problem).toHaveCount(0)
-  await expect(addressField).toBeVisible()
-})
-
-test('a site that can’t be found says so, and going to a page that works shows that page', async () => {
-  await openTab('http://nowhere.test/')
-  const problem = (await sidebar()).getByRole('alert')
-  await expect(problem.getByRole('heading')).toHaveText('Can’t find nowhere.test')
-
-  await dispatch({ type: 'open', url: `${base}/one`, where: 'current' })
-
-  await expect((await pageWithUrl('/one')).locator('h1')).toHaveText('one')
-  await expect(problem).toHaveCount(0)
-})
-
-test('a page that crashed says so where it was, and Reload brings it back', async () => {
-  const id = await openTab('/one')
-  // The page's process is ended from outside: on the Linux runner neither forcefullyCrashRenderer nor chrome://crash took the page down.
-  await app.evaluate((_electron, tabId) => void process.kill((globalThis as any).arcBrowser.live.get(tabId).wc.getOSProcessId(), 'SIGKILL'), id)
-  const seenByYarc = () =>
-    app.evaluate((_electron, tabId) => {
-      const tab = (globalThis as any).arcBrowser.live.get(tabId)
-      return tab ? `page crashed: ${tab.wc.isCrashed()}, noticed: ${tab.crashed}, says: ${tab.problem?.kind}` : 'the tab is no longer loaded'
-    }, id)
-  await expect.poll(seenByYarc, 'YARC notices that the page crashed').toBe('page crashed: true, noticed: true, says: crashed')
-  const problem = (await sidebar()).getByRole('alert')
-  await expect(problem.getByRole('heading')).toHaveText('This page stopped working')
-
-  await problem.getByRole('button', { name: 'Reload' }).click()
-
-  await expect(problem).toHaveCount(0)
-  await expect((await pageWithUrl('/one')).locator('h1')).toHaveText('one')
-})
-
-test('a tab whose address can’t be an address says the site can’t be found', async () => {
-  await app.evaluate(() => void (globalThis as any).arcBrowser.tabs.newTab('https://['))
-
-  await expect((await sidebar()).getByRole('alert').getByRole('heading')).toHaveText('Can’t find the site')
 })
 
 test('under memory pressure the background tab used longest ago sleeps first, even when it is pinned', async () => {
@@ -432,14 +670,15 @@ test('a hidden tab with an active microphone grant stays loaded under memory pre
 })
 
 const sleepHiddenTabs = async () => {
-  const before = app.windows().length
-  const slept = await app.evaluate(() => {
+  const pages: Record<string, Page> = {}
+  for (const [id, { url }] of Object.entries((await state()).live)) pages[id] = await pageWithUrl(url)
+  const slept: string[] = await app.evaluate(() => {
     const browser = (globalThis as any).arcBrowser
     const start = Date.now()
     browser.tabs.unloadHiddenTabs({ now: start, underPressure: false })
     return browser.tabs.unloadHiddenTabs({ now: start + 3600_000, underPressure: false })
   })
-  if (slept.length) await expect.poll(() => app.windows().length).toBeLessThanOrEqual(before - slept.length)
+  for (const id of slept) await pageHasClosed(pages[id])
   return slept
 }
 
@@ -753,7 +992,7 @@ test('a sized popup window respects reload and close shortcuts, including custom
 test('a popup window whose page fails to load says so in its title and recovers on reload', async () => {
   await openTab('/popup-fail-opener')
   const opener = await pageWithUrl('/popup-fail-opener')
-  const target = `${otherSite()}/down-once`
+  const target = `${publicSite()}/down-once`
   await opener.evaluate((url) => {
     if (!window.open(url, '_blank', 'width=420,height=520')) throw new Error('popup blocked')
   }, target)
@@ -762,7 +1001,7 @@ test('a popup window whose page fails to load says so in its title and recovers 
       const main = (globalThis as any).arcBrowser.window.win
       return BrowserWindow.getAllWindows().find((win) => win !== main)?.getTitle()
     })
-  await expect.poll(popupTitleNow).toBe('Couldn’t load – localhost')
+  await expect.poll(popupTitleNow).toBe('Couldn’t load – shop.test')
 
   const mod = process.platform === 'darwin' ? 'meta' : 'control'
   await pressInPopup('R', [mod])
@@ -1239,4 +1478,42 @@ test('long reverse-DNS schemes still get a one-time dialog, plain HTTP cannot sa
   await clickControl(zoomPage, 'Join')
   await expect.poll(() => app.evaluate(() => (globalThis as any).__externalLog.opened)).toEqual(['zoommtg://zoom.example/join'])
   expect(await app.evaluate(() => (globalThis as any).__externalLog.dialogs.length)).toBe(1)
+})
+
+const pinchOut = () =>
+  app.evaluate(async () => {
+    const page = (globalThis as any).arcBrowser.activeTab().wc
+    page.debugger.attach()
+    await page.debugger.sendCommand('Input.synthesizePinchGesture', { x: 200, y: 200, scaleFactor: 2 })
+    page.debugger.detach()
+  })
+
+test('pinching a page zooms it in, also after going to another site', async () => {
+  await openTab('/one')
+  await pinchOut()
+  await expect.poll(() => inActiveTab<number>('visualViewport.scale')).toBeGreaterThan(1.5)
+
+  await inActiveTab(`location.href = ${JSON.stringify(`${otherSite()}/two`)}`)
+  await pageWithUrl(`${otherSite()}/two`)
+  await pinchOut()
+  await expect.poll(() => inActiveTab<number>('visualViewport.scale')).toBeGreaterThan(1.5)
+})
+
+test('a page that keeps opening messages can be told to stop from its second one on', async () => {
+  await openTab('/shouting')
+  const page = await pageWithUrl('/shouting')
+  // Without a listener Playwright closes the messages itself.
+  page.on('dialog', () => {})
+  await app.evaluate(({ dialog }) => {
+    const shown: string[] = []
+    ;(globalThis as any).shownMessages = shown
+    dialog.showMessageBox = (async (_window: unknown, options: Electron.MessageBoxOptions) => {
+      shown.push(options.message)
+      return { response: 0, checkboxChecked: options.checkboxLabel === 'Don’t let this page show more messages' }
+    }) as typeof dialog.showMessageBox
+  })
+
+  await page.evaluate(() => ['first', 'second', 'third', 'fourth'].forEach((message) => alert(message)))
+
+  expect(await app.evaluate(() => (globalThis as any).shownMessages)).toEqual(['first', 'second'])
 })
