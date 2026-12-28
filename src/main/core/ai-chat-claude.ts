@@ -50,7 +50,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
 
   const stdoutDecoder = new StringDecoder('utf8')
   const stderrDecoder = new StringDecoder('utf8')
-  let buffer = ''
+  let lineParts: string[] = []
   let stderrTail = ''
   let stderrTruncated = false
   let closed = false
@@ -303,30 +303,34 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
   }
 
   child.stdout.on('data', (chunk: Buffer) => {
-    const scanFrom = buffer.length
-    buffer += stdoutDecoder.write(chunk)
+    const text = stdoutDecoder.write(chunk)
+    if (!text) return
     drainingChunk = true
-    let start = 0
     try {
-      let newline = buffer.indexOf('\n', scanFrom)
+      let start = 0
+      let newline = text.indexOf('\n')
       while (newline >= 0) {
-        const line = buffer.slice(start, newline).trim()
+        const piece = text.slice(start, newline)
+        const line = (lineParts.length ? `${lineParts.join('')}${piece}` : piece).trim()
+        lineParts = []
         start = newline + 1
         if (line) processLine(line)
         if (closed) break
-        newline = buffer.indexOf('\n', start)
+        newline = text.indexOf('\n', start)
       }
+      if (closed) lineParts = []
+      else if (start < text.length) lineParts.push(start === 0 ? text : text.slice(start))
     } finally {
-      buffer = closed ? '' : start > 0 ? buffer.slice(start) : buffer
       drainingChunk = false
     }
     drainQueue()
   })
 
   child.stdout.on('end', () => {
-    buffer += stdoutDecoder.end()
-    const tail = buffer.trim()
-    buffer = ''
+    const tailText = stdoutDecoder.end()
+    if (tailText) lineParts.push(tailText)
+    const tail = lineParts.join('').trim()
+    lineParts = []
     drainingChunk = true
     try {
       if (tail) processLine(tail)

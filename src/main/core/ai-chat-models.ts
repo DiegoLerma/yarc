@@ -184,7 +184,7 @@ export function probeClaudeModels(
   child.stderr.resume()
 
   let settled = false
-  let buffer = ''
+  let lineParts: string[] = []
   const decoder = new StringDecoder('utf8')
   let resolvePromise!: (value: ParsedModelCatalog | undefined) => void
   const promise = new Promise<ParsedModelCatalog | undefined>((resolve) => {
@@ -220,25 +220,27 @@ export function probeClaudeModels(
   }
 
   child.stdout.on('data', (chunk: Buffer) => {
-    const scanFrom = buffer.length
-    buffer += decoder.write(chunk)
+    const text = decoder.write(chunk)
+    if (!text) return
     let start = 0
-    try {
-      let newline = buffer.indexOf('\n', scanFrom)
-      while (newline >= 0) {
-        const line = buffer.slice(start, newline).trim()
-        start = newline + 1
-        if (line) processLine(line)
-        if (settled) break
-        newline = buffer.indexOf('\n', start)
-      }
-    } finally {
-      buffer = settled ? '' : start > 0 ? buffer.slice(start) : buffer
+    let newline = text.indexOf('\n')
+    while (newline >= 0) {
+      const piece = text.slice(start, newline)
+      const line = (lineParts.length ? `${lineParts.join('')}${piece}` : piece).trim()
+      lineParts = []
+      start = newline + 1
+      if (line) processLine(line)
+      if (settled) break
+      newline = text.indexOf('\n', start)
     }
+    if (settled) lineParts = []
+    else if (start < text.length) lineParts.push(start === 0 ? text : text.slice(start))
   })
   child.stdout.on('end', () => {
-    const tail = `${buffer}${decoder.end()}`.trim()
-    buffer = ''
+    const tailText = decoder.end()
+    if (tailText) lineParts.push(tailText)
+    const tail = lineParts.join('').trim()
+    lineParts = []
     if (tail) processLine(tail)
   })
   child.stdin.on('error', () => finish(undefined))
