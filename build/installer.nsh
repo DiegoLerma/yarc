@@ -16,6 +16,8 @@
 ; command-line switch (Chromium stops switch parsing at "--"). The app reads the URL/file path as
 ; the last argv entry.
 
+!include "${BUILD_RESOURCES_DIR}\installer-window.nsh"
+
 !define ARCSHELL_CLIENT_KEY "Software\Clients\StartMenuInternet\ArcShell"
 !define ARCSHELL_URL_PROGID "ArcShellURL"
 !define ARCSHELL_HTML_PROGID "ArcShellHTML"
@@ -66,6 +68,10 @@
 
   ; SHCNE_ASSOCCHANGED, SHCNF_IDLIST: tell Explorer/Settings the associations changed.
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
+
+  ${ifNot} ${Silent}
+    !insertmacro openYarcBehindVoyage
+  ${endIf}
 !macroend
 
 !macro customUnInstall

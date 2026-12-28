@@ -72,7 +72,7 @@ nsis:
   createStartMenuShortcut: true
   runAfterFinish: true
   deleteAppDataOnUninstall: false # keep profiles/history if someone reinstalls
-  include: build/installer.nsh # StartMenuInternet + Capabilities + RegisteredApplications (HKCU)
+  include: build/installer.nsh # StartMenuInternet + Capabilities + RegisteredApplications (HKCU); the look of its window: installer-window.nsh
 
 # ---------------------------------------------------------------- macOS
 mac:
