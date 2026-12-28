@@ -74,7 +74,7 @@ Leave a tab while its video plays and it keeps going in a small player in front 
 - **Today tabs** archive themselves after 12 hours (or 24 hours, 7 days, 30 days, never). The sidebar says how many were put away and brings them back.
 - **Ads and trackers** are blocked out of the box.
 - **Chrome extensions** from the Chrome Web Store, per profile, Manifest V3 ad blockers included.
-- **Tested extensions:** uBlock Origin Lite and Dark Reader work. 1Password fills logins: on macOS unlocked by its desktop app, on Windows signed in to the extension itself (its desktop app doesn't accept YARC yet). Bitwarden installs and opens; filling a login hasn't been checked yet.
+- **Tested extensions:** uBlock Origin Lite and Dark Reader work. 1Password fills logins: on macOS unlocked by its desktop app, on Linux unlocked by its desktop app when installed as a system package (`.deb` or Arch package, not AppImage) with `yarc` added to `/etc/1password/custom_allowed_browsers`, and on Windows signed in to the extension itself (its desktop app doesn't accept YARC yet). Bitwarden installs and opens; filling a login hasn't been checked yet.
 - **Bends** change a site for good: zap parts of it, restyle it, or give it a small script. Arc's Boosts import as Bends.
 - **Several windows**, all with the same sidebar.
 - **Sync** of your spaces, pinned tabs, favorites, settings and history between your computers, end-to-end encrypted, through Google Drive, OneDrive, Dropbox, iCloud Drive, a folder you already sync, your own server, or directly between computers on the same network. No YARC account and no YARC server. [How it works](docs/history-sync.md).

@@ -20,7 +20,8 @@ patchedDependencies:
   # A click on an extension's button while its popup still loads doesn't close it, once (#148).
   # An extension popup closes on a click in any other app view (X11 sends FocusOut before FocusIn), without reopening on the same button press (#234).
   # Native messaging: a host path relative to its manifest (1Password on Windows), messages split or joined by the pipe,
-  # a byte-length prefix, and a one-off message's host ending once it answers.
+  # a byte-length prefix, a one-off message's host ending once it answers, Linux XDG_CONFIG_HOME and Chromium host paths,
+  # host-name validation, disconnect/rejection errors, and host teardown on page navigation, extension unload, worker stop or app quit.
   # Action clicks emit browser-action-clicked on real user clicks so chrome.sidePanel openPanelOnActionClick can toggle the side panel.
   # The app's guard answers every call and sees every event first (src/main/net/extension-guard.ts); what it refuses is an error or runtime.lastError.
   # cookies, notifications, contextMenus and webNavigation exist only for extensions that list them. A context menu item's click emits context-menu-clicked.
