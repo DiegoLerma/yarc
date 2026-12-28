@@ -6,7 +6,6 @@ import { Browser } from './browser'
 import { refuseCertificateErrors } from './core/certificate-exceptions'
 import { askForClientCertificates } from './core/client-certificates'
 import { syncLinuxDesktopEntry } from './core/default-browser'
-import { runningDownloadNames } from './core/download-list'
 import { FaviconCache } from './core/favicon-cache'
 import { Extensions } from './net/extensions'
 import { urlArg } from './core/launch-args'
@@ -189,7 +188,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('before-quit', (event) => {
-    if (browser && runningDownloadNames().length && !computerShutsDown) {
+    if (browser?.runningDownloads().length && !computerShutsDown) {
       event.preventDefault()
       return void browser.mayQuit().then((yes) => yes && app.quit())
     }

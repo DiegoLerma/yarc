@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { GET_STARTED, stillToStart } from '../../src/shared/get-started.ts'
+import { GET_STARTED, markGetStartedUsed, stillToStart } from '../../src/shared/get-started.ts'
 
 const newInstall = { isDefaultBrowser: false, spaceCount: 1 }
 
@@ -20,4 +20,10 @@ test('making YARC the default browser is not suggested before the system has sai
 
 test('being the default browser and having a second space count, however they came about', () => {
   assert.deepEqual(stillToStart([], { isDefaultBrowser: true, spaceCount: 2 }), ['importArc', 'tour'])
+})
+
+test('a suggestion is marked used once, any space counts as switching space, and other commands are not kept', () => {
+  const state: { getStartedUsed?: string[] } = {}
+  assert.deepEqual(['space3', 'space1', 'togglePin', 'reload', 'tab1'].map((command) => markGetStartedUsed(state, command)), [true, false, true, false, false])
+  assert.deepEqual(state.getStartedUsed, ['space1', 'togglePin'])
 })

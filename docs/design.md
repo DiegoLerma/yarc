@@ -60,7 +60,7 @@ Three surfaces keep their own colours:
 
 `--font` is `-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, sans-serif`, at a 13px base.
 
-YARC ships Space Grotesk locally from `src/renderer/src/fonts/` under the SIL Open Font License (see `NOTICE`). The welcome and practice tour use its variable weights (`--font-welcome`). The welcome wordmark starts with the Y logo. Question cards and error pages use the 700 face (`--font-display`). The rest of the interface uses the system font.
+YARC ships Space Grotesk locally from `src/renderer/src/fonts/` (the 700 face from `src/renderer/public/fonts/`, where the reader finds it too) under the SIL Open Font License (see `NOTICE`). The welcome and practice tour use its variable weights (`--font-welcome`). The welcome wordmark starts with the Y logo. Question cards and error pages use the 700 face (`--font-display`). The rest of the interface uses the system font.
 
 | Token | Size / weight | Used for |
 |---|---|---|
@@ -78,7 +78,7 @@ YARC ships Space Grotesk locally from `src/renderer/src/fonts/` under the SIL Op
 | `--type-sm` | 12 | Secondary lines, pills, small buttons |
 | `--type-xs` | 11 / 600 | Eyebrows, key caps, result hints |
 | `--type-2xs` | 10 | Letter tile |
-| `--type-3xs` | 9 | Extension badge, the seconds on a floating player's skip button |
+| `--type-3xs` | 9 | Extension badge |
 
 Sizes are whole pixels and weights are 400, 500, 600 or 700, which every system font has.
 
@@ -120,7 +120,7 @@ Settings and Library cards use `--radius-xl`; a switch and the notice are pills.
 
 Spacing (padding, margin, gap) is `--spacing-4xs` to `--spacing-9xl`: 1, 2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 64. A value between two steps takes the smaller. A length that is geometry rather than spacing gets a custom property named for what it is, beside its use: `--traffic-lights-room` (70, the Little Window 83), `--grip` and `--thumb` (a negative margin is `calc(var(--thumb) / -2)`), `--empty-drop`, `--welcome-top`, `--lift-above-middle` (8vh of bottom padding on the question's backdrop, so the centred card sits 4vh above the middle). A negative step is `calc(-1 * var(--spacing-xs))`.
 
-Shadows: `--active-shadow` for a selected row or tab, `--shadow-lg` for every floating panel, `--agent-edge` for the ring around a page an AI app works in, `--shadow-toast` for a toast, `--shadow-sm` for pills and media cards, `--shadow-md` for things lifted off the page (Peek buttons, split drop zones, the boards button), `--shadow-knob` for a switch or slider knob, `--shadow-art` (a `filter`) for an illustration, `--text-shadow` for text on a picture. `--edge` / `--edge-strong` are the thin dark rings around a swatch or knob.
+Shadows: `--active-shadow` for a selected row or tab, `--shadow-lg` for every floating panel, `--agent-edge` for the ring around a page an AI app works in or a site is being shown, `--shadow-toast` for a toast, `--shadow-sm` for pills and media cards, `--shadow-md` for things lifted off the page (Peek buttons, split drop zones, the boards button), `--shadow-knob` for a switch or slider knob, `--shadow-art` (a `filter`) for an illustration, `--text-shadow` for text on a picture. `--edge` / `--edge-strong` are the thin dark rings around a swatch or knob.
 
 ## The Sea
 
@@ -175,6 +175,8 @@ The guide (`TourCard.tsx`) stays below the checklist. It shows the user's shortc
 
 Short and eased out (`--ease`): `--duration-fade` 0.12s fades, `--duration-pop` 0.14s panel pop, `--duration-slide` 0.16s floating sidebar, `--duration-toast` 0.18s toast. `--duration-sink` 0.6s for the welcome sinking out of view, `--duration-twinkle` 4s for stars. `--duration-rise` 0.2s for the tour card rising and a progress bar, `--duration-space` 0.35s for the space colour cross-fade, `--duration-spin` 0.7s a spinner's turn, `--duration-indeterminate` 1.1s an unknown-length progress bar, and `--duration-instant` for Reduce Motion. A toast stays as long as it takes to read (`toastMs`): 2.2s for a few words, longer text longer, up to 8s, at least 6s with a button on it, and longer while the pointer is over it. Toasts are cards (`--panel`) stacked at the bottom centre of the page, at most 3, newest at the bottom; more wait their turn, and the same text again restarts its card's time. A change that can be taken back says so with Undo in `--accent` on its toast (a closed tab, a cleared Today, ad blocking turned off), not by pointing to Settings. A download that failed has Try Again there.
 
+**Hiding and showing the sidebar** (`src/main/core/page-slide.ts`). The sidebar stands still; the pages slide over it and off it in `--duration-slide`, and the toolbar's buttons and the address go along (`.sliding`). A page is laid out anew once: at the start if it grows, at the end if it shrinks. It starts once the sidebar is drawn, so nothing white shows, and turns round from where it is when the shortcut is pressed again. The pages jump under a panel, with Reduce Motion, and when a bar stands beside them (a split, docked DevTools or side panel, an extension that debugs): the UI draws the bars and main moves the pages, never in the same frame, so on the way the two would come apart. The ring round a page goes while it slides and fades in once it has arrived. A sidebar on the right is covered and uncovered at once, because the page's left edge stays where it is. When the hidden sidebar peeks, macOS's traffic lights come once it stands still.
+
 **Moving to another space** (`space-motion.ts`) is one short movement. What belongs to the space, its name and tabs, comes in 24px from the side you are going to while it fades in, in `--duration-slide`; the favorites come along only when the profile changes, and everything else stands still. The window's colour moves over in `--duration-space`. The window and the floating sidebar share one gradient. Its three colours, two glows and angle are registered properties, so a Colour space can fade into a landscape and back. Scenes cross-fade in `--duration-space` (`SceneFade` in `sea/Sea.tsx`): the new one waits for its pictures, then fades in over the old one. A two-finger swipe pulls the tabs along with the fingers; past 120px the next space's come in from the other side, and one swipe goes one space. A switch starts from what is on screen, so quick ones never queue. A colour picked in the space editor still shows at once.
 
 **Rows that come and go** (`row-motion.ts`). When a tab opens or closes, a folder folds or Today is cleared, the rows that stay slide to their new places in `--duration-slide` and new ones fade in during `--duration-fade`; a row that goes is gone at once. The list is final from the first frame for the keyboard, a screen reader and the pointer: the row under it keeps its plate and its close button in place and only its icon and title slide in, so clicking one spot closes one tab after another. A change on the way starts from what is on screen. Nothing slides after a wheel, during a drag or a drop, or with Reduce Motion.
@@ -195,7 +197,7 @@ One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands fo
 - Focused field: `--accent` border. Focused button, link, row or switch: a 2px outline in `--ring` (`--space-strong` in light, `--accent` in dark), inside rows and buttons, 2px outside a switch. Tabs, tiles and space icons in the sidebar have the same ring, only when the keyboard is on them: a click leaves the keyboard with the page.
 - Drop target: 2px `--accent` line or outline.
 - Selected row in a list you type into (the command bar, Capture's Send to…): `--space-strong` with white text.
-- Picking one of a few (History's devices, the share picker's Entire Screen and Window): a row of pills; the chosen one is the space's colour at 22%, `--text` / 600.
+- Picking one of a few (History's devices, the share picker's Tab, Window and Entire Screen): a row of pills; the chosen one is the space's colour at 22%, `--text` / 600.
 - A choice of one option (segments, pills, tiles, swatches, the icon grid) is `Choice` in `panels/Choice.tsx`, whatever its look: one Tab stop on the chosen option, the arrow keys move and choose (Up and Down go a row in a grid), Home and End jump.
 - A list to choose from is a `select` with a chevron `Icon` right after it; `styles.css` then hides the platform's own arrow.
 - Popover title: `--type-sm` / 600 in `--text-2`.
@@ -205,6 +207,7 @@ One icon, one meaning: `sidebar` shows and hides the sidebar, `spaces` stands fo
 
 - The sidebar's tab lists are trees (`RovingGroup` with `role="tree"`): a screen reader hands a tree the arrow keys, and says a folder's level and whether it is open. Favorites and space icons, flat rows of tiles, are tab lists. Each is one Tab stop.
 - A row's name is `spokenTab()`: its title and what its marks mean (muted, in Split View). A new mark on a row gets its words there.
+- What a button in a row does is in the tab's menu as well (Mute, Stop Sharing with a site): the row's buttons are no Tab stops.
 - A panel or popover is a `Dialog` (`panels/Dialog.tsx`) with an `aria-label`.
 
 ## Searching Settings
@@ -238,14 +241,14 @@ The Library (Archive, History, Downloads, Spaces, Bends) is built on the Setting
 
 - **One size.** The window is the same size for every list, like Settings. Switching lists never resizes it; a short list leaves room, a long one scrolls.
 - **Rail.** `set-nav` with a 20px icon per list. A list that has a count (archived tabs, downloads, spaces) shows it (`set-nav-count`) at the right of its item in `--type-sm` `--text-3`, tabular figures. Up and Down move between lists.
-- **Title bar.** `set-head`: the list's name at `--type-3xl` / 700, then, when there is something to say about what the list is of (History's profile when there are several, "since YARC opened" for Downloads), a `--type-md` `--text-3` caption after it. The list's one action (Clear Archive…, Clear List, New Space) is a button at the right, before Close. Only creating something is `primary`.
+- **Title bar.** `set-head`: the list's name at `--type-3xl` / 700, then, when there is something to say about what the list is of (History's profile when there are several), a `--type-md` `--text-3` caption after it. The list's one action (Clear Archive…, Clear List, New Space) is a button at the right, before Close. Only creating something is `primary`.
 - **What stays, what scrolls.** The title bar and a list's own controls (`lib-head`: search, pills) stay; only the rows (`set-body`) scroll.
 - **Search field.** 34 tall on `--set-input` with a `--set-input-line` border, a 16px `search` icon inside at 11px in `--text-3`. Focus is an `--accent` border and a 3px ring of `--accent` at 22%, as on a Settings select. It has the keyboard when the list opens, and Find brings it back.
 - **Scope pills.** A choice that narrows a list (History's devices) is a row of pills under the field: `--radius-pill`, `--type-sm`, a `--set-input-line` border, `--text-2`. The chosen one is filled with the space’s colour at 22%, no border, `--text` / 600. The row is only there when there is something to choose: with one device there are no pills.
-- **Cards.** Rows sit in a `set-card`. A list read as a timeline (History, Archive) has one card per day under a day label (`--type-sm` / 600, `--text-2`), which sticks to the top of the rows on `--panel`; 12 between days. Downloads and Spaces are one card.
+- **Cards.** Rows sit in a `set-card`. A list read as a timeline (History, Archive, Downloads) has one card per day under a day label (`--type-sm` / 600, `--text-2`), which sticks to the top of the rows on `--panel`; 12 between days. Spaces is one card.
 - **Row** (`lib-row`). 40 tall, 14 from the card's left edge, 10 between its parts, a `--panel-line` hairline between rows inset 14. Title at 500 on one line, ending in an ellipsis; the site's host follows it in `--type-sm` `--text-3`. Hover and keyboard focus are `--text` at 4%; a row that opens something takes Tab and Enter and gets an inset focus ring.
-- **Tall row** (`lib-row tall`). 56 tall for a thing with two lines (a download, a space): a 32px tile (`lib-tile`, radius `--radius-md`, the space's colour at 16% with an `--accent` icon, or the space's own colour and emoji), the name over a `--type-sm` `--text-3` line, then its button. A failed download's tile is `--danger`.
-- **A download on its way.** A 4px bar between the name and the line under it, which says how much is there and, once the speed has settled, how long it still takes (“12 of 48 MB · 1 min left”); Pause and Cancel are icon buttons at the right, always there. Paused, the bar stands still in `--text-3`. Failed says why (“Failed · the connection was lost”), and like a cancelled one has Try Again, which uses the same row.
+- **Tall row** (`lib-row tall`). 56 tall for a thing with two lines (a download, a space): a 32px tile (`lib-tile`, radius `--radius-md`, the space's colour at 16% with an `--accent` icon, or the space's own colour and emoji), the name over a `--type-sm` `--text-3` line, then its button. A download's tile shows what kind of file it is; a failed one's is `--danger`. The line under a file says how big it is, its site and the time (“184 KB · ferry.test · 14:20”); its button is Open, and Show in Folder is an icon that comes with the pointer or the keyboard. A file that is gone is greyed, says “Moved or deleted” and has no button.
+- **A download on its way.** A 4px bar between the name and the line under it, which says how much is there and, once the speed has settled, how long it still takes (“12 of 48 MB · 1 min left”); Pause and Cancel are buttons at the right, always there. Paused, the bar stands still in `--text-3`, the line says so (“Paused, 1.2 of 4.0 GB”) and Resume is the `primary` button, also after a restart. Failed says why (“Failed · the connection was lost”), and like a cancelled one has Try Again, which uses the same row.
 - **A row's time.** In a timeline the time leads the row: 38 wide, `--type-sm`, tabular figures, `--text-3`.
 - **A page without a title** is called by its address without scheme, `www.`, query and fragment; the full address is the tooltip. The host isn't repeated after it.
 - **Repeats fold.** Visits in a row that read the same, on the same device (reloads, the steps of a sign-in), are one row with “3 visits” after the title. Removing it removes them all.
@@ -263,8 +266,39 @@ A card that isn't needed any more goes by itself: a page that was hanging comes 
 ## Peek and the Little Window
 
 - **Peek's card** is drawn by the overlay behind the page: `--panel`, the page's 8px corners, light or dark with the space. Until the first page arrives it has a 24px `.spinner` in its middle. Find in Page takes a 44 tall strip at the card's top and the page moves down under it; Esc closes the find bar first, then Peek.
-- **An address** (`HostName.tsx`: the top bar, the sidebar's field, a split pane's bar, the Little Window, the floating player) says whose site it is before anything else. The part somebody registered (`example.co.uk`, `name.github.io`), with its port if it has one, is 600 in `--text`, what they put in front of it is 400 in `--text-2`, and what doesn't fit goes from the front behind a …. A page without encryption that isn't on your own network has an open lock with "Not Secure" beside it; where the field is under 300 wide the words go and the open lock stays.
+- **An address** (`HostName.tsx`: the top bar, the sidebar's field, a split pane's bar, the Little Window) says whose site it is before anything else. The part somebody registered (`example.co.uk`, `name.github.io`), with its port if it has one, is 600 in `--text`, what they put in front of it is 400 in `--text-2`, and what doesn't fit goes from the front behind a …. A page without encryption that isn't on your own network has an open lock with "Not Secure" beside it; where the field is under 300 wide the words go and the open lock stays.
+- **The site panel** (`panels/SitePanel.tsx`) hangs from the lock, or without one (its keys, the command bar) from the top of the page: a 330 wide popover whose head is the whole name, over as many lines as it takes. A row is an icon in `--text-2`, a title, a `--type-sm` line under it in `--text-2` with what is true now, and one control at the right: the app's own switch, `Select`, button or chevron. What was blocked unfolds under its row, so the switch stays where it is. The panel belongs to the tab in front and closes when another comes there. It says only what YARC knows: a permission has a row once the site has asked, and the count is of cookies, not of being signed in.
 - **The Little Window's bar** names the site from the moment it is asked for, with a `.spinner` left of the name while it loads, so the name doesn't move. Clicking the name, or Edit URL's keys, turns the pill into the address field; Find in Page turns it into the find bar. Both are the pill itself (`--on-dark-fill`, `--on-dark` text), never something beside it. Under 560 wide the bar keeps only the profile's icon and the space's name, and Open in steps aside while you type.
+
+## The floating player
+
+- **Where it opens:** in the window's bottom corner on the sidebar's side, 12 from both edges, whatever the picture's shape; one too tall for the window makes the player smaller. Moved or resized, it opens there again, and goes up only as far as a taller picture needs to stay inside the window.
+- **At rest** it is the picture and nothing else. Paused, the play button stays, so it doesn't look broken.
+- **Under the pointer, or with a keyboard focus in it:** ✕ and – at the top left, Back to Tab at the top right, play/pause (42) between the two 15-second buttons (32), each on black at 45%, the time and the speaker at the bottom, and along the very bottom a 6px bar with a 14px white knob that can be dragged. White on the picture, darkened behind the words and buttons, so it reads on a white slide too.
+- **Under 280 wide** the time goes, the icons are 16 and the bar is 4px without a knob (it shows with a keyboard focus).
+- **Live** stands where the time would when there is no end, or one more than a week away; there is no bar and nothing to skip.
+
+## Media cards
+
+- **One card, two rows,** as wide as the sidebar's rows: what plays, then its buttons. The picture is 38 with `--radius-sm`, the song `--type-md` / 600, the artist `--type-sm` in `--text-2`; both end in an ellipsis, and the tooltip has them whole. A song without a picture has the site's icon on a tile of the same size, so nothing jumps when the picture arrives.
+- **A site that names no song** gets its own 22px icon and the page's title on one line.
+- **Buttons:** float (videos only) left, play/pause (30, `--text` at 8%) in the middle, the speaker right, ✕ at the end of the first row. Under the pointer they get darker (8%, play 14%): `--hover` is for the tinted sidebar and doesn't show on `--panel`. The picture and the words together are Back to Tab.
+- **Several** stack with the newest in front and spread under the pointer or with a keyboard focus in them; more than fit half the window scroll.
+
+## The reader
+
+An article without the rest of its page (`src/main/core/reader-style.ts`). It is drawn inside the page, where `tokens.css` doesn't reach, so its values are written out there and follow the tokens: ink, `--line`, `--panel` with `--panel-edge` and `--shadow-lg`, `--radius-2xl` for the bar.
+
+- **The light of the space.** A band of the scene's sky and horizon at the top fades into paper within 250px, the way the light lies over water. The paper has a trace of the horizon in it by day and of the sky at night, never pure white or black. It changes with the space while the reader is open.
+- **The text.** A 640px column. Serif (Charter, Sitka, Georgia) or the system font, 16 to 24px, 19 to begin with, line height 1.62; the title and headings in Space Grotesk 700.
+- **The bar.** One 40px bar at the bottom: smaller, larger, Serif, Sans, the minutes left, Done. It leaves while you scroll down and comes back when you scroll up, reach the end or get to it by keyboard. A 3px line at the top edge, in the accent, says how far you are.
+- **The end.** A boat at rest on a waterline. Print and Save as PDF leave it out, with the colours and the bar.
+- **Videos and sounds.** One that plays in the article stops on the page, and its copy in the reader goes on from the same second, as loud or as muted as it was. Closing the reader hands it back the same way. A film whose server only sends it whole can't go on at another moment, so the page's own is left as it is. A player elsewhere on the page just goes on.
+- **Whose words.** A site is named by its address, never by the name it gives itself: `lkea.com` could sign as lKEA, which reads as IKEA. Nothing you could type into or press is copied from the page, and the reader closes the moment the page puts something in it or moves it.
+
+## A shared tab
+
+While a site is being shown a tab, that tab carries the `screen` icon in `--ring` at the end of its row (in the corner of a favorite) with "Stop Sharing with" and every site that sees it as its tooltip: a click stops them all. A closed folder shows the row, as it does for a tab that plays. While the page is in sight it has the ring of a page an AI app works in: someone besides you is in it. The picker (`panels/SharePicker.tsx`) opens with the tabs and picks nothing for you, except the screen when there is only one. Windows and screens are looked up when you go to them, with a 24px `.spinner` in the middle until they are there. Where macOS doesn't allow it, that place says what to turn on, with a button that opens the right page of System Settings.
 
 ## AI hints
 
@@ -272,7 +306,7 @@ A page on the list of AI-written sites is marked twice (`src/main/features/ai-hi
 
 ## The question
 
-Before something that can't be taken back (deleting a space, a canvas or a Bend, clearing the archive, removing an extension, quitting while files download), YARC asks in a card of its own, not in the system's alert (`src/renderer/src/question.css`). The window sinks into its scene's colour (the sky, darkened, mixed into `--scrim`), and the card is the one thing left in the light: `--panel`, `--radius-3xl`, `--shadow-lg`, 420px wide, a little above the middle. The question is in `--font-display` at `--type-3xl`; what it means is one paragraph in `--text-2`. Two buttons at the right: Cancel, which has the focus and Esc, and the action by its own name in bold white on `--danger` with 6% black mixed in (5.3:1) (not the near-black `--text-on()` would pick: this card is the one place a button is filled with red, and it should read as that at a glance). A click beside the card is Cancel too. Either way the keys go back to where they went before: the panel that asked, or the page.
+Before something that can't be taken back (deleting a space, a canvas or a Bend, clearing the archive, removing an extension, quitting or closing an incognito window while files download), YARC asks in a card of its own, not in the system's alert (`src/renderer/src/question.css`). The window sinks into its scene's colour (the sky, darkened, mixed into `--scrim`), and the card is the one thing left in the light: `--panel`, `--radius-3xl`, `--shadow-lg`, 420px wide, a little above the middle. The question is in `--font-display` at `--type-3xl`; what it means is one paragraph in `--text-2`. Two buttons at the right: Cancel, which has the focus and Esc, and the action by its own name in bold white on `--danger` with 6% black mixed in (5.3:1) (not the near-black `--text-on()` would pick: this card is the one place a button is filled with red, and it should read as that at a glance). A click beside the card is Cancel too. Either way the keys go back to where they went before: the panel that asked, or the page.
 
 ## Panels belong to the scene
 

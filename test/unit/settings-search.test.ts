@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { settingNamed } from '../../src/main/features/command-words.ts'
 import { arrange, type Candidate } from '../../src/main/features/search-rank.ts'
 import { BINDINGS } from '../../src/shared/keymap.ts'
 import { cutAtMatches, findSettings, SETTINGS, SETTINGS_SECTIONS } from '../../src/shared/settings-list.ts'
-import type { Settings } from '../../src/shared/types.ts'
+import type { Settings, SettingsSection } from '../../src/shared/types.ts'
 
 const settingsNow = (settings: Partial<Settings> = {}, platform: NodeJS.Platform = 'win32') => ({
   platform,
@@ -71,20 +72,20 @@ describe('searching Settings', () => {
 })
 
 describe('Settings sections in the command bar', () => {
-  const section = (label: string, words = ''): Candidate => ({
-    source: 'settings',
-    names: `${label} ${words}`,
-    result: { kind: 'command', id: `settings:${label}`, title: `Settings: ${label}` }
-  })
+  const section = (id: SettingsSection, label: string, words: string) => settingNamed(id, label, words, { type: 'overlay', mode: { kind: 'settings', section: id } })
   const rowsFor = (typed: string, others: Candidate[] = []) =>
-    arrange(typed, { kind: 'suggestion', id: 'search', title: `Search "${typed}"` }, [section('Profiles', 'accounts'), section('Site Permissions', 'camera'), ...others]).map((row) => row.title)
+    arrange(typed, { kind: 'suggestion', id: 'search', title: `Search "${typed}"` }, [section('profiles', 'Profiles', 'accounts'), section('sites', 'Site Permissions', ''), ...others]).map((row) => row.title)
 
   test('typing a section’s name offers it after the search', () => {
     assert.deepEqual(rowsFor('profiles'), ['Search "profiles"', 'Settings: Profiles'])
     assert.deepEqual(rowsFor('permis'), ['Search "permis"', 'Settings: Site Permissions'])
     assert.deepEqual(rowsFor('camera'), ['Search "camera"', 'Settings: Site Permissions'])
-    assert.deepEqual(rowsFor('settings: prof'), ['Search "settings: prof"', 'Settings: Profiles'])
     assert.deepEqual(rowsFor('settings camera'), ['Search "settings camera"', 'Settings: Site Permissions'])
+  })
+
+  test('naming it as the bar does, with or without the colon, goes to it with Enter', () => {
+    assert.deepEqual(rowsFor('settings: prof'), ['Settings: Profiles', 'Search "settings: prof"'])
+    assert.deepEqual(rowsFor('settings profiles'), ['Settings: Profiles', 'Search "settings profiles"'])
   })
 
   test('it comes after every page, tab and command with the typed words', () => {

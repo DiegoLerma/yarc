@@ -9,7 +9,7 @@ import { MAX_ARCHIVE, newId, SPACE_COLORS } from '../core/store'
 import { FIRST_SPACE } from '../../shared/colors'
 import { FAVICON_MAX } from '../core/favicon-cache'
 import { SIDEBAR_WIDTH, type ArchivedTab, type ImportChoice, type PersistedState, type PinnedNode, type Profile, type Space, type TabItem } from '../../shared/types'
-import { readArcBoosts } from './arc-boosts'
+import { boostsDir, readArcBoosts } from './arc-boosts'
 import { parseArcSidebar, readArcJson } from './arc-sidebar'
 import { boostParts } from './boost-to-bend'
 import { countTabs, findArcRoot, findChromiumBrowsers, listProfiles, readBookmarks, readHistory, readProfileNames } from './chromium'
@@ -19,9 +19,6 @@ import { parseBookmarksHtml } from './bookmarks-file'
 import { mergePinned, sameName, savedUrl, walkPinned } from '../../shared/tree'
 
 export type ImportSource = 'arc' | 'zen' | 'chrome' | 'bookmarks'
-
-// A test run never reads Arc's real Boosts.
-export const boostsDir = (): string | undefined => (process.env.YARC_TEST ? (process.env.YARC_ARC_BOOSTS ?? '') : undefined)
 
 interface Imported {
   summary: string
@@ -50,30 +47,6 @@ export async function runImport(browser: Browser, source: ImportSource, path?: s
   } catch (err) {
     console.error('[import]', err)
     return `Import failed: ${(err as Error).message}`
-  }
-}
-
-export class ImportScan {
-  found?: FoundChoice[]
-  private scan?: Promise<void>
-  private readonly onFound: () => void
-
-  constructor(onFound: () => void) {
-    this.onFound = onFound
-  }
-
-  rows(): ImportChoice[] | undefined {
-    this.scan ??= findImportChoices()
-      .catch(() => [])
-      .then((found) => {
-        this.found = found
-        this.onFound()
-      })
-    return this.found?.map(({ id, browser, name, detail, ticked }) => ({ id, browser, name, detail, ticked }))
-  }
-
-  chosen(ids: string[]): FoundChoice[] {
-    return (this.found ?? []).filter((c) => ids.includes(c.id))
   }
 }
 

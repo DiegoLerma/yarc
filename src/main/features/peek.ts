@@ -47,7 +47,9 @@ export class Peek implements TabHost {
   onSitePermissionsChanged = () => this.browser.onSitePermissionsChanged()
   onTabFocus(): void {}
 
-  onTabInput(_tab: LiveTab, e: Event, input: Input): void {
+  onTabInput(tab: LiveTab, e: Event, input: Input): void {
+    const closesReader = tab.reader === 'open' && input.key === 'Escape'
+    if (closesReader) return
     if (input.type === 'keyDown' && matches(input, process.platform === 'darwin' ? 'Cmd+O' : 'Ctrl+O')) {
       e.preventDefault()
       return this.browser.expandPeek()

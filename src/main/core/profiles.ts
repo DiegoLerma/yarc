@@ -1,19 +1,27 @@
-import { app, safeStorage, session, webContents, type ClearDataOptions, type NavigationHistory, type OnBeforeSendHeadersListenerDetails, type Session, type WebContents } from 'electron'
+import { app, safeStorage, session, webContents, type ClearDataOptions, type IpcMainEvent, type NavigationHistory, type OnBeforeSendHeadersListenerDetails, type Session, type WebContents } from 'electron'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { writeFileAtomic } from './atomic-file'
+import { createCookieCipher, unavailableCipher } from './cookie-cipher'
 import { externalSchemeAllowed } from './external-link-info'
+import { isEmptyFile, siteForFiles, type FileUse } from './file-access'
 import { History } from './history'
 import { bendPages } from './page-bends'
+import { onPage } from './page-ipc'
+import { PDF_VIEWER } from './page-scripts'
 import { PermissionQueue, type MediaType } from './permission-queue'
 import { runEvery } from './run-every'
+import { hearOfSaveDialogs } from './save-dialogs'
+import { markWhatIsSaved } from './saved-files'
 import { SessionCookies, type Cipher } from './session-cookies'
+import { registeredName } from './shown-site'
 import { SiteDecisions } from './site-permissions'
 import { spellingLanguages } from './spelling-languages'
 import { swipeToNavigate } from './swipe-nav'
 import { TabHistories } from './tab-histories'
 import { servePractice } from './ui-origin'
 import { CHROME_IDENTITY_URLS, clientHintsFor, userAgentFor } from './useragent'
+import { PAGE_IPC } from '../../shared/ipc'
 import { externalSchemeOf, PERMISSION_KEYS, permissionOrigin, SEVERAL_DOWNLOADS } from '../../shared/permissions'
 import type { ID } from '../../shared/types'
 import { originOf } from '../../shared/url'
@@ -25,7 +33,7 @@ export interface ProfileRuntime {
 }
 
 /** display-capture: a page can only ask after a click, and the screen picker it opens is the user's consent (share-picker.ts). */
-const AUTO_GRANT = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'display-capture', 'screen-wake-lock'])
+const AUTO_GRANT = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'display-capture', 'screen-wake-lock', 'storage-access'])
 const PROMPT = new Set(['media', 'geolocation', 'notifications', 'midi', 'midiSysex', 'clipboard-read', 'idle-detection', 'hid', 'serial', 'usb', 'window-management'])
 const MEDIA_VETO_MS = 60 * 60_000
 const SITE_DATA: NonNullable<ClearDataOptions['dataTypes']> = ['cookies', 'localStorage', 'indexedDB', 'serviceWorkers', 'fileSystems', 'webSQL', 'backgroundFetch']
@@ -33,15 +41,29 @@ const SITE_DATA: NonNullable<ClearDataOptions['dataTypes']> = ['cookies', 'local
 /** Electron's check can't say "ask", and Meet never requests on "denied"; only permissions.query omits securityOrigin. */
 const ASK_ON_REQUEST = new Set(['media'])
 
+const mayAskToNotify = new WeakMap<Session, (event: IpcMainEvent) => boolean>()
+onPage(PAGE_IPC.mayAskToNotify, (event) => {
+  event.returnValue = mayAskToNotify.get(event.sender.session)?.(event)
+})
+
 function crossOrigin(url: string, embedding: string | undefined): boolean {
   if (!embedding) return false
   return originOf(url) !== originOf(embedding)
 }
 
+const tabsShowing = (site: string, ses: Session): WebContents[] =>
+  webContents.getAllWebContents().filter((page) => !page.isDestroyed() && page.session === ses && siteForFiles(page.getURL()) === site)
+
+const frameMayUse = (site: string, { isDirectory, fileAccessType, filePath }: FileUse): boolean =>
+  !isDirectory && (fileAccessType === 'readable' || (site === PDF_VIEWER && isEmptyFile(filePath)))
+
 /** Not on macOS: the Keychain would ask for the login password after every update (docs/electron-notes.md section 8). */
-function cookieCipher(): Cipher | undefined {
-  if (process.platform === 'darwin' || !safeStorage.isEncryptionAvailable()) return undefined
-  return { encrypt: (text) => safeStorage.encryptString(text), decrypt: (data) => safeStorage.decryptString(data) }
+async function systemCookieCipher(): Promise<Cipher | undefined> {
+  if (process.platform === 'darwin' || !(await safeStorage.isAsyncEncryptionAvailable())) return undefined
+  return createCookieCipher({
+    encrypt: (text) => safeStorage.encryptStringAsync(text),
+    decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result
+  })
 }
 
 // Not `clear()`: Electron ignores it while the page is being reloaded.
@@ -56,6 +78,7 @@ export class Profiles {
   private watched = new WeakSet<WebContents>()
   private activeMediaPages = new Map<number, number>()
   private sessionCookies = new Map<ID, SessionCookies>()
+  private cookieCipher: Cipher | undefined = unavailableCipher(new Error('the cookie encryption is not ready yet'))
   private spellChecked = new WeakSet<Session>()
   /** Opened on their own too: history sync reads every profile's history without starting its session. */
   private histories = new Map<ID, History>()
@@ -63,8 +86,10 @@ export class Profiles {
 
   constructor(
     private onCreated: (rt: ProfileRuntime) => void,
-    private incognito = false,
-    onPermissionsChanged: () => void = () => {}
+    private incognito: boolean,
+    onPermissionsChanged: () => void,
+    private askForAnotherFolder: (page: WebContents | null) => Promise<boolean>,
+    private isInSight: (page: WebContents) => boolean
   ) {
     this.permissionQueue = new PermissionQueue((id) => this.decisions(id), onPermissionsChanged)
     this.tabHistories = incognito ? undefined : new TabHistories(join(app.getPath('userData'), 'tab-histories.json'))
@@ -120,8 +145,17 @@ export class Profiles {
     return true
   }
 
+  downloadsFile(id: ID): string | undefined {
+    return this.incognito ? undefined : join(this.dir(id), 'downloads.json')
+  }
+
   private permissionsFile(id: ID): string {
     return join(this.dir(id), 'permissions.json')
+  }
+
+  /** Before any session cookies are kept. On Linux it can wait for the user to unlock the keyring. */
+  async prepareCookieEncryption(): Promise<void> {
+    this.cookieCipher = await systemCookieCipher().catch(unavailableCipher)
   }
 
   /** Before its pages load. */
@@ -133,7 +167,7 @@ export class Profiles {
   private keepSessionCookies(id: ID): SessionCookies {
     let kept = this.sessionCookies.get(id)
     if (!kept) {
-      kept = new SessionCookies(this.sessionOf(id), join(this.dir(id), 'session-cookies.json'), cookieCipher())
+      kept = new SessionCookies(this.sessionOf(id), join(this.dir(id), 'session-cookies.json'), this.cookieCipher)
       this.sessionCookies.set(id, kept)
     }
     return kept
@@ -196,6 +230,21 @@ export class Profiles {
     if (dataTypes.length) await this.sessionOf(id).clearData({ dataTypes })
   }
 
+  /** Those `forgetSite` takes away. */
+  async countCookies(id: ID, origin: string): Promise<number> {
+    const site = `.${registeredName(new URL(origin).hostname)}`
+    // Electron's own `domain` filter leaves out the cookies of a name under the site.
+    const cookies = await this.sessionOf(id).cookies.get({})
+    return cookies.filter(({ domain }) => `.${domain}`.endsWith(site)).length
+  }
+
+  /** Chromium takes the cookies of the whole site (example.com and every name under it), and the rest of this name alone, with or without www. and https. */
+  async forgetSite(id: ID, origin: string): Promise<void> {
+    const name = new URL(origin).host.replace(/^www\./, '')
+    const origins = [`https://${name}`, `https://www.${name}`, `http://${name}`, `http://www.${name}`].filter((one) => URL.canParse(one))
+    await this.sessionOf(id).clearData({ dataTypes: [...SITE_DATA, 'cache'], origins, originMatchingMode: 'third-parties-included' })
+  }
+
   private forgetSessionCookies(id: ID): void {
     this.keepSessionCookies(id).forget()
     this.sessionCookies.delete(id)
@@ -214,7 +263,7 @@ export class Profiles {
     this.runtimes.delete(id)
     if (this.incognito) return void (await rt?.session.clearData())
     this.tabHistories?.forgetProfile(id)
-    rmSync(this.permissionsFile(id), { force: true })
+    for (const file of [this.permissionsFile(id), this.downloadsFile(id)!]) rmSync(file, { force: true })
     this.forgetSessionCookies(id)
     Profiles.markDeleted(id)
     await (rt?.session ?? session.fromPartition(Profiles.partition(id))).clearData()
@@ -289,9 +338,31 @@ export class Profiles {
   }
 
   private permissions(ses: Session, profileId: ID): void {
+    const { files } = this.decisions(profileId)
+    hearOfSaveDialogs(ses, {
+      closed: (page, site, fileName) => {
+        this.cancelRequestsOnLeave(page)
+        return files.saveDialogClosed(site, page.id, fileName)
+      },
+      chosenFileAskedAbout: (page, dialog, alreadyAllowed) => {
+        const found = files.allowChosen(dialog, page.id, alreadyAllowed)
+        this.permissionQueue.settle()
+        return found
+      }
+    })
+    // Without an answer the page can't open another dialog until it reloads.
+    ses.on('file-system-access-restricted', (_event, { webContents: page }, answer) => {
+      void this.askForAnotherFolder(page).then((chooseAnother) => answer(chooseAnother ? 'tryAgain' : 'deny'))
+    })
     // A frame's permission is the top-level page's: the prompt names the site the user is on (a frame still needs the page's `allow`).
     ses.setPermissionCheckHandler((wc, permission, origin, details) => {
       if (AUTO_GRANT.has(permission)) return true
+      if (permission === 'fileSystem') {
+        const file = details as FileUse
+        const allowed = this.mayUseFile(ses, profileId, siteForFiles(origin), file)
+        if (allowed && file.fileAccessType === 'writable') markWhatIsSaved(file)
+        return allowed
+      }
       if (permission === 'notifications' && crossOrigin(origin, (details as { embeddingOrigin?: string }).embeddingOrigin)) return false
       const top = permissionOrigin(wc && !details.isMainFrame ? wc.getURL() : origin)
       if (!top) return false
@@ -300,8 +371,10 @@ export class Profiles {
       const askOnRequest = ASK_ON_REQUEST.has(permission) && details.securityOrigin === undefined
       return this.permissionQueue.decided(profileId, top, permission, media, wc?.id) ?? askOnRequest
     })
+    mayAskToNotify.set(ses, ({ sender, senderFrame }) => this.permissionQueue.decided(profileId, permissionOrigin(senderFrame?.origin ?? ''), 'notifications', undefined, sender.id) === undefined)
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {
       if (AUTO_GRANT.has(permission)) return callback(true)
+      if (permission === 'fileSystem' && wc) return this.folderChosen(wc, profileId, details as unknown as FileUse, callback)
       if (!PROMPT.has(permission) || !wc) return callback(false)
       // Meet inside Gmail would otherwise ask on every launch.
       if (permission === 'notifications' && !details.isMainFrame && crossOrigin(details.requestingUrl, wc.getURL())) return callback(false)
@@ -323,13 +396,45 @@ export class Profiles {
     this.permissionQueue.request({ profileId, wcId: page.id, origin, permission: SEVERAL_DOWNLOADS }, answered)
   }
 
-  private cancelRequestsOnLeave(wc: WebContents): void {
+  private fileQuestion?: NodeJS.Immediate
+
+  // Electron's check can't wait for an answer: the page is refused while the question comes up.
+  private mayUseFile(ses: Session, profileId: ID, origin: string, file: FileUse): boolean {
+    if (!origin) return false
+    const { files } = this.decisions(profileId)
+    const tellsWhichWasChosen = files.noticeAskedAbout(origin, file)
+    const tabs = tabsShowing(origin, ses)
+    const tab = tabs.find((page) => page.isFocused()) ?? tabs.find(this.isInSight) ?? tabs[0]
+    if (!tab) return frameMayUse(origin, file)
+    this.cancelRequestsOnLeave(tab)
+    const known = files.decided(origin, file)
+    // The question waits until Electron is done: in a rename it checks the folder right after the new name, which nobody gave the page.
+    if (file.isDirectory && file.fileAccessType === 'writable') clearImmediate(this.fileQuestion)
+    if (known === undefined && !tellsWhichWasChosen)
+      this.fileQuestion = setImmediate(() => {
+        if (!tab.isDestroyed()) this.permissionQueue.request({ profileId, wcId: tab.id, origin, permission: 'fileSystem', file, pageMustTryAgain: true }, () => {})
+      })
+    return known ?? false
+  }
+
+  // Chromium asks for writing first, then for reading, and gives the page the folder at the second answer: that waits for the first.
+  private folderChosen(wc: WebContents, profileId: ID, folder: FileUse, callback: (allowed: boolean) => void): void {
+    const origin = siteForFiles(wc.getURL())
+    if (!origin) return callback(false)
+    this.cancelRequestsOnLeave(wc)
+    this.decisions(profileId).files.note(origin, { ...folder, fileAccessType: 'readable' }, true)
+    const writing = { profileId, wcId: wc.id, origin, permission: 'fileSystem', file: { ...folder, fileAccessType: 'writable' as const } }
+    if (folder.fileAccessType === 'writable') return this.permissionQueue.request(writing, callback)
+    if (!this.permissionQueue.joinWaiting(writing, () => callback(true))) callback(true)
+  }
+
+  cancelRequestsOnLeave(wc: WebContents): void {
     if (this.watched.has(wc)) return
     this.watched.add(wc)
     const id = wc.id
     wc.on('did-start-navigation', (details) => {
       // The address of the next file starts one too, and the page stays.
-      if (details.isMainFrame && !details.isSameDocument) this.permissionQueue.cancel(id, SEVERAL_DOWNLOADS)
+      if (details.isMainFrame && !details.isSameDocument) this.permissionQueue.cancel(id, SEVERAL_DOWNLOADS, 'extension')
     })
     wc.on('did-navigate', () => this.pageLeft(id))
     wc.once('destroyed', () => this.pageLeft(id))
@@ -338,7 +443,14 @@ export class Profiles {
   private pageLeft(wcId: number): void {
     this.permissionQueue.cancel(wcId)
     this.activeMediaPages.delete(wcId)
-    for (const decisions of this.siteDecisions.values()) decisions.pageLeft(wcId)
+    for (const [id, decisions] of this.siteDecisions) {
+      decisions.pageLeft(wcId)
+      for (const site of decisions.files.allowedBySite.keys()) {
+        const [tab] = tabsShowing(site, this.sessionOf(id))
+        if (tab) this.cancelRequestsOnLeave(tab)
+        else decisions.files.allowedBySite.delete(site)
+      }
+    }
   }
 }
 

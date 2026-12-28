@@ -5,6 +5,7 @@ import { sameRect } from '../../shared/state-sync'
 import { showsPeekingSidebar } from '../../shared/sidebar-geometry'
 import type { OverlayMode } from '../../shared/types'
 import type { AgentBarView } from './agent-bar-view'
+import { PageSlide, type SlideOrder, type ViewSlot } from './page-slide'
 import { perf } from './perf'
 import type { PromptView } from './prompt-view'
 import type { QuestionView } from './question-view'
@@ -24,11 +25,6 @@ export const captionSymbols = (dark: boolean): string => (dark ? '#f1eff6' : '#1
 
 const LEAVES_KEYBOARD_WITH_PAGE = new Set<OverlayMode['kind']>(['none', 'sidebar', 'title-bar', 'notice', 'ai-notice', 'split-drop', 'tour'])
 
-export interface ViewSlot {
-  view: View
-  rect: Rectangle
-}
-
 function onSomeDisplay(r: Rectangle): boolean {
   return screen.getAllDisplays().some(({ workArea: a }) => {
     const w = Math.min(r.x + (r.width ?? 0), a.x + a.width) - Math.max(r.x, a.x)
@@ -42,7 +38,10 @@ export class MainWindow {
   private overlayView: WebContentsView | undefined
   onOverlayCreated: ((wc: WebContents) => void) | undefined
   overlayMode: OverlayMode = { kind: 'none' }
+  peekingSidebarDrawn = false
   private shown: View[] = []
+  private painted: View[] = []
+  private slide: PageSlide | undefined
   private overlayAttached = false
   private top: WebContentsView | undefined
   prompt: PromptView | undefined
@@ -99,6 +98,7 @@ export class MainWindow {
     if (background) this.win.once('focus', () => !this.win.isDestroyed() && this.ensureOverlay())
     else this.ensureOverlay()
     this.win.once('closed', () => {
+      this.slide?.stop()
       // Its pointer listeners sit on tab pages that outlive it in other windows.
       this.watchPointer(undefined)
       if (this.overlayView && !this.overlayView.webContents.isDestroyed()) this.overlayView.webContents.close()
@@ -173,19 +173,53 @@ export class MainWindow {
     return { x: right ? PAD : side, y: top, width: w, height: Math.max(100, height - top - PAD) }
   }
 
-  show(slots: ViewSlot[]): void {
+  get pagesMoving(): 'sliding' | 'jumping' | undefined {
+    return this.slide && (this.slide.duration ? 'sliding' : 'jumping')
+  }
+
+  /** `painted`: pages out of sight that go on drawing, because a site is being shown them. */
+  show(slots: ViewSlot[], painted: View[] = [], order?: SlideOrder): void {
     const next = slots.map((s) => s.view)
     const changed = next.length !== this.shown.length || next.some((view, index) => view !== this.shown[index])
+    if (!order && !this.slide?.headsFor(slots)) this.slide?.finish()
     for (const v of this.shown) if (!next.includes(v)) this.win.contentView.removeChildView(v)
+    for (const view of this.painted) if (!next.includes(view) && !painted.includes(view)) this.win.contentView.removeChildView(view)
+    for (const view of painted) this.paintOutOfSight(view)
+    this.painted = painted
     for (const s of slots) {
       const added = !this.shown.includes(s.view)
       if (added) this.win.contentView.addChildView(s.view)
-      if (added || !sameRect(s.view.getBounds(), s.rect)) s.view.setBounds(s.rect)
+      if (added || (!order && !this.slide && !sameRect(s.view.getBounds(), s.rect))) s.view.setBounds(s.rect)
     }
+    if (order) this.startSlide(slots, order)
     this.shown = next
     if (this.overlayAttached && changed) this.raiseOverlay()
     else this.raiseFloating()
     this.listenForPointer()
+  }
+
+  // Chromium draws no page outside every window, and one with a pixel inside draws at full speed: this one is cut off by the round corner.
+  private paintOutOfSight(view: View): void {
+    const [right, bottom] = this.win.getContentSize()
+    const { width, height } = view.getBounds()
+    if (!this.painted.includes(view)) this.win.contentView.addChildView(view, 0)
+    view.setBorderRadius(8)
+    view.setBounds({ x: right - 1, y: bottom - 1, width, height })
+  }
+
+  private startSlide(slots: ViewSlot[], order: SlideOrder): void {
+    this.slide?.stop()
+    const ended = (): void => {
+      this.slide = undefined
+      order.ended()
+    }
+    if (slots.every(({ view, rect }) => sameRect(view.getBounds(), rect))) return ended()
+    this.slide = new PageSlide(slots, { ...order, ended })
+  }
+
+  /** The UI has drawn what the pages will uncover. */
+  uncoverSidebar(): void {
+    this.slide?.start()
   }
 
   setTop(view: WebContentsView | undefined, rect?: Rectangle): void {
@@ -244,9 +278,11 @@ export class MainWindow {
   }
 
   detach(view: View): void {
-    if (this.shown.includes(view)) {
+    if (this.shown.includes(view) || this.painted.includes(view)) {
+      this.slide?.finish()
       this.win.contentView.removeChildView(view)
       this.shown = this.shown.filter((v) => v !== view)
+      this.painted = this.painted.filter((other) => other !== view)
     }
   }
 
@@ -274,6 +310,7 @@ export class MainWindow {
     const sameMode = this.overlayAttached && mode === this.overlayMode
     const welcome = mode.kind === 'onboarding' || this.overlayMode.kind === 'onboarding'
     this.overlayMode = mode
+    if (!showsPeekingSidebar(mode)) this.peekingSidebarDrawn = false
     if (welcome && !sameMode) this.syncCaption()
     if (mode.kind === 'none' || !rect) {
       if (this.overlay) {

@@ -4,7 +4,7 @@ import { createServer, request, type IncomingHttpHeaders, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import type { Space } from '../../src/shared/types'
-import { activeTabId, app, base, dispatch, hits, inActiveTab, openTab, overlay, overlayKind, pageWithUrl, restart, SLOW_REDIRECT_MS, sidebar, space, state, toasts, useApp, userData } from './app'
+import { activeTabId, app, base, dispatch, hits, inActiveTab, nextPdfStopsHalfway, openTab, overlay, overlayKind, pageWithUrl, restart, SLOW_REDIRECT_MS, sidebar, space, state, toasts, useApp, userData } from './app'
 
 useApp()
 
@@ -552,6 +552,22 @@ test('a page an AI app typed into opens only one pop-up without a click, and a n
   await answer('Allow Once')
   await pageWithUrl('/agent-new-tab-landed')
   expect(hits).toContain('/agent-new-tab-landed')
+})
+
+test('a PDF a site made for a form an AI app sent into a new tab isn’t swapped for the page at its address', async () => {
+  nextPdfStopsHalfway()
+  const agent = await connectApp()
+  await shareSpace('act')
+  const tabId = await appOpensTab(agent, '/agent-statement')
+  await (await pageWithUrl('/agent-statement')).evaluate((html) => document.body.insertAdjacentHTML('beforeend', html), '<form method="post" action="/made-for-you" target="_blank"><button>My Statement</button></form>')
+  await agent.text('click', { tab_id: tabId, ref: refOf(await agent.text('read_page', { tab_id: tabId }), 'button', 'My Statement') })
+  await answer('Allow Once')
+  await expect.poll(() => inActiveTab('document.contentType')).toBe('application/pdf')
+
+  await dispatch({ type: 'command', id: 'savePage' })
+
+  await expect((await toasts()).locator('.toast')).toHaveText('You can save this PDF once all of it has opened')
+  expect(hits.filter((hit) => hit === '/made-for-you'), 'the site isn’t asked for it again').toHaveLength(1)
 })
 
 test('a form waiting for the user’s answer isn’t sent when they stop AI apps', async () => {

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { app, type Event, type Extension, type Input, type Session, type View, type WebContentsView } from 'electron'
+import type { Event, Extension, Input, View, WebContentsView } from 'electron'
 import type { ID } from '../../shared/types'
 import { createExtensionPanelView, type ExtensionPanelView } from '../core/extension-panel-view'
-import { extensionIdOf, type ExtensionApis } from './extension-apis'
+import type { ExtensionApis } from './extension-apis'
+import { USER_GESTURE_MS, type ExtensionGestures } from './extension-gestures'
 import {
   filterExtensionContexts,
   isValidTabId,
@@ -16,7 +17,6 @@ import { SidePanelStore } from './extension-side-panel-store'
 
 const WINDOW_ID_CURRENT = -2
 const MAX_TAB_PANELS = 16
-const USER_GESTURE_MS = 5_000
 
 export interface SidePanelTabTarget {
   tabId: number
@@ -54,34 +54,6 @@ interface OpenSidePanel {
   panel: ExtensionPanelView
 }
 
-const bySession = new WeakMap<Session, ExtensionSidePanels>()
-let watchingExtensionInput = false
-
-function isGestureInput(type: string): boolean {
-  return type === 'mouseDown' || type === 'mouseUp' || type === 'keyDown' || type === 'rawKeyDown' || type === 'touchEnd'
-}
-
-function watchExtensionInput(): void {
-  if (watchingExtensionInput) return
-  watchingExtensionInput = true
-  app.on('web-contents-created', (_event, wc) => {
-    const panels = bySession.get(wc.session)
-    if (!panels) return
-    let listening = false
-    const maybeAttach = (): void => {
-      if (listening || wc.isDestroyed() || !extensionIdOf(wc.getURL())) return
-      listening = true
-      wc.on('input-event', (_inputEvent, input) => {
-        if (!isGestureInput(input.type) || wc.isDestroyed()) return
-        const extensionId = extensionIdOf(wc.getURL())
-        if (extensionId) panels.recordUserGesture(extensionId)
-      })
-    }
-    maybeAttach()
-    wc.on('did-navigate', maybeAttach)
-  })
-}
-
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
 }
@@ -91,17 +63,15 @@ export class ExtensionSidePanels {
   private readonly store: SidePanelStore
   private readonly tabPanels = new Map<number, OpenSidePanel>()
   private readonly windowPanels = new Map<number, OpenSidePanel>()
-  private readonly lastExtensionGesture = new Map<string, number>()
   private readonly lastClosedAt = new Map<string, number>()
 
   constructor(
     private readonly apis: ExtensionApis,
     private readonly host: ExtensionSidePanelHost,
+    private readonly gestures: ExtensionGestures,
     stateFile: string
   ) {
     this.store = new SidePanelStore(stateFile)
-    bySession.set(apis.session, this)
-    watchExtensionInput()
     this.store.load(this.registry)
     for (const extension of apis.session.extensions.getAllExtensions()) this.registerExtension(extension)
     this.registerHandlers()
@@ -151,10 +121,6 @@ export class ExtensionSidePanels {
     })
   }
 
-  recordUserGesture(extensionId: string): void {
-    this.lastExtensionGesture.set(extensionId, Date.now())
-  }
-
   registerExtension(extension: Extension): void {
     const rawPath = (extension.manifest as { side_panel?: { default_path?: unknown } }).side_panel?.default_path
     this.registry.setDefaultPath(extension.id, rawPath)
@@ -195,7 +161,6 @@ export class ExtensionSidePanels {
   }
 
   handleActionClick(extensionId: string, tabId: number | undefined, windowId?: number): boolean {
-    this.recordUserGesture(extensionId)
     const extension = this.apis.session.extensions.getExtension(extensionId)
     if (!extension || !this.apis.hasPermission(extension, 'sidePanel')) return false
     if (!this.registry.getPanelBehavior(extensionId).openPanelOnActionClick) return false
@@ -224,7 +189,7 @@ export class ExtensionSidePanels {
   }
 
   private noteUserClose(windowId: number, extensionId: string): void {
-    this.lastExtensionGesture.delete(extensionId)
+    this.gestures.forget(extensionId)
     this.lastClosedAt.set(`${windowId}:${extensionId}`, Date.now())
   }
 
@@ -251,13 +216,11 @@ export class ExtensionSidePanels {
   }
 
   unloadExtension(extensionId: string): void {
-    this.lastExtensionGesture.delete(extensionId)
     this.registry.clearTabOverrides(extensionId)
     this.closeExtensionPanels(extensionId)
   }
 
   removeExtension(extensionId: string): void {
-    this.lastExtensionGesture.delete(extensionId)
     this.registry.removeExtension(extensionId)
     this.store.save(this.registry)
     this.closeExtensionPanels(extensionId)
@@ -271,7 +234,7 @@ export class ExtensionSidePanels {
 
   private hasRecentUserGesture(extensionId: string, windowId: number): boolean {
     const closedAt = this.lastClosedAt.get(`${windowId}:${extensionId}`) ?? 0
-    const latestGesture = Math.max(this.lastExtensionGesture.get(extensionId) ?? 0, this.host.lastTabActivationAt(windowId))
+    const latestGesture = Math.max(this.gestures.latestAt(extensionId), this.host.lastTabActivationAt(windowId))
     return latestGesture > closedAt && Date.now() - latestGesture < USER_GESTURE_MS
   }
 

@@ -4,7 +4,7 @@ import type { ZapPick } from './bend-views'
 import type { CanvasFindOp } from './canvas-find'
 import type { CanvasImage, CanvasLoad, CanvasScene, InboxItem, LiveCard } from './canvas'
 import type { Clearable, ClearKind, ClearRange } from './clear-data'
-import type { AppState, OverlayMode, Rect, SearchResult, ShownSite } from './types'
+import type { AppState, OverlayMode, Rect, SearchResult, SystemSources } from './types'
 import type { IncomingAppState } from './state-sync'
 import type { HistoryDevice, HistoryRow, LittleState } from './ipc-types'
 import type { PermissionPrompt, PromptOp } from './permissions'
@@ -45,6 +45,7 @@ export const IPC = {
   historyDevices: 'arc:history-devices',
   clearable: 'arc:clearable',
   clearData: 'arc:clear-data',
+  shareSources: 'arc:share-sources',
   littleOp: 'arc:little-op',
   prompt: 'arc:prompt',
   promptOp: 'arc:prompt-op',
@@ -78,6 +79,7 @@ export const IPC = {
 export const PAGE_IPC = {
   swipe: 'yarc:swipe',
   swipeEnd: 'yarc:swipe-end',
+  mayAskToNotify: 'yarc:may-ask-to-notify',
   adblockScriptlets: 'yarc:adblock-scriptlets',
   cosmeticFilters: '@ghostery/adblocker/inject-cosmetic-filters',
   mutationObserverEnabled: '@ghostery/adblocker/is-mutation-observer-enabled',
@@ -88,7 +90,9 @@ export const PAGE_IPC = {
   bendsChanged: 'yarc:bends-changed',
   bendsProbe: 'yarc:bends-probe',
   bendsProbed: 'yarc:bends-probed',
-  bendRan: 'yarc:bend-ran'
+  bendRan: 'yarc:bend-ran',
+  saveDialogClosed: 'yarc:save-dialog-closed',
+  chosenFileAskedAbout: 'yarc:chosen-file-asked-about'
 } as const
 
 export interface EditRequest {
@@ -119,17 +123,26 @@ export type LittleOp =
   | 'spaceMenu'
 
 export interface FloatState {
-  url: string
-  site?: ShownSite
   title: string
   playing: boolean
   muted: boolean
+  progress?: FloatProgress
 }
 
-/** 'sync' asks for the state once the controls listen. Drag positions are screen points. */
+/** In seconds. A live stream's `end` is Infinity, and it is NaN while the page doesn't know it yet. */
+export interface FloatProgress {
+  time: number
+  end: number
+  muted: boolean
+}
+
+/** 'sync' asks for the state once the controls listen, 'progress' for how far the video is. Drag positions are screen points. */
 export type FloatOp =
-  | { kind: 'sync' | 'back' | 'toggle' | 'minimize' | 'close' }
+  | { kind: 'sync' | 'progress' | 'back' | 'toggle' | 'mute' | 'minimize' | 'close' }
   | { kind: 'skip'; seconds: number }
+  | { kind: 'seek'; time: number }
+  /** F6 (1) or Shift+F6 (-1). */
+  | { kind: 'leave'; step: 1 | -1 }
   | { kind: 'drag'; phase: 'start' | 'move' | 'end'; x: number; y: number }
 
 /** 'sync' asks for the toasts sent before the stack listened; 'size' is the stack's size with room for its shadow, 0 by 0 once it's empty. */
@@ -220,6 +233,8 @@ export interface ArcApi {
   clearable(range: ClearRange): Promise<Clearable>
   /** Of the active profile; done once everything is gone. */
   clearData(range: ClearRange, kinds: ClearKind[]): Promise<void>
+  /** For the open share picker. The system may ask the person something first. */
+  shareSources(kind: 'window' | 'screen'): Promise<SystemSources>
   little(op: LittleOp, at?: LittleAnchor): Promise<void>
   onPrompt(cb: (p: PermissionPrompt | null) => void): () => void
   prompt(op: PromptOp): Promise<void>
@@ -228,7 +243,8 @@ export interface ArcApi {
   onFocusArea(cb: (move: FocusAreaMove) => void): () => void
   /** Lost the keyboard to another view; the document isn't told and its focused element gets no blur. */
   onBlur(cb: () => void): () => void
-  onFloat(cb: (s: FloatState) => void): () => void
+  /** Undefined once no video floats. */
+  onFloat(cb: (state: FloatState | undefined) => void): () => void
   float(op: FloatOp): Promise<void>
   canvasLoad(): Promise<CanvasLoad>
   /** Fire-and-forget, so it still works while the page unloads. */

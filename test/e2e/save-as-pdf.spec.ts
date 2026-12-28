@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, capturedMenuLabels, captureNextMenu, chooseFromCapturedMenu, dispatch, openTab, pageWithUrl, scratchFolder, state, toasts, useApp } from './app'
+import { app, capturedMenuLabels, captureNextMenu, chooseFromCapturedMenu, dispatch, openTab, overlay, pageWithUrl, restart, scratchFolder, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -80,4 +80,17 @@ test('a PDF that can’t be saved in the place you chose says so, and isn’t am
   await dispatch({ type: 'command', id: 'savePagePdf' })
   await expect.poll(said).toContain('Couldn’t save the PDF: YARC can’t save files in that folder')
   expect(await downloads()).toEqual([])
+})
+
+test('a page saved as a PDF is still among your downloads after a restart', async () => {
+  await openTab('/one')
+  await chooseInSaveDialog(join(scratchFolder(), 'kept.pdf'))
+  await dispatch({ type: 'command', id: 'savePagePdf' })
+  await expect.poll(downloads).toEqual([['kept.pdf', 'completed']])
+
+  await restart()
+
+  await dispatch({ type: 'overlay', mode: { kind: 'library', tab: 'downloads' } })
+  const row = (await overlay()).locator('.lib-row', { hasText: 'kept.pdf' })
+  await expect(row.getByRole('button', { name: 'Open kept.pdf' })).toBeVisible()
 })

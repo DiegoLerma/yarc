@@ -8,7 +8,7 @@ import { createHeader, unlockHeader } from '../../src/main/sync/crypto.ts'
 import { newSyncId, readHeader, writeAtomic, writeHeader } from '../../src/main/sync/engine.ts'
 import { chunkContext, decodeChunk, encodeChunk } from '../../src/main/sync/log.ts'
 import type { HistorySyncStatus, SyncRecord } from '../../src/shared/sync'
-import { app, base, dispatch, openTab, overlay, restart, scratchFolder, state, useApp } from './app'
+import { app, base, dispatch, encryptedTheOldWay, openTab, overlay, restart, scratchFolder, state, useApp, userData } from './app'
 
 useApp()
 
@@ -205,6 +205,19 @@ test('sync through your own server carries on after a restart without asking for
 
   await expect.poll(syncState).toBe('on')
   expect(await sync()).toMatchObject({ state: 'on', location: { kind: 'server' } })
+})
+
+test('after an update from a version that saved the sync key another way, sync carries on without asking for a password', async () => {
+  await syncThroughServer()
+  const file = join(userData, 'Sync', 'key.json')
+  const saved = JSON.parse(readFileSync(file, 'utf8')) as { protected: string; data: string }
+  const key = saved.protected === 'none' ? saved.data : await app.evaluate(async ({ safeStorage }, data) => (await safeStorage.decryptStringAsync(Buffer.from(data, 'base64'))).result, saved.data)
+  const encrypted = await encryptedTheOldWay(key)
+  writeFileSync(file, JSON.stringify(encrypted ? { protected: 'safeStorage', data: encrypted } : { protected: 'none', data: key }))
+
+  await restart()
+
+  await expect.poll(syncState).toBe('on')
 })
 
 test('joining a synced folder with the wrong password syncs nothing until the right one is given, and sync pauses while the folder’s sync.json is missing', async () => {

@@ -1,7 +1,7 @@
 // Shared by every e2e spec: the local web server, the built app and helpers to drive it. Run `pnpm build` first; `pnpm test:e2e` does.
 // The rules these tests follow are in docs/testing.md.
 import { ElectronBlocker } from '@ghostery/adblocker-electron'
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Action } from '../../src/shared/actions'
 import type { AppState } from '../../src/shared/types'
+import { ARTICLES } from './articles'
 import { CORNER, screenOfThisWorker } from './screen'
 
 export let app: ElectronApplication
@@ -23,40 +24,69 @@ export const hits: string[] = []
 let server: Server
 let secureServer: Server
 let feedPosts: string[] = []
-const downloads = new Map<string, string>()
+const downloads = new Map<string, string | Buffer>()
 interface DownloadInHalves {
   name: string
-  body: string
+  body: string | Buffer
+  /** The ETag of a site that can go on from any byte. */
+  version?: string
+  resumedFrom: number[]
   waiting: ServerResponse[]
   rest?: 'sent' | 'cut'
 }
 const downloadsInHalves = new Map<string, DownloadInHalves>()
+let newestAddress = 0
+let restOfNextPdf: Promise<void> | undefined
 const launchedApps: ElectronApplication[] = []
 const profileFolders: string[] = []
 
 /** Saved under the last part of `path`. */
-export const serveDownload = (path: string, body: string) => downloads.set(`/${path}`, body)
+export const serveDownload = (path: string, body: string | Buffer) => downloads.set(`/${path}`, body)
 
-/** A download whose second half waits until the test sends it, or cuts every connection that asks for it. */
-export function serveDownloadInHalves(name: string, body: string): { sendTheRest: () => void; cutTheConnection: () => void } {
-  const download: DownloadInHalves = { name, body, waiting: [] }
+/** A download whose second half waits until the test sends it, or cuts every connection that asks for it. With a `version` the site can go on with the file, and then sends all that is missing. `/latest/<name>` sends on to an address that is good until somebody asks for the next. */
+export function serveDownloadInHalves(name: string, body: string | Buffer, version?: string): { sendTheRest: () => void; cutTheConnection: () => void; resumedFrom: number[] } {
+  const download: DownloadInHalves = { name, body, version, resumedFrom: [], waiting: [] }
   downloadsInHalves.set(`/${name}`, download)
   const finishAll = (rest: 'sent' | 'cut') => () => {
     download.rest = rest
     for (const res of download.waiting.splice(0)) finishDownload(download, res)
   }
-  return { sendTheRest: finishAll('sent'), cutTheConnection: finishAll('cut') }
+  return { sendTheRest: finishAll('sent'), cutTheConnection: finishAll('cut'), resumedFrom: download.resumedFrom }
 }
 
-function sendFirstHalf(download: DownloadInHalves, res: ServerResponse): void {
-  const { name, body } = download
-  res.writeHead(200, { 'content-disposition': `attachment; filename="${name}"`, 'content-length': body.length })
+function sendFirstHalf(download: DownloadInHalves, req: IncomingMessage, res: ServerResponse): void {
+  const { name, body, version, resumedFrom } = download
+  res.setHeader('content-disposition', `attachment; filename="${name}"`)
+  if (version) res.setHeader('etag', version)
+  const from = Number(/^bytes=(\d+)-/.exec(req.headers.range ?? '')?.[1] ?? 0)
+  if (from && version && req.headers['if-range'] === version) {
+    resumedFrom.push(from)
+    res.writeHead(206, { 'content-range': `bytes ${from}-${body.length - 1}/${body.length}`, 'content-length': body.length - from })
+    return void res.end(body.slice(from))
+  }
+  res.writeHead(200, { 'content-length': body.length })
   res.write(body.slice(0, body.length / 2), () => (download.rest ? finishDownload(download, res) : download.waiting.push(res)))
 }
 
 function finishDownload({ body, rest }: DownloadInHalves, res: ServerResponse): void {
   if (rest === 'sent') res.end(body.slice(body.length / 2))
   else res.destroy()
+}
+
+/** The next PDF shown comes in only halfway, until the test sends the rest. */
+export function nextPdfStopsHalfway(): () => void {
+  let sendTheRest = () => {}
+  restOfNextPdf = new Promise((resolve) => (sendTheRest = resolve))
+  return sendTheRest
+}
+
+function sendPdf(pdf: Buffer, res: ServerResponse): void {
+  const rest = restOfNextPdf
+  restOfNextPdf = undefined
+  res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store' })
+  if (!rest) return void res.end(pdf)
+  res.write(pdf.subarray(0, pdf.length / 2))
+  void rest.then(() => res.end(pdf.subarray(pdf.length / 2)))
 }
 
 /** The posts /feed.xml lists from now on. */
@@ -97,18 +127,38 @@ const happened = []; const [loading, playing] = document.querySelectorAll('video
 loading.play().catch(({ name }) => happened.push(name)); for (const name of ['play', 'pause']) playing.addEventListener(name, () => happened.push(name))
 </script>`
 
+const CLIP_WITHOUT_PICTURES = CLIP.subarray(0, CLIP.indexOf(Buffer.from('1f43b675', 'hex')))
+
+/** Its video has the end some sites give a live stream: decades away. */
+const ENDS_IN_DECADES_PAGE = `<!doctype html><title>Camera</title><video autoplay muted style="width:640px;height:360px"></video><script>
+const source = new MediaSource(); const video = document.querySelector('video'); video.src = URL.createObjectURL(source)
+source.addEventListener('sourceopen', async () => {
+  const buffer = source.addSourceBuffer('video/webm; codecs="vp8,opus"')
+  source.duration = 2 ** 30
+  buffer.appendBuffer(await (await fetch('/clip-without-pictures.webm')).arrayBuffer())
+})
+</script>`
+
 // The note copies every letter into defaultValue, as React does.
 const WRITING_PAGE = `<!doctype html><title>Writing</title><div role="textbox" aria-label="Reply" contenteditable style="min-height:60px"></div>
 <textarea aria-label="Note" oninput="this.defaultValue = this.value"></textarea><input type="search" aria-label="Search"><input type="password" aria-label="Password">`
 
+/** Offers notifications the way WhatsApp Web does: only to somebody who has never answered. */
+const CHAT_PAGE = `<!doctype html><title>Chat</title><button hidden>Turn on notifications</button><script>
+const offer = document.querySelector('button'); offer.hidden = Notification.permission !== 'default'
+offer.onclick = async () => { offer.hidden = await Notification.requestPermission() === 'granted' }
+</script>`
+
+const INVOICE_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june']
+
 /** Every link opens a tab of its own, as on many sites that make invoices; under `/waits` that tab says so first and then starts the file by itself. */
-const invoicesPage = (under = '') => `<!doctype html><title>Invoices</title>${['january', 'february', 'march', 'april', 'may', 'june'].map((month) => `<p><a target="_blank" href="${under}/${month}/invoice.pdf">${month}</a></p>`).join('')}`
+const invoicesPage = (under = '') => `<!doctype html><title>Invoices</title>${INVOICE_MONTHS.map((month) => `<p><a target="_blank" href="${under}/${month}/invoice.pdf">${month}</a></p>`).join('')}`
 const invoiceStarts = (address: string) => `<!doctype html><title>Your invoice is on its way</title><script>onload = () => setTimeout(() => location.assign('${address}'))</script>`
 
 /** Saves four photos at once by itself, and two more by going to their addresses. */
 const ALBUM_PAGE = `<!doctype html><title>Album</title><h1>Harbour</h1><script>
-for (const photo of [1, 2, 3, 4]) { const link = document.createElement('a'); link.href = '/photo-' + photo + '.jpg'; link.download = ''; link.click() }
-for (const photo of [5, 6]) setTimeout(() => location.assign('/photo-' + photo + '.jpg'), (photo - 4) * 400)
+for (const photo of [1, 2, 3, 4, 5]) { const link = document.createElement('a'); link.href = '/photo-' + photo + '.jpg'; link.download = ''; link.click() }
+setTimeout(() => location.assign('/photo-6.jpg'), 400)
 </script>`
 
 const TINY_PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex')
@@ -191,8 +241,12 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
       res.setHeader('content-type', 'application/rss+xml')
       return res.end(`<rss><channel>${feedPosts.map((post) => `<item><title>Post ${post}</title><link>${base}/post-${post}</link></item>`).join('')}</channel></rss>`)
     }
-    const inHalves = downloadsInHalves.get(req.url ?? '')
-    if (inHalves) return sendFirstHalf(inHalves, res)
+    const latest = /^\/latest(\/.+)$/.exec(req.url ?? '')
+    if (latest) return void res.writeHead(302, { location: `${latest[1]}?address=${++newestAddress}` }).end()
+    const [path, address] = (req.url ?? '').split('?address=')
+    if (address && Number(address) !== newestAddress) return void res.writeHead(403).end()
+    const inHalves = downloadsInHalves.get(path)
+    if (inHalves) return sendFirstHalf(inHalves, req, res)
     const offered = downloads.get(req.url ?? '')
     if (offered !== undefined) {
       res.setHeader('content-disposition', `attachment; filename="${req.url!.split('/').at(-1)}"`)
@@ -204,11 +258,14 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
       res.setHeader('content-type', 'image/png')
       return res.end(TINY_PNG)
     }
-    if (req.url === '/form.pdf' || req.url === '/large-form.pdf' || (req.url === '/made-for-you' && req.method === 'POST')) {
-      res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store' })
-      return res.end(req.url === '/large-form.pdf' ? largeFormPdf() : FORM_PDF)
+    if (req.url === '/form.pdf' || (req.url === '/made-for-you' && req.method === 'POST')) return sendPdf(Buffer.from(FORM_PDF), res)
+    if (req.url === '/large-form.pdf') return sendPdf(largeFormPdf(), res)
+    if (req.url === '/clip.webm') {
+      // Chromium only lets a video jump to another moment when the server sends parts of the file.
+      const from = Number(/bytes=(\d+)/.exec(req.headers.range ?? '')?.[1] ?? 0)
+      return res.writeHead(206, { 'content-type': 'video/webm', 'accept-ranges': 'bytes', 'content-range': `bytes ${from}-${CLIP.length - 1}/${CLIP.length}` }).end(CLIP.subarray(from))
     }
-    if (req.url === '/clip.webm') return res.writeHead(200, { 'content-type': 'video/webm' }).end(CLIP)
+    if (req.url === '/clip-sent-whole.webm') return res.writeHead(200, { 'content-type': 'video/webm' }).end(CLIP)
     if (req.url === '/report.txt') {
       res.setHeader('content-disposition', 'attachment; filename="report.txt"')
       return res.end('quarterly numbers')
@@ -225,17 +282,28 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
     }
     if (req.url === '/invoices') return res.end(invoicesPage())
     if (req.url === '/invoices-that-start-by-themselves') return res.end(invoicesPage('/waits'))
-    if (req.url?.startsWith('/waits/')) return res.end(invoiceStarts(req.url.slice('/waits'.length)))
+    const waitingMonth = INVOICE_MONTHS.find((month) => req.url === `/waits/${month}/invoice.pdf`)
+    if (waitingMonth) return res.end(invoiceStarts(`/${waitingMonth}/invoice.pdf`))
+    if (req.url === '/chat') return res.end(CHAT_PAGE)
     if (req.url === '/album') return res.end(ALBUM_PAGE)
     if (req.url === '/with-favicon') return res.end('<!doctype html><title>With favicon</title><link rel="icon" href="/favicon.png"><h1>with-favicon</h1>')
     if (req.url === '/without-favicon') return res.end('<!doctype html><title>Without favicon</title><link rel="icon" href="/no-icon"><h1>without-favicon</h1>')
     if (req.url === '/with-an-ad') return res.end('<!doctype html><title>With an ad</title><img src="/advert.png"><img src="/favicon.png">')
     if (req.url?.startsWith('/writing')) return res.end(WRITING_PAGE)
+    if (req.url === '/members') return res.end(`<!doctype html><title>Members</title><h1>${req.headers.cookie?.includes('signed-in=yes') ? 'Welcome back' : 'Please sign in'}</h1>`)
     if (req.url === '/clip') return res.end(CLIP_PAGE)
     if (req.url === '/clip-beside-one-still-loading') return res.end(CLIP_BESIDE_ONE_STILL_LOADING)
+    if (req.url === '/clip-without-pictures.webm') return res.end(CLIP_WITHOUT_PICTURES)
+    if (req.url === '/ends-in-decades') return res.end(ENDS_IN_DECADES_PAGE)
+    if (req.url === '/sound') return res.end('<!doctype html><title>Sound</title><audio src="/clip.webm" controls></audio>')
+    if (req.url === '/artwork.png') return res.writeHead(200, { 'content-type': 'image/png' }).end(TINY_PNG)
     if (req.url === '/clip-of-another-site') return res.end(`<!doctype html><title>Embedded clip</title><iframe src="${otherSite()}/clip" allow="autoplay" width="660" height="380"></iframe>`)
+    const [, article, asked] = /^\/article\/([\w-]+)(\?[\w=]+)?$/.exec(req.url ?? '') ?? []
+    if (asked === '?strict') res.setHeader('content-security-policy', "default-src 'self'; style-src 'none'; require-trusted-types-for 'script'")
+    if (article) return res.end(ARTICLES[article])
     if (req.url === '/comments-of-another-site') return res.end(`<!doctype html><title>Comments</title><iframe src="${otherSite()}/writing" width="600" height="300"></iframe>`)
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${otherSite()}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
+    if (req.url === '/page-with-a-pdf') return res.end('<!doctype html><title>Your order</title><iframe src="/form.pdf" width="600" height="400"></iframe>')
     if (req.url === '/agent-new-tab')
       return res.end(
         `<!doctype html><title>New tab</title><a href="${otherSite()}/agent-new-tab-landed" target="_blank">elsewhere</a><form method="post" action="${otherSite()}/agent-new-tab-posted" target="_blank"><input name="q" aria-label="Query"></form>`
@@ -287,6 +355,11 @@ async function launch(env: Record<string, string> = {}, profileFolder = userData
   await expect.poll(() => launched.evaluate(() => !!(globalThis as { arcBrowser?: unknown }).arcBrowser), { timeout: startWithin ?? 10_000 }).toBe(true)
   // The window shows on ready-to-show, and Chromium then sends a mouse move at the real cursor, which can end a test's drag or hover.
   await expect.poll(() => launched.evaluate(() => (globalThis as any).arcBrowser.window.win.isVisible()), { message: 'the window has shown', timeout: startWithin ?? 10_000 }).toBe(true)
+  // Windows Server, where CI runs, has animations switched off.
+  await launched.evaluate(({ systemPreferences }) => {
+    const settings = systemPreferences.getAnimationSettings()
+    systemPreferences.getAnimationSettings = () => ({ ...settings, prefersReducedMotion: false })
+  })
   return launched
 }
 
@@ -318,7 +391,7 @@ function keepOutputOf(launched: ElectronApplication): void {
   appProcess.on('exit', (code, signal) => keep(`[app exited: code ${code}, signal ${signal}]`))
 }
 
-/** What a failed test left on screen: the panel, the window's focus and the tabs, for a failure that happens once in hundreds of runs. */
+/** What a failed test left on screen: the panel, the window's focus, the tabs and the downloads, for a failure that happens once in hundreds of runs. */
 async function whereTheAppIs(): Promise<string> {
   const asked = app.evaluate(() => {
     const browser = (globalThis as any).arcBrowser
@@ -332,7 +405,8 @@ async function whereTheAppIs(): Promise<string> {
         windows: browser.wins.length,
         activeItemId: current?.activeItemId,
         today: current?.today.map(tab),
-        pinned: current?.pinned.map(tab)
+        pinned: current?.pinned.map(tab),
+        downloads: browser.downloads.all().map(({ filename, state, failure }: { filename: string; state: string; failure?: string }) => ({ filename, state, failure }))
       },
       null,
       2
@@ -378,6 +452,7 @@ export function useApp(env: Record<string, string> = {}): void {
     feedPosts = []
     downloads.clear()
     downloadsInHalves.clear()
+    restOfNextPdf = undefined
     appOutput = []
     userData = newUserData()
     app = await launch(env)
@@ -412,6 +487,11 @@ export async function restart(env: Record<string, string> = {}, extraArgs: strin
   app = await launch(env, userData, undefined, extraArgs)
 }
 
+/** After YARC was quit or stopped, on the same profile. */
+export async function startAgain(): Promise<void> {
+  app = await launch({}, userData)
+}
+
 /** A folder holding an unpacked extension's files; objects are written as JSON. */
 export function extensionDir(files: Record<string, unknown>): string {
   const dir = mkdtempSync(join(tmpdir(), 'yarc-ext-'))
@@ -419,6 +499,10 @@ export function extensionDir(files: Record<string, unknown>): string {
   for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), typeof content === 'string' ? content : JSON.stringify(content))
   return dir
 }
+
+/** Encrypted as YARC did until December 2026, in base64; undefined where it saved without encryption: on macOS, and on Linux without a keyring. */
+export const encryptedTheOldWay = (text: string): Promise<string | undefined> =>
+  app.evaluate(({ safeStorage }, given) => (process.platform === 'darwin' || !safeStorage.isEncryptionAvailable() ? undefined : safeStorage.encryptString(given).toString('base64')), text)
 
 /** A new empty folder that is removed after the test. */
 export function scratchFolder(): string {
@@ -470,7 +554,29 @@ export async function selectInNewWindow(id: string): Promise<void> {
 }
 
 /** Runs `code` in the main frame of the tab in front, from main, and gives its result. */
-export const inActiveTab = <T>(code: string): Promise<T> => app.evaluate((_electron, source) => (globalThis as any).arcBrowser.activeTab().wc.mainFrame.executeJavaScript(source), code)
+export const inActiveTab = <T>(code: string): Promise<T> =>
+  app.evaluate((_electron, source) => {
+    const { wc } = (globalThis as any).arcBrowser.activeTab()
+    return new Promise<T>((resolve, reject) => {
+      // Electron never answers for a page that made way for the next one meanwhile, and a poll would wait for that answer until its time is up.
+      const pageIsGone = () => resolve(undefined as T)
+      wc.once('did-navigate', pageIsGone)
+      wc.mainFrame
+        .executeJavaScript(source)
+        .then(resolve, reject)
+        .finally(() => wc.off('did-navigate', pageIsGone))
+    })
+  }, code)
+
+export const askForFullScreen = (selector: string) =>
+  app.evaluate((_electron, asked) => void (globalThis as any).arcBrowser.activeTab().wc.executeJavaScript(`void document.querySelector('${asked}').requestFullscreen()`, true), selector)
+
+/** Not compared with the screen: below a Mac's notch, a full-screen window is less high than that. */
+export async function fillsWindow(page: Page): Promise<boolean> {
+  const { inFullScreen, width, height } = await page.evaluate(() => ({ inFullScreen: !!document.fullscreenElement, width: innerWidth, height: innerHeight }))
+  const view = await app.evaluate(() => (globalThis as any).arcBrowser.cur.fullscreenTab?.view.getBounds())
+  return inFullScreen && width === view?.width && height === view?.height
+}
 
 export const overlayKind = (): Promise<string> => app.evaluate(() => (globalThis as any).arcBrowser.window.overlayMode.kind)
 export const closeOverlay = () => dispatch({ type: 'overlay', mode: { kind: 'none' } })
@@ -556,12 +662,34 @@ export async function pageWithUrl(fragment: string): Promise<Page> {
 /** Playwright lists a closed page for a moment longer, and `pageWithUrl` would take it for the one that comes in its place. */
 export const pageHasClosed = (page: Page) => expect.poll(() => page.isClosed(), 'the old page has closed').toBe(true)
 
+const onlyNewWindowLeft = async () =>
+  (await state()).windows.length === 1 && (await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)) === 1 && app.windows().filter((page) => page.url().includes('index.html')).length === 1
+
+/** On Windows and Linux, YARC opens the window again for this: the address in the sidebar comes with window buttons of its own. */
+export async function moveAddressTo(place: 'sidebar' | 'toolbar'): Promise<void> {
+  const replaced = process.platform === 'darwin' ? [] : [await sidebar(), await overlay()]
+  await dispatch({ type: 'settings', patch: { addressInSidebar: place === 'sidebar' } })
+  for (const page of replaced) await pageHasClosed(page)
+  await expect.poll(onlyNewWindowLeft, 'the window was opened again in its place, not beside it').toBe(true)
+}
+
 // Playwright's synthetic keys skip Electron's before-input-event, so send real input events.
 export const pressInActiveTab = (keyCode: string, modifiers: string[]) =>
   app.evaluate((_electron, [key, held]) => (globalThis as any).arcBrowser.activeTab().wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: held }), [
     keyCode,
     modifiers
   ] as const)
+/** Chromium gives a window's menu its keys only while that window is in front, and other apps share the desktop. */
+export const bringToFront = () =>
+  expect
+    .poll(() =>
+      app.evaluate(() => {
+        const { win } = (globalThis as any).arcBrowser.window
+        win.focus()
+        return win.isFocused()
+      })
+    )
+    .toBe(true)
 /** Presses the key where the keyboard is; false when nothing in YARC has it. */
 export const pressInFocusedView = (keyCode: string, modifiers: string[] = []) =>
   app.evaluate(({ webContents }, [key, held]) => {
@@ -578,5 +706,27 @@ export async function compose(page: Page, text: string): Promise<void> {
 }
 
 export const finishComposing = (page: Page, text: string) => page.keyboard.insertText(text)
+
+/** What a real paste into a field does, without touching the machine's clipboard. A field puts a space where the text has a new line. */
+export const paste = (field: Locator, text: string, { thenEnterAtOnce = false } = {}) =>
+  field.evaluate((input, { text, thenEnterAtOnce }) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', text)
+    input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData }))
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text.replaceAll('\n', ' '))
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: text }))
+    if (thenEnterAtOnce) input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }))
+  }, { text, thenEnterAtOnce })
+
+/** Every search engine suggests `suggestion` from now on. */
+export const searchEnginesSuggest = (suggestion: string) =>
+  app.evaluate(({ session }, suggestion) => {
+    const asked: string[] = ((globalThis as any).suggestionsAskedFrom = [])
+    session.defaultSession.protocol.handle('https', (request) => {
+      asked.push(request.url)
+      return Response.json(['', [suggestion]])
+    })
+  }, suggestion)
+export const suggestionsAskedFrom = (): Promise<string[]> => app.evaluate(() => (globalThis as any).suggestionsAskedFrom)
 
 export const mod = process.platform === 'darwin' ? 'meta' : 'control'

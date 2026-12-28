@@ -2,6 +2,7 @@ import { foldText } from '../../shared/text.ts'
 import type { SearchResult } from '../../shared/types'
 import type { HistoryEntry } from '../core/history'
 import type { LearnedPick } from '../core/picks'
+import { wordsThatCount, type SaidAs } from './command-words.ts'
 
 export const Match = {
   none: 0,
@@ -136,19 +137,26 @@ interface HistoryCandidate {
   addresses: string[]
 }
 
+/** A setting is found by its words only: "settings" would find all of them by their titles. */
+interface CommandCandidate {
+  source: 'command' | 'settings'
+  result: SearchResult
+  saidAs: SaidAs
+}
+
 export type Candidate =
-  | { source: 'command'; result: SearchResult; alias?: string }
+  | CommandCandidate
   | { source: 'tab'; result: SearchResult; loaded: boolean; visitCount: number }
   | HistoryCandidate
   | { source: 'archive'; result: SearchResult }
   | { source: 'canvas'; result: SearchResult }
-  | { source: 'settings'; result: SearchResult; names: string }
 
 interface Ranked {
   candidate: Candidate
   match: Match
-  matched: string
   score: number
+  takesEnter?: boolean
+  byOtherWords?: boolean
 }
 
 type RankedHistory = Ranked & { candidate: HistoryCandidate }
@@ -156,69 +164,73 @@ type RankedHistory = Ranked & { candidate: HistoryCandidate }
 const isFromHistory = (row: Ranked): row is RankedHistory => row.candidate.source === 'history'
 const isPage = (row: Ranked): row is RankedHistory => isFromHistory(row) && row.candidate.result.kind === 'history'
 
-function bestMatch(result: SearchResult, query: ParsedQuery, alias?: string): { match: Match; length: number; matched: string } {
-  const titleMatch = matchParsed(result.title, query)
-  const aliasMatch = alias ? matchParsed(alias, query) : Match.none
-  const useAlias = !!alias && (aliasMatch > titleMatch || (aliasMatch === titleMatch && aliasMatch !== Match.none && foldText(alias).length < foldText(result.title).length))
-  const byName = useAlias
-    ? { match: aliasMatch, length: alias.length, matched: alias }
-    : { match: titleMatch, length: result.title.length, matched: result.title }
+const isCommand = (candidate: Candidate): candidate is CommandCandidate => candidate.source === 'command' || candidate.source === 'settings'
+
+function bestMatch(result: SearchResult, query: ParsedQuery): { match: Match; length: number } {
+  const byName = { match: matchParsed(result.title, query), length: result.title.length }
   // A past search matches on what was searched, not on the engine's URL.
   if (!result.url || result.kind === 'pastSearch') return byName
   const url = bareUrl(result.url)
   const byUrl = matchParsed(url, query)
-  return byUrl > byName.match ? { match: byUrl, length: url.length, matched: url } : byName
+  return byUrl > byName.match ? { match: byUrl, length: url.length } : byName
 }
-
-const aliasOf = (candidate: Candidate): string | undefined => (candidate.source === 'command' ? candidate.alias : undefined)
 
 const OWN_BASE = 500
 const HISTORY_BASE = 200
 const WEAK_COMMAND_BASE = 100
+const FEWEST_LETTERS_OF_A_NAME = 3
+const FEWEST_LETTERS_OF_A_HINT = 5
+const BELOW_PAGES_THAT_START_THE_SAME = Match.start * 1000 + 50
 const JUST_BELOW_MATCHING_WORDS = Match.letters * 1000 + 900
 const STRONG_COMMAND_COVERAGE = 0.5
 const MIN_COMMAND_TOP_HIT = 4
 
-function commandCoverage(matched: string, query: ParsedQuery): number {
-  return Math.min(1, query.text.length / Math.max(1, foldText(matched).length))
+function isStrongCommand(title: string, query: ParsedQuery): boolean {
+  if (!title.startsWith(query.text)) return false
+  return title === query.text || (query.text.length >= MIN_COMMAND_TOP_HIT && query.text.length >= title.length * STRONG_COMMAND_COVERAGE)
 }
 
-function isStrongCommand(match: Match, matched: string, query: ParsedQuery): boolean {
-  if (match !== Match.start) return false
-  const coverage = commandCoverage(matched, query)
-  return coverage === 1 || (query.text.length >= MIN_COMMAND_TOP_HIT && coverage >= STRONG_COMMAND_COVERAGE)
+function scoreByTitle(title: string, query: ParsedQuery): { match: Match; score: number } {
+  const found = matchParsed(title, query)
+  const match = found === Match.inside ? Match.letters : found
+  const coverage = Math.min(1, query.text.length / title.length)
+  const within = match === Match.start && !isStrongCommand(title, query) ? WEAK_COMMAND_BASE + coverage * 100 : OWN_BASE + coverage * 200 + 30
+  return { match, score: match * 1000 + within }
 }
 
-function isCommandTopHit(match: Match, matched: string, query: ParsedQuery): boolean {
-  if (isStrongCommand(match, matched, query)) return true
-  if (match !== Match.start || query.text.length < MIN_COMMAND_TOP_HIT) return false
-  if (query.hasSpace) return true
-  const folded = foldText(matched)
-  const after = folded[query.text.length]
-  return !after || WORD_BREAK.test(after)
+function scoreByOtherWords(title: string, names: string[], onlyFinds: string, query: ParsedQuery): number {
+  if (query.text.length < FEWEST_LETTERS_OF_A_NAME) return 0
+  if (names.includes(query.text)) return BELOW_PAGES_THAT_START_THE_SAME + 1
+  if (names.some((name) => name.startsWith(query.text))) return BELOW_PAGES_THAT_START_THE_SAME
+  const isTooShort = query.text.length < FEWEST_LETTERS_OF_A_HINT && !onlyFinds.split(' ').includes(query.text)
+  if (!query.hasSpace && isTooShort) return 0
+  const words = query.hasSpace ? `${title} ${names.join(' ')} ${onlyFinds}` : onlyFinds
+  return query.words.every((word) => startsAWord(words, word)) ? JUST_BELOW_MATCHING_WORDS : 0
 }
 
-function rankSettingsSection(candidate: Extract<Candidate, { source: 'settings' }>, query: ParsedQuery): Ranked | undefined {
-  const maySaySettingsToo = query.hasSpace
-  const match = matchParsed(maySaySettingsToo ? `${candidate.result.title} ${candidate.names}` : candidate.names, query)
-  return match < Match.words ? undefined : { candidate, match, matched: '', score: JUST_BELOW_MATCHING_WORDS + match }
+/** A first word alone ("zoom", "dark", "switch") is more often a search. */
+function clearlyMeans(title: string, names: string[], query: ParsedQuery): boolean {
+  if (names.includes(query.text)) return true
+  if (!query.hasSpace) return !title.includes(' ') && isStrongCommand(title, query)
+  return query.text.length >= MIN_COMMAND_TOP_HIT && [title, ...names].some((name) => name.startsWith(query.text))
 }
 
-function rankOne(candidate: Candidate, query: ParsedQuery, now: number): Ranked | undefined {
-  if (candidate.source === 'settings') return rankSettingsSection(candidate, query)
-  const best = bestMatch(candidate.result, query, aliasOf(candidate))
-  const { length, matched } = best
-  const match = candidate.source === 'command' && best.match === Match.inside ? Match.letters : best.match
+function rankCommand(candidate: CommandCandidate, query: ParsedQuery): Ranked | undefined {
+  const title = wordsThatCount(candidate.result.title)
+  const { names, onlyFinds } = candidate.saidAs
+  const byTitle = candidate.source === 'settings' ? { match: Match.none, score: 0 } : scoreByTitle(title, query)
+  const otherScore = scoreByOtherWords(title, names, onlyFinds, query)
+  const byOtherWords = otherScore > byTitle.score
+  const match = byOtherWords ? Match.words : byTitle.match
+  return match === Match.none ? undefined : { candidate, match, score: Math.max(byTitle.score, otherScore), takesEnter: clearlyMeans(title, names, query), byOtherWords }
+}
+
+function rankOne(candidate: Exclude<Candidate, CommandCandidate>, query: ParsedQuery, now: number): Ranked | undefined {
+  const { match, length } = bestMatch(candidate.result, query)
   if (match === Match.none) return undefined
   const coverage = Math.min(1, query.rawLength / Math.max(1, length))
   let within = 0
   switch (candidate.source) {
-    case 'command':
-      within =
-        match === Match.start && !isStrongCommand(match, matched, query)
-          ? WEAK_COMMAND_BASE + commandCoverage(matched, query) * 100
-          : OWN_BASE + coverage * 200 + 30
-      break
     case 'canvas':
       within = OWN_BASE + coverage * 200 + 20
       break
@@ -231,7 +243,7 @@ function rankOne(candidate: Candidate, query: ParsedQuery, now: number): Ranked 
     case 'archive':
       within = 0
   }
-  return { candidate, match, matched, score: match * 1000 + within }
+  return { candidate, match, score: match * 1000 + within }
 }
 
 function scoreByUse({ candidate, match }: RankedHistory, now: number): number {
@@ -245,7 +257,8 @@ function sortHistoryInItsPlaces(ranked: Ranked[], now: number): Ranked[] {
 
 function rankAll(candidates: Candidate[], query: ParsedQuery, now: number): Ranked[] {
   if (!query.text) return []
-  const ranked = candidates.map((candidate) => rankOne(candidate, query, now)).filter((row) => row !== undefined)
+  const said = parseQuery(wordsThatCount(query.text))
+  const ranked = candidates.map((candidate) => (isCommand(candidate) ? rankCommand(candidate, said) : rankOne(candidate, query, now))).filter((row) => row !== undefined)
   ranked.sort((first, second) => second.score - first.score)
   return sortHistoryInItsPlaces(ranked, now)
 }
@@ -268,8 +281,8 @@ function topHit(candidates: Candidate[], ranked: Ranked[], query: ParsedQuery, t
   const mayComplete = !query.hasSpace && !wasVisitedItself && !isVisitedSite
   const isInUse = ({ visitCount, lastVisit }: HistoryCandidate) => visitCount >= VISITED_OFTEN || (!isAddress && now - lastVisit < 3 * DAY)
   const best = ranked.find((row) => {
-    const { candidate, match, matched } = row
-    if (candidate.source === 'command') return isCommandTopHit(match, matched, query)
+    const { candidate, match } = row
+    if (isCommand(candidate)) return row.takesEnter
     if (candidate.source === 'tab' && isAddress && foldAddress(candidate.result.url) !== address) {
       return match === Match.start && !wasVisitedItself && (candidate.visitCount >= VISITED_OFTEN || isOnTypedSite(foldAddress(candidate.result.url)))
     }
@@ -309,6 +322,16 @@ function rowPickedBefore(picks: LearnedPick[], typed: SearchResult, ranked: Rank
 }
 
 const MOST_ROWS = 20
+const FEW_COMMANDS = 2
+const MOST_COMMANDS_ABOVE_THE_SEARCH = 4
+
+function rowsAfterSuggestions(ranked: Ranked[]): Set<Ranked> {
+  const isLettersOnly = ({ match }: Ranked) => match === Match.letters
+  const commands = ranked.filter((row) => isCommand(row.candidate) && !isLettersOnly(row))
+  const byOtherWords = commands.filter((row) => row.byOtherWords && !row.takesEnter)
+  const crowding = byOtherWords.slice(Math.max(0, FEW_COMMANDS - (commands.length - byOtherWords.length)))
+  return new Set([...ranked.filter(isLettersOnly), ...crowding])
+}
 
 /** The renderer adds the search engine's suggestions after these. */
 export function arrange(query: string, typed: SearchResult, candidates: Candidate[], now = Date.now(), picks: LearnedPick[] = []): SearchResult[] {
@@ -316,10 +339,14 @@ export function arrange(query: string, typed: SearchResult, candidates: Candidat
   const ranked = rankAll(candidates, parsed, now)
   const picked = rowPickedBefore(picks, typed, ranked)
   const top: SearchResult = picked ? { ...picked, pickedBefore: true } : (topHit(candidates, ranked, parsed, typed, now) ?? typed)
+  const meant = ranked.filter((row) => row.takesEnter).map(({ candidate }) => candidate.result)
+  const alsoMeant = meant.some(({ id }) => id === top.id) ? meant.filter(({ id }) => id !== top.id) : []
+  const aboveSearch = [top, ...alsoMeant.slice(0, MOST_COMMANDS_ABOVE_THE_SEARCH - 1)]
+  const last = rowsAfterSuggestions(ranked)
   const others = ranked
     .filter(({ candidate: { source, result } }) => source === 'tab' || !result.url || result.url !== typed.url)
-    .map(({ candidate, match }): SearchResult => (match === Match.letters ? { ...candidate.result, lettersOnly: true } : candidate.result))
-  return [top, ...[typed, ...others].filter((row) => row.id !== top.id)].slice(0, MOST_ROWS)
+    .map((row): SearchResult => (last.has(row) ? { ...row.candidate.result, farFetched: true } : row.candidate.result))
+  return [...aboveSearch, ...[typed, ...others].filter((row) => !aboveSearch.some(({ id }) => id === row.id))].slice(0, MOST_ROWS)
 }
 
 function isRootOf(url: string | undefined, page: string | undefined): boolean {

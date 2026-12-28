@@ -7,6 +7,8 @@ import { zipOf } from '../unit/zip-fixture.ts'
 import {
   app,
   base,
+  capturedMenuLabels,
+  captureNextMenu,
   closeOverlay,
   dispatch,
   downloadsGoToNewFolder,
@@ -194,6 +196,25 @@ test('the name of a Bend keeps every letter typed when an older copy of it comes
   await name.pressSequentially(' site')
   await copyIsHeld('Calm test site')
   await sendCopiesUpTo('Calm test site')
+
+  await expect(name).toHaveValue('Calm test site')
+})
+
+test('the open editor shows the name of the earlier version a Bend goes back to, also right after a space typed at the end of the name', async () => {
+  await makeBend()
+  await editBend('look')
+  await closeOverlay()
+  await makeBend({ name: 'Loud test site' })
+  const name = (await editBend('look')).getByRole('textbox', { name: 'Name', exact: true })
+  await expect(name).toHaveValue('Loud test site')
+
+  await name.press('End')
+  await name.pressSequentially(' ')
+  await captureNextMenu('bendMenu')
+  await (await overlay()).getByRole('button', { name: 'More' }).click()
+  await capturedMenuLabels('bendMenu')
+  await expect(name).toHaveValue('Loud test site ')
+  await app.evaluate(() => (globalThis as any).bendMenu.items.find((item: Electron.MenuItem) => item.label === 'Go Back to an Earlier Version').submenu.items[0].click())
 
   await expect(name).toHaveValue('Calm test site')
 })

@@ -1,5 +1,5 @@
 // The only place a view gets the ui.js preload: it loads one of YARC's own pages and can't leave it.
-import { BrowserWindow, WebContentsView, type BrowserWindowConstructorOptions, type NativeImage, type WebContents } from 'electron'
+import { BrowserWindow, systemPreferences, WebContentsView, type BrowserWindowConstructorOptions, type NativeImage, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { IPC } from '../../shared/ipc'
 import { guardUi, uiOrigin, uiPageUrl } from './ui-origin'
@@ -22,6 +22,8 @@ export function setUiReduceMotion(on: boolean): void {
   reduceMotion = on
   for (const wc of uiViews) if (!wc.isDestroyed()) wc.send(IPC.reduceMotion, on)
 }
+
+export const motionReduced = (): boolean => reduceMotion || systemPreferences.getAnimationSettings().prefersReducedMotion
 
 function uiWebPreferences() {
   return {

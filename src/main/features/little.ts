@@ -2,6 +2,7 @@ import {
   clipboard,
   Menu,
   screen,
+  webContents,
   type BrowserWindow,
   type BrowserWindowConstructorOptions,
   type ContextMenuParams,
@@ -20,13 +21,14 @@ import type { Browser } from '../browser'
 import { COMMAND_ACTIONS, toggleMute } from './commands'
 import { littleBarColor, littleBounds, littleExpired } from './little-layout'
 import { buildContextMenu, installPageFirstKeys } from './menus'
-import { runPageAction, savePage, zoomPage } from './page-actions'
+import { runPageAction, savePage, toggleReader, zoomPage } from './page-actions'
 import { addsHttps, resolveInput } from './typed-address'
 import type { PermissionQueue } from '../core/permission-queue'
 import type { ProfileRuntime } from '../core/profiles'
 import { PromptView } from '../core/prompt-view'
 import { shownSite } from '../core/shown-site'
 import { LiveTab, type OpenDisposition, type TabHost } from '../core/tab'
+import { ToastView } from '../core/toast-view'
 import { uiWindow } from '../core/ui-view'
 
 const TOOLBAR_HEIGHT = 47
@@ -45,6 +47,7 @@ export class LittleWindow implements TabHost {
   private discarded = false
   private lastActive = Date.now()
   private prompt: PromptView
+  private toasts: ToastView
   private field: LittleState['field']
 
   constructor(
@@ -82,8 +85,16 @@ export class LittleWindow implements TabHost {
       },
       (e, input) => this.onTabInput(undefined, e, input)
     )
+    this.toasts = new ToastView(
+      this.win,
+      (event, input) => this.onTabInput(undefined, event, input),
+      () => {},
+      () => this.returnKeyboard()
+    )
     this.layout()
     this.win.on('resize', () => this.layout())
+    this.win.on('enter-full-screen', () => this.tab?.hearFullScreen())
+    this.win.on('leave-full-screen', () => this.tab?.hearFullScreen(true))
     this.win.on('resized', () => {
       const [width, height] = this.win.getSize()
       browser.state.littleArc.size = { width, height }
@@ -163,7 +174,14 @@ export class LittleWindow implements TabHost {
   private layout(): void {
     if (!this.tab || this.released) return
     const { width, height } = sizeOf(this.win)
-    this.tab.view.setBounds({ x: 0, y: TOOLBAR_HEIGHT, width, height: height - TOOLBAR_HEIGHT })
+    const y = this.tab.fullscreen ? 0 : TOOLBAR_HEIGHT
+    const pageArea = { x: 0, y, width, height: height - y }
+    this.tab.view.setBounds(pageArea)
+    this.toasts.place(pageArea)
+  }
+
+  toast(text: string): void {
+    this.toasts.show({ text, theme: this.browser.theme }, this.tab!.view.getBounds())
   }
 
   private push(): void {
@@ -263,6 +281,12 @@ export class LittleWindow implements TabHost {
     ;(page?.wc ?? this.win.webContents).focus()
   }
 
+  private returnKeyboard(): void {
+    setImmediate(() => {
+      if (!this.win.isDestroyed() && this.win.isFocused() && !webContents.getFocusedWebContents()) this.focusWhatIsShown()
+    })
+  }
+
   private profileMenu(at?: LittleAnchor): void {
     const items = this.browser.state.profiles.map((p) => ({
       label: p.name,
@@ -343,9 +367,11 @@ export class LittleWindow implements TabHost {
       case 'print':
         return () => tab?.wc.print()
       case 'savePage':
-        return () => tab && void savePage(this.browser, tab.wc, 'html', this.win)
+        return () => tab && void savePage(this.browser, tab, 'html')
       case 'savePagePdf':
-        return () => tab && void savePage(this.browser, tab.wc, 'pdf', this.win)
+        return () => tab && void savePage(this.browser, tab, 'pdf')
+      case 'readPage':
+        return () => tab && void toggleReader(this.browser, tab)
       case 'viewSource':
         return () => this.showSource()
       case 'fullScreen':
@@ -367,11 +393,9 @@ export class LittleWindow implements TabHost {
     if (!this.released && !this.win.isDestroyed()) this.win.close()
   }
 
-  onTabFullscreen(_tab: LiveTab, on: boolean): void {
-    this.win.setFullScreen(on)
+  onTabFullscreen(): void {
     this.browser.syncPrompts()
-    if (on && this.tab) this.tab.view.setBounds({ x: 0, y: 0, ...sizeOf(this.win) })
-    else this.layout()
+    this.layout()
   }
 
   onFoundInPage(_tab: LiveTab, result: Result): void {

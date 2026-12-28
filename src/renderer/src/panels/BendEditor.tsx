@@ -40,12 +40,14 @@ export interface BendEdit {
 
 const SEND_EVERY_MS = 40
 
+const partAsMainKeepsIt = (bend: Bend, part: string) => JSON.stringify(validBend(bend)?.[part as keyof Bend])
+
 function useDraft(saved: Bend): { bend: Bend; change: (changes: Partial<Bend>) => void; sendNow: () => void } {
   const [draft, setDraft] = useState(saved)
   const latest = useRef(draft)
   const unsent = useRef<Partial<Bend>>({})
   const sending = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const notSeenBack = useRef<Partial<Bend>>({})
+  const typedHere = useRef(new Map<string, string[]>())
   latest.current = draft
   // Only the parts that changed are sent, so what main got from elsewhere meanwhile, a sync for one, isn't written over by this copy.
   const sendNow = () => {
@@ -58,16 +60,25 @@ function useDraft(saved: Bend): { bend: Bend; change: (changes: Partial<Bend>) =
   }
   // Main trims a Bend, so its copy must not replace a name whose last space is still waiting for the next letter.
   useEffect(() => {
-    const merged = { ...saved, ...notSeenBack.current }
-    const asMainKeepsIt = JSON.stringify(validBend(merged))
-    if (asMainKeepsIt === JSON.stringify(saved)) notSeenBack.current = {}
-    if (asMainKeepsIt !== JSON.stringify(validBend(latest.current))) setDraft(merged)
+    const merged = { ...saved }
+    for (const [part, typed] of typedHere.current) {
+      // Main's copies come in the order of the saves and can be late: only a value that was never typed here is a change from elsewhere.
+      const place = typed.indexOf(partAsMainKeepsIt(saved, part))
+      if (place > 0) typed.splice(0, place)
+      if (place >= 0 || part in unsent.current) Object.assign(merged, { [part]: latest.current[part as keyof Bend] })
+      else typedHere.current.delete(part)
+    }
+    if (JSON.stringify(validBend(merged)) !== JSON.stringify(validBend(latest.current))) setDraft(merged)
   }, [saved])
   useEffect(() => sendNow, [])
   const change = (changes: Partial<Bend>) => {
-    latest.current = { ...latest.current, ...changes }
+    const before = latest.current
+    latest.current = { ...before, ...changes }
     unsent.current = { ...unsent.current, ...changes }
-    notSeenBack.current = { ...notSeenBack.current, ...changes }
+    for (const part of Object.keys(changes)) {
+      const typed = typedHere.current.get(part) ?? [partAsMainKeepsIt(before, part)]
+      typedHere.current.set(part, [...typed, partAsMainKeepsIt(latest.current, part)])
+    }
     setDraft(latest.current)
     sending.current ??= setTimeout(sendNow, SEND_EVERY_MS)
   }

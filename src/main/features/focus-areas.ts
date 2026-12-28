@@ -34,7 +34,9 @@ function stopsInWindow(browser: Browser, step: 1 | -1): Stop[] {
     window.overlay?.webContents.focus()
   }
   const hiddenSidebar: Stop = { view: window.overlayMode.kind === 'sidebar' ? window.overlay?.webContents : undefined, enter: bringOutSidebar, walksOwnAreasFirst: true }
-  return [...pages, ...(browser.state.settings.sidebarVisible ? [] : [hiddenSidebar]), { view: ui, enter: enterUi, walksOwnAreasFirst: true }]
+  const player = browser.media.floating
+  const floating: Stop[] = player.controlsShown ? [{ view: player.controlsShown, enter: () => player.focus(step) }] : []
+  return [...pages, ...(browser.state.settings.sidebarVisible ? [] : [hiddenSidebar]), { view: ui, enter: enterUi, walksOwnAreasFirst: true }, ...floating]
 }
 
 const isSidebarOutForKeyboard = ({ window: { overlayMode } }: Browser): boolean => overlayMode.kind === 'sidebar' && !!overlayMode.focus
@@ -46,6 +48,7 @@ export function focusArea(browser: Browser, step: 1 | -1, uiAreasDone = false): 
   if (stops[at]?.walksOwnAreasFirst && !uiAreasDone) return stops[at].view?.send(IPC.focusArea, { step, entering: false })
   if (isSidebarOutForKeyboard(browser)) browser.setOverlay({ kind: 'none' }, false)
   const from = at < 0 && step < 0 ? 0 : at
+  if (stops[at]?.view === browser.media.floating.controlsShown) browser.focusWindow()
   stops[(from + step + stops.length) % stops.length]?.enter()
 }
 

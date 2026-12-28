@@ -19,6 +19,13 @@ export interface Spotlight {
 /** Newest first. */
 export const SPOTLIGHTS: Spotlight[] = [
   {
+    id: 'reader',
+    title: 'Read an article by itself',
+    text:
+      'On a page with an article, a book appears in the address field. It shows the words and pictures and leaves out the rest, in the light of your space, by day and by night. ' +
+      'Make the text larger or switch between Serif and Sans, and YARC remembers. Press Esc and the page is back, where you stopped reading.'
+  },
+  {
     id: 'gallery',
     title: 'A coast for each space',
     text:

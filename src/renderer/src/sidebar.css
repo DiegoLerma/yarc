@@ -224,12 +224,8 @@
   align-items: center;
   gap: var(--spacing-3xs);
   box-sizing: border-box;
-  padding-left: var(--spacing-md);
+  padding: 0 var(--spacing-sm) 0 var(--spacing-md);
   flex: none;
-}
-
-.toolbar-lead .nav-buttons {
-  margin-left: var(--spacing-sm);
 }
 
 .nav-buttons {
@@ -289,7 +285,8 @@
 }
 
 @container address (width < 300px) {
-  .urlbar .not-secure {
+  .urlbar .not-secure,
+  .urlbar .bend-button:not(.on):has(~ .reader-button) {
     display: none;
   }
 }
@@ -298,13 +295,25 @@
   flex: none;
 }
 
-.urlbar .shield {
+.urlbar :is(.shield, .about-site) {
   width: auto;
   min-width: 28px;
   padding: 0 var(--spacing-2xs);
   gap: var(--spacing-3xs);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+}
+
+/* Room for the pointer around the icon, taken from the field's own spacing. */
+.urlbar .about-site {
+  min-width: 0;
+  max-height: 100%;
+  margin: 0 calc(-1 * var(--spacing-xs));
+  padding: 0 var(--spacing-xs);
+}
+
+.urlbar .shield {
   color: var(--accent);
 }
 
@@ -318,16 +327,19 @@
   font-variant-numeric: tabular-nums;
 }
 
-.urlbar .bend-button {
+.urlbar :is(.bend-button, .extensions-button) {
   position: relative;
+}
+
+.urlbar :is(.bend-button, .reader-button) {
   color: var(--text-3);
 }
 
-.urlbar .bend-button.on {
+.urlbar :is(.bend-button.on, .reader-button[aria-pressed='true']) {
   color: var(--accent);
 }
 
-.urlbar .bend-dot {
+.urlbar :is(.bend-dot, .update-dot) {
   position: absolute;
   top: 3px;
   right: 3px;
@@ -336,6 +348,10 @@
   border-radius: 50%;
   background: var(--warning);
   border: 1.5px solid var(--panel);
+}
+
+.urlbar .update-dot {
+  background: var(--accent);
 }
 
 .bottombar {

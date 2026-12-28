@@ -538,6 +538,31 @@ function AiHints() {
   )
 }
 
+function Reader() {
+  return (
+    <MiniWindow active={1}>
+      <div className="rd-page">
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+      </div>
+      <div className="rd-article">
+        <b />
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+        <span className="rd-bar" />
+      </div>
+    </MiniWindow>
+  )
+}
+
 function ExtensionSidePanel() {
   return (
     <div className="esp-scene">
@@ -565,6 +590,7 @@ function ExtensionSidePanel() {
 }
 
 const PICTURES: Record<string, () => ReactNode> = {
+  reader: Reader,
   gallery: GalleryPicture,
   'gallery-setup': GallerySetup,
   'gallery-daily': GalleryDaily,

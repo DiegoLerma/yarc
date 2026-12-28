@@ -3,7 +3,7 @@ import type { DropTarget } from '../../shared/actions'
 import type { EditRequest } from '../../shared/ipc'
 import { isAwayFromSaved, tabTitle } from '../../shared/tree'
 import type { ID, LiveInfo, PinnedNode, TabItem } from '../../shared/types'
-import { arc, cx, dispatch, displayHost, openMenu } from './api'
+import { arc, cx, dispatch, displayHost, openMenu, withAnchor } from './api'
 import { Favicon, Icon } from './icons'
 
 const DRAG_TYPE = 'application/x-arc-item'
@@ -33,6 +33,7 @@ export function spokenTab(item: TabItem, live: LiveInfo | undefined, inSplit = f
     live?.muted ? 'muted' : live?.audible && 'playing sound',
     inSplit && 'in Split View',
     live?.agent && 'an AI app is reading it',
+    live?.sharedWith && `shared with ${live.sharedWith}`,
     live?.aiListed && 'listed as written by AI'
   ]
   return { 'aria-label': [liveTabTitle(item, live?.title), ...marks].filter(Boolean).join(', '), 'aria-description': displayHost(live?.url ?? item.url) }
@@ -153,6 +154,23 @@ export function TabRename({ item, title, setEdit }: { item: TabItem; title: stri
   )
 }
 
+export function StopSharing({ id, live }: { id: ID; live: LiveInfo | undefined }) {
+  if (!live?.sharedWith) return null
+  return (
+    <button
+      className="icon-btn stop-sharing"
+      tabIndex={-1}
+      title={`Stop Sharing with ${live.sharedWith}`}
+      onClick={(event) => {
+        event.stopPropagation()
+        dispatch({ type: 'stopSharing', id })
+      }}
+    >
+      <Icon name="screen" size={14} />
+    </button>
+  )
+}
+
 export const TabRow = memo(function TabRow({
   item,
   live,
@@ -247,10 +265,7 @@ export const TabRow = memo(function TabRow({
             className="ai-badge"
             tabIndex={-1}
             title="Listed as written by AI"
-            onClick={(event) => {
-              event.stopPropagation()
-              dispatch({ type: 'aiHintsPopover', id: item.id, anchor: event.currentTarget.getBoundingClientRect().toJSON() })
-            }}
+            onClick={withAnchor((anchor) => ({ type: 'aiHintsPopover', id: item.id, anchor }))}
           >
             AI
           </button>
@@ -282,6 +297,7 @@ export const TabRow = memo(function TabRow({
           <Icon name="sparkle" size={13} />
         </span>
       )}
+      <StopSharing id={item.id} live={live} />
       {status}
       {(dropPos === 'split-left' || dropPos === 'split-right') && dragTab ? (
         <SplitPreview liveById={{ [item.id]: live, [dragTab.id]: dragLive }} items={[item]} beside={item.id} dragged={dragTab} side={dropPos === 'split-left' ? 'left' : 'right'} />

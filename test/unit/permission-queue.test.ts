@@ -210,11 +210,54 @@ describe('a page that goes away takes its questions with it', () => {
   })
 })
 
+describe('an extension asking for more', () => {
+  const extension = { name: 'Tab Tidy', wants: ['see your open tabs'] }
+
+  function askTwice(answer: 'allow' | 'deny') {
+    const { queue, told } = setup()
+    const ask = () => queue.request({ profileId: WORK, wcId: meetTab, origin: 'chrome-extension://tidy', permission: 'extension', extension }, (allowed) => told.push(allowed ? 'allowed' : 'refused'))
+    ask()
+    queue.answer(queue.next([meetTab])!.id, answer)
+    ask()
+    return { told, waiting: queue.next([meetTab]) }
+  }
+
+  for (const answer of ['allow', 'deny'] as const) {
+    test(`its answer (${answer}) isn’t kept as the page’s: each request is a question of its own`, () => {
+      const { told, waiting } = askTwice(answer)
+      assert.deepEqual(told, [answer === 'allow' ? 'allowed' : 'refused'])
+      assert.deepEqual(waiting?.extension, extension)
+    })
+  }
+
+  test('leaving the page it was asked on refuses it, and says that the user didn’t', () => {
+    const { queue, told } = setup()
+    const ask = () => queue.request({ profileId: WORK, wcId: meetTab, origin: 'chrome-extension://tidy/', permission: 'extension', extension }, (allowed, byUser) => told.push(`${allowed ? 'allowed' : 'refused'}${byUser ? ' by the user' : ''}`))
+    ask()
+    queue.cancel(meetTab)
+    ask()
+    queue.answer(queue.next([meetTab])!.id, 'deny')
+    assert.deepEqual(told, ['refused', 'refused by the user'])
+  })
+
+  test('its open question is found in its own profile, until it is answered', () => {
+    const { queue } = setup()
+    queue.request({ profileId: WORK, wcId: meetTab, origin: 'chrome-extension://tidy/', permission: 'extension', extension }, () => {})
+    assert.equal(queue.askedByExtension(WORK, 'chrome-extension://other/'), undefined)
+    assert.equal(queue.askedByExtension(PERSONAL, 'chrome-extension://tidy/'), undefined)
+    const question = queue.askedByExtension(WORK, 'chrome-extension://tidy/')
+    assert.equal(question?.wcId, meetTab)
+    queue.answer(question!.id, 'dismiss')
+    assert.equal(queue.askedByExtension(WORK, 'chrome-extension://tidy/'), undefined)
+  })
+})
+
 describe('the prompt names the site and asks in plain words', () => {
   test('the site is its host, without https://', () => {
     assert.equal(siteName(MEET), 'meet.google.com')
     assert.equal(siteName('http://localhost:8765'), 'localhost:8765')
-    assert.equal(siteName('file://'), 'file://')
+    assert.equal(siteName('file://'), 'this page')
+    assert.equal(siteName('data:'), 'data:')
   })
 
   test("notifications, camera, microphone and location, in Arc's words", () => {

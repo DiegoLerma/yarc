@@ -1,4 +1,4 @@
-// Every request a feature makes that isn't a page's own: what goes out, to whom, with whose cookies. Updates and sync have their own folders.
+// Every request a feature makes that isn't a page's own: what goes out, to whom, with whose cookies. A song's picture is in song-artwork.ts, which loads on first use; updates and sync have their own folders.
 import { net, type Session } from 'electron'
 import { AI_SITE_LIST } from '../../shared/ai-sites'
 import type { SearchEngine } from '../../shared/types'

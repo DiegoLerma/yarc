@@ -60,7 +60,8 @@ test('Bring Back All returns every tab to its place under the name it was given,
   await dispatch({ type: 'activate', id: (await space()).today[1].id })
   await putAwayOvernight(first)
   await putAwayOvernight(last, renamed)
-  const askedBefore = hits.length
+  const pagesAsked = () => hits.filter((path) => path !== '/favicon.ico')
+  const askedBefore = pagesAsked()
   const ui = await sidebar()
 
   await line(ui).click()
@@ -69,7 +70,7 @@ test('Bring Back All returns every tab to its place under the name it was given,
   await expect(line(ui)).toHaveCount(0)
   await expect(ui.getByRole('tree', { name: 'Today' }).locator('.title')).toHaveText(['Page first', 'Page in-front', 'My own name', 'Page last'])
   expect((await state()).live[renamed]).toBeUndefined()
-  expect(hits.slice(askedBefore)).toEqual([])
+  expect(pagesAsked()).toEqual(askedBefore)
   await putAwayOvernight()
   expect(await todayPaths(), 'what came back is not put away again at once').toEqual(['/first', '/in-front', '/renamed', '/last'])
 })

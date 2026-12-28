@@ -23,21 +23,11 @@ export function screenOfThisWorker(): Promise<string | undefined> {
   return display
 }
 
-// Xvfb can send the eight-byte header separately. It gives the rest of the reply's length in four-byte units.
-async function readWelcome(server: Socket): Promise<Buffer> {
-  let welcome = Buffer.alloc(0)
-  for await (const chunk of server.iterator({ destroyOnReturn: false })) {
-    welcome = Buffer.concat([welcome, chunk])
-    if (welcome.length >= 8 && welcome.length >= 8 + 4 * welcome.readUInt16LE(6)) return welcome
-  }
-  throw new Error('Xvfb closed the connection before sending its full reply')
-}
-
 // The pointer starts in the middle of the screen, where it hovers whatever row or button a window shows there. Written in X11's own protocol, as CI's machines have no tool for it.
 async function movePointerToCorner(screen: string): Promise<void> {
   const server = connect(`/tmp/.X11-unix/X${screen}`)
   server.write(Buffer.from([0x6c, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
-  const welcome = await readWelcome(server)
+  const welcome = await wholeWelcome(server)
   const vendorLength = Math.ceil(welcome.readUInt16LE(24) / 4) * 4
   const pixelFormats = welcome.readUInt8(29)
   const rootWindow = welcome.readUInt32LE(40 + vendorLength + 8 * pixelFormats)
@@ -49,4 +39,15 @@ async function movePointerToCorner(screen: string): Promise<void> {
   warpPointer.writeInt16LE(CORNER.y, 22)
   server.end(warpPointer).resume()
   await once(server, 'close')
+}
+
+/** It can come in pieces; its first 8 bytes say how many words follow them. */
+async function wholeWelcome(server: Socket): Promise<Buffer> {
+  let welcome = Buffer.alloc(0)
+  while (welcome.length < 8 || welcome.length < 8 + welcome.readUInt16LE(6) * 4) {
+    const piece = server.read() as Buffer | null
+    if (piece) welcome = Buffer.concat([welcome, piece])
+    else await once(server, 'readable')
+  }
+  return welcome
 }

@@ -25,7 +25,7 @@ function cardFor(step: TourStep, state: AppState): Card {
     case 'command':
       return { title: 'The command bar', text: <>{press || 'Click New Tab'} to search, switch tabs or run a command.</> }
     case 'pin':
-      return { title: 'Pin what you keep', text: <>{press || 'Choose “Pin / Unpin Tab” in the command bar'} to keep this tab.{state.settings.archiveAfterHours > 0 && ' Inactive Today tabs archive automatically.'}</> }
+      return { title: 'Pin what you keep', text: <>{press || 'Choose “Pin Tab” in the command bar'} to keep this tab.{state.settings.archiveAfterHours > 0 && ' Inactive Today tabs archive automatically.'}</> }
     case 'split': {
       if (state.layout.splitId && state.tour?.done.includes('split')) {
         return { title: 'Split view', text: 'Drag the divider to give either tab more room.' }

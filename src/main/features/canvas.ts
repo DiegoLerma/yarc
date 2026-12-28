@@ -101,6 +101,10 @@ export class Canvases {
     return page
   }
 
+  opened(id: ID): CanvasPage | undefined {
+    return this.pages.get(id)
+  }
+
   find(id: ID, op: CanvasFindOp): void {
     const { wc } = this.page(id)
     wc.focus()
@@ -243,6 +247,7 @@ export class Canvases {
     const origin = this.originOf(tab)
     const zoom = wc.getZoomFactor()
     if (whole) {
+      await tab.backToPage()
       const shot = await wholePage(wc)
       if (!shot) return this.browser.toast('Couldn’t capture this page')
       return this.place(origin, shot.png, to, { width: shot.width, height: shot.height })
@@ -255,7 +260,7 @@ export class Canvases {
       height: Math.round(Math.min(rect.height, bounds.height - rect.y))
     }
     if (r.width < 4 || r.height < 4) return
-    const image = await wc.capturePage(r)
+    const image = await tab.capturePart(r)
     if (image.isEmpty()) return this.browser.toast('Couldn’t capture this page')
     const size = { width: r.width, height: r.height }
     if (to === 'copy' || to === 'save') return this.place(origin, image.toPNG(), to, size)

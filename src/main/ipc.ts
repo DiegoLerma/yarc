@@ -9,7 +9,6 @@ import { timed } from './core/perf'
 import { handleUi, onUi } from './core/ui-origin'
 import type { CanvasPage, Canvases } from './features/canvas'
 import { isLiveCard } from './features/capture-live'
-import { clearable, clearData } from './features/clear-data'
 import { floatingPlayerOf } from './features/floating-player'
 import { withFavicons } from './features/history-rows'
 
@@ -54,8 +53,9 @@ export function registerIpc(browsers: Iterable<Browser>): void {
     return (browser.main ?? browser).historySync?.historyDevices(historyOf(browser)) ?? []
   })
   handleUi(IPC.historyDelete, (event, url: string) => historyOf(browserOf(event)).deleteUrl(String(url)))
-  handleUi(IPC.clearable, (event, range: ClearRange) => clearable(browserOf(event), range))
-  handleUi(IPC.clearData, (event, range: ClearRange, kinds: ClearKind[]) => clearData(browserOf(event), range, kinds))
+  handleUi(IPC.clearable, async (event, range: ClearRange) => (await import('./features/clear-data')).clearable(browserOf(event), range))
+  handleUi(IPC.clearData, async (event, range: ClearRange, kinds: ClearKind[]) => (await import('./features/clear-data')).clearData(browserOf(event), range, kinds))
+  handleUi(IPC.shareSources, (event, kind: 'window' | 'screen') => browserOf(event).sharing?.picker.systemSources(kind))
   handleUi(IPC.focus, (event) => event.sender.focus())
   onUi(IPC.downloadDrag, (event, id: string) => browserOf(event).downloads.drag(String(id), event.sender))
   handleUi(IPC.capturePick, (event, x: number, y: number, depth: number) => {

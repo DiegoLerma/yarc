@@ -14,6 +14,7 @@ export type DropTarget =
 export type Action =
   | { type: 'activate'; id: ID }
   | { type: 'close'; id: ID }
+  | { type: 'openPages'; addresses: string[] }
   | { type: 'open'; url: string; where?: 'tab' | 'current' | 'split' | 'background' | 'little'; splitAt?: SplitAt; addedHttps?: boolean }
   | { type: 'reopenClosed' }
   /** Shows YARC's own log file in the file manager: it stays on this computer, and this is how to look at it. */
@@ -87,6 +88,10 @@ export type Action =
   /** Starts with an `id`, ends without one. */
   | { type: 'tabDrag'; id?: ID }
   | { type: 'toggleSidebar' }
+  /** The UI has drawn what the pages are about to uncover. */
+  | { type: 'sidebarDrawn' }
+  /** The peeking sidebar has come in and stands still. */
+  | { type: 'peekingSidebarDrawn' }
   | { type: 'sidebarReveal'; show: boolean }
   /** F6 (1) or Shift+F6 (-1) past the last of the UI's own areas. */
   | { type: 'focusPastUi'; step: 1 | -1 }
@@ -169,7 +174,12 @@ export type Action =
   | { type: 'reloadExtension'; profileId: ID; id: string }
   | { type: 'removeExtension'; profileId: ID; id: string; ask?: boolean }
   | { type: 'extensionOptions'; profileId: ID; id: string }
+  /** `wants`: what the user was shown the new version wants. */
+  | { type: 'answerExtensionUpdate'; profileId: ID; id: string; wants: string[]; allowed: boolean }
   | { type: 'adblockToggleSite'; id?: ID }
+  /** Without an anchor it opens at the top of the page. */
+  | { type: 'sitePanel'; anchor?: Rect }
+  | { type: 'forgetSite'; profileId: ID; origin: string }
   /** `anchor`: the shield, in the coordinates of the view that sent it. */
   | { type: 'adblockPopover'; anchor: Rect }
   | { type: 'adblockOff' }
@@ -183,8 +193,10 @@ export type Action =
   | { type: 'aiHintsQuietSite'; id: ID }
   | { type: 'aiHintsOff' }
   | { type: 'aiHintsOn'; turnedOff: number }
-  /** No `sourceId` = cancel. `systemAudio` is Windows only. */
-  | { type: 'sharePick'; id: string; sourceId?: string; systemAudio?: boolean }
+  /** No `sourceId` = cancel. */
+  | { type: 'sharePick'; id: string; sourceId?: string; withSound?: boolean }
+  | { type: 'openScreenRecordingSettings' }
+  | { type: 'stopSharing'; id: ID }
   /** `reset` forgets the answer so the site asks again. */
   | { type: 'sitePermission'; profileId: ID; origin: string; key: string; setting: 'allow' | 'block' | 'reset' }
   | { type: 'extensionPin'; profileId: ID; extensionId: string; pinned: boolean }

@@ -233,6 +233,7 @@ export class AgentTools {
         if (!(await caller.approvals.allow({ url, method: 'GET', navigation: true }, caller.client))) throw new Error('The user didn’t allow that.')
         this.stillGuarded(id, page, live, caller)
         caller.approvals.inputSent(page)
+        this.browser.live.get(id)!.hasClickNobodyMade = true
         const failed = await load(page, url)
         if (failed) throw new Error(`${url} didn’t load: ${failed}`)
       } else {
@@ -335,6 +336,7 @@ export class AgentTools {
       return
     }
     owner.approvals.inputSent(page)
+    if (postBody) this.browser.live.get(item.id)!.sentFormTo = url
     const contentType = postBody && `Content-Type: ${postBody.contentType}${postBody.boundary ? `; boundary=${postBody.boundary}` : ''}`
     await load(page, url, postBody && { postData: postBody.data, extraHeaders: contentType })
   }

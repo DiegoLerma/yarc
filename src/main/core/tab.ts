@@ -3,15 +3,19 @@ import {
   WebContentsView,
   type BrowserWindowConstructorOptions,
   type ContextMenuParams,
+  type DownloadItem,
   type Event,
   type Input,
+  type NativeImage,
   type NavigationEntry,
   type PostBody,
+  type Rectangle,
   type Result,
   type Session,
   type WebContents
 } from 'electron'
 import type { Shortcuts } from '../../shared/keymap'
+import type { Reader } from '../../shared/reader'
 import type { ID, LiveInfo } from '../../shared/types'
 import { emptyAnswerProblem, problemOfFailedLoad, type PageProblem } from '../../shared/page-problems'
 import { directChromeWebStoreUrl, hostOf, isAddressAsTitle, originOf, withoutSignIn } from '../../shared/url'
@@ -21,7 +25,7 @@ import { wireChromeWebStoreTab } from './chrome-web-store'
 import { createExternalGestureTracker, isMainFrameExternalNav, openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
 import { consumeExternalDebuggerInputEvent, withDebugger } from './page-devtools'
-import { holdMedia, leaveFullScreenAndPictureInPicture, playHeldMedia, sentNothing, stopFrames, typedTextIn } from './page-scripts'
+import { closeReader, holdMedia, leaveFullScreen, leavePictureInPicture, lookForReader, playHeldMedia, sentNothing, stopFrames, typedTextIn } from './page-scripts'
 import { perf } from './perf'
 import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, STOPPABLE_MESSAGES, USER_ACTIVATION_MS, WEB_SCHEMES, wirePopup } from './popup'
 import { isNotSecure, shownSite } from './shown-site'
@@ -84,6 +88,9 @@ const PAINT_DELAY_MS = 200
 const SLOW_LOAD_MS = 30_000
 const PINCH_ZOOM_MAX = 5
 const WHEEL_ZOOM_STEP_MS = 50
+const ADDRESS_CHANGE_SETTLES_MS = 1000
+/** A page may fetch its article only once it has loaded. */
+const ARTICLE_ARRIVES_MS = 3000
 /** Chromium's net::ERR_ABORTED when the user stops or navigates away during a load. */
 const ABORTED = -3
 /** Electron's error for a load that ended without a page and without failing: a download, Stop, or a server with nothing to show. */
@@ -119,15 +126,20 @@ export class LiveTab {
   readonly wc: WebContents
   fullscreen = false
   problem?: PageProblem
+  reader?: Reader
   /** Chromium says it doesn't respond, also after Wait put its card away. */
   hung = false
   playing = false
   mayHoldText = false
-  /** Set while nobody has looked at this tab yet: its page makes no sound, and what starts to play waits. */
+  /** The address YARC itself sent a form to: Chromium doesn't keep what kind of form that was. */
+  sentFormTo?: string
+  /** Set while nobody has looked at this tab's page yet: it makes no sound, and what starts to play waits. */
   private unseen?: { muted: boolean; heldMedia: boolean }
   openedBy?: WebContents
   /** The click is also for the first file this tab saves. */
   openedByClick = false
+  /** Electron gives a page a click when YARC loads another address over it, so that the page may ask to stay. */
+  hasClickNobodyMade = false
   private lastClick = 0
   private lastActivation = 0
   private lastUnrequestedPopup = 0
@@ -141,6 +153,14 @@ export class LiveTab {
 
   get userActivated(): boolean {
     return Date.now() - this.lastActivation < USER_ACTIVATION_MS
+  }
+
+  /** With the click nobody made, which isn't for a frame of another site. The file can come in another tab: one this page opened, or that opened it. */
+  savesWhileLeft(file: DownloadItem): boolean {
+    if (this.destroyed || this.problem || !this.hasClickNobodyMade) return false
+    const page = this.wc.mainFrame
+    // Chromium gives an empty tab the origin of any sandboxed frame, 'null'.
+    return !page.isDestroyed() && !!page.url && page.origin === file.getInitiatorOrigin()
   }
 
   constructor(
@@ -163,7 +183,7 @@ export class LiveTab {
   }
 
   stayQuietUntilSeen(): void {
-    this.unseen = { muted: false, heldMedia: false }
+    this.unseen = { muted: this.muted, heldMedia: false }
     this.wc.setAudioMuted(true)
   }
 
@@ -172,7 +192,7 @@ export class LiveTab {
     const { muted, heldMedia } = this.unseen
     this.unseen = undefined
     this.wc.setAudioMuted(muted)
-    if (heldMedia) void playHeldMedia(this.wc).catch(() => {})
+    if (heldMedia) void playHeldMedia(this.wc)
   }
 
   get muted(): boolean {
@@ -201,8 +221,15 @@ export class LiveTab {
   }
 
   async putAway(): Promise<TypedText | undefined> {
-    await leaveFullScreenAndPictureInPicture(this.wc).catch(() => {})
+    await Promise.all([leaveFullScreen(this.wc), leavePictureInPicture(this.wc)])
     return this.lookForText()
+  }
+
+  // While a Mac's window moves to or from full screen, Electron tells its pages they fill the screen; setting the zoom has Chromium tell them anew.
+  hearFullScreen(isOver = false): void {
+    if (this.destroyed) return
+    this.wc.setZoomLevel(this.wc.getZoomLevel())
+    if (isOver && this.fullscreen) void leaveFullScreen(this.wc)
   }
 
   // Chromium takes a frozen page for hidden, so never freeze one in sight.
@@ -243,12 +270,13 @@ export class LiveTab {
     this.restoring = false
     if (targetUrl !== this.restoredUrl) this.restoredUrl = undefined
     this.wantedUrl = targetUrl
-    if (this.hung) await this.endHungPage()
+    if (this.hung) await this.endProcess()
     try {
       const ua = this.session.getUserAgent()
       const signInAgent = googleSignInAgent(targetUrl, ua)
       // loadURL's userAgent changes the old page even if it vetoes the navigation. On exit change only the request.
       const leaving = !signInAgent && this.wc.getUserAgent() === yarcAgent(ua)
+      this.hasClickNobodyMade = true
       await this.wc.loadURL(targetUrl, {
         userAgent: this.neverLoaded ? signInAgent : undefined,
         extraHeaders: leaving ? `User-Agent: ${userAgentFor(targetUrl, ua)}` : undefined
@@ -342,7 +370,7 @@ export class LiveTab {
   }
 
   /** A page that doesn't respond holds up every navigation, so its process ends before one. */
-  async endHungPage(): Promise<void> {
+  async endProcess(): Promise<void> {
     this.hung = false
     const processId = this.wc.getOSProcessId()
     if (!processId) return
@@ -350,6 +378,17 @@ export class LiveTab {
     // forcefullyCrashRenderer() leaves some pages running on Linux.
     process.kill(processId, 'SIGKILL')
     await ended
+  }
+
+  /** Nothing in the page runs any more, not even what it does on leaving. */
+  async endPage(): Promise<void> {
+    await this.endProcess()
+    this.setProblem(undefined)
+  }
+
+  /** Chromium leaves a frame grey when its process ends, until the page around it loads again. */
+  get hasEndedFrame(): boolean {
+    return this.wc.mainFrame.framesInSubtree.some((frame) => frame.isDestroyed())
   }
 
   /** Until Chromium says again that the page doesn't respond. */
@@ -361,6 +400,26 @@ export class LiveTab {
     const navigation = this.navSeq
     const isEmpty = await sentNothing(this.wc).catch(() => false)
     if (isEmpty && this.navSeq === navigation) this.setProblem(emptyAnswerProblem(status, url))
+  }
+
+  private lookingForReader: NodeJS.Timeout | undefined
+
+  private lookForReaderIn(ms: number, again = true): void {
+    clearTimeout(this.lookingForReader)
+    this.lookingForReader = setTimeout(async () => {
+      if (this.wc.isDestroyed() || !/^(https?|file):/.test(this.wc.getURL())) return
+      const navigation = this.navSeq
+      const reader = (await lookForReader(this.wc).catch(() => null)) ?? undefined
+      if (this.navSeq !== navigation) return
+      if (!reader && again) this.lookForReaderIn(ARTICLE_ARRIVES_MS, false)
+      if (this.reader === reader) return
+      this.reader = reader
+      this.host.onTabChanged(this, {})
+    }, ms)
+  }
+
+  async backToPage(): Promise<void> {
+    if (this.reader === 'open') await closeReader(this.wc)
   }
 
   get neverLoaded(): boolean {
@@ -401,10 +460,11 @@ export class LiveTab {
   reload(ignoreCache = false): void {
     // Chromium has nothing to reload while no page has come.
     if (this.neverLoaded) return void this.load(this.askedUrl)
+    const isGone = this.problem ? !this.problem.connectionLostAt : !this.wc.getOSProcessId()
     if (ignoreCache) this.wc.reloadIgnoringCache()
     else this.wc.reload()
     // Electron doesn't reload a page that came from a form. One that is gone loads again without the form.
-    if (this.problem && !this.problem.connectionLostAt && !this.wc.isLoading()) void this.load(this.address)
+    if (isGone && !this.wc.isLoading()) void this.load(this.address)
   }
 
   private get notSecure(): boolean {
@@ -444,7 +504,8 @@ export class LiveTab {
       bends: 0,
       bendsAttention: false,
       problem: this.problem,
-      notSecure: this.notSecure || undefined
+      notSecure: this.notSecure || undefined,
+      reader: this.reader
     }
   }
 
@@ -465,8 +526,7 @@ export class LiveTab {
     setTimeout(() => {
       const { width } = this.view.getBounds()
       if (wc.isDestroyed() || width <= 0) return
-      void wc
-        .capturePage({ x: 0, y: 0, width, height: 2 })
+      void this.capturePart({ x: 0, y: 0, width, height: 2 })
         .then((image) => {
           if (image.isEmpty() || wc.isDestroyed()) return
           const color = commonColor(image.toBitmap())
@@ -476,6 +536,13 @@ export class LiveTab {
         })
         .catch(() => {})
     }, PAINT_DELAY_MS)
+  }
+
+  // Chromium gives a page of which only a part was captured that part's size once it is in full screen.
+  async capturePart({ x, y, width, height }: Rectangle): Promise<NativeImage> {
+    const whole = await this.wc.capturePage()
+    const pixels = (length: number) => Math.round((length * whole.getSize().width) / this.view.getBounds().width)
+    return whole.crop({ x: pixels(x), y: pixels(y), width: pixels(width), height: pixels(height) })
   }
 
   startWithFavicon(favicon: string, url: string): void {
@@ -537,14 +604,17 @@ export class LiveTab {
       if (this.problem || !/^https?:/i.test(wc.getURL())) this.showFavicon()
       this.host.onTabChanged(this, {})
       if (this.sampledFor !== undefined) this.sampleBarColor(true)
+      this.lookForReaderIn(0)
     })
     wc.on('did-navigate', (_event, address, status) => {
       const url = withoutSignIn(address)
       this.signInWhileLoading = undefined
       this.addedHttps = undefined
       this.goingTo = undefined
+      this.hasClickNobodyMade = false
       this.hung = false
       this.mayHoldText = false
+      this.reader = undefined
       this.latestFaviconRequest++
       // Chromium doesn't always name the icon again for a page it kept, after Back.
       if (this.faviconsBySite.has(originOf(url))) this.showFavicon()
@@ -560,14 +630,16 @@ export class LiveTab {
       if (problem) this.setProblem(problem.kind === 'certificate' ? { ...problem, refusedCertificate: refusedCertificateOf(wc) } : problem)
     })
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
-      if (isMainFrame) this.host.onTabChanged(this, { url: withoutSignIn(url) })
+      if (!isMainFrame) return
+      this.host.onTabChanged(this, { url: withoutSignIn(url) })
+      this.lookForReaderIn(ADDRESS_CHANGE_SETTLES_MS)
     })
     wc.on('audio-state-changed', () => this.host.onTabChanged(this, {}))
     wc.on('media-started-playing', () => {
       this.setPlaying(true)
       if (!this.unseen) return
       this.unseen.heldMedia = true
-      void holdMedia(wc).catch(() => {})
+      void holdMedia(wc)
     })
     wc.on('media-paused', () => this.setPlaying(false))
     wc.on('did-start-navigation', (details) => {
@@ -579,7 +651,11 @@ export class LiveTab {
     // Not 'input-event': Electron sends the tab none for typing in a frame of another site.
     wc.on('before-input-event', (event, input) => {
       this.host.onTabInput(this, event, input)
-      if (input.type === 'keyDown' && !event.defaultPrevented && LETTER_OR_DIGIT.test(input.code)) this.mayHoldText = true
+      if (input.type !== 'keyDown' || event.defaultPrevented) return
+      if (LETTER_OR_DIGIT.test(input.code)) this.mayHoldText = true
+      if (input.key !== 'Escape' || this.reader !== 'open' || this.fullscreen) return
+      event.preventDefault()
+      void this.backToPage()
     })
     wc.on('login', (event, { url }, { isProxy }, callback) => {
       const signIn = this.signInWhileLoading
@@ -627,7 +703,9 @@ export class LiveTab {
       if (consumeExternalDebuggerInputEvent(wc, input)) return
       externalGestures.record(input)
       if (input.type === 'mouseUp') this.lastClick = Date.now()
-      if (isActivationInput(input)) this.lastActivation = Date.now()
+      if (!isActivationInput(input)) return
+      this.lastActivation = Date.now()
+      this.hasClickNobodyMade = false
     })
     const openExternal = (targetUrl: string, fromOwnMainFrame: boolean) => {
       void openExternalLink(wc, targetUrl, {

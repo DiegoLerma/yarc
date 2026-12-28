@@ -247,6 +247,17 @@ test('Start Browsing leaves a reused practice tab alone', async () => {
   expect((await space()).today).toMatchObject([{ id }])
 })
 
+test('Start Browsing closes a practice tab that has only just opened', async () => {
+  await app.evaluate(() => {
+    const { practice } = (globalThis as any).arcBrowser
+    practice.start()
+    practice.end(true)
+  })
+
+  await expect((await sidebar()).locator('.start-search')).toBeVisible()
+  expect((await space()).today).toEqual([])
+})
+
 test('Start Browsing keeps a practice tab used for another page', async () => {
   await startTour()
   const page = await practiceTab()

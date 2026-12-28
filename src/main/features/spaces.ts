@@ -91,7 +91,10 @@ export class Spaces {
     const used = new Set(state.spaces.map((space) => space.profileId))
     const deleted = deletedProfileKeys(map)
     const gone = state.profiles.filter((profile) => !used.has(profile.id) && deleted.has(profile.syncKey!))
-    for (const profile of gone) void browser.profiles.remove(profile.id)
+    for (const profile of gone) {
+      browser.downloads.leaveProfile(profile.id)
+      void browser.profiles.remove(profile.id)
+    }
     state.profiles = state.profiles.filter((profile) => !gone.includes(profile))
     const itemsNow = this.itemIds()
     // A page keeps its profile's session: one whose space moved to another profile reopens there.
@@ -143,6 +146,7 @@ export class Spaces {
     if (!this.browser.state.spaces.some((other) => other.profileId === space.profileId)) {
       const profile = this.browser.store.profile(space.profileId)
       for (const favorite of profile?.favorites ?? []) this.browser.dropLive(favorite.id)
+      this.browser.downloads.leaveProfile(space.profileId)
       this.browser.state.profiles = this.browser.state.profiles.filter((other) => other.id !== space.profileId)
       this.browser.closedPages?.endAll()
       void this.browser.profiles.remove(space.profileId)
@@ -200,11 +204,13 @@ export class Spaces {
       this.browser.syncWindowThemes(space.id)
     }
     if (action.profileId && action.profileId !== space.profileId && this.browser.store.profile(action.profileId)) {
+      for (const canvas of spaceCanvases(space)) this.browser.canvases.moveFiles(canvas.id, space.profileId, action.profileId)
       for (const item of spaceItems(this.browser.state, space)) this.browser.dropLive(item.id)
       space.profileId = action.profileId
       space.splits = []
       this.browser.agent?.closeSpaceSession(space.id)
-      if (space.id === this.browser.space.id && space.activeItemId) return this.browser.activate(space.activeItemId)
+      if (space.id === this.browser.space.id && space.activeItemId) this.browser.activate(space.activeItemId)
+      this.browser.relayoutAll()
     } else if (!space.agentAccess && prevAccess) {
       this.browser.agent?.closeSpaceSession(space.id)
     } else if (prevAccess === 'act' && space.agentAccess === 'read') {

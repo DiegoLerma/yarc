@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { release } from 'node:os'
-import type { Rect } from '../../src/shared/types'
+import type { AppState, Rect } from '../../src/shared/types'
 import {
   activeTabId,
   app,
@@ -11,12 +11,12 @@ import {
   dispatch,
   inActiveTab,
   mod,
+  moveAddressTo,
   moveWindowOffThePointer,
   openCommandBar,
   openTab,
   overlay,
   overlayKind,
-  pageHasClosed,
   pressInActiveTab,
   restart,
   sidebar,
@@ -33,17 +33,6 @@ const trafficLightsWidth = Number(release().split('.')[0]) >= 25 ? 60 : 54
 
 const trafficLights = () => app.evaluate(() => (globalThis as any).arcBrowser.window.win.getWindowButtonPosition())
 const trafficLightsAtRight = () => app.evaluate((_electron, width) => (globalThis as any).arcBrowser.window.size().width - 13 - width, trafficLightsWidth)
-
-const onlyNewWindowLeft = async () =>
-  (await state()).windows.length === 1 && (await app.evaluate(() => (globalThis as any).arcBrowser.wins.length)) === 1 && app.windows().filter((page) => page.url().includes('index.html')).length === 1
-
-async function moveAddressTo(place: 'sidebar' | 'toolbar'): Promise<void> {
-  const previous = [await sidebar(), await overlay()]
-  await dispatch({ type: 'settings', patch: { addressInSidebar: place === 'sidebar' } })
-  // After Electron replaces the window, the only sidebar Playwright lists can still be the old one.
-  for (const page of previous) await pageHasClosed(page)
-  await expect.poll(onlyNewWindowLeft, 'the window was opened again in its place, not beside it').toBe(true)
-}
 
 async function revealHiddenSidebar(): Promise<void> {
   await dispatch({ type: 'settings', patch: { sidebarVisible: false } })
@@ -280,9 +269,37 @@ test('on macOS, the traffic lights sit at the outer top corner of the sidebar, o
 
     await dispatch({ type: 'overlay', mode: { kind: 'sidebar' } })
 
-    expect(await trafficLights()).toEqual({ x: sidebarRight ? await trafficLightsAtRight() : 13, y: 20 })
+    await expect.poll(trafficLights).toEqual({ x: sidebarRight ? await trafficLightsAtRight() : 13, y: 20 })
     await closeOverlay()
   }
+})
+
+test('a peeking sidebar gets the traffic lights once it stands still, not while the page is still under them', async () => {
+  // What shows them is macOS only, when they are to show is not.
+  await app.evaluate(() => {
+    const { window } = (globalThis as any).arcBrowser
+    const setTrafficLights = window.setTrafficLights.bind(window)
+    window.setTrafficLights = (visible: boolean, at: Electron.Point) => {
+      ;(globalThis as any).trafficLightsShown = visible
+      setTrafficLights(visible, at)
+    }
+  })
+  const trafficLightsShown = () => app.evaluate(() => (globalThis as any).trafficLightsShown)
+  await moveWindowOffThePointer()
+  const peeking = await overlay()
+  await peeking.evaluate(() => document.documentElement.style.setProperty('--duration-slide', '1000s'))
+  await dispatch({ type: 'settings', patch: { sidebarVisible: false } })
+
+  await dispatch({ type: 'overlay', mode: { kind: 'sidebar' } })
+
+  await expect(peeking.locator('.sidebar.floating')).toBeVisible()
+  expect(await trafficLightsShown()).toBe(false)
+  await peeking.evaluate(() => document.documentElement.style.removeProperty('--duration-slide'))
+  await expect.poll(trafficLightsShown).toBe(true)
+
+  await closeOverlay()
+
+  expect(await trafficLightsShown()).toBe(false)
 })
 
 test('on macOS, moving the sidebar to the right moves the traffic lights in every window', async () => {
@@ -311,6 +328,148 @@ test('Ctrl/Cmd+S hides the sidebar, the page grows into its place, and Ctrl/Cmd+
   await pressInActiveTab('S', [mod])
 
   await expect.poll(sidebarShown).toBe(true)
+})
+
+const pagePlace = (): Promise<Rect> => app.evaluate(() => (globalThis as any).arcBrowser.activeTab().view.getBounds())
+
+const rememberPagePlaces = () =>
+  app.evaluate(() => {
+    const { view } = (globalThis as any).arcBrowser.activeTab()
+    const places: Rect[] = ((globalThis as any).pagePlaces = [])
+    view.on('bounds-changed', () => places.push(view.getBounds()))
+  })
+
+const rememberedPagePlaces = (): Promise<Rect[]> => app.evaluate(() => (globalThis as any).pagePlaces)
+
+test('hiding and showing the sidebar, the page slides over it and back and is laid out anew only once each way', async () => {
+  await openTab('/slides')
+  const besideSidebar = await pagePlace()
+  await inActiveTab('window.widths = []; addEventListener("resize", () => widths.push(innerWidth))')
+  await rememberPagePlaces()
+
+  await pressInActiveTab('S', [mod])
+
+  await expect.poll(async () => (await pagePlace()).x).toBeLessThan(20)
+  const overSidebar = await pagePlace()
+  expect((await rememberedPagePlaces())[0], 'the page is as wide as it will be before it moves').toEqual({ ...overSidebar, x: besideSidebar.x })
+  await expect.poll(() => inActiveTab('widths')).toEqual([overSidebar.width])
+  await expect((await sidebar()).locator('.sidebar')).toHaveCount(0)
+
+  await pressInActiveTab('S', [mod])
+
+  await expect.poll(pagePlace).toEqual(besideSidebar)
+  await expect.poll(() => inActiveTab('widths')).toEqual([overSidebar.width, besideSidebar.width])
+  await expect((await sidebar()).locator('.sidebar')).toBeVisible()
+})
+
+test('hiding and showing the sidebar beside a split, both pages and their bars go to their new places at once and nothing covers the sidebar before the pages do', async () => {
+  const left = await openTab('/left-half')
+  await openTab('/right-half')
+  await dispatch({ type: 'splitWith', id: left })
+  const ui = await sidebar()
+  await expect(ui.locator('.pane-bar')).toHaveCount(2)
+  const panes = async () => (await state()).layout.views.map(({ rect }) => rect)
+  await app.evaluate(() => {
+    const { cur, live } = (globalThis as any).arcBrowser
+    ;(globalThis as any).panePlaces = cur.layout.views.map(({ id }: { id: string }) => {
+      const { view } = live.get(id)
+      const places: Rect[] = []
+      view.on('bounds-changed', () => places.push(view.getBounds()))
+      return places
+    })
+  })
+  const panePlaces = (): Promise<Rect[][]> => app.evaluate(() => (globalThis as any).panePlaces)
+  await ui.evaluate(() => {
+    const glides: string[] = ((window as any).glides = [])
+    addEventListener('transitionrun', ({ propertyName, target }) => propertyName === 'left' && glides.push((target as Element).className))
+    const coversOfSidebar: string[] = ((window as any).coversOfSidebar = [])
+    const middleOfSidebar = document.querySelector('.sidebar')!.clientWidth / 2
+    new MutationObserver(() => {
+      const inFront = document.elementFromPoint(middleOfSidebar, innerHeight / 2)!
+      if (document.querySelector('.jumping') && !inFront.closest('.sidebar')) coversOfSidebar.push(inFront.className)
+    }).observe(document.body, { subtree: true, attributeFilter: ['class'] })
+  })
+
+  await dispatch({ type: 'toggleSidebar' })
+  await expect(ui.locator('.sidebar')).toHaveCount(0)
+  const overSidebar = await panes()
+  await dispatch({ type: 'toggleSidebar' })
+  await expect(ui.locator('.sidebar-hidden, .jumping')).toHaveCount(0)
+  const besideSidebar = await panes()
+
+  expect(await panePlaces()).toEqual([0, 1].map((pane) => [overSidebar[pane], besideSidebar[pane]]))
+  expect(await ui.evaluate(() => (window as any).glides)).toEqual([])
+  expect(await ui.evaluate(() => (window as any).coversOfSidebar)).toEqual([])
+})
+
+test('pressing Ctrl/Cmd+S again and again while the page still moves leaves it where the last press sends it', async () => {
+  await openTab('/in-a-hurry')
+  const besideSidebar = await pagePlace()
+  const pressFourTimesOnTheWay = () =>
+    app.evaluate((_electron, modifiers) => {
+      const { view, wc } = (globalThis as any).arcBrowser.activeTab()
+      const press = () => wc.sendInputEvent({ type: 'keyDown', keyCode: 'S', modifiers })
+      let presses = 0
+      view.on('bounds-changed', () => ++presses < 5 && setImmediate(press))
+    }, [mod])
+  await pressFourTimesOnTheWay()
+
+  await pressInActiveTab('S', [mod])
+
+  await expect.poll(async () => (await pagePlace()).x).toBeLessThan(20)
+  await expect.poll(pagePlace).toEqual((await state()).layout.content)
+  expect((await pagePlace()).width).toBeGreaterThan(besideSidebar.width)
+  await expect((await sidebar()).locator('.sidebar')).toHaveCount(0)
+})
+
+test('making the window smaller a few times in a row keeps the address clear of the window buttons', async () => {
+  test.skip(process.platform === 'darwin', 'Windows and Linux only: on macOS the address is always in the sidebar')
+  await openTab('/address')
+  const field = (await sidebar()).locator('.toolbar .urlbar')
+
+  await app.evaluate(() => {
+    const { win } = (globalThis as any).arcBrowser.window
+    for (const width of [1000, 800, 520]) win.setContentSize(width, 600)
+  })
+
+  const windowAndRoomBesideTheAddress = () => field.evaluate((element) => [window.innerWidth, window.innerWidth - element.getBoundingClientRect().right])
+  await expect.poll(windowAndRoomBesideTheAddress).toEqual([520, 152])
+})
+
+test('hiding and showing the sidebar in a small window sends the address field straight to its new place', async () => {
+  test.skip(process.platform === 'darwin', 'Windows and Linux only: on macOS the address is always in the sidebar')
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(800, 600))
+  await openTab('/address')
+  const { content } = (await state()).layout
+  const ui = await sidebar()
+  const field = ui.locator('.toolbar .urlbar')
+  await expect(field).toHaveCSS('left', `${content.x + content.width / 2}px`)
+  await field.evaluate((element) => {
+    const places: string[] = ((window as any).places = [])
+    new MutationObserver(() => places.push(element.getAttribute('style')!)).observe(element, { attributeFilter: ['style'] })
+  })
+
+  await dispatch({ type: 'toggleSidebar' })
+  await expect(ui.locator('.sidebar')).toHaveCount(0)
+  await dispatch({ type: 'toggleSidebar' })
+  await expect(ui.locator('.sliding')).toHaveCount(0)
+
+  expect(await ui.evaluate(() => (window as any).places)).toHaveLength(2)
+})
+
+test('with Reduce Motion the page makes room for the sidebar at once', async () => {
+  await openTab('/no-slide')
+  await dispatch({ type: 'settings', patch: { reduceMotion: true } })
+  const besideSidebar = await pagePlace()
+  await rememberPagePlaces()
+
+  await dispatch({ type: 'toggleSidebar' })
+  await expect.poll(async () => (await pagePlace()).x).toBeLessThan(20)
+  const overSidebar = await pagePlace()
+  await dispatch({ type: 'toggleSidebar' })
+  await expect.poll(pagePlace).toEqual(besideSidebar)
+
+  expect(await rememberedPagePlaces()).toEqual([overSidebar, besideSidebar])
 })
 
 test("a shortcut changed in Settings by pressing new keys runs its command with them, and only its old keys reach the page", async () => {
@@ -783,6 +942,25 @@ test('hovering anywhere in the sidebar reveals the Clear button, and only then t
   await ui.locator('.space-name').hover()
   await expect(clearButton).toHaveCSS('opacity', '1')
   expect(await roomBesideTheLine()).toBeGreaterThan((await clearButton.boundingBox())!.width)
+})
+
+test('the row of the tab or canvas you choose lights up together with its page', async () => {
+  const tab = await openTab('/tab')
+  const canvas: string = await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    return browser.canvases.create(browser.space, 'Notes').id
+  })
+  await (await sidebar()).evaluate(() => (window as any).arc.onState((state: AppState) => ((window as any).chosen = state.spaces[0].activeItemId)))
+
+  const chosenAtOnce = (id: string) =>
+    app.evaluate((_electron, itemId) => {
+      const browser = (globalThis as any).arcBrowser
+      browser.activate(itemId)
+      return browser.window.ui.executeJavaScript('window.chosen')
+    }, id)
+
+  expect(await chosenAtOnce(canvas)).toBe(canvas)
+  expect(await chosenAtOnce(tab)).toBe(tab)
 })
 
 test('names line up: the space with its tabs, and what you type in the command bar with its results', async () => {

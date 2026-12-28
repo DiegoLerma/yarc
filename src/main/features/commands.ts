@@ -10,7 +10,6 @@ import { commandForInput, pageComesFirst, type CommandId } from '../../shared/ke
 import { validSettingsPatch } from '../../shared/settings'
 import { resizeGroup, splitOf } from '../../shared/split'
 import { findCanvas, findFolder, findItem, spaceItems } from '../../shared/tree'
-import { showsPeekingSidebar } from '../../shared/sidebar-geometry'
 import type { ID, OverlayMode, PinnedFolder } from '../../shared/types'
 import { hostOf } from '../../shared/url'
 import type { Browser } from '../browser'
@@ -19,11 +18,8 @@ import { logError } from '../core/log'
 import { showLogFile } from '../core/log-folder'
 import { newId } from '../core/store'
 import type { LiveTab } from '../core/tab'
-import { importChoices, runImport } from '../importers'
-import { canRun } from './can-run'
+import { canRun, needsPage } from './can-run'
 import { finishOnboarding, importForWelcome } from './onboarding'
-import { bookmarksHtml } from './export-files'
-import { exportEverything } from './export-everything'
 import { FLOATING_DEMO_URL } from './floating-demo'
 import { focusArea, focusPage } from './focus-areas'
 import {
@@ -39,7 +35,7 @@ import {
   requestEdit,
   viewSource
 } from './menus'
-import { runPageAction, savePage, zoomPage } from './page-actions'
+import { runPageAction, savePage, toggleReader, zoomPage } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
 
 const isMac = process.platform === 'darwin'
@@ -49,6 +45,7 @@ const CANVAS_FIND_OPS = { find: 'open', findNext: 'next', findPrev: 'previous' }
 const isFindCommand = (cmd: string): cmd is keyof typeof CANVAS_FIND_OPS => cmd in CANVAS_FIND_OPS
 
 export const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
+  sitePanel: { type: 'sitePanel' },
   newTab: { type: 'overlay', mode: { kind: 'command', target: 'tab' } },
   splitAdd: { type: 'overlay', mode: { kind: 'command', target: 'split' } },
   find: { type: 'overlay', mode: { kind: 'find' } },
@@ -99,7 +96,7 @@ export const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
 
 const LEFT_OPEN_BY_CLOSE_TAB = new Set<OverlayMode['kind']>(['find', 'title-bar', 'split-drop'])
 /** Any other panel covers the page. */
-const PAGE_STAYS_IN_USE_BESIDE = new Set<OverlayMode['kind']>([...LEFT_OPEN_BY_CLOSE_TAB, 'command', 'switcher', 'peek', 'extensions', 'adblock', 'ai-hints', 'bends', 'bend-editor'])
+const PAGE_STAYS_IN_USE_BESIDE = new Set<OverlayMode['kind']>([...LEFT_OPEN_BY_CLOSE_TAB, 'command', 'switcher', 'peek', 'extensions', 'adblock', 'site', 'ai-hints', 'bends', 'bend-editor'])
 const CHANGES_THE_TAB_SHOWN =
   /^((space|tab)\d|(next|prev)(Tab|Space)|togglePin|clearToday|reopenClosed|showStart|duplicate|splitClose|devtools|reload|hardReload|reloadWithoutBends|stop|back|forward|zoom(In|Out|Reset))$/
 
@@ -111,6 +108,7 @@ async function exportBookmarks(browser: Browser): Promise<void> {
   const { canceled, filePath } = await dialog.showSaveDialog(browser.window.win, { defaultPath, filters: [{ name: 'Bookmarks', extensions: ['html'] }] })
   if (canceled || !filePath) return
   try {
+    const { bookmarksHtml } = await import('./export-files')
     const exported = state.spaces.length
     await writeFile(filePath, bookmarksHtml(state))
     browser.toast(`Exported ${exported === 1 ? '1 space' : `${exported} spaces`} as bookmarks`)
@@ -153,6 +151,13 @@ function letSwitcherSeeRelease(browser: Browser): void {
   })
 }
 
+const RUN_ONCE_WHILE_HELD = new Set<CommandId>(['clearToday', 'fullScreen', 'newTab', 'editUrl'])
+
+function opensTheBarShown(cmd: string, mode: OverlayMode): boolean {
+  if (mode.kind !== 'command') return false
+  return cmd === 'editUrl' ? !!mode.editCurrent : cmd === 'newTab' && !mode.editCurrent && mode.target !== 'split'
+}
+
 export function handleInput(browser: Browser, event: Event, input: Input): void {
   const switcher = browser.window.overlayMode
   if (switcher.kind === 'switcher' && input.type === 'keyUp' && (input.key === 'Control' || input.key === 'Meta')) {
@@ -170,7 +175,8 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
   const panelsOwnSearch = isFindCommand(cmd) && panelCoversPage(browser)
   if (panelsOwnSearch) return
   event.preventDefault()
-  if (input.isAutoRepeat && (cmd === 'clearToday' || cmd === 'fullScreen')) return
+  if (input.isAutoRepeat && RUN_ONCE_WHILE_HELD.has(cmd as CommandId)) return
+  if (opensTheBarShown(cmd, browser.window.overlayMode)) return browser.setOverlay({ kind: 'none' })
   runCommand(browser, cmd)
 }
 
@@ -186,7 +192,7 @@ export function handleDevtoolsInput(browser: Browser, event: Event, input: Input
 export function runCommand(browser: Browser, cmd: CommandId | string): void {
   if (cmd === 'closeTab' && browser.panelInFront() && !LEFT_OPEN_BY_CLOSE_TAB.has(browser.window.overlayMode.kind)) return dismissPanel(browser)
   if (CHANGES_THE_TAB_SHOWN.test(cmd) && panelCoversPage(browser)) return
-  if (markGetStartedUsed(browser.state, cmd)) browser.changed()
+  if (canRun(browser, cmd as CommandId) && markGetStartedUsed(browser.state, cmd)) browser.changed()
   const tab = browser.activeTab()
   const canvasId = tab ? undefined : browser.space.activeItemId
   if (canvasId && isFindCommand(cmd) && findCanvas(browser.state, canvasId)) return browser.canvases.find(canvasId, CANVAS_FIND_OPS[cmd])
@@ -253,9 +259,11 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
     case 'print':
       return tab?.wc.print()
     case 'savePage':
-      return void (tab && savePage(browser, tab.wc, 'html'))
+      return void (tab && savePage(browser, tab, 'html'))
     case 'savePagePdf':
-      return void (tab && savePage(browser, tab.wc, 'pdf'))
+      return void (tab && savePage(browser, tab, 'pdf'))
+    case 'readPage':
+      return void (tab && toggleReader(browser, tab))
     case 'viewSource':
       return tab && viewSource(browser, tab)
     case 'fullScreen':
@@ -369,6 +377,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       if (action.where === 'split' && browser.splits.sayIfFull(action.splitAt?.target)) return
       browser.setOverlay({ kind: 'none' }, false)
       return browser.tabs.open(action.url, action.where, { splitAt: action.splitAt, addedHttps: action.addedHttps })
+    case 'openPages':
+      return void browser.tabs.openPages(action.addresses)
     case 'reopenClosed':
       return browser.tabs.reopenClosed()
     case 'showLog':
@@ -526,6 +536,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     }
     case 'toggleSidebar':
       return toggleSidebar(browser)
+    case 'sidebarDrawn':
+      return browser.window.uncoverSidebar()
+    case 'peekingSidebarDrawn':
+      return browser.peekingSidebarDrawn()
     case 'sidebarReveal': {
       if (browser.state.settings.sidebarVisible || browser.cur.sidebarReveal === action.show || browser.panelInFront()) return
       browser.cur.sidebarReveal = action.show
@@ -583,8 +597,12 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'downloadOpen':
       return browser.downloads.open(action.id, action.reveal, browser.window.win)
     case 'sharePick':
-      if (browser.answerSharePick(action.id, action.sourceId, action.systemAudio === true) && browser.window.overlayMode.kind === 'share-picker') browser.setOverlay({ kind: 'none' })
+      if (browser.sharing?.picker.answer(action.id, action.sourceId, action.withSound === true) && browser.window.overlayMode.kind === 'share-picker') browser.setOverlay({ kind: 'none' })
       return
+    case 'openScreenRecordingSettings':
+      return browser.sharing?.picker.openScreenRecordingSettings()
+    case 'stopSharing':
+      return browser.sharing?.stop(action.id)
     case 'downloadPause':
       return browser.downloads.pause(action.id)
     case 'downloadResume':
@@ -592,7 +610,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'downloadCancel':
       return browser.downloads.cancel(action.id)
     case 'downloadsClear':
-      return browser.downloads.clearFinished()
+      return browser.downloads.clear()
     case 'archiveRestore':
       return browser.tabs.restoreArchived(action.id)
     case 'bringBackPutAway':
@@ -634,7 +652,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'import': {
       if (!action.keepOverlay) browser.setOverlay({ kind: 'none' }, false)
       const window = browser.cur
-      const summary = await runImport(browser, action.source, action.path)
+      const summary = await (await import('../importers')).runImport(browser, action.source, action.path)
       browser.historySync?.profilesChanged()
       if (summary) browser.resumeIn(window, () => browser.toast(summary))
       return
@@ -644,11 +662,11 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return exportBookmarks(browser)
     case 'exportEverything':
       browser.setOverlay({ kind: 'none' }, false)
-      return exportEverything(browser)
+      return (await import('./export-everything')).exportEverything(browser)
     case 'importChoices': {
       if (browser.window.overlayMode.kind === 'onboarding') return importForWelcome(browser, action.ids)
       const window = browser.cur
-      const outcomes = await importChoices(browser, browser.imports.chosen(action.ids))
+      const outcomes = await (await import('../importers')).importChoices(browser, browser.imports.chosen(action.ids))
       const summary = outcomes.map((outcome) => outcome.summary).join('. ')
       if (summary) browser.resumeIn(window, () => browser.toast(summary))
       browser.historySync?.profilesChanged()
@@ -656,14 +674,22 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     }
     case 'relaunchUpdate':
       return void browser.updater.apply(true)
-    case 'command':
-      if (!action.keepOverlay) browser.setOverlay({ kind: 'none' }, false)
+    case 'command': {
+      const isAboutPeek = !!browser.cur.peek && needsPage(action.id as CommandId)
+      if (!action.keepOverlay && !isAboutPeek) browser.setOverlay({ kind: 'none' }, false)
       return runCommand(browser, action.id)
+    }
     case 'adblockToggleSite':
       return toggleAdblockOn(browser, action.id ? browser.live.get(action.id) : tab)
     case 'sitePermission':
       if (browser.store.profile(action.profileId) && browser.profiles.setSitePermission(action.profileId, action.origin, action.key, action.setting)) browser.emitSoon()
       return
+    case 'sitePanel':
+    case 'forgetSite': {
+      const window = browser.cur
+      const { forgetSite, openSitePanel } = await import('./site-panel')
+      return browser.resumeIn(window, () => void (action.type === 'sitePanel' ? openSitePanel(browser, action.anchor) : forgetSite(browser, String(action.profileId), String(action.origin))))
+    }
     case 'extensionPin':
       return browser.setExtensionPin(action.profileId, action.extensionId, action.pinned)
     case 'adblockPopover': {
@@ -741,7 +767,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return (await import('./search')).removeSuggestion(history, action.typed, action.row)
     }
     case 'hideGetStarted':
-      browser.state.getStartedUsed = [...GET_STARTED]
+      GET_STARTED.forEach((id) => markGetStartedUsed(browser.state, id))
       return browser.changed()
     case 'openBoard':
       return browser.whatsNew.openBoard(String(action.spotlight))
@@ -774,6 +800,13 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       browser.setOverlay({ kind: 'none' }, false)
       browser.tabs.newTab(optionsUrl)
       return
+    }
+    case 'answerExtensionUpdate': {
+      const window = browser.cur
+      return browser.extensions.answerUpdate(action.profileId, action.id, action.wants, action.allowed).catch((err: unknown) => {
+        console.warn('[extensions] update failed', err)
+        browser.resumeIn(window, () => browser.toast('Couldn’t update the extension. The version you have keeps working.'))
+      })
     }
     case 'removeExtension':
       return afterYes(browser, action.ask ? removingExtension(browser, action.profileId, action.id) : undefined, () => browser.extensions.remove(action.profileId, action.id))
@@ -838,9 +871,8 @@ function backToPeekingSidebar(browser: Browser): void {
 function toggleSidebar(browser: Browser): void {
   const settings = browser.state.settings
   settings.sidebarVisible = !settings.sidebarVisible
-  browser.cur.sidebarReveal = false
-  if (showsPeekingSidebar(browser.window.overlayMode)) browser.window.setOverlay({ kind: 'none' }, undefined)
-  browser.relayout()
+  browser.changed()
+  browser.slideWithSidebar()
   if (browser.tour && browser.window.overlayMode.kind === 'none') browser.setOverlay({ kind: 'tour' }, false)
   browser.tourEvent('toggleSidebar')
 }

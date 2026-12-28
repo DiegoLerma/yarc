@@ -8,13 +8,13 @@ import { activeSpace, arc, cx, dispatch, isMac, motionReduced, openMenu, showsTo
 import { escapeToPage } from './focus-areas'
 import { Icon } from './icons'
 import { lazyPanel } from './lazy-panel'
-import { MediaCards } from './media-cards'
 import { RovingGroup } from './roving-group'
 import { useSpaceSwipe } from './space-motion'
 import { AddressField, MenuButton, NavButtons, SidebarToggle } from './toolbar'
 import { FavoriteTile, findTab, hasDragItem, hasDragTab, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
 import { hasDragSpace, SpaceIcons } from './space-icons'
 
+const MediaCards = lazyPanel(() => import('./media-cards'), (cardsModule) => cardsModule.MediaCards)
 const PutAwayLine = lazyPanel(() => import('./PutAwayLine'), (line) => line.PutAwayLine)
 
 export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppState; floating?: boolean }) {
@@ -30,6 +30,9 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const listedSpace = useRef<ID>(undefined)
 
   useEffect(() => arc.onEdit(setEdit), [])
+  useLayoutEffect(() => {
+    if (state.pagesMoving && !floating) requestAnimationFrame(() => dispatch({ type: 'sidebarDrawn' }))
+  }, [state.pagesMoving, state.settings.sidebarVisible])
   useEffect(() => {
     if (state.newTabOpen) newTabRow.current?.scrollIntoView({ block: 'nearest', behavior: motionReduced() ? 'instant' : 'smooth' })
   }, [state.newTabOpen])
@@ -55,8 +58,8 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   })
 
   const dragTab = dragId ? findTab(state, space, dragId) : undefined
-  const audible = Object.keys(state.live).filter((id) => state.live[id]?.audible)
-  const shownInClosedFolders = new Set([space.activeItemId, edit?.id, ...audible])
+  const heardOrSeen = Object.keys(state.live).filter((id) => state.live[id]?.audible || state.live[id]?.sharedWith)
+  const shownInClosedFolders = new Set([space.activeItemId, edit?.id, ...heardOrSeen])
   const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab, shownInClosedFolders }
   const favorites = profile?.favorites ?? []
   const right = state.settings.sidebarRight && !floating
@@ -206,7 +209,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         </RovingGroup>
       </div>
 
-      <MediaCards state={state} />
+      {state.media.cards.length > 0 && <MediaCards state={state} />}
       <SignInPill sync={state.historySync} />
       <UpdatePill update={state.update} />
       {state.whatsNew && (state.update.state === 'none' || state.update.state === 'downloading') ? <WhatsNewPill boards={state.whatsNew.boards} /> : null}

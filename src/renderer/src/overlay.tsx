@@ -32,6 +32,7 @@ const Library = lazyPanel(() => import('./panels/Library'), (panelModule) => pan
 const LiveFolderEditor = lazyPanel(() => import('./panels/LiveFolderEditor'), (panelModule) => panelModule.LiveFolderEditor)
 const Settings = lazyPanel(() => import('./panels/Settings'), (panelModule) => panelModule.Settings)
 const SharePicker = lazyPanel(() => import('./panels/SharePicker'), (panelModule) => panelModule.SharePicker)
+const SitePanel = lazyPanel(() => import('./panels/SitePanel'), (panelModule) => panelModule.SitePanel)
 const SpaceEditor = lazyPanel(() => import('./panels/SpaceEditor'), (panelModule) => panelModule.SpaceEditor)
 const BendEditor = lazyPanel(() => import('./panels/BendEditor'), (panelModule) => panelModule.BendEditor)
 const BendImport = lazyPanel(() => import('./panels/BendImport'), (panelModule) => panelModule.BendImport)
@@ -78,13 +79,20 @@ function App() {
   useSpaceTheme(state && space && themeForSpace(space, state.settings.theme, sea.galleryDay))
 
   if (!state || mode.kind === 'none') return null
-  const freshOnEachOpen = `${mode.kind}-${opened}`
+  const freshOnEachOpen = `${mode.kind}-${opened}${mode.kind === 'command' && mode.editCurrent ? '-editing' : ''}`
   return (
     <PanelBoundary key={showsPeekingSidebar(mode) ? 'sidebar' : freshOnEachOpen} panel={mode.kind}>
       {renderOverlay(state, mode, freshOnEachOpen, sea.galleryDay)}
     </PanelBoundary>
   )
 }
+
+const overScrim = (panel: ReactNode, className = 'scrim') => (
+  <>
+    <div className={className} onMouseDown={close} />
+    {panel}
+  </>
+)
 
 function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none' }>, freshOnEachOpen: string, galleryDay: number) {
   switch (mode.kind) {
@@ -110,62 +118,29 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
     case 'switcher':
       return <Switcher state={state} order={mode.order} index={mode.index} />
     case 'command':
-      return (
-        <>
-          <div className="scrim clear" onMouseDown={close} />
-          <CommandBar key={freshOnEachOpen} state={state} mode={mode} close={close} />
-        </>
-      )
+      return overScrim(<CommandBar key={freshOnEachOpen} state={state} mode={mode} close={close} />, 'scrim clear')
     case 'extensions': {
       const list = <ExtensionsPopover key={freshOnEachOpen} state={state} profileId={mode.profileId} hiddenPins={mode.hiddenPins} anchor={mode.anchor} close={close} />
       return mode.overSidebar ? <PeekingSidebar state={state} above={list} /> : list
     }
     case 'adblock':
       return <AdblockPopover key={freshOnEachOpen} state={state} itemId={mode.itemId} anchor={mode.anchor} close={close} />
+    case 'site':
+      return <SitePanel key={freshOnEachOpen} state={state} mode={mode} close={close} />
     case 'ai-hints':
       return <AiHintsPopover key={freshOnEachOpen} state={state} itemId={mode.itemId} anchor={mode.anchor} close={close} />
     case 'settings':
-      return (
-        <>
-          <div className="scrim" onMouseDown={close} />
-          <Settings key={freshOnEachOpen} state={state} mode={mode} close={close} />
-        </>
-      )
+      return overScrim(<Settings key={freshOnEachOpen} state={state} mode={mode} close={close} />)
     case 'library':
-      return (
-        <>
-          <div className="scrim" onMouseDown={close} />
-          <Library key={`${freshOnEachOpen}-${mode.tab}`} state={state} close={close} initialTab={mode.tab} />
-        </>
-      )
+      return overScrim(<Library key={`${freshOnEachOpen}-${mode.tab}`} state={state} close={close} initialTab={mode.tab} />)
     case 'space-editor':
-      return (
-        <>
-          <div className="scrim" onMouseDown={close} />
-          <SpaceEditor day={galleryDay} key={`${freshOnEachOpen}-${mode.spaceId}`} state={state} close={close} spaceId={mode.spaceId} />
-        </>
-      )
+      return overScrim(<SpaceEditor day={galleryDay} key={`${freshOnEachOpen}-${mode.spaceId}`} state={state} close={close} spaceId={mode.spaceId} />)
     case 'live-folder':
-      return (
-        <>
-          <div className="scrim" onMouseDown={close} />
-          <LiveFolderEditor key={`${freshOnEachOpen}-${mode.folderId}`} state={state} close={close} folderId={mode.folderId} />
-        </>
-      )
+      return overScrim(<LiveFolderEditor key={`${freshOnEachOpen}-${mode.folderId}`} state={state} close={close} folderId={mode.folderId} />)
     case 'clear-data':
-      return (
-        <>
-          <div className="scrim" onMouseDown={close} />
-          <ClearData key={freshOnEachOpen} state={state} close={close} />
-        </>
-      )
+      return overScrim(<ClearData key={freshOnEachOpen} state={state} close={close} />)
     case 'share-picker':
-      return (
-        <>
-          <div className="scrim" onMouseDown={close} />
-          <SharePicker key={mode.id} mode={mode} />
-        </>
-      )
+      return overScrim(<SharePicker key={mode.id} mode={mode} />)
     case 'bends':
       return <BendsPopover key={freshOnEachOpen} state={state} anchor={mode.anchor} close={close} />
     case 'bend-editor':
@@ -178,12 +153,7 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
         </>
       )
     case 'bend-import':
-      return (
-        <>
-          <div className="scrim" onMouseDown={close} />
-          <BendImport key={freshOnEachOpen} state={state} close={close} />
-        </>
-      )
+      return overScrim(<BendImport key={freshOnEachOpen} state={state} close={close} />)
     case 'peek':
       return <PeekFrame mode={mode} live={state.peek} />
     case 'split-drop':
@@ -197,19 +167,9 @@ function renderOverlay(state: AppState, mode: Exclude<OverlayMode, { kind: 'none
     case 'onboarding':
       return <Onboarding state={state} screen={mode.screen} />
     case 'update':
-      return (
-        <>
-          <div className="scrim intro-scrim" onMouseDown={close} />
-          <UpdateReady key={freshOnEachOpen} update={state.update} close={close} />
-        </>
-      )
+      return overScrim(<UpdateReady key={freshOnEachOpen} update={state.update} close={close} />, 'scrim intro-scrim')
     case 'whats-new':
-      return (
-        <>
-          <div className="scrim intro-scrim" onMouseDown={close} />
-          <WhatsNew key={freshOnEachOpen} releases={mode.releases} spotlights={mode.spotlights} boards={mode.boards} close={close} />
-        </>
-      )
+      return overScrim(<WhatsNew key={freshOnEachOpen} releases={mode.releases} spotlights={mode.spotlights} boards={mode.boards} close={close} />, 'scrim intro-scrim')
   }
 }
 
@@ -371,7 +331,11 @@ function PeekingSidebar({ state, focus, opening, children, above }: { state: App
     if (focus) moveToArea(focus, true)
   }, [focus, opening])
   return (
-    <div className={cx(isMac ? 'mac' : 'win', state.fullscreen && 'fullscreen', state.settings.sidebarRight && 'sidebar-right')} style={{ height: '100%' }}>
+    <div
+      className={cx(isMac ? 'mac' : 'win', state.fullscreen && 'fullscreen', state.settings.sidebarRight && 'sidebar-right')}
+      style={{ height: '100%' }}
+      onAnimationEnd={({ animationName }) => animationName.startsWith('slide-in') && dispatch({ type: 'peekingSidebarDrawn' })}
+    >
       {children}
       <Sidebar state={state} floating />
       {above}

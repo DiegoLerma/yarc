@@ -232,7 +232,7 @@ test('extensions get the chrome.* APIs on browser.* too', async () => {
 // Electron has no declarativeNetRequest: YARC's own one makes MV3 blockers (uBlock Origin Lite) block.
 test('an extension’s request rules block and redirect what a page loads', async () => {
   const blockScript = (id: number, urlFilter: string) => ({ id, action: { type: 'block' }, condition: { urlFilter, resourceTypes: ['script'] } })
-  // Redirects need the site's permission, which this extension only asks for at runtime.
+  // Redirects need the site's permission.
   const redirectScript = { id: 2, action: { type: 'redirect', redirect: { url: `${base}/dnr-redirected.js` } }, condition: { urlFilter: '/dnr-redirect.js', resourceTypes: ['script'] } }
   const ready = await installAndHear(
     {
@@ -241,14 +241,13 @@ test('an extension’s request rules block and redirect what a page loads', asyn
         name: 'dnr blocker',
         version: '1.0',
         permissions: ['declarativeNetRequest'],
-        optional_host_permissions: ['<all_urls>'],
+        host_permissions: ['<all_urls>'],
         background: { service_worker: 'bg.js' },
         declarative_net_request: { rule_resources: [{ id: 'on', enabled: true, path: 'on.json' }, { id: 'off', enabled: false, path: 'off.json' }] }
       },
       'on.json': [blockScript(1, '/dnr-static.js')],
       'off.json': [blockScript(1, '/dnr-kept.js')],
-      'bg.js': `chrome.permissions.request({ origins: ['<all_urls>'] })
-        .then(() => chrome.declarativeNetRequest.updateDynamicRules({ addRules: ${JSON.stringify([blockScript(1, '||127.0.0.1^*/dnr-dynamic.js'), redirectScript])} }))
+      'bg.js': `chrome.declarativeNetRequest.updateDynamicRules({ addRules: ${JSON.stringify([blockScript(1, '||127.0.0.1^*/dnr-dynamic.js'), redirectScript])} })
         .then(() => chrome.declarativeNetRequest.getEnabledRulesets())
         .then((ids) => console.log('dnr ready: ' + ids.join(',')))`
     },
@@ -329,11 +328,10 @@ test('ad-block CSP and an extension’s response header rule work together, and 
         name: 'dnr response headers',
         version: '1.0',
         permissions: ['declarativeNetRequest'],
-        optional_host_permissions: ['<all_urls>'],
+        host_permissions: ['<all_urls>'],
         background: { service_worker: 'bg.js' }
       },
-      'bg.js': `chrome.permissions.request({ origins: ['<all_urls>'] })
-        .then(() => chrome.declarativeNetRequest.updateDynamicRules({ addRules: [${JSON.stringify(addRule)}] }))
+      'bg.js': `chrome.declarativeNetRequest.updateDynamicRules({ addRules: [${JSON.stringify(addRule)}] })
         .then(() => console.log('dnr-headers ready'))`,
       'remove.html': '<!doctype html><title>removing</title><script src="remove.js"></script>',
       'remove.js': `chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1] }).then(() => { document.title = 'removed' })`

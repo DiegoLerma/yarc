@@ -285,16 +285,18 @@
 }
 
 :root[data-scene='luz'] {
+  --scene-sky: #547fb5;
+  --scene-horizon: #2f7f8f;
+}
+
+:root[data-appearance='dark'][data-scene='luz'] {
   --scene-sky: #1f4f8c;
   --scene-horizon: #2f7f8f;
 }
 
-:root[data-appearance='light'][data-scene='luz'] {
-  --scene-sky: #547fb5;
-}
-
 :root[data-appearance='dark'][data-scene='nordland'] {
   --scene-sky: #498aa7;
+  --scene-horizon: #7fbfb4;
 }
 
 :root[data-appearance='dark'][data-scene='sea'] {

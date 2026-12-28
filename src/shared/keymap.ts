@@ -53,6 +53,7 @@ export type CommandId =
   | 'print'
   | 'savePage'
   | 'savePagePdf'
+  | 'readPage'
   | 'viewSource'
   | 'fullScreen'
   | 'muteTab'
@@ -78,6 +79,7 @@ export type CommandId =
   | 'zapSomething'
   | 'allBends'
   | 'reloadWithoutBends'
+  | 'sitePanel'
 
 export interface Binding {
   id: CommandId
@@ -86,7 +88,6 @@ export interface Binding {
   other: string[]
   /** Show in the command bar's action list. */
   palette?: boolean
-  alias?: string
 }
 
 const both = (...keys: string[]) => ({ mac: keys.map((k) => k.replace('Mod', 'Cmd')), other: keys.map((k) => k.replace('Mod', 'Ctrl')) })
@@ -109,10 +110,10 @@ export const BINDINGS: Binding[] = [
   { id: 'copyUrlMarkdown', title: 'Copy URL as Markdown', ...both('Mod+Shift+Alt+C'), palette: true },
   { id: 'littleArc', title: 'New Little Window', ...both('Mod+Alt+N'), palette: true },
   { id: 'newWindow', title: 'New Window', ...both('Mod+N'), palette: true },
-  { id: 'newIncognitoWindow', title: 'New Incognito Window', ...both('Mod+Shift+N'), palette: true, alias: 'New Private Window' },
+  { id: 'newIncognitoWindow', title: 'New Incognito Window', ...both('Mod+Shift+N'), palette: true },
   { id: 'closeTab', title: 'Close Tab', mac: ['Cmd+W'], other: ['Ctrl+W', 'Ctrl+F4'], palette: true },
   { id: 'reopenClosed', title: 'Reopen Closed Tab', ...both('Mod+Shift+T'), palette: true },
-  { id: 'undoSidebar', title: 'Undo Last Sidebar Change', mac: [], other: [], palette: true, alias: 'undo close move pin delete clear' },
+  { id: 'undoSidebar', title: 'Undo Last Sidebar Change', mac: [], other: [], palette: true },
   { id: 'togglePin', title: 'Pin / Unpin Tab', ...both('Mod+D'), palette: true },
   { id: 'clearToday', title: 'Clear Unpinned Tabs', ...both('Mod+Shift+K'), palette: true },
   { id: 'showStart', title: 'Go to Start Page', mac: ['Cmd+Shift+H'], other: ['Alt+Home'], palette: true },
@@ -132,20 +133,20 @@ export const BINDINGS: Binding[] = [
   { id: 'history', title: 'Show History', mac: ['Cmd+Y'], other: ['Ctrl+H'], palette: true },
   { id: 'downloads', title: 'Show Downloads', mac: ['Cmd+Shift+J'], other: ['Ctrl+J'], palette: true },
   { id: 'library', title: 'Open Library', mac: ['Cmd+Shift+L'], other: ['Ctrl+Shift+L'], palette: true },
-  { id: 'clearData', title: 'Clear Browsing Data…', mac: ['Cmd+Shift+Backspace'], other: ['Ctrl+Shift+Delete'], palette: true, alias: 'clear history, cookies, cache; delete browsing data' },
-  { id: 'devtools', title: 'Developer Tools', mac: ['Cmd+Alt+I', 'F12'], other: ['Ctrl+Shift+I', 'F12'], palette: true, alias: 'Inspect Element' },
+  { id: 'clearData', title: 'Clear Browsing Data…', mac: ['Cmd+Shift+Backspace'], other: ['Ctrl+Shift+Delete'], palette: true },
+  { id: 'devtools', title: 'Developer Tools', mac: ['Cmd+Alt+I', 'F12'], other: ['Ctrl+Shift+I', 'F12'], palette: true },
   { id: 'reload', title: 'Reload Page', ...both('Mod+R', 'F5'), palette: true },
   { id: 'hardReload', title: 'Hard Reload', ...both('Mod+Shift+R', 'Ctrl+F5'), palette: true },
   { id: 'stop', title: 'Stop Loading', mac: ['Cmd+Period'], other: [] },
   { id: 'zoomIn', title: 'Zoom In', mac: ['Cmd+Equal', 'Cmd+Shift+Equal', 'Cmd+NumpadAdd'], other: ['Ctrl+Equal', 'Ctrl+NumpadAdd'], palette: true },
   { id: 'zoomOut', title: 'Zoom Out', ...both('Mod+Minus', 'Mod+NumpadSubtract'), palette: true },
-  { id: 'zoomReset', title: 'Actual Size', ...both('Mod+Digit0', 'Mod+Numpad0'), palette: true, alias: 'Reset Zoom' },
+  { id: 'zoomReset', title: 'Actual Size', ...both('Mod+Digit0', 'Mod+Numpad0'), palette: true },
   { id: 'back', title: 'Back', mac: ['Cmd+BracketLeft'], other: ['Alt+Left', 'Ctrl+BracketLeft'] },
   { id: 'forward', title: 'Forward', mac: ['Cmd+BracketRight'], other: ['Alt+Right', 'Ctrl+BracketRight'] },
-  { id: 'settings', title: 'Settings', ...both('Mod+Comma'), palette: true, alias: 'Preferences' },
-  { id: 'trafficControl', title: 'Settings: Traffic Control', mac: [], other: [], palette: true, alias: 'Traffic Control Settings' },
-  { id: 'historySync', title: 'Settings: Sync', mac: [], other: [], palette: true, alias: 'History Sync Settings' },
-  { id: 'agentSettings', title: 'Settings: AI Apps', mac: [], other: [], palette: true, alias: 'AI Apps Settings' },
+  { id: 'settings', title: 'Settings', ...both('Mod+Comma'), palette: true },
+  { id: 'trafficControl', title: 'Settings: Traffic Control', mac: [], other: [] },
+  { id: 'historySync', title: 'Settings: Sync', mac: [], other: [] },
+  { id: 'agentSettings', title: 'Settings: AI Apps', mac: [], other: [] },
   { id: 'newSpace', title: 'New Space', mac: [], other: [], palette: true },
   { id: 'editSpace', title: 'Edit Space', mac: [], other: [], palette: true },
   { id: 'newFolder', title: 'New Folder', ...both('Mod+Alt+Shift+N'), palette: true },
@@ -154,14 +155,15 @@ export const BINDINGS: Binding[] = [
   { id: 'openInChrome', title: 'Open in Chrome', ...both('Mod+Alt+O'), palette: true },
   { id: 'print', title: 'Print', ...both('Mod+P'), palette: true },
   { id: 'savePage', title: 'Save Page As', mac: ['Cmd+Shift+S'], other: [], palette: true },
-  { id: 'savePagePdf', title: 'Save as PDF', mac: [], other: [], palette: true, alias: 'Print to PDF' },
-  { id: 'viewSource', title: 'View Page Source', mac: ['Cmd+Alt+U'], other: ['Ctrl+U'], palette: true, alias: 'View Source' },
-  { id: 'fullScreen', title: 'Full Screen', mac: ['Ctrl+Cmd+F'], other: ['F11'], palette: true, alias: 'Fullscreen' },
+  { id: 'savePagePdf', title: 'Save as PDF', mac: [], other: [], palette: true },
+  { id: 'readPage', title: 'Read This Page / Close Reader', mac: ['Cmd+Alt+R'], other: ['F9'], palette: true },
+  { id: 'viewSource', title: 'View Page Source', mac: ['Cmd+Alt+U'], other: ['Ctrl+U'], palette: true },
+  { id: 'fullScreen', title: 'Full Screen', mac: ['Ctrl+Cmd+F'], other: ['F11'], palette: true },
   { id: 'muteTab', title: 'Mute / Unmute Tab', mac: [], other: [], palette: true },
   { id: 'renameTab', title: 'Rename Tab', mac: [], other: [], palette: true },
   { id: 'importArc', title: 'Import from Arc', mac: [], other: [], palette: true },
   { id: 'importZen', title: 'Import from Zen', mac: [], other: [], palette: true },
-  { id: 'importChrome', title: 'Import from Chrome', mac: [], other: [], palette: true, alias: 'import history & bookmarks from chrome, edge, brave' },
+  { id: 'importChrome', title: 'Import from Chrome', mac: [], other: [], palette: true },
   { id: 'exportBookmarks', title: 'Export Spaces as Bookmarks', mac: [], other: [], palette: true },
   { id: 'exportEverything', title: 'Export Everything', mac: [], other: [], palette: true },
   { id: 'extensions', title: 'Get Extensions (Chrome Web Store)', mac: [], other: [], palette: true },
@@ -176,11 +178,12 @@ export const BINDINGS: Binding[] = [
   { id: 'tour', title: 'Take the YARC Tour', mac: [], other: [], palette: true },
   { id: 'floatingPlayerDemo', title: 'Try the Floating Player', mac: [], other: [], palette: true },
   { id: 'newCanvas', title: 'New Canvas', mac: [], other: [], palette: true },
-  { id: 'capture', title: 'Capture to Canvas', ...both('Mod+Shift+2'), palette: true, alias: 'Screenshot' },
-  { id: 'bendSite', title: 'Bend This Site', mac: [], other: [], palette: true, alias: 'Boost This Site' },
-  { id: 'zapSomething', title: 'Zap Something', mac: [], other: [], palette: true, alias: 'Boost: Zap an Element' },
-  { id: 'allBends', title: 'All Bends', mac: [], other: [], palette: true, alias: 'Boosts' },
-  { id: 'reloadWithoutBends', title: 'Reload Without Bends', mac: [], other: [], palette: true, alias: 'Reload Without Boosts' }
+  { id: 'capture', title: 'Capture to Canvas', ...both('Mod+Shift+2'), palette: true },
+  { id: 'bendSite', title: 'Bend This Site', mac: [], other: [], palette: true },
+  { id: 'zapSomething', title: 'Zap Something', mac: [], other: [], palette: true },
+  { id: 'allBends', title: 'All Bends', mac: [], other: [], palette: true },
+  { id: 'reloadWithoutBends', title: 'Reload Without Bends', mac: [], other: [], palette: true },
+  { id: 'sitePanel', title: 'About This Site', ...both('Mod+Alt+S'), palette: true }
 ]
 
 export const commandTitle = (id: CommandId): string => BINDINGS.find((b) => b.id === id)?.title ?? id
@@ -203,8 +206,8 @@ export function effectiveKeymap(mac: boolean, shortcuts: Shortcuts = {}): Map<Co
   return new Map(BINDINGS.map((b) => [b.id, shortcuts[b.id] ?? free(mac ? b.mac : b.other)]))
 }
 
-/** Pages use these keys themselves (Ctrl+U underlines in an editor), so a menu acts on them once the page has left them alone. Keys the user picked act at once. */
-export const PAGE_FIRST: CommandId[] = ['print', 'savePage', 'viewSource']
+/** Pages use these keys themselves (Ctrl+U underlines in an editor, F9 sets a breakpoint), so a menu acts on them once the page has left them alone. Keys the user picked act at once. */
+export const PAGE_FIRST: CommandId[] = ['print', 'savePage', 'readPage', 'viewSource']
 export const pageComesFirst = (id: CommandId, shortcuts: Shortcuts = {}): boolean => PAGE_FIRST.includes(id) && !shortcuts[id]
 
 export function usedBy(accel: string, id: CommandId, mac: boolean, shortcuts: Shortcuts = {}): CommandId | undefined {

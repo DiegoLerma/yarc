@@ -19,6 +19,13 @@ test('a settings change drops numbers that are not finite and lists that are not
   assert.deepEqual(validSettingsPatch(current, { adblockAllowlist: ['a.com'] }, true), { adblockAllowlist: ['a.com'] })
 })
 
+test('the text in the reader stays between its smallest and its largest size', () => {
+  const reading = { ...current, readerTextSize: 19 }
+  assert.deepEqual(validSettingsPatch(reading, { readerTextSize: 24 }, true), { readerTextSize: 24 })
+  assert.deepEqual(validSettingsPatch(reading, { readerTextSize: 400 }, true), {})
+  assert.deepEqual(validSettingsPatch(reading, { readerTextSize: 2 }, true), {})
+})
+
 test('the theme, app icon and search engine take only the values YARC knows', () => {
   assert.deepEqual(validSettingsPatch(current, { theme: 'dark', appIcon: 'classic', searchEngine: 'duckduckgo' }, true), {
     theme: 'dark',

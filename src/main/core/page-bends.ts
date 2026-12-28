@@ -7,7 +7,7 @@ import { handlePage, onPage } from './page-ipc'
 import { emulateColorScheme } from './page-devtools'
 
 const PRELOAD = join(__dirname, '../preload/bends.js')
-// Electron uses world 999 and YARC's own page scripts 1099, 1847 and 1848.
+// Electron uses world 999 and YARC's own page scripts 1847, 1848 and 1849.
 const WORLDS = { first: 3000, count: 1000 }
 const SOURCE = 'yarc-bend:'
 const PROBE_TIMEOUT_MS = 1500

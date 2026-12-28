@@ -228,6 +228,17 @@
   color: var(--text-2);
 }
 
+.stop-sharing {
+  flex: none;
+  color: var(--ring);
+}
+
+.favorite .stop-sharing {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
 .spinner {
   width: 14px;
   height: 14px;

@@ -10,7 +10,7 @@ import { findItem } from '../../shared/tree'
 import { windowTitle } from '../../shared/window-title'
 import type { SwipeHint } from '../../shared/ipc'
 import type { AppState, Rect, SidePanelLayout, Space } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, isMac, pressedKeys, showsLockedTitleBar, showsToolbar, useAppState, useSpaceTheme, withShortcut } from './api'
+import { activeSpace, arc, cx, dispatch, isMac, pressedKeys, showsLockedTitleBar, showsToolbar, useAppState, useSpaceTheme, withAnchor, withShortcut } from './api'
 import { DebuggerBars, partitionOf } from './ExtensionBar'
 import { useFocusAreas } from './focus-areas'
 import { HostName, NotSecure } from './HostName'
@@ -62,7 +62,7 @@ function App() {
   useEffect(() => void (document.title = title), [title])
   if (!state || !space) return null
   const s = state.settings
-  const hidden = !s.sidebarVisible
+  const hidden = !s.sidebarVisible && !state.pagesMoving
   const fullscreenPage =
     state.layout.views.length === 1 &&
     state.layout.content.x === 0 &&
@@ -70,7 +70,7 @@ function App() {
   const toolbar = showsToolbar(state)
 
   return (
-    <div className={cx(isMac ? 'mac' : 'win', toolbar && 'with-toolbar', showsLockedTitleBar(state) && 'with-title-bar', hidden && 'sidebar-hidden', s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%' }}>
+    <div className={cx(isMac ? 'mac' : 'win', toolbar && 'with-toolbar', showsLockedTitleBar(state) && 'with-title-bar', hidden && 'sidebar-hidden', state.pagesMoving, s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%' }}>
       <SceneFade id={sceneId(space)} background={space.background} rect={state.layout.content}>
         {space.background === 'gallery' ? (
           <GalleryImage choice={space.gallery} day={sea.galleryDay} />
@@ -209,10 +209,7 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
           <button
             className="icon-btn split-menu"
             title="Split View"
-            onClick={(e) => {
-              const r = e.currentTarget.getBoundingClientRect()
-              dispatch({ type: 'splitMenu', id: view.id, x: r.left, y: r.bottom + 4 })
-            }}
+            onClick={withAnchor(({ x, y, height }) => ({ type: 'splitMenu', id: view.id, x, y: y + height + 4 }))}
           >
             <Icon name="split" size={15} />
           </button>
@@ -225,12 +222,12 @@ function PaneBar({ state, view, active }: { state: AppState; view: PaneView; act
   )
 }
 
-/** Behind the page, in the gap around it: a page an AI app is working in is ringed, so it reads at a glance as not quite the user's own. */
+/** Behind the page, in the gap around it: a page an AI app is working in or a site is being shown is ringed, so it reads at a glance as not quite the user's own. */
 function AgentEdges({ state }: { state: AppState }) {
   return (
     <>
       {state.layout.views
-        .filter((view) => !view.elsewhere && state.live[view.id]?.agent)
+        .filter((view) => !view.elsewhere && (state.live[view.id]?.agent || state.live[view.id]?.sharedWith))
         .map((view) => (
           <div key={view.id} className="agent-edge" style={{ left: view.rect.x, top: view.rect.y, width: view.rect.width, height: view.rect.height }} />
         ))}

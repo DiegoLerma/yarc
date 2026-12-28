@@ -12,6 +12,7 @@ import {
   downloadsGoToNewFolder,
   hits,
   inActiveTab,
+  moveAddressTo,
   openTab,
   otherSite,
   pageWithUrl,
@@ -36,6 +37,8 @@ const historyHere = () => app.evaluate(() => (globalThis as any).arcBrowser.prof
 const downloaded = async (name: string) => expect((await toasts()).getByRole('button', { name: `Downloaded ${name}` })).toBeVisible()
 
 test('the address keeps the part that says whose site it is in sight, in a wide window, a narrow one and the sidebar', async () => {
+  // On macOS the address is always in the sidebar, which at its first width has no room for every port number.
+  if (process.platform === 'darwin') await dispatch({ type: 'settings', patch: { sidebarWidth: 300 } })
   const lookalike = publicSite('www.paypal.com.secure-account-verification.customer-support.help-centre.shop.test')
   await openTab(`${lookalike}/sign-in`)
   const field = await addressField()
@@ -48,9 +51,9 @@ test('the address keeps the part that says whose site it is in sight, in a wide 
   await expect.poll(() => field.evaluate(() => innerWidth)).toBeLessThan(660)
   await expect(owner).toBeInViewport({ ratio: 1 })
 
-  await dispatch({ type: 'settings', patch: { addressInSidebar: true, sidebarWidth: 300 } })
-  await expect((await sidebar()).locator('.sidebar .urlbar')).toBeVisible()
-  await expect(owner).toBeInViewport({ ratio: 1 })
+  await moveAddressTo('sidebar')
+  await dispatch({ type: 'settings', patch: { sidebarWidth: 300 } })
+  await expect((await sidebar()).locator('.sidebar .urlbar .host b')).toBeInViewport({ ratio: 1 })
 })
 
 test('a page says it isn’t secure when others on the network can read along, one on this computer doesn’t', async () => {

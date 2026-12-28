@@ -6,6 +6,7 @@ import { FIRST_SPACE, SPACE_COLORS } from '../../shared/colors.ts'
 import { pruneAbandonedTemps, readSavedFile, writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
 import type { FaviconCache } from './favicon-cache.ts'
 import { perf, timed } from './perf.ts'
+import { TEXT_SIZE } from '../../shared/reader.ts'
 import { SIDE_PANEL_WIDTH } from '../../shared/side-panel-layout.ts'
 import { upgradeSplit } from '../../shared/split.ts'
 import type { PersistedState, Profile, Settings, Space } from '../../shared/types.ts'
@@ -49,7 +50,9 @@ export const DEFAULT_SETTINGS: Settings = {
   agentControl: false,
   agentPort: AGENT_DEFAULT_PORT,
   startSurfaceHidden: false,
-  seaFollowsSun: false
+  seaFollowsSun: false,
+  readerTextSize: TEXT_SIZE.usual,
+  readerSans: false
 }
 
 export function defaultState(): PersistedState {

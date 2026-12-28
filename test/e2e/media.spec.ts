@@ -145,12 +145,57 @@ test('a playing video floats above other windows when you leave its tab, and goe
   expect(await isPlaying(video)).toBe(true)
 })
 
+async function floatAgainWithPicture(video: string, width: number, height: number): Promise<void> {
+  await dispatch({ type: 'activate', id: video })
+  await expect.poll(async () => (await state()).media.floating).toBeUndefined()
+  await inTab(video, `Object.assign(canvas, { width: ${width}, height: ${height} }); 0`)
+  await expect.poll(() => inTab(video, 'video.videoHeight / video.videoWidth')).toBe(height / width)
+  await openTab('/after-video')
+  await untilFloating(video)
+}
+
+const roomAroundThePlayer = () =>
+  app.evaluate(({ BaseWindow }) => {
+    const player = BaseWindow.getAllWindows().find((candidate) => candidate.getTitle() === 'Floating Player')!.getBounds()
+    const window = (globalThis as any).arcBrowser.window.win.getBounds()
+    return { left: player.x - window.x, below: window.y + window.height - player.y - player.height, above: player.y - window.y }
+  })
+
+test('the floating player sits in the same corner of the window whether the next picture is flatter or taller, and gets smaller when a tall one wouldn’t fit', async () => {
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(900, 500))
+  const video = await floatingVideo()
+  const { left, below } = await roomAroundThePlayer()
+
+  for (const [width, height] of [[640, 510], [360, 640], [640, 360]]) {
+    await floatAgainWithPicture(video, width, height)
+    const room = await roomAroundThePlayer()
+    expect(room, `with a picture of ${width} by ${height}`).toMatchObject({ left, below })
+    expect(room.above).toBeGreaterThan(0)
+  }
+})
+
+test('the floating player opens again where you dragged it, and moves up only as far as a taller picture needs to stay in the window', async () => {
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(900, 600))
+  const video = await floatingVideo()
+  await app.evaluate(() => {
+    const player = (globalThis as any).arcBrowser.media.floating
+    for (const [phase, x, y] of [['start', 0, 0], ['move', 200, -30], ['end', 200, -30]]) player.op({ kind: 'drag', phase, x, y })
+  })
+  const dragged = await roomAroundThePlayer()
+
+  await floatAgainWithPicture(video, 320, 180)
+  expect(await roomAroundThePlayer()).toEqual(dragged)
+
+  await floatAgainWithPicture(video, 640, 510)
+  expect(await roomAroundThePlayer()).toMatchObject({ left: dragged.left, below: 0 })
+})
+
 test("the floating player's – keeps the video playing as a card in the sidebar, whose button floats it again until its tab is closed", async () => {
   const video = await floatingVideo()
 
   await app.evaluate(() => (globalThis as any).arcBrowser.media.minimizeFloating())
 
-  expect((await state()).media).toEqual({ cards: [video], floating: undefined, videos: [video] })
+  expect((await state()).media).toEqual({ cards: [video], floating: undefined, videos: [video], songs: {} })
   expect(await isPlaying(video)).toBe(true)
   const card = (await sidebar()).locator('.media-card')
   await expect(card).toHaveCount(1)
@@ -208,7 +253,7 @@ test('a video paused before you leave its tab gets no player and no card', async
   // A silent tab that plays nothing is let go the moment it leaves the screen, which happens while the new tab opens.
   await openTab('/after-paused-video')
 
-  expect((await state()).media).toEqual({ cards: [], floating: undefined, videos: [] })
+  expect((await state()).media).toEqual({ cards: [], floating: undefined, videos: [], songs: {} })
 })
 
 test('a page can keep the screen awake and release the lock', async () => {

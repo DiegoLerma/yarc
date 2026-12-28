@@ -3,6 +3,7 @@ import { SETTINGS, type SettingId } from '../../../shared/settings-list'
 import type { Settings } from '../../../shared/types'
 import { dispatch } from '../api'
 import { Icon } from '../icons'
+import './select.css'
 
 export type HoursOption = { hours: number; label: string }
 

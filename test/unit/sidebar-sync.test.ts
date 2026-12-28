@@ -42,7 +42,9 @@ const SETTINGS = {
   agentControl: false,
   agentPort: 47821,
   startSurfaceHidden: false,
-  seaFollowsSun: false
+  seaFollowsSun: false,
+  readerTextSize: 19,
+  readerSans: false
 } satisfies Settings
 
 function tab(id: string, url: string): PinnedTab {

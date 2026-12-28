@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { app, base, dispatch, openCommandBar, openTab, overlay, overlayKind, pageWithUrl, sidebar, space, state, toasts, useApp } from './app'
+import { app, askForFullScreen, base, dispatch, fillsWindow, openCommandBar, openTab, overlay, overlayKind, pageWithUrl, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -13,6 +13,17 @@ test('split view shows two pages side by side, and closing it shows one again', 
   await dispatch({ type: 'unsplit' })
 
   await expect.poll(async () => (await state()).layout.views.length).toBe(1)
+})
+
+test('a video from a split fills the whole screen', async () => {
+  await openTab('/left')
+  await dispatch({ type: 'open', url: `${base}/clip`, where: 'split' })
+  await expect.poll(() => app.evaluate(() => !!(globalThis as any).arcBrowser.activeTab().barColor)).toBe(true)
+  const clip = await pageWithUrl('/clip')
+
+  await askForFullScreen('video')
+
+  await expect.poll(() => fillsWindow(clip)).toBe(true)
 })
 
 /** Fires an HTML drag event on the sidebar row titled `title` (a real mouse drag can't be held from here). */

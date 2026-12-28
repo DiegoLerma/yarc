@@ -65,6 +65,10 @@ export class ClosedPages {
     return tab
   }
 
+  some(isMeant: (tab: LiveTab) => boolean): boolean {
+    return [...this.pages.values()].some(({ tab }) => isMeant(tab))
+  }
+
   end(id: ID): void {
     this.forget(id)?.tab.destroy()
   }
@@ -76,7 +80,11 @@ export class ClosedPages {
     return page
   }
 
+  endThose(isMeant: (tab: LiveTab) => boolean): void {
+    for (const [id, { tab }] of [...this.pages]) if (isMeant(tab)) this.end(id)
+  }
+
   endAll(): void {
-    for (const id of [...this.pages.keys()]) this.end(id)
+    this.endThose(() => true)
   }
 }

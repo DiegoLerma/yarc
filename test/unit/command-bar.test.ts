@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { History } from '../../src/main/core/history.ts'
 import type { LearnedPick } from '../../src/main/core/picks.ts'
+import { commandNamed } from '../../src/main/features/command-words.ts'
 import { arrange, historyCandidates, rememberedAs, searchedFor, type Candidate } from '../../src/main/features/search-rank.ts'
 import { BINDINGS } from '../../src/shared/keymap.ts'
 import { commandBarRows } from '../../src/shared/command-bar-rows.ts'
@@ -11,7 +12,7 @@ import type { SearchResult } from '../../src/shared/types.ts'
 const NOW = Date.parse('2026-11-20T12:00:00Z')
 const DAY = 864e5
 
-const command = (title: string): Candidate => ({ source: 'command', result: { kind: 'command', id: `cmd:${title}`, title } })
+const command = (title: string): Candidate => commandNamed({ id: `cmd:${title}`, title })
 
 const openTab = (title: string, url: string, visitCount = 1): Candidate => ({
   source: 'tab',
@@ -98,7 +99,7 @@ describe('the top hit, above the search for what was typed', () => {
     assert.deepEqual(neRows, ['Netflix', 'Search "ne"', 'New Space'])
 
     const booRows = typeInBar('boo', [
-      { source: 'command', alias: 'Boosts', result: { kind: 'command', id: 'cmd:allBends', title: 'All Bends' } },
+      command('All Bends'),
       visited('https://booking.example/', 'Booking', { visits: 5 })
     ])
     assert.deepEqual(booRows, ['Booking', 'Search "boo"', 'All Bends'])
@@ -132,7 +133,7 @@ describe('the top hit, above the search for what was typed', () => {
   })
 
   test('Clear Browsing Data is found by what it clears, and leaves Enter after “clear” and “delete” as it was', () => {
-    const commands = BINDINGS.filter((binding) => binding.palette).map(({ id, title, alias }): Candidate => ({ source: 'command', alias, result: { kind: 'command', id: `cmd:${id}`, title } }))
+    const commands = BINDINGS.filter((binding) => binding.palette).map(({ title }) => command(title))
     for (const typed of ['history', 'cookies', 'cache', 'delete', 'browsing data']) assert.ok(typeInBar(typed, commands).includes('Clear Browsing Data…'), `found for "${typed}"`)
     assert.equal(typeInBar('clear history', commands)[0], 'Clear Browsing Data…')
     assert.equal(typeInBar('clear', commands)[0], 'Clear Unpinned Tabs')
@@ -349,8 +350,8 @@ describe('what the bar shows once the search engine has answered', () => {
   })
 
   test('for three letters, matches on letters in order show only when nothing else does', () => {
-    const farFetched = [command('Previous Space'), command('Reopen Closed Tab')]
-    assert.deepEqual(rowsFor('res', farFetched, []), ['Search "res"', 'Previous Space', 'Reopen Closed Tab'])
+    const farFetched = [command('Previous Space'), command('Check for Updates…')]
+    assert.deepEqual(rowsFor('res', farFetched, []), ['Search "res"', 'Previous Space', 'Check for Updates…'])
     assert.deepEqual(rowsFor('res', farFetched, ['restaurant']), ['Search "res"', 'restaurant'])
     assert.deepEqual(rowsFor('res', [...farFetched, command('Reset Zoom')], []), ['Search "res"', 'Reset Zoom'])
   })
@@ -587,19 +588,5 @@ describe('what history the bar is given', () => {
       { url: 'https://example.com/axb', title: 'without' }
     ])
     assert.deepEqual(urlsFound(history, 'a_b'), ['https://example.com/a_b'])
-  })
-})
-
-describe('a command known by another word', () => {
-  const bendThisSite: Candidate = { source: 'command', alias: 'Boost This Site', result: { kind: 'command', id: 'cmd:bendSite', title: 'Bend This Site' } }
-  const titles = (query: string) => arrange(query, { kind: 'suggestion', id: 'search', title: query }, [bendThisSite, command('New Space')], NOW).map((result) => result.title)
-
-  test('is found by that word, as if it were its title', () => {
-    assert.deepEqual(titles('boost'), ['Bend This Site', 'boost'])
-  })
-
-  test('is still found by its own title, and not by a word in neither', () => {
-    assert.deepEqual(titles('bend'), ['Bend This Site', 'bend'])
-    assert.deepEqual(titles('tweak'), ['tweak'])
   })
 })

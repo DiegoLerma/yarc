@@ -2,7 +2,6 @@
 @import './sidebar.css';
 @import './sidebar-tree.css';
 @import './space-icons.css';
-@import './media-cards.css';
 @import './pane.css';
 @import './accessibility.css';
 
@@ -57,6 +56,23 @@ body.sea-space .sidebar.floating {
     opacity: 0;
     visibility: visible;
   }
+}
+
+/* They go along with the pages (src/main/core/page-slide.ts). */
+.sliding > [style*='left: ']:not(.scenes),
+.sliding > .toolbar > * {
+  transition: left var(--duration-slide) var(--ease), width var(--duration-slide) var(--ease);
+}
+
+/* The picture is already as wide as the destination. Keep it behind the frame until the page covers it. */
+:is(.sliding, .jumping) > .scenes {
+  opacity: 0;
+}
+
+/* Main moves the page a frame earlier or later: one would show as a white strip over the sidebar, the other beside its page. */
+:is(.sliding, .jumping) > :is(.page-blank, .pane-card),
+.sliding > .agent-edge {
+  display: none;
 }
 
 /* White like the tab view's own background (src/main/core/tab.ts), which it doesn't draw before the first paint. */

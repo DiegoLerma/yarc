@@ -149,7 +149,7 @@ export class HistorySync {
     if (location?.kind !== 'cloud' || this.status.state !== 'locked') return Promise.resolve()
     return this.whileSigningIn(location, async (signal) => {
       const signedIn = await this.signInInTab(location.drive, signal)
-      this.saveCredential(signedIn.refreshToken)
+      await this.saveCredential(signedIn.refreshToken)
       await this.restore()
     }).then(() => this.passSoon())
   }
@@ -165,7 +165,7 @@ export class HistorySync {
         this.setStatus({ state: 'working', location, message: 'Connecting to your server…' })
         await store.connect()
         if (again) {
-          this.saveCredential(password)
+          await this.saveCredential(password)
           return this.restore()
         }
         this.leaveLocation()
@@ -227,10 +227,10 @@ export class HistorySync {
     return driveStore(location.drive, new OAuthSession(driveApp(location.drive), credential, (token) => this.saveCredential(token)))
   }
 
-  private saveCredential(credential: string): void {
+  private async saveCredential(credential: string): Promise<void> {
     this.credential = credential
-    const saved = loadKey(this.dir)
-    if (saved) saveKey(this.dir, { ...saved, credential })
+    const saved = await loadKey(this.dir)
+    if (saved) await saveKey(this.dir, { ...saved, credential })
   }
 
   connect(password: string, create = false): Promise<void> {
@@ -342,7 +342,7 @@ export class HistorySync {
   }
 
   private async begin(header: SyncHeader, master: Buffer, keyring: Keyring, password: string, pairing?: Buffer[]): Promise<void> {
-    saveKey(this.dir, {
+    await saveKey(this.dir, {
       folderId: header.folderId,
       check: header.check,
       master: master.toString('base64'),
@@ -358,7 +358,7 @@ export class HistorySync {
 
   private async restore(): Promise<void> {
     const location = this.location!
-    const saved = loadKey(this.dir)
+    const saved = await loadKey(this.dir)
     const root = this.rootOf(location)
     if (location.kind === 'nearby') {
       mkdirSync(root, { recursive: true })
@@ -400,11 +400,11 @@ export class HistorySync {
         // The old pairing key stays, so computers still on the old password get the new sync.json and ask for the new one.
         let pairing: Buffer[] | undefined
         if (location.kind === 'nearby') {
-          const old = loadKey(this.dir)?.pairing?.[0]
+          const old = (await loadKey(this.dir))?.pairing?.[0]
           pairing = [await derivePairingKey(password), ...(old ? [Buffer.from(old, 'base64')] : [])]
         }
         writeHeader(engine.root, next.header)
-        saveKey(this.dir, {
+        await saveKey(this.dir, {
           folderId: next.header.folderId,
           check: next.header.check,
           master: next.master.toString('base64'),

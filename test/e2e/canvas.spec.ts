@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BoardItem } from '../../src/shared/canvas'
-import { app, base, captureNextMenu, capturedMenuLabels, openTab, overlayKind, pageWithUrl, useApp } from './app'
+import { activeTabId, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlayKind, pageWithUrl, restart, selectInNewWindow, sidebar, space, useApp } from './app'
 
 useApp()
 
@@ -486,6 +486,55 @@ test.describe('quotes from a page', () => {
     await expect(note.locator('.footer')).toBeVisible()
     await expect.poll(() => savedNote(canvas)).toMatchObject({ text: 'findme findme findme!', source: { title: 'Page quote-first' } })
   })
+})
+
+test('an open canvas stays in its window while you use another one, and is there again after a restart', async () => {
+  const shownInFirstWindow = () => app.evaluate(() => (globalThis as any).arcBrowser.wins[0].layout.views.map((view: { id: string }) => view.id))
+  const page = await openTab('/one')
+  const { id } = await openCanvas('Holiday')
+
+  await selectInNewWindow(page)
+  await app.evaluate(() => (globalThis as any).arcBrowser.relayoutAll())
+  expect(await shownInFirstWindow()).toEqual([id])
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.wins[1].main.win.close())
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.wins.length)).toBe(1)
+  await restart()
+  await expect(texts(await pageWithUrl(id))).toHaveText('Holiday')
+  await expect.poll(shownInFirstWindow).toEqual([id])
+})
+
+test('the canvas What’s New opened to try something on is gone after a restart, and nothing is open in its place', async () => {
+  await app.evaluate(() => (globalThis as any).arcBrowser.whatsNew.openBoard('bends'))
+  const board = await activeTabId()
+  await expect(await pageWithUrl(board)).toHaveURL(new RegExp(board))
+
+  await restart()
+
+  await expect((await sidebar()).locator('.start-surface')).toBeVisible()
+  expect((await space()).activeItemId).toBeUndefined()
+  expect(app.windows().filter((page) => page.url().includes(board))).toEqual([])
+})
+
+test('a canvas keeps what is on it when its space gets another profile, also in a second window and after a restart', async () => {
+  const id: string = await app.evaluate(() => {
+    const { canvases, space, state } = (globalThis as any).arcBrowser
+    state.profiles.push({ id: 'p-work', name: 'Work', favorites: [] })
+    const canvas = canvases.create(space, 'Woods')
+    canvases.files(canvas.id).writeScene({ items: [{ kind: 'text', id: 'oak', text: 'Oak lasts longest', size: 'body', color: 'ink', x: 100, y: 100, width: 160, height: 30 }] })
+    return canvas.id
+  })
+  // The page from before may still be closing.
+  const textsNow = async () => texts(await pageWithUrl(id)).allTextContents().catch(() => [])
+  await showCanvas(id)
+  await selectInNewWindow(id)
+
+  await dispatch({ type: 'updateSpace', id: (await space()).id, profileId: 'p-work' })
+
+  await expect.poll(textsNow).toEqual(['Oak lasts longest'])
+  await expect((await sidebar()).getByTitle('Open in another window. Click to show it here.')).toBeVisible()
+  await restart()
+  await expect.poll(textsNow).toEqual(['Oak lasts longest'])
 })
 
 test('a canvas that can’t be read says so and is left as it is, and opens once you come back to it and it can be read', async () => {

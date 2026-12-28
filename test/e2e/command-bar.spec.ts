@@ -1,8 +1,8 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  activeTabId, app, base, closeOverlay, compose, dispatch, finishComposing, mod, moveWindowOffThePointer, openCommandBar, openTab, overlay, overlayKind, pageWithUrl, pressInActiveTab, pressInFocusedView, restart, scratchFolder, sidebar, space, state, useApp
+  activeTabId, app, base, closeOverlay, compose, dispatch, finishComposing, mod, moveWindowOffThePointer, openCommandBar, openTab, overlay, overlayKind, pageWithUrl, paste, pressInActiveTab, pressInFocusedView, restart, scratchFolder, searchEnginesSuggest, sidebar, space, state, suggestionsAskedFrom, useApp
 } from './app'
 
 useApp()
@@ -24,7 +24,7 @@ test('the New Tab button opens a page from the command bar at the top of Today',
   await input.press('Enter')
 
   await expect.poll(async () => (await space()).today[0]?.url).toBe(`${base}/one`)
-  await expect((await sidebar()).locator('.row.active .title')).toHaveText('Page one')
+  await expect((await sidebar()).getByRole('treeitem', { selected: true }).locator('.title')).toHaveText('Page one')
 })
 
 test('Ctrl/Cmd+T on a web page opens the command bar', async () => {
@@ -335,8 +335,8 @@ test('Explore YARC leaves search usable in the smallest window', async () => {
 test('the start page’s search field stays at 35% of the window’s height when the window shrinks just as the sidebar opens', async () => {
   const start = await sidebar()
   await dispatch({ type: 'toggleSidebar' })
-  await resizeWindow(1000, 700)
-  await expect.poll(() => start.evaluate(() => innerHeight)).toBe(700)
+  await resizeWindow(1000, 600)
+  await expect.poll(() => start.evaluate(() => innerHeight)).toBe(600)
 
   await dispatch({ type: 'toggleSidebar' })
   await resizeWindow(900, 500)
@@ -501,18 +501,23 @@ const visitPages = (titles: Record<string, string>, times = 1) =>
     const browser = (globalThis as any).arcBrowser
     for (const [url, title] of Object.entries(titles)) for (let visit = 0; visit < times; visit++) browser.profiles.get(browser.space.profileId).history.visit(url, title)
   }, [titles, times] as const)
-/** What a real paste does to the field, without touching the machine's clipboard. */
-const paste = (field: Locator, text: string, { thenEnterAtOnce = false } = {}) =>
-  field.evaluate((input, { text, thenEnterAtOnce }) => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
-    input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: text }))
-    if (thenEnterAtOnce) input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }))
-  }, { text, thenEnterAtOnce })
 const visitedAddresses = () =>
   app.evaluate(() => {
     const browser = (globalThis as any).arcBrowser
     return browser.profiles.get(browser.space.profileId).history.recent().map((visit: { url: string }) => visit.url) as string[]
   })
+
+test('the site of a page from the history stands right after its title', async () => {
+  await visitPages({ 'https://exa.example/timetable': 'Harbour timetable' })
+  const bar = await openCommandBar()
+  await bar.locator('.command input').fill('harbour')
+  const row = bar.locator('.result', { hasText: 'Harbour timetable' })
+  await expect(row.locator('.s bdi')).toHaveText('— exa.example')
+
+  const [title, site] = [await row.locator('.t').boundingBox(), await row.locator('.s bdi').boundingBox()]
+
+  expect(site!.x - (title!.x + title!.width)).toBeLessThan(30)
+})
 
 test('the tab picked for a text is what Enter goes to for it from then on, also after a restart', async () => {
   const tabs = { 'Page one': await openTab('/one'), 'Page two': await openTab('/two') }
@@ -737,17 +742,6 @@ test('typing the address of the page in front offers to open it again, because s
 
   await expect(bar.locator('.result', { hasText: 'Switch to Tab' })).toHaveCount(0)
 })
-
-/** Every search engine suggests `suggestion` from now on. */
-const searchEnginesSuggest = (suggestion: string) =>
-  app.evaluate(({ session }, suggestion) => {
-    const asked: string[] = ((globalThis as any).suggestionsAskedFrom = [])
-    session.defaultSession.protocol.handle('https', (request) => {
-      asked.push(request.url)
-      return Response.json(['', [suggestion]])
-    })
-  }, suggestion)
-const suggestionsAskedFrom = (): Promise<string[]> => app.evaluate(() => (globalThis as any).suggestionsAskedFrom)
 
 test('with Kagi as the search engine, what you type goes to Kagi for suggestions and to nobody else', async () => {
   await searchEnginesSuggest('zebra crossing')

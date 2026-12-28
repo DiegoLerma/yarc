@@ -6,12 +6,14 @@ import {
   activeTabId,
   answerSaveDialogWith,
   app,
+  askForFullScreen,
   base,
   captureNextMenu,
   capturedMenuLabels,
   chooseFromCapturedMenu,
   dispatch,
   downloadsGoToNewFolder,
+  fillsWindow,
   hits,
   inActiveTab,
   mod,
@@ -514,6 +516,31 @@ test('Whole Page captures the full length of a page, past what is on screen', as
   expect(image.height).toBeGreaterThan(tab.view.height)
   expect(image.height / image.width).toBeGreaterThan(2)
   expect(tab.attached, 'the debugger it borrows is let go').toBe(false)
+})
+
+test('an area captured for a canvas is that part of the page, and the page still fills the whole screen after', async () => {
+  await openTab(`data:text/html,${encodeURIComponent('<!doctype html><title>Blue square</title><body style="margin:0;background:red"><div style="position:absolute;left:100px;top:60px;width:80px;height:50px;background:blue"></div>')}`)
+  const page = await pageWithUrl('data:text/html')
+  const square = { x: 100, y: 60, width: 80, height: 50 }
+  const captured = () =>
+    app.evaluate(async (_electron, rect) => {
+      const picture = await (globalThis as any).arcBrowser.activeTab().capturePart(rect).catch(() => undefined)
+      if (!picture) return 'not drawn yet'
+      const { width, height } = picture.getSize()
+      const pixels: Buffer = picture.toBitmap()
+      const isBlue = (at: number) => pixels[at] > 200 && pixels[at + 2] < 50
+      return { shape: width / height, blue: Array.from({ length: pixels.length / 4 }, (_pixel, index) => isBlue(index * 4)).every(Boolean) }
+    }, square)
+  await expect.poll(captured).toEqual({ shape: 80 / 50, blue: true })
+
+  await app.evaluate((_electron, rect) => {
+    const browser = (globalThis as any).arcBrowser
+    return browser.canvases.capture(browser.activeTab(), rect, 'new')
+  }, square)
+  await expect((await toasts()).locator('.toast').last()).toContainText('Added to')
+  await askForFullScreen('body')
+
+  await expect.poll(() => fillsWindow(page)).toBe(true)
 })
 
 test('Whole Page gives no picture when the page moves on before it is taken', async () => {

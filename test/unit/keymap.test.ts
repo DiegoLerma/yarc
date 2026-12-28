@@ -38,8 +38,9 @@ test('printing, full screen and the page’s source have the keys other browsers
   assert.equal(commandForInput(press('F11'), windows), 'fullScreen')
 })
 
-test('a page may use Ctrl+P itself, but not keys the user gave to Print', () => {
+test('a page may use Ctrl+P and F9 itself, but not keys the user gave to Print', () => {
   assert.equal(pageComesFirst('print'), true)
+  assert.equal(pageComesFirst('readPage'), true)
   assert.equal(pageComesFirst('print', { print: ['Ctrl+Alt+P'] }), false)
   assert.equal(pageComesFirst('reload'), false)
 })

@@ -15,6 +15,7 @@ import {
   rowDropPos,
   SplitPreview,
   spokenTab,
+  StopSharing,
   startDrag,
   TabRename,
   TabRow,
@@ -94,6 +95,7 @@ export const FavoriteTile = memo(function FavoriteTile({
       onContextMenu={openMenu({ type: 'itemMenu', id: item.id })}
     >
       <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
+      <StopSharing id={item.id} live={live} />
     </div>
   )
 })
@@ -248,6 +250,7 @@ function SplitRow({
             >
               <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
               {editing ? <TabRename item={item} title={itemTitle(state, item)} setEdit={setEdit} /> : <span className="title">{itemTitle(state, item)}</span>}
+              <StopSharing id={item.id} live={live} />
             </span>
           </span>
         )

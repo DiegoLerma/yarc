@@ -74,12 +74,13 @@ Leave a tab while its video plays and it keeps going in a small player in front 
 - **Today tabs** archive themselves after 12 hours (or 24 hours, 7 days, 30 days, never). The sidebar says how many were put away and brings them back.
 - **Ads and trackers** are blocked out of the box.
 - **Chrome extensions** from the Chrome Web Store, per profile, Manifest V3 ad blockers included.
-- **Tested extensions:** uBlock Origin Lite and Dark Reader work. 1Password fills logins: on macOS unlocked by its desktop app, on Windows signed in to the extension itself (its desktop app doesn't accept YARC yet). Bitwarden installs and opens; filling a login hasn't been checked yet.
+- **Tested extensions:** uBlock Origin Lite and Dark Reader work. 1Password fills logins: on macOS unlocked by its desktop app, on Linux unlocked by its desktop app when installed as a system package (`.deb` or Arch package, not AppImage) with `yarc` added to `/etc/1password/custom_allowed_browsers`, and on Windows signed in to the extension itself (its desktop app doesn't accept YARC yet). Bitwarden installs and opens; filling a login hasn't been checked yet.
 - **Bends** change a site for good: zap parts of it, restyle it, or give it a small script. Arc's Boosts import as Bends.
 - **Several windows**, all with the same sidebar.
 - **Sync** of your spaces, pinned tabs, favorites, settings and history between your computers, end-to-end encrypted, through Google Drive, OneDrive, Dropbox, iCloud Drive, a folder you already sync, your own server, or directly between computers on the same network. No YARC account and no YARC server. [How it works](docs/history-sync.md).
 - **AI apps** like Claude Code, Cursor and Codex can read and use the tabs of the spaces you choose, and your Bends, over MCP, on your computer only. They ask before going to new sites after reading, typing passwords, or sending most forms, and a bar at the top of the window shows when they're at work, with Pause and Stop. Off until you turn it on in **Settings → AI Apps**. [How it works](docs/agents.md).
 - **Import** from Arc, Zen, Chrome, Edge and Brave, or a bookmarks file from any browser. *Export Everything* takes it all with you if you leave.
+- **Reader:** a book in the address field shows an article without the rest of the page, in the light of your space. `Esc` gives the page back.
 - Find in page, a `Ctrl+Tab` switcher, the Library, light and dark themes, and *Open in Chrome* for the odd site that needs it.
 
 ## Install
@@ -178,6 +179,7 @@ Arc's shortcuts work. **Mod** is `⌘` on macOS and `Ctrl` on Windows. The full 
 | Add split view | `⌃⇧=` | `Ctrl+Shift+=` |
 | Close split view | `⌃⇧-` | `Ctrl+Shift+-` |
 | Find in page / next / previous | `⌘F` / `⌘G` / `⌘⇧G` | `Ctrl+F` / `F3` / `Shift+F3` |
+| Read an article without the rest of the page | `⌘⌥R` | `F9` |
 | History | `⌘Y` | `Ctrl+H` |
 | Clear browsing data | `⌘⇧⌫` | `Ctrl+Shift+Delete` |
 | Downloads | `⌘⌥L` | `Ctrl+J` |
@@ -196,7 +198,7 @@ Arc's shortcuts work. **Mod** is `⌘` on macOS and `Ctrl` on Windows. The full 
 | Capture part of the page to a canvas | `⌘⇧2` | `Ctrl+Shift+2` |
 | Open in Chrome | `⌘⌥O` | `Ctrl+Alt+O` |
 
-In a Little Window: `Mod+O` moves the page into the main window, `Mod+Shift+O` picks the space, `Mod+W` closes it; `Mod+L`, `Mod+F` and the reload, zoom, back and forward shortcuts work on its page. In Peek: `Esc` or `Mod+W` closes it, `Mod+O` opens the page as a tab. In Settings, the Library and other panels: `Esc` or `Mod+W` closes the panel.
+In the command bar: `Shift+Enter` opens the row in a split view, `Alt+Enter` (`⌥⏎`) in a new tab, even while you are changing the address of this one, and the shortcut that opened the bar closes it. In a Little Window: `Mod+O` moves the page into the main window, `Mod+Shift+O` picks the space, `Mod+W` closes it; `Mod+L`, `Mod+F` and the reload, zoom, back and forward shortcuts work on its page. In Peek: `Esc` or `Mod+W` closes it, `Mod+O` opens the page as a tab. In Settings, the Library and other panels: `Esc` or `Mod+W` closes the panel.
 
 In the sidebar, after `F6`: the arrow keys move between tabs, `←` and `→` close and open a folder, `Enter` opens, `F2` renames, `Shift+F10` (or the menu key) opens the menu, `Tab` goes to the next part and `Esc` back to the page.
 

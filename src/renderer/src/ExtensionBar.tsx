@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { pinnedOf } from '../../shared/extension-pins'
 import type { AppState, ID } from '../../shared/types'
-import { cx, dispatch, showsToolbar } from './api'
+import { cx, dispatch, showsToolbar, withAnchor } from './api'
 import { Icon } from './icons'
 import './extension-bar.css'
 
@@ -81,6 +81,9 @@ export function ExtensionBar({ state, profileId, tab }: { state: AppState; profi
   const pinKey = `${profileId}:${visiblePins.map((extension) => extension.id).join(',')}`
   const hiddenPins = useHiddenPins(pinRow, pinKey)
   if (!profile || state.incognito) return null
+  const updateWaits = installed.some((extension) => extension.update?.undecided)
+  const notFitting = hiddenPins.length > 0 && `${hiddenPins.length} pinned ${hiddenPins.length === 1 ? "doesn't" : "don't"} fit`
+  const news = [notFitting, updateWaits && 'an update is waiting'].filter(Boolean).join(', ')
   return (
     <>
       <span className="extension-pins" ref={pinRow}>
@@ -90,12 +93,13 @@ export function ExtensionBar({ state, profileId, tab }: { state: AppState; profi
       </span>
       <button
         className="icon-btn extensions-button"
-        aria-label="Extensions"
-        title={hiddenPins.length ? `Extensions: ${hiddenPins.length} pinned ${hiddenPins.length === 1 ? "doesn't" : "don't"} fit` : 'Extensions'}
-        onClick={(event) => dispatch({ type: 'extensionsPopover', profileId, anchor: event.currentTarget.getBoundingClientRect().toJSON(), hiddenPins })}
+        aria-label={updateWaits ? 'Extensions: an update is waiting' : 'Extensions'}
+        title={news ? `Extensions: ${news}` : 'Extensions'}
+        onClick={withAnchor((anchor) => ({ type: 'extensionsPopover', profileId, anchor, hiddenPins }))}
       >
         <Icon name="puzzle" size={14} />
         {hiddenPins.length ? <span className="hidden-pins">+{hiddenPins.length}</span> : null}
+        {updateWaits ? <span className="update-dot" /> : null}
       </button>
     </>
   )

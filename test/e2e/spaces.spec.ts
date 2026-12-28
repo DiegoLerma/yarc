@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HORIZON } from '../../src/shared/sea'
-import { answerQuestion, answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, openTab, overlay, pageWithUrl, question, restart, scratchFolder, sidebar, space, state, toasts, useApp } from './app'
+import { answerQuestion, answerSaveDialogWith, app, base, captureNextMenu, capturedMenuLabels, dispatch, moveAddressTo, openTab, overlay, pageWithUrl, question, restart, scratchFolder, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -155,6 +155,28 @@ test("another space's tabs come in from the side it is on while the window's col
   await expect.poll(() => cssVariable(ui, '--space')).toBe('#c2410c')
   expect(await leftOf(list)).toBe(listInPlace)
   expect(await windowColor(ui)).toBe(personalColor)
+})
+
+test("a space's tabs and its colors are there at the same moment, so a slow computer never draws one without the other", async () => {
+  // With the toolbar, which measures itself, React often catches up before the window is drawn.
+  await moveAddressTo('sidebar')
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: '', appearance: 'dark' })
+  const ui = await sidebar()
+  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await ui.evaluate(() => {
+    const lookWithTheTabs = new Promise((tabsCame) => {
+      new MutationObserver(() => {
+        const { style, dataset } = document.documentElement
+        if (document.querySelector('.space-name')?.textContent === 'Mexico') tabsCame([style.getPropertyValue('--space'), dataset.appearance, dataset.scene])
+      }).observe(document.body, { childList: true, characterData: true, subtree: true })
+    })
+    Object.assign(globalThis, { lookWithTheTabs: () => lookWithTheTabs })
+  })
+
+  await dispatch({ type: 'createSpace', name: 'Mexico', color: '#1d4ed8', background: 'gallery', gallery: 'luz' })
+
+  expect(await ui.evaluate(() => (globalThis as any).lookWithTheTabs())).toEqual(['#1d4ed8', 'light', 'luz'])
 })
 
 test('two fingers on the sidebar pull its tabs along: a short swipe lets them back, and a long one goes one space, however hard it was', async () => {
@@ -655,8 +677,11 @@ test('going from the harbour at night to a light space, the frame around the pag
   await dispatch({ type: 'createSpace', name: 'Work', color: '#fde68a', appearance: 'light' })
   const work = (await space()).id
   await openTab('/day')
-  await dispatch({ type: 'switchSpace', id: harbour })
   const ui = await sidebar()
+  const landscape = ui.locator('.scene', { has: ui.locator('.harbour') })
+  await expect(landscape).toHaveCount(0)
+  await dispatch({ type: 'switchSpace', id: harbour })
+  await expect(landscape).toHaveCSS('opacity', '1')
   await expect(ui.locator(':root')).toHaveAttribute('data-appearance', 'dark')
   await ui.locator('body').evaluate((body) => Promise.all(body.getAnimations().map((fade) => fade.finished)))
   await holdMotion(ui)
@@ -841,6 +866,8 @@ test('a new Gallery space keeps the same daily picture through tab and space cha
   await expect(picture).toHaveCount(1)
   const coast = (await picture.getAttribute('src'))!
   const tab = await openTab('/reading')
+  await expect(ui.getByRole('treeitem', { name: 'Page reading' })).toBeVisible()
+  await expect(ui.locator('.scene')).toHaveCount(1)
   await dispatch({ type: 'close', id: tab })
   await dispatch({ type: 'switchSpace', id: original })
   await expect(ui.locator('.sea')).toBeVisible()

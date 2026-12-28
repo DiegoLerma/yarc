@@ -1,0 +1,53 @@
+.update-note {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--type-sm);
+  color: var(--text-2);
+}
+
+:is(.popover-row, .set-ext):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.update-wishes {
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+
+/* Under the row's name. */
+.popover .update-wishes {
+  --icon-width: 24px;
+  padding: var(--spacing-3xs) var(--spacing-xs) var(--spacing-md) calc(var(--spacing-xs) + var(--icon-width) + var(--spacing-sm));
+}
+
+.popover :is(.popover-row, .update-buttons) .btn {
+  padding: var(--spacing-3xs) var(--spacing-sm);
+  font-size: var(--type-md);
+}
+
+.update-wishes p {
+  margin: 0;
+}
+
+.update-wishes ul {
+  margin: var(--spacing-xs) 0 0;
+  padding-left: var(--spacing-3xl);
+  list-style: disc;
+}
+
+.update-wishes li::first-letter {
+  text-transform: uppercase;
+}
+
+.update-wishes li + li {
+  margin-top: var(--spacing-2xs);
+}
+
+.update-buttons {
+  display: flex;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-lg);
+}

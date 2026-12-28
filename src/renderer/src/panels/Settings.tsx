@@ -4,7 +4,7 @@ import { APP_ICON_MODES, dayIcon, DYNAMIC_ICON_SLOTS, formatSlotTime, msUntilNex
 import { cleanMatch } from '../../../shared/link-routes'
 import { permissionLabel, siteName, type SitePermissionRow } from '../../../shared/permissions'
 import { themeChoices } from '../../../shared/settings'
-import { findSettings, isOffered, SETTINGS_SECTIONS, type FoundSetting } from '../../../shared/settings-list'
+import { findSettings, isOffered, SETTINGS, SETTINGS_SECTIONS, type FoundSetting } from '../../../shared/settings-list'
 import { SIDEBAR_WIDTH, type AppState, type OverlayMode, type Profile, type SearchEngine, type SettingsSection as Section } from '../../../shared/types'
 import { SEARCH_ENGINES } from '../../../shared/url'
 import { activeSpace, cx, dispatch, isShortcut } from '../api'
@@ -106,6 +106,7 @@ export function Settings({ state, mode, close }: { state: AppState; mode: Extrac
     if (mode.searching) return
     setQuery('')
     if (mode.section) setSection(sectionIn(mode))
+    if (mode.setting) setShown({ ...SETTINGS[mode.setting], setting: mode.setting })
   }, [mode])
   useEffect(() => {
     document.getElementById(`set-tab-${sectionInReach}`)?.scrollIntoView({ block: 'nearest' })

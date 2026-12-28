@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, Menu, type ContextMenuParams, type MenuItemConstructorOptions } from 'electron'
 import { IPC, type EditRequest } from '../../shared/ipc'
 import { paneIds, splitMenuModel } from '../../shared/split'
-import { findCanvas, findFolder, findItem, isAwayFromSaved, spaceCanvases, walkPinned } from '../../shared/tree'
+import { findCanvas, findFolder, findItem, foldersTakingTabs, isAwayFromSaved, spaceCanvases } from '../../shared/tree'
 import { themeChoices } from '../../shared/settings'
 import { SEARCH_ENGINES, searchUrl } from '../../shared/url'
 import { bindingLabel, commandTitle, effectiveKeymap, PAGE_FIRST, pageComesFirst, type CommandId } from '../../shared/keymap'
@@ -10,8 +10,9 @@ import { chromeInstalled } from '../core/chrome'
 import { findPdfViewer } from '../core/page-scripts'
 import type { LiveTab } from '../core/tab'
 import type { PinnedFolder, Settings } from '../../shared/types'
+import { mediaMenuItems } from './media-menu'
 import { canRun, needsPage } from './can-run'
-import { savePage } from './page-actions'
+import { readerTitle, savePage } from './page-actions'
 
 const WEB_LINK = /^https?:/i
 
@@ -64,6 +65,17 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
     )
     sep()
   }
+  const historyAndReload: MenuItemConstructorOptions[] = [
+    { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
+    { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
+    { label: 'Reload', click: () => tab.reload() }
+  ]
+  if (p.mediaType === 'video' || p.mediaType === 'audio') {
+    items.push(...mediaMenuItems(browser, tab, p))
+    sep()
+    if (!p.linkURL) items.push(...historyAndReload)
+    sep()
+  }
   if (p.isEditable) {
     for (const suggestion of p.dictionarySuggestions.slice(0, 5)) {
       items.push({ label: suggestion, click: () => wc.replaceMisspelling(suggestion) })
@@ -97,15 +109,13 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
   const pdfViewer = findPdfViewer(wc, p.frame)
   if (!p.linkURL && !p.isEditable && !p.selectionText.trim() && (pdfViewer || p.mediaType === 'none')) {
     items.push(
-      { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
-      { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
-      { label: 'Reload', click: () => tab.reload() },
+      ...historyAndReload,
       { type: 'separator' },
       ...(pdfViewer
-        ? [{ label: 'Save PDF As…', click: () => void savePage(browser, wc, 'shownPdf', undefined, p.frame) }]
+        ? [{ label: 'Save PDF As…', click: () => void savePage(browser, tab, 'shownPdf', p.frame) }]
         : [
-            { label: 'Save Page As…', click: () => void savePage(browser, wc, 'html') },
-            { label: 'Save as PDF…', click: () => void savePage(browser, wc, 'pdf') }
+            { label: 'Save Page As…', click: () => void savePage(browser, tab, 'html') },
+            { label: 'Save as PDF…', click: () => void savePage(browser, tab, 'pdf') }
           ]),
       { label: 'Print…', click: () => wc.print() },
       { type: 'separator' },
@@ -204,7 +214,7 @@ export function installAppMenu(browser: Browser): void {
     },
     { label: 'File', submenu: [...g.windows, { type: 'separator' }, ...g.transfer, { type: 'separator' }, ...g.page] },
     { role: 'editMenu' },
-    { label: 'View', submenu: [g.toggleSidebar, { role: 'togglefullscreen' }, g.viewSource, g.devtools] },
+    { label: 'View', submenu: [g.toggleSidebar, { role: 'togglefullscreen' }, g.readPage, g.viewSource, g.devtools] },
     { label: 'Tab', submenu: g.tab },
     { role: 'windowMenu' }
   ]
@@ -235,6 +245,7 @@ export function buildAppMenu(browser: Browser): Menu {
     { label: 'Import and Export', submenu: g.transfer },
     sep,
     g.fullScreen,
+    { ...g.readPage, label: readerTitle(browser) },
     g.viewSource,
     g.devtools,
     sep,
@@ -280,6 +291,7 @@ function appMenuGroups(browser: Browser) {
     tab: [opensDialog('renameTab'), item('muteTab'), item('duplicate'), item('togglePin'), { type: 'separator' as const }, item('reopenClosed'), item('closeTab')],
     toggleSidebar: item('toggleSidebar'),
     fullScreen: item('fullScreen'),
+    readPage: item('readPage'),
     viewSource: item('viewSource'),
     devtools: item('devtools')
   }
@@ -324,6 +336,8 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
         .map((s) => ({ label: `${s.emoji ?? ''} ${s.name}`.trim(), click: d({ type: 'moveToSpace', id, spaceId: s.id }) }))
     })
   }
+  const seenBy = browser.sharing?.sitesSeeing(id)
+  if (seenBy) items.push({ label: `Stop Sharing with ${labelShowing(seenBy)}`, click: d({ type: 'stopSharing', id }) })
   if (live?.info().audible || live?.muted) items.push({ label: live.muted ? 'Unmute Tab' : 'Mute Tab', click: d({ type: 'mute', id }) })
   items.push({ label: 'Open in Chrome', click: d({ type: 'openInChrome', id }) }, { type: 'separator' })
   if (loc.kind !== 'today' && live) items.push({ label: 'Unload Tab', click: d({ type: 'unload', id }) })
@@ -335,7 +349,7 @@ export function buildItemMenu(browser: Browser, id: string): Menu | undefined {
 const labelShowing = (name: string): string => name.replaceAll('&', '&&')
 
 function moveToFolderItem(browser: Browser, tabId: string, current: PinnedFolder | undefined): MenuItemConstructorOptions {
-  const folders = [...walkPinned(browser.space.pinned)].filter((node): node is PinnedFolder => node.kind === 'folder' && !node.live && node !== current)
+  const folders = foldersTakingTabs(browser.space, current)
   return {
     label: 'Move to Folder',
     submenu: [
@@ -407,11 +421,10 @@ export function buildCanvasMenu(browser: Browser, id: string): Menu | undefined 
     {
       label: 'Delete Canvas…',
       click: async () => {
-        const window = browser.cur
         const yes = await browser.ask({ message: `Delete the canvas “${hit.canvas.name}”?`, detail: 'Its files stay in the profile’s trash folder for 30 days.', button: 'Delete' })
         if (!yes) return
         browser.canvases.delete(id)
-        browser.resumeIn(window, () => browser.layout())
+        browser.relayoutAll()
         browser.changed()
       }
     }

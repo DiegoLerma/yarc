@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { answerQuestion, app, base, capturedMenuLabels, captureNextMenu, chooseFromCapturedMenu, dispatch, FORM_PDF, hits, mod, openTab, pageWithUrl, pressInActiveTab, question, scratchFolder, space, state, toasts, useApp } from './app'
+import { answerQuestion, answerSaveDialogWith, app, base, capturedMenuLabels, captureNextMenu, chooseFromCapturedMenu, dispatch, FORM_PDF, hits, mod, nextPdfStopsHalfway, openTab, pageWithUrl, pressInActiveTab, question, scratchFolder, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -9,15 +9,26 @@ const VIEWER = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai'
 
 const runInPdfViewer = <T>(code: string): Promise<T> =>
   app.evaluate(
-    (_electron, [origin, source]) => (globalThis as any).arcBrowser.activeTab().wc.mainFrame.framesInSubtree.find((frame: Electron.WebFrameMain) => frame.origin === origin)?.executeJavaScript(source),
+    (_electron, [origin, source]) =>
+      (globalThis as any).arcBrowser
+        .allTabs()
+        .flatMap((tab: any) => tab.wc.mainFrame.framesInSubtree)
+        .find((frame: Electron.WebFrameMain) => frame.origin === origin)
+        ?.executeJavaScript(source),
     [VIEWER, code] as const
   )
 const TOOLBAR = `document.querySelector('pdf-viewer')?.shadowRoot?.querySelector('viewer-toolbar')?.shadowRoot`
 const percentInToolbar = () => runInPdfViewer<string>(`${TOOLBAR}.querySelector('#zoom-controls input').value`)
-const partOfTheWidth = () => runInPdfViewer<number>(`{ const { viewport } = document.querySelector('pdf-viewer'); viewport.getPageScreenRect(0).width / viewport.size.width }`)
+/** With the room Chromium's viewer keeps free for a scroll bar, also where it then shows none. */
+const partOfTheWidth = () =>
+  runInPdfViewer<number>(`{
+    const { viewport } = document.querySelector('pdf-viewer')
+    ;(viewport.getPageScreenRect(0).width + viewport.scrollbarWidth) / viewport.size.width
+  }`)
 
 async function pdfIsShown(): Promise<void> {
   await expect.poll(() => runInPdfViewer(`${TOOLBAR}?.querySelector('viewer-page-selector')?.shadowRoot?.querySelector('#pagelength')?.textContent`), { message: 'the viewer has the PDF’s one page' }).toBe('1')
+  await expect.poll(() => runInPdfViewer(`document.querySelector('pdf-viewer').loadState_`), { message: 'all of the PDF is here' }).toBe('success')
 }
 
 const pointOnThePdf = (partAcross: number, partDown: number) =>
@@ -34,6 +45,21 @@ async function openPdf(path = '/form.pdf'): Promise<Page> {
   await pdfIsShown()
   return pageWithUrl(path)
 }
+
+const submitForm = async ({ action = '/made-for-you', enctype = 'application/x-www-form-urlencoded', target = '' } = {}) =>
+  (await pageWithUrl('/one')).evaluate((sent) => {
+    const form = Object.assign(document.createElement('form'), { method: 'post', ...sent })
+    document.body.append(form)
+    form.submit()
+  }, { action, enctype, target })
+
+async function sendFormForPdf(enctype?: string): Promise<void> {
+  await openTab('/one')
+  await submitForm({ enctype })
+}
+
+const pdfIsHalfway = () => expect.poll(() => runInPdfViewer(`document.querySelector('pdf-viewer')?.loadState_`), { message: 'the PDF is still coming in' }).toBe('loading')
+const timesMadeForYou = () => hits.filter((hit) => hit === '/made-for-you').length
 
 async function fillIn(page: Page, text: string): Promise<void> {
   const field = await pointOnThePdf(...FIELD)
@@ -63,6 +89,19 @@ const chooseInNextSaveDialog = (path: string) =>
   }, path)
 const nameInDialog = async () => String(await app.evaluate(() => (globalThis as any).placeOffered)).split(/[\\/]/).pop()
 const downloads = async () => (await state()).downloads.map(({ filename, state }) => [filename, state])
+const saidAndSaved = async () => [await said(), await downloads()]
+
+async function savePdfInside(page: Page): Promise<void> {
+  // The viewer takes no clicks until Chromium has drawn it.
+  await expect
+    .poll(async () => {
+      await captureNextMenu('pdfMenu')
+      await page.locator('iframe').click({ button: 'right' })
+      return capturedMenuLabels('pdfMenu')
+    })
+    .toContain('Save PDF As…')
+  await chooseFromCapturedMenu('pdfMenu', 'Save PDF As…')
+}
 
 test('zooming a PDF makes the PDF larger and smaller, and the message says how large it is', async () => {
   await openPdf()
@@ -92,12 +131,7 @@ test('Ctrl and the mouse wheel zoom a PDF', async () => {
 })
 
 test('Save Page As on a PDF saves the PDF, also one a site only makes for a form you sent', async () => {
-  await openTab('/one')
-  await (await pageWithUrl('/one')).evaluate(() => {
-    const form = Object.assign(document.createElement('form'), { method: 'post', action: '/made-for-you' })
-    document.body.append(form)
-    form.submit()
-  })
+  await sendFormForPdf()
   await pdfIsShown()
   const file = join(scratchFolder(), 'mine.pdf')
   await chooseInNextSaveDialog(file)
@@ -107,7 +141,106 @@ test('Save Page As on a PDF saves the PDF, also one a site only makes for a form
   await expect.poll(downloads).toEqual([['mine.pdf', 'completed']])
   expect(await nameInDialog()).toBe('made-for-you.pdf')
   expect(readFileSync(file, 'latin1')).toBe(FORM_PDF)
-  expect(hits.filter((hit) => hit === '/made-for-you'), 'the site isn’t asked for it again').toHaveLength(1)
+  expect(timesMadeForYou(), 'the site isn’t asked for it again').toBe(1)
+})
+
+test('a PDF a site made for a form you sent can be saved once all of it is here, and until then YARC says so', async () => {
+  const sendTheRest = nextPdfStopsHalfway()
+  await sendFormForPdf()
+  await pdfIsHalfway()
+  const file = join(scratchFolder(), 'mine.pdf')
+  await chooseInNextSaveDialog(file)
+
+  await dispatch({ type: 'command', id: 'savePage' })
+  await expect.poll(saidAndSaved).toEqual(['You can save this PDF once all of it has opened', []])
+
+  sendTheRest()
+  await pdfIsShown()
+  await dispatch({ type: 'command', id: 'savePage' })
+  await expect.poll(downloads).toEqual([['mine.pdf', 'completed']])
+  expect(readFileSync(file, 'latin1')).toBe(FORM_PDF)
+  expect(timesMadeForYou(), 'the site isn’t asked for it again').toBe(1)
+})
+
+test('saving a PDF made for a form the moment it appears doesn’t save an empty page instead', async () => {
+  nextPdfStopsHalfway()
+  await answerSaveDialogWith(join(scratchFolder(), 'mine.pdf'))
+  await openTab('/one')
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.activeTab().wc.once('did-navigate', () => browser.dispatch({ type: 'command', id: 'savePagePdf' }))
+  })
+  await submitForm()
+
+  await expect.poll(saidAndSaved).toEqual(['You can save this PDF once all of it has opened', []])
+})
+
+test('a PDF made for a form that YARC can’t copy isn’t swapped for the page at its address', async () => {
+  await sendFormForPdf('multipart/form-data')
+  await pdfIsShown()
+  await runInPdfViewer(`Object.defineProperty(document.querySelector('pdf-viewer'), 'currentController', { value: {} }); 1`)
+  await chooseInNextSaveDialog(join(scratchFolder(), 'mine.pdf'))
+
+  await dispatch({ type: 'command', id: 'savePage' })
+
+  await expect.poll(saidAndSaved).toEqual(['Couldn’t save the PDF', []])
+  expect(timesMadeForYou()).toBe(1)
+})
+
+test('a PDF with an address of its own is saved at once, also while it is still loading', async () => {
+  nextPdfStopsHalfway()
+  await openTab('/form.pdf')
+  await pdfIsHalfway()
+  const file = join(scratchFolder(), 'form.pdf')
+  await chooseInNextSaveDialog(file)
+
+  await dispatch({ type: 'command', id: 'savePage' })
+
+  await expect.poll(downloads).toEqual([['form.pdf', 'completed']])
+  expect(readFileSync(file, 'latin1')).toBe(FORM_PDF)
+  await pdfIsHalfway()
+})
+
+test('a PDF with an address of its own is saved at once also inside a page a site made for a form you sent', async () => {
+  nextPdfStopsHalfway()
+  await openTab('/one')
+  await submitForm({ action: '/page-with-a-pdf' })
+  await pdfIsHalfway()
+  const file = join(scratchFolder(), 'form.pdf')
+  await chooseInNextSaveDialog(file)
+
+  await savePdfInside(await pageWithUrl('/page-with-a-pdf'))
+
+  await expect.poll(downloads).toEqual([['form.pdf', 'completed']])
+  expect(readFileSync(file, 'latin1')).toBe(FORM_PDF)
+  await pdfIsHalfway()
+})
+
+test('a PDF made for a form inside a page isn’t swapped for the page at its address either', async () => {
+  nextPdfStopsHalfway()
+  await openTab('/one')
+  const page = await pageWithUrl('/one')
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<iframe name="document" width="600" height="400"></iframe>'))
+  await submitForm({ target: 'document' })
+  await pdfIsHalfway()
+  await chooseInNextSaveDialog(join(scratchFolder(), 'mine.pdf'))
+
+  await savePdfInside(page)
+
+  await expect.poll(saidAndSaved).toEqual(['You can save this PDF once all of it has opened', []])
+  expect(timesMadeForYou()).toBe(1)
+})
+
+test('a Little Window says itself that its PDF is still opening, also when it is the only window', async () => {
+  nextPdfStopsHalfway()
+  await dispatch({ type: 'littleArc', url: `${base}/one` })
+  await submitForm()
+  await pdfIsHalfway()
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.close())
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.openLittles()[0].whatCommandDoes('savePage')())
+
+  await expect.poll(saidAndSaved).toEqual(['You can save this PDF once all of it has opened', []])
 })
 
 test('a PDF you filled in is saved with what you wrote in it, also when you are still in the field', async () => {
@@ -215,7 +348,15 @@ test('right-clicking a PDF offers to save and print it, and to copy and look up 
   await chooseFromCapturedMenu('pdfMenu', 'Save PDF As…')
   await expect.poll(() => existsSync(file) && readFileSync(file, 'latin1')).toBe(FORM_PDF)
 
-  await page.mouse.click(sentence.x, sentence.y, { clickCount: 3 })
+  await expect
+    .poll(
+      async () => {
+        await page.mouse.click(sentence.x, sentence.y, { clickCount: 3 })
+        return runInPdfViewer(`document.querySelector('pdf-viewer').currentController.getSelectedText().then(({ selectedText }) => selectedText.trim())`)
+      },
+      { message: 'the sentence is selected' }
+    )
+    .toBe('Name of the vessel below')
   await captureNextMenu('textMenu')
   await page.mouse.click(sentence.x, sentence.y, { button: 'right' })
   expect(await capturedMenuLabels('textMenu')).toEqual(expect.arrayContaining([expect.stringMatching(/copy/i), expect.stringMatching(/^Search .+ for “Name of the vessel below”/)]))

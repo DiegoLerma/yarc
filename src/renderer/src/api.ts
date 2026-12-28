@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState, type MouseEvent } from 'react'
 import type { Action } from '../../shared/actions'
 import type { ArcApi } from '../../shared/ipc'
 import { SIDEBAR_CSS_LENGTHS } from '../../shared/sidebar-geometry'
 import type { SpaceTheme } from '../../shared/sea'
 import { bindingLabel, commandForInput, pressed, type CommandId, type Shortcuts } from '../../shared/keymap'
 import { reconcileState, type IncomingAppState } from '../../shared/state-sync'
-import type { AppState, ID, OverlayMode, Space } from '../../shared/types'
+import type { AppState, ID, OverlayMode, Rect, Space } from '../../shared/types'
 
 declare global {
   interface Window {
@@ -46,6 +46,12 @@ export const isShortcut = ({ code, key, ctrlKey, metaKey, altKey, shiftKey }: Ke
 export function withShortcut(text: string, id: CommandId): string {
   const keys = shortcutLabel(id)
   return keys ? `${text} (${keys})` : text
+}
+
+/** The click of a button something opens under. */
+export const withAnchor = (open: (anchor: Rect) => Action) => (event: MouseEvent<HTMLElement>) => {
+  event.stopPropagation()
+  dispatch(open(event.currentTarget.getBoundingClientRect().toJSON()))
 }
 
 export function useAppState(): AppState | undefined {
@@ -98,6 +104,7 @@ export function useAppearance(appearance: Space['appearance']): void {
 }
 
 export function useSpaceTheme(theme: SpaceTheme | undefined): void {
+  // React may let the window be drawn before a useEffect runs: the next space's tabs then come in the last one's colours, and the fade jumps.
   useLayoutEffect(() => {
     if (!theme?.color) return
     document.documentElement.style.setProperty('--space', theme.color)

@@ -164,6 +164,7 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   command: <path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z" />,
+  layers: <path d="M12 4 3 8.5l9 4.5 9-4.5zM3 13l9 4.5 9-4.5" />,
   up: <path d="M6 15l6-6 6 6" />,
   down: <path d="M6 9l6 6 6-6" />,
   copy: (
@@ -275,6 +276,7 @@ const paths: Record<string, ReactNode> = {
       <rect x="11.5" y="11.5" width="6.5" height="4.5" rx="1" fill="currentColor" stroke="none" />
     </>
   ),
+  book: <path d="M12 19.5C10 18 7 17.5 3.5 18V5c3.5-.5 6.5 0 8.5 1.5zc2-1.5 5-2 8.5-1.5V5c-3.5-.5-6.5 0-8.5 1.5" />,
   bend: <path d="M3 17c5 0 12-4 12-8a3 3 0 0 0-6 0c0 4 7 8 12 8" />,
   sparkle: <path d="M12 3c.5 4.5 2.5 6.5 7 7-4.5.5-6.5 2.5-7 7-.5-4.5-2.5-6.5-7-7 4.5-.5 6.5-2.5 7-7zM19 16c.2 1.6.9 2.3 2.5 2.5-1.6.2-2.3.9-2.5 2.5-.2-1.6-.9-2.3-2.5-2.5 1.6-.2 2.3-.9 2.5-2.5z" />,
   bolt: <path d="M13 3 5 13h6l-1 8 8-10h-6z" />,

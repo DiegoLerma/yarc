@@ -8,8 +8,11 @@ import { MAX_ARCHIVE, newId } from '../core/store'
 import type { LiveTab, SleepingSnapshot } from '../core/tab'
 import { PutAwayTabs } from './put-away'
 import { HiddenTabs, isUnderMemoryPressure } from './hidden-tabs'
+import { openingManyPages } from './questions'
 import { addsHttps, NETWORK_FOLDER_REFUSED, resolveInput } from './typed-address'
 import { inAnyView, shownInSpace, stateForView, viewFromState } from './window-state'
+
+const MOST_PAGES_WITHOUT_ASKING = 15
 
 type OpenIn = NonNullable<Extract<Action, { type: 'open' }>['where']>
 
@@ -102,6 +105,12 @@ export class Tabs {
     return this.browser.live.get(item.id)
   }
 
+  async openPages(addresses: string[]): Promise<void> {
+    const window = this.browser.cur
+    if (addresses.length > MOST_PAGES_WITHOUT_ASKING && !(await this.browser.ask(openingManyPages(addresses.length)))) return
+    this.browser.resumeIn(window, () => addresses.toReversed().forEach((address) => this.open(address, address === addresses[0] ? 'tab' : 'background')))
+  }
+
   nextActiveAfter(space: Space, closedId: ID, splitPartner?: ID): ID | undefined {
     if (splitPartner) return splitPartner
     const visible = new Set(spaceItems(this.browser.state, space).map((item) => item.id))
@@ -117,7 +126,7 @@ export class Tabs {
       // Closing a canvas only deselects it; Delete Canvas is in its menu.
       if (canvas.space.activeItemId === id) canvas.space.activeItemId = undefined
       if (canvas.canvas.temporary) this.browser.canvases.discard(id)
-      this.browser.layout()
+      this.browser.relayoutAll()
       return this.browser.changed()
     }
     const found = findItem(this.browser.state, id)
@@ -162,8 +171,8 @@ export class Tabs {
     this.browser.changed()
   }
 
-  forgetClosedPages(profileId: ID): void {
-    for (const closed of this.closedTabs) if (closed.page?.profileId === profileId) closed.page = undefined
+  forgetClosedPages(profileId: ID, isMeant: (address: string) => boolean = () => true): void {
+    for (const closed of this.closedTabs) if (closed.page?.profileId === profileId && isMeant(closed.archived.url)) closed.page = undefined
   }
 
   /** A tab that is back in the sidebar is no longer in the archive, or waiting to be reopened. */
@@ -202,7 +211,7 @@ export class Tabs {
   }
 
   shownOrPlaying(id: ID): boolean {
-    return inAnyView(this.browser.state.windows, id) || (this.browser.live.get(id)?.info().audible ?? false)
+    return inAnyView(this.browser.state.windows, id) || !!this.browser.live.get(id)?.info().audible || !!this.browser.sharing?.needs(id)
   }
 
   autoArchive(): void {
@@ -228,7 +237,7 @@ export class Tabs {
       .filter(([, tab]) => !tab.destroyed)
       .map(([id, tab]) => {
         const playing = tab.playing || tab.wc.isCurrentlyAudible()
-        const inUse = inAnyView(this.browser.state.windows, id) || playing || this.browser.media.keepsLoaded(id)
+        const inUse = inAnyView(this.browser.state.windows, id) || playing || this.browser.media.keepsLoaded(id) || !!this.browser.sharing?.needs(id)
         if (inUse) this.browser.profiles.renewMediaGrant(tab.wc.id, now)
         const debugged = Boolean(this.browser.extensions.debuggerOf(tab))
         const found = findItem(this.browser.state, id)
@@ -296,7 +305,7 @@ export class Tabs {
     }
     for (const item of space.today) {
       if (protectedIds.has(item.id)) continue
-      if (this.browser.media.keepsLoaded(item.id) || this.browser.agent?.actedOn(item.id)) {
+      if (this.browser.media.keepsLoaded(item.id) || this.browser.sharing?.needs(item.id) || this.browser.agent?.actedOn(item.id)) {
         protectedIds.add(item.id)
         continue
       }
@@ -360,8 +369,12 @@ export class Tabs {
     this.browser.relayout()
   }
 
+  lastClosed(): ArchivedTab | undefined {
+    return this.closedTabs.at(-1)?.archived ?? this.browser.state.archive.find((archived) => archived.closedByHand)
+  }
+
   reopenClosed(): void {
-    const last = this.closedTabs.at(-1)?.archived ?? this.browser.state.archive.find((archived) => archived.closedByHand)
+    const last = this.lastClosed()
     if (!last) return this.browser.toast('No closed tab to reopen')
     this.bringBack(last)
   }
@@ -520,7 +533,7 @@ export class Tabs {
     hit.list.splice(hit.index, 1)
     target.pinned.push(hit.canvas)
     if (hit.space.activeItemId === id) hit.space.activeItemId = undefined
-    this.browser.layout()
+    this.browser.relayoutAll()
     this.browser.changed()
   }
 }

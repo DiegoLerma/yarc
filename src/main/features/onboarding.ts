@@ -1,7 +1,7 @@
 import { markGetStartedUsed } from '../../shared/get-started'
 import { walkPinned } from '../../shared/tree'
 import type { Browser } from '../browser'
-import { importChoices, type ImportOutcome } from '../importers'
+import type { ImportOutcome } from '../importers'
 
 const SIDEBAR_ARRIVES_MS = 1000
 
@@ -18,6 +18,7 @@ export async function importForWelcome(browser: Browser, ids: string[]): Promise
   const window = browser.cur
   const chosen = browser.imports.chosen(ids)
   const before = sidebarIds(browser)
+  const { importChoices } = await import('../importers')
   const outcomes = await importChoices(browser, chosen)
   browser.historySync?.profilesChanged()
   const after = sidebarIds(browser)

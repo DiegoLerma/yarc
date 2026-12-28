@@ -30,7 +30,8 @@ export default defineConfig({
           'extension-browser': resolve('src/preload/extension-browser.ts'),
           'extension-dnr': resolve('src/preload/extension-dnr.ts'),
           'swipe-nav': resolve('src/preload/swipe-nav.ts'),
-          bends: resolve('src/preload/bends.ts')
+          bends: resolve('src/preload/bends.ts'),
+          'save-dialog': resolve('src/preload/save-dialog.ts')
         }
       }
     }

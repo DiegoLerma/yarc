@@ -1,111 +1,175 @@
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { FloatOp, FloatState } from '../../shared/ipc'
 import { arc, cx } from './api'
-import { HostName } from './HostName'
 import { Icon } from './icons'
-import { useWindowSize } from './window-size'
+import { timeText } from './time-text'
 import './float.css'
 
 /** So a double-click's presses don't move the player. */
 const DRAG_SLOP = 3
-const MIN_WIDTH_FOR_SKIP_BUTTONS = 280
+const ASK_PROGRESS_EVERY_MS = 500
+const SKIP_SECONDS = 15
+/** Some sites give a live stream an end decades away. */
+const LONGEST_VIDEO_SECONDS = 7 * 24 * 3600
 
 const send = (op: FloatOp) => void arc.float(op)
 
-const onButton = (e: { target: EventTarget }) => e.target instanceof Element && !!e.target.closest('button')
+const onControl = ({ target }: { target: EventTarget }) => target instanceof Element && !!target.closest('button, input')
+
+const KEYS: Record<string, FloatOp> = {
+  ' ': { kind: 'toggle' },
+  k: { kind: 'toggle' },
+  m: { kind: 'mute' },
+  ArrowLeft: { kind: 'skip', seconds: -SKIP_SECONDS },
+  ArrowRight: { kind: 'skip', seconds: SKIP_SECONDS },
+  Escape: { kind: 'close' }
+}
+
+function onKeyDown(event: KeyboardEvent): void {
+  const pressesButton = event.key === ' ' && event.target instanceof HTMLButtonElement
+  const op: FloatOp | undefined = event.key === 'F6' ? { kind: 'leave', step: event.shiftKey ? -1 : 1 } : KEYS[event.key]
+  if (!op || pressesButton || event.ctrlKey || event.metaKey || event.altKey) return
+  send(op)
+  event.preventDefault()
+}
 
 function App() {
-  const [s, setS] = useState<FloatState>()
-  const { width } = useWindowSize()
+  const [float, setFloat] = useState<FloatState>()
+  const [pointed, setPointed] = useState(false)
+  const [keyboardHere, setKeyboardHere] = useState(false)
+  const [scrubbing, setScrubbing] = useState(false)
   const drag = useRef<{ x: number; y: number; moving: boolean }>(undefined)
+  const playButton = useRef<HTMLButtonElement>(null)
+  const awake = pointed || keyboardHere || scrubbing
 
   useEffect(() => {
-    const off = arc.onFloat(setS)
+    const offs = [arc.onFloat(setFloat), arc.onFocusArea(() => playButton.current?.focus({ focusVisible: true }))]
     send({ kind: 'sync' })
-    return off
-  }, [])
-  useEffect(() => {
-    if (s?.title) document.title = s.title
-  }, [s?.title])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === ' ' || e.key === 'k') send({ kind: 'toggle' })
-      else if (e.key === 'ArrowLeft') send({ kind: 'skip', seconds: -15 })
-      else if (e.key === 'ArrowRight') send({ kind: 'skip', seconds: 15 })
-      else if (e.key === 'Escape') send({ kind: 'close' })
-      else return
-      e.preventDefault()
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      for (const off of offs) off()
+      window.removeEventListener('keydown', onKeyDown)
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
   }, [])
+  useEffect(() => {
+    if (float?.title) document.title = float.title
+  }, [float?.title])
+  useEffect(() => {
+    if (!awake || scrubbing) return
+    const ask = () => send({ kind: 'progress' })
+    ask()
+    const timer = setInterval(ask, ASK_PROGRESS_EVERY_MS)
+    return () => clearInterval(timer)
+  }, [awake, scrubbing])
 
-  const down = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || onButton(e)) return
-    e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { x: e.screenX, y: e.screenY, moving: false }
+  // A window that is hidden under the pointer doesn't hear it leave.
+  useEffect(() => {
+    if (float) return
+    setPointed(false)
+    setScrubbing(false)
+  }, [float])
+
+  const down = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || onControl(event)) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drag.current = { x: event.screenX, y: event.screenY, moving: false }
   }
-  const move = (e: PointerEvent<HTMLDivElement>) => {
-    const d = drag.current
-    if (!d) return
-    if (!d.moving) {
-      if (Math.hypot(e.screenX - d.x, e.screenY - d.y) < DRAG_SLOP) return
-      d.moving = true
-      send({ kind: 'drag', phase: 'start', x: d.x, y: d.y })
+  const move = (event: PointerEvent<HTMLDivElement>) => {
+    setPointed(true)
+    const from = drag.current
+    if (!from) return
+    if (!from.moving) {
+      if (Math.hypot(event.screenX - from.x, event.screenY - from.y) < DRAG_SLOP) return
+      from.moving = true
+      send({ kind: 'drag', phase: 'start', x: from.x, y: from.y })
     }
-    send({ kind: 'drag', phase: 'move', x: e.screenX, y: e.screenY })
+    send({ kind: 'drag', phase: 'move', x: event.screenX, y: event.screenY })
   }
-  const up = (e: PointerEvent<HTMLDivElement>) => {
-    const d = drag.current
+  // A finger leaves as soon as it lifts.
+  const leave = (event: PointerEvent) => setPointed(event.pointerType === 'touch')
+  const up = (event: PointerEvent<HTMLDivElement>) => {
+    const wasMoving = drag.current?.moving
     drag.current = undefined
-    if (d?.moving) send({ kind: 'drag', phase: 'end', x: e.screenX, y: e.screenY })
-  }
-  const doubleClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (!onButton(e)) send({ kind: 'back' })
+    if (wasMoving) send({ kind: 'drag', phase: 'end', x: event.screenX, y: event.screenY })
   }
 
-  const playing = s?.playing ?? true
+  const playing = float?.playing ?? true
+  const { time = 0, end = NaN } = float?.progress ?? {}
+  const live = end > LONGEST_VIDEO_SECONDS
+  const ends = end <= LONGEST_VIDEO_SECONDS
+  const seek = (to: number) => {
+    setFloat((shown) => shown?.progress && { ...shown, progress: { ...shown.progress, time: to } })
+    send({ kind: 'seek', time: to })
+  }
   return (
     <div
-      className={cx('float', !playing && 'paused')}
+      className={cx('float', awake && 'awake', !playing && 'paused')}
+      onPointerLeave={leave}
+      onFocus={(event: FocusEvent) => setKeyboardHere(event.target.matches(':focus-visible'))}
+      onBlur={() => setKeyboardHere(false)}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
-      onDoubleClick={doubleClick}
-      title={s?.title}
+      onDoubleClick={(event: MouseEvent) => !onControl(event) && send({ kind: 'back' })}
+      title={float?.title}
     >
       <div className="float-scrim" />
       <div className="float-top">
-        <button className="float-btn" onClick={() => send({ kind: 'back' })} title="Back to Tab">
-          <Icon name="toTab" size={15} />
+        <button onClick={() => send({ kind: 'close' })} title="Close (pauses the video)" aria-label="Close">
+          <Icon name="x" size={18} />
         </button>
-        <span className="float-host">{s && <HostName url={s.url} site={s.site} />}</span>
-        <button className="float-btn" onClick={() => send({ kind: 'minimize' })} title="Keep Playing in the Sidebar">
-          <Icon name="minus" size={15} stroke={2.2} />
+        <button onClick={() => send({ kind: 'minimize' })} title="Keep Playing in the Sidebar">
+          <Icon name="minus" size={18} />
         </button>
-        <button className="float-btn" onClick={() => send({ kind: 'close' })} title="Close (pauses the video)">
-          <Icon name="x" size={14} stroke={2.2} />
+        <button className="float-back" onClick={() => send({ kind: 'back' })} title="Back to Tab">
+          <Icon name="toTab" size={18} />
         </button>
       </div>
       <div className="float-middle">
-        {width >= MIN_WIDTH_FOR_SKIP_BUTTONS && (
-          <button className="float-btn float-skip" onClick={() => send({ kind: 'skip', seconds: -15 })} title="Back 15 Seconds">
-            <Icon name="skipBack" size={20} />
-            <span>15</span>
+        {!live && (
+          <button onClick={() => send({ kind: 'skip', seconds: -SKIP_SECONDS })} title="Back 15 Seconds">
+            <Icon name="skipBack" size={21} />
           </button>
         )}
-        <button className="float-btn float-play" onClick={() => send({ kind: 'toggle' })} title={playing ? 'Pause' : 'Play'}>
-          <Icon name={playing ? 'pause' : 'play'} size={22} />
+        <button ref={playButton} className="float-play" onClick={() => send({ kind: 'toggle' })} title={playing ? 'Pause' : 'Play'}>
+          <Icon name={playing ? 'pause' : 'play'} size={20} />
         </button>
-        {width >= MIN_WIDTH_FOR_SKIP_BUTTONS && (
-          <button className="float-btn float-skip" onClick={() => send({ kind: 'skip', seconds: 15 })} title="Ahead 15 Seconds">
-            <Icon name="skipAhead" size={20} />
-            <span>15</span>
+        {!live && (
+          <button onClick={() => send({ kind: 'skip', seconds: SKIP_SECONDS })} title="Ahead 15 Seconds">
+            <Icon name="skipAhead" size={21} />
           </button>
         )}
       </div>
+      <div className="float-bottom">
+        {live && <span>Live</span>}
+        {ends && (
+          <span className="float-time">
+            {timeText(time)} / {timeText(end)}
+          </span>
+        )}
+        <button className="float-mute" onClick={() => send({ kind: 'mute' })} title={float?.muted ? 'Unmute' : 'Mute'}>
+          <Icon name={float?.muted ? 'muted' : 'speaker'} size={18} />
+        </button>
+      </div>
+      {ends && (
+        <input
+          className="float-bar"
+          type="range"
+          min={0}
+          max={end}
+          step="any"
+          value={time}
+          style={{ '--played': end && time / end } as CSSProperties}
+          aria-label="Position in the video"
+          aria-valuetext={`${timeText(time)} of ${timeText(end)}`}
+          onChange={(event) => seek(Number(event.target.value))}
+          onPointerDown={() => setScrubbing(true)}
+          onPointerUp={() => setScrubbing(false)}
+          onPointerCancel={() => setScrubbing(false)}
+        />
+      )}
     </div>
   )
 }

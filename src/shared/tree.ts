@@ -64,6 +64,9 @@ export function findFolder(space: Space, id: ID): PinnedFolder | undefined {
   return node?.kind === 'folder' ? node : undefined
 }
 
+export const foldersTakingTabs = (space: Space, except?: PinnedFolder): PinnedFolder[] =>
+  [...walkPinned(space.pinned)].filter((node): node is PinnedFolder => node.kind === 'folder' && !node.live && node !== except)
+
 export function* walkPinned(nodes: PinnedNode[]): Generator<PinnedNode> {
   for (const n of nodes) {
     yield n

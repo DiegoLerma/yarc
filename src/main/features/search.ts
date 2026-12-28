@@ -1,15 +1,15 @@
 import { MAX_ROWS } from '../../shared/command-bar-rows'
 import { GET_STARTED_SECTION, stillToStart } from '../../shared/get-started'
-import { BINDINGS, commandTitle } from '../../shared/keymap'
-import { SETTINGS_SECTIONS } from '../../shared/settings-list'
+import { commandTitle } from '../../shared/keymap'
 import { spaceCanvases, spaceItems, tabTitle } from '../../shared/tree'
 import type { SearchResult, TabItem } from '../../shared/types'
 import { SEARCH_ENGINES } from '../../shared/url'
 import type { Browser } from '../browser'
 import type { History } from '../core/history'
 import { searchSuggestions } from '../net/outbound'
-import { canRun } from './can-run'
+import { barCommands } from './bar-commands'
 import { withFavicons } from './history-rows'
+import { addressesIn, mayAskForSuggestions } from './pasted-addresses'
 import { arrange, historyCandidates, rememberedAs, rowKey, wasPicked, type Candidate } from './search-rank'
 import { addsHttps, isNetworkFolder, NETWORK_FOLDER_REFUSED, toUrl, unlikelyAddress } from './typed-address'
 
@@ -44,25 +44,6 @@ export function search(browser: Browser, raw: string): SearchResult[] {
 
   const typed = typedRow(query, SEARCH_ENGINES[state.settings.searchEngine].name)
 
-  const commands: Candidate[] = []
-  for (const b of BINDINGS) {
-    if (!b.palette || !canRun(browser, b.id)) continue
-    const title = b.id === 'installUpdate' ? browser.updater.actionTitle() : b.id === 'lockTitleBar' && state.settings.titleBarLocked ? 'Unlock Title Bar' : b.title
-    if (title) commands.push({ source: 'command', alias: b.alias, result: { kind: 'command', id: `cmd:${b.id}`, title, target: b.id } })
-  }
-  for (const space of state.spaces) {
-    if (space.id === active.id) continue
-    const title = `Switch to ${space.emoji ?? ''} ${space.name}`.replace(/\s+/g, ' ')
-    commands.push({ source: 'command', result: { kind: 'command', id: `space:${space.id}`, title, target: `space:${space.id}` } })
-  }
-
-  const commandTitles = new Set(commands.map((command) => command.result.title))
-  const sections: Candidate[] = SETTINGS_SECTIONS.map(({ id, label, alsoCalled }) => ({
-    source: 'settings' as const,
-    names: `${label} ${alsoCalled}`,
-    result: { kind: 'command' as const, id: `settings:${id}`, title: `Settings: ${label}`, target: `settings:${id}` }
-  })).filter((section) => !commandTitles.has(section.result.title))
-
   const canvases: Candidate[] = spaceCanvases(active).map((canvas) => ({
     source: 'canvas',
     result: { kind: 'canvas', id: `canvas:${canvas.id}`, title: canvas.name, subtitle: 'Canvas', target: canvas.id, spaceId: active.id }
@@ -70,7 +51,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
 
   const openUrls = new Set(tabs.map((tab) => tab.result.url))
   const spaceIds = new Set(state.spaces.map((space) => space.id))
-  const candidates: Candidate[] = [...commands, ...tabs, ...canvases, ...sections]
+  const candidates: Candidate[] = [...barCommands(browser), ...tabs, ...canvases]
   const pickedUrls = new Set(picks.map((pick) => pick.target))
   const pickedPagesFirst = found.sort((first, second) => Number(pickedUrls.has(second.url)) - Number(pickedUrls.has(first.url)))
   candidates.push(...historyCandidates(pickedPagesFirst, query, openUrls))
@@ -86,7 +67,9 @@ export function search(browser: Browser, raw: string): SearchResult[] {
     return isOrdinarySearch ? row : { ...row, rememberAs: rememberedAs(row) }
   })
   const unlikely = unlikelyAddress(query)
-  if (unlikely) rows.splice(rows.findIndex((row) => row.id === typed.id) + 1, 0, { ...addressRow(unlikely), addedHttps: true })
+  const addresses = addressesIn(query)
+  const alsoAnAddress = addresses.length ? addressesRow(addresses) : unlikely && { ...addressRow(unlikely), addedHttps: true }
+  if (alsoAnAddress) rows.splice(rows.findIndex((row) => row.id === typed.id) + 1, 0, alsoAnAddress)
   return rows
 }
 
@@ -102,6 +85,13 @@ export function removeSuggestion(history: History, typed: string, row: SearchRes
 
 const addressRow = (url: string): SearchResult => ({ kind: 'url', id: `url:${url}`, title: url, subtitle: 'Open URL', url })
 
+function addressesRow(addresses: string[]): SearchResult {
+  const urls = addresses.map((address) => toUrl(address)!)
+  if (urls.length === 1) return { ...addressRow(urls[0]), id: 'addresses', addedHttps: addsHttps(addresses[0]) }
+  const hosts = new Set(urls.map((url) => new URL(url).host.replace(/^www\./, '')))
+  return { kind: 'command', id: 'addresses', title: `Open ${urls.length} Pages`, subtitle: [...hosts].join(', '), icon: 'layers', action: { type: 'openPages', addresses } }
+}
+
 function typedRow(query: string, engineName: string): SearchResult {
   if (isNetworkFolder(query)) return { ...addressRow(query), subtitle: NETWORK_FOLDER_REFUSED }
   const url = toUrl(query)
@@ -111,7 +101,7 @@ function typedRow(query: string, engineName: string): SearchResult {
 
 export async function suggest(browser: Browser, query: string): Promise<string[]> {
   const q = query.trim()
-  if (!q || toUrl(q) || isNetworkFolder(q)) return []
+  if (!mayAskForSuggestions(q)) return []
   // Incognito asks through its own in-memory session, never the default one.
   return searchSuggestions(browser.store.state.settings.searchEngine, q, browser.incognito ? browser.profiles.get(browser.space.profileId).session : undefined)
 }

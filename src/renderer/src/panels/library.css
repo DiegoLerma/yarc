@@ -186,8 +186,7 @@
   flex: none;
 }
 
-.library .lib-text small,
-.library .lib-meta {
+.library .lib-text small {
   font-size: var(--type-sm);
   color: var(--text-3);
   white-space: nowrap;
@@ -259,10 +258,13 @@
   background: color-mix(in oklab, var(--danger) 14%, transparent);
 }
 
-.library .lib-buttons {
-  flex: none;
-  display: flex;
-  gap: var(--spacing-3xs);
+.library .lib-row.gone .lib-title {
+  color: var(--text-2);
+}
+
+.library .lib-row.gone .lib-tile {
+  color: var(--text-2);
+  background: color-mix(in oklab, var(--text) 8%, transparent);
 }
 
 .library .lib-empty {
@@ -338,5 +340,9 @@
 @media (width < 760px) {
   .library .lib-head {
     padding-inline: var(--spacing-2xl);
+  }
+
+  .library .lib-row.tall {
+    gap: var(--spacing-sm);
   }
 }

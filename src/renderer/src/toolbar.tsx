@@ -1,18 +1,19 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react'
+import { useRef, type CSSProperties } from 'react'
 import type { AppState, LiveInfo, Rect } from '../../shared/types'
-import { activeSpace, arc, cx, dispatch, displayHost, isMac, withShortcut } from './api'
+import { activeSpace, cx, dispatch, displayHost, isMac, withAnchor, withShortcut } from './api'
 import { ExtensionBar } from './ExtensionBar'
 import { escapeToPage } from './focus-areas'
 import { HostName, NotSecure } from './HostName'
 import { Icon } from './icons'
 import { findTab } from './sidebar-tree'
-import { useWindowSize } from './window-size'
 
 const ADDRESS_MAX_WIDTH = 520
 const ADDRESS_MIN_WIDTH = 160
 const ADDRESS_GAP = 12
 /** Windows' three 46px buttons. */
 const CAPTION_BUTTONS_WIDTH = 140
+/** The menu's button and the sidebar's, with the space around them. */
+const LEAD_WIDTH = 76
 /** Back, forward, reload and Start Page: four 28px buttons 2px apart, after the toolbar's 2px gap. */
 const NAV_WIDTH = 120
 
@@ -24,22 +25,19 @@ function currentPage(state: AppState) {
 
 /** Windows, Linux: the strip Windows' buttons sit in, holding what the Mac's sidebar has at its top. */
 export function Toolbar({ state }: { state: AppState }) {
-  const nav = useRef<HTMLSpanElement>(null)
-  const [navEnd, setNavEnd] = useState(0)
-  useLayoutEffect(() => setNavEnd(nav.current?.getBoundingClientRect().right ?? 0))
-  const { content } = state.layout
-  const end = useWindowSize().width - CAPTION_BUTTONS_WIDTH - ADDRESS_GAP
+  const { content, windowWidth } = state.layout
+  const end = windowWidth - CAPTION_BUTTONS_WIDTH - ADDRESS_GAP
   const pinnedLeft = state.settings.sidebarVisible && !state.settings.sidebarRight
   const navOverPage = pinnedLeft && end - content.x >= NAV_WIDTH + ADDRESS_GAP + ADDRESS_MIN_WIDTH
-  const start = navEnd + ADDRESS_GAP
+  const leadWidth = navOverPage ? content.x : LEAD_WIDTH
+  const start = leadWidth + NAV_WIDTH + ADDRESS_GAP
   return (
     <div className="toolbar" role="region" aria-label="Toolbar" onKeyDown={escapeToPage}>
-      <div className="toolbar-lead" style={pinnedLeft ? { width: content.x } : undefined}>
+      <div className="toolbar-lead" style={{ width: leadWidth }}>
         <MenuButton />
         <SidebarToggle />
-        {navOverPage ? null : <NavButtons state={state} ref={nav} />}
       </div>
-      {navOverPage ? <NavButtons state={state} ref={nav} /> : null}
+      <NavButtons state={state} />
       <AddressField state={state} style={addressPlace(content, start, end)} />
     </div>
   )
@@ -67,10 +65,7 @@ export function MenuButton() {
     <button
       className="icon-btn"
       title="Menu"
-      onClick={(event) => {
-        const rect = event.currentTarget.getBoundingClientRect()
-        dispatch({ type: 'appMenu', x: rect.left, y: rect.bottom + 4 })
-      }}
+      onClick={withAnchor(({ x, y, height }) => ({ type: 'appMenu', x, y: y + height + 4 }))}
     >
       <Icon name="menu" />
     </button>
@@ -119,10 +114,10 @@ export function StepButton({ step, live, id, title, size }: { step: 'back' | 'fo
   )
 }
 
-export function NavButtons({ state, ref }: { state: AppState; ref?: Ref<HTMLSpanElement> }) {
+export function NavButtons({ state }: { state: AppState }) {
   const { space, live } = currentPage(state)
   return (
-    <span className="nav-buttons" ref={ref}>
+    <span className="nav-buttons">
       <StepButton step="back" live={live} title={withShortcut('Back', 'back')} />
       <StepButton step="forward" live={live} title={withShortcut('Forward', 'forward')} />
       <button
@@ -146,8 +141,14 @@ export function AddressField({ state, style }: { state: AppState; style?: React.
   const url = live?.address ?? activeItem?.url ?? ''
   const host = live?.site ? live.site.before + live.site.owner : displayHost(url)
   return (
-    <div className="urlbar" style={style} onClick={() => void arc.dispatch(state.peek ? { type: 'overlay', mode: { kind: 'command', target: 'tab', initial: url, editCurrent: true } } : { type: 'command', id: 'editUrl' })} title={live?.notSecure ? `Not secure: ${url}` : url}>
-      {live?.notSecure ? <NotSecure /> : <Icon name={!url ? 'search' : live?.url.startsWith('https:') && !live.problem ? 'lock' : 'globe'} size={13} />}
+    <div className="urlbar" style={style} onClick={() => dispatch(state.peek ? { type: 'overlay', mode: { kind: 'command', target: 'tab', initial: url, editCurrent: true } } : { type: 'command', id: 'editUrl' })} title={live?.notSecure ? `Not secure: ${url}` : url}>
+      {live?.site ? (
+        <button className="icon-btn about-site" title={withShortcut('About This Site', 'sitePanel')} onClick={withAnchor((anchor) => ({ type: 'sitePanel', anchor }))}>
+          {live.notSecure ? <NotSecure /> : <Icon name={live.url.startsWith('https:') && !live.problem ? 'lock' : 'globe'} size={13} />}
+        </button>
+      ) : (
+        <Icon name={url ? 'globe' : 'search'} size={13} />
+      )}
       <button className="host" aria-label={url ? `Address: ${host}${live?.notSecure ? ', not secure' : ''}` : undefined}>
         {url ? <HostName url={url} site={live?.site} /> : 'Search or Enter URL…'}
       </button>
@@ -155,10 +156,7 @@ export function AddressField({ state, style }: { state: AppState; style?: React.
         <button
           className={cx('icon-btn shield', !live.shielded && 'off')}
           title={live.shielded ? `${live.blocked} ads & trackers blocked` : 'Ads allowed on this site'}
-          onClick={(event) => {
-            event.stopPropagation()
-            dispatch({ type: 'adblockPopover', anchor: event.currentTarget.getBoundingClientRect().toJSON() })
-          }}
+          onClick={withAnchor((anchor) => ({ type: 'adblockPopover', anchor }))}
         >
           <Icon name="shield" size={14} />
           {live.shielded && live.blocked > 0 ? <span className="count">{live.blocked > 99 ? '99+' : live.blocked}</span> : null}
@@ -168,13 +166,23 @@ export function AddressField({ state, style }: { state: AppState; style?: React.
         <button
           className={cx('icon-btn bend-button', live.bends > 0 && 'on')}
           title={live.bends ? `Bends on this site: ${live.bends} on${live.bendsAttention ? ', and one needs a look' : ''}` : 'Bend this site'}
-          onClick={(event) => {
-            event.stopPropagation()
-            dispatch({ type: 'bend', op: 'popover', anchor: event.currentTarget.getBoundingClientRect().toJSON() })
-          }}
+          onClick={withAnchor((anchor) => ({ type: 'bend', op: 'popover', anchor }))}
         >
           <Icon name="bend" size={14} />
           {live.bendsAttention ? <span className="bend-dot" /> : null}
+        </button>
+      ) : null}
+      {live?.reader ? (
+        <button
+          className="icon-btn reader-button"
+          title={withShortcut('Read This Page', 'readPage')}
+          aria-pressed={live.reader === 'open'}
+          onClick={(event) => {
+            event.stopPropagation()
+            dispatch({ type: 'command', id: 'readPage' })
+          }}
+        >
+          <Icon name="book" size={14} />
         </button>
       ) : null}
       <span className="extension-bar" onClick={(event) => event.stopPropagation()}>

@@ -134,6 +134,7 @@ test('Shift+F10 on a tab opens its menu beside it, not where the pointer happens
   await openTab('/older')
   await openTab('/newer')
   const ui = await sidebar()
+  await row(ui, 'Page older').evaluate((element) => Promise.all(element.getAnimations().map((slide) => slide.finished)))
   await row(ui, 'Page older').focus()
   await app.evaluate(({ Menu }) => {
     Menu.prototype.popup = function (options) {

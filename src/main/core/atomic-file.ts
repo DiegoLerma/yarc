@@ -87,6 +87,12 @@ export async function writeFileAtomicAsync(file: string, data: string | Buffer):
   }
 }
 
+/** Also stops a writeFileAtomicAsync on its way, which would bring the file back. */
+export function removeSavedFile(file: string): void {
+  bumpGeneration(file)
+  rmSync(file, { force: true })
+}
+
 /** An abrupt exit during an async save leaves `<file>.<pid>.<n>.tmp` behind. */
 export function pruneAbandonedTemps(file: string): void {
   const dir = dirname(file)

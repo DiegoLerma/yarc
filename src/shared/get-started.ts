@@ -23,10 +23,13 @@ export function stillToStart(used: readonly string[], facts: { isDefaultBrowser:
   }).slice(0, STEPS_AT_A_TIME)
 }
 
+const SUGGESTED = new Set<string>([...GET_STARTED, ...WORTH_KNOWING.map(({ id }) => id)])
+
 /** False when it isn't a suggestion, or was used before. */
-export function markGetStartedUsed(state: Pick<PersistedState, 'getStartedUsed'>, id: string): boolean {
+export function markGetStartedUsed(state: Pick<PersistedState, 'getStartedUsed'>, command: string): boolean {
   const used = state.getStartedUsed ?? []
-  if (!GET_STARTED.some((step) => step === id) || used.includes(id)) return false
+  const id = command.replace(/^space\d$/, 'space1')
+  if (!SUGGESTED.has(id) || used.includes(id)) return false
   state.getStartedUsed = [...used, id]
   return true
 }

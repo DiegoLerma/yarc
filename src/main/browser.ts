@@ -8,6 +8,7 @@ import {
   type BaseWindow,
   type BrowserWindowConstructorOptions,
   type ContextMenuParams,
+  type DownloadItem,
   type Event,
   type Input,
   type Point,
@@ -45,16 +46,16 @@ import { layoutPanes, PANE_BAR, paneIds, splitOf, SPLIT_GAP, todayInsertIndex } 
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
 import { addressAfterNavigation, hostOf, originOf, withoutSignIn } from '../shared/url'
-import { appearanceOf, INCOGNITO_HOUR, STILL_HOUR, themeForSpace } from '../shared/sea'
+import { appearanceOf, INCOGNITO_HOUR, STILL_HOUR, themeForSpace, type SpaceTheme } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
 import { AiHints } from './features/ai-hints'
 import { BEND_SCREENS, Bends } from './features/bends'
 import { Canvases } from './features/canvas'
-import { DownloadList, runningDownloadNames, stopDownloads } from './core/download-list'
+import { DownloadList } from './core/download-list'
 import { FaviconCache } from './core/favicon-cache'
 import { Extensions } from './net/extensions'
-import { ImportScan } from './importers'
+import { ImportScan } from './importers/import-scan'
 import { sidebarLostKeyboard } from './features/focus-areas'
 import { LittleWindow } from './features/little'
 import { SidebarUndo } from './features/sidebar-undo'
@@ -73,15 +74,16 @@ import { Peek, sameSite } from './features/peek'
 import { buildContextMenu, installPageFirstKeys } from './features/menus'
 import { Profiles, type ProfileRuntime } from './core/profiles'
 import { runEvery } from './core/run-every'
+import { onShareRequest, type ShareReply, type ShareRequest } from './core/share-requests'
 import type { SiteDecisions } from './core/site-permissions'
 import { overlayRect, peekRects, promptAnchor, trafficLightsAt, type WindowFrame } from './features/overlay-layout'
 import { PageSwipe, type SwipeTarget } from './features/page-swipe'
 import { AgentBarView } from './core/agent-bar-view'
 import { PromptView } from './core/prompt-view'
 import { QuestionView } from './core/question-view'
-import { stoppingDownloads, type Question } from './features/questions'
+import type { Running } from './features/download-questions'
+import { PROTECTED_FOLDER, type Question } from './features/questions'
 import { ToastView } from './core/toast-view'
-import { SharePicker } from './core/share-picker'
 import { setSwipeStage } from './core/swipe-nav'
 import { incognitoState, newId, Store } from './core/store'
 import { HistorySync } from './sync'
@@ -90,6 +92,7 @@ import { becomeDefaultBrowser, defaultBrowserState, type DefaultBrowserResult } 
 import { registerIpc } from './ipc'
 import { dispatch, handleDevtoolsInput, handleInput, runCommand, zoomTab } from './features/commands'
 import { Agent } from './features/agent'
+import type { Sharing } from './features/sharing'
 import { Spaces } from './features/spaces'
 import { PageSearch } from './features/page-search'
 import { Splits } from './features/splits'
@@ -97,9 +100,10 @@ import { Tabs } from './features/tabs'
 import { WhatsNew } from './features/whats-new'
 import { Practice } from './features/practice'
 import { Updater } from './update/updater'
-import { MainWindow, PAD, type ViewSlot } from './core/window'
+import type { SlideOrder, ViewSlot } from './core/page-slide'
+import { MainWindow, PAD } from './core/window'
 import { setAppIcon } from './core/app-icon'
-import { setUiReduceMotion } from './core/ui-view'
+import { motionReduced, setUiReduceMotion } from './core/ui-view'
 import { StateTarget } from './features/state-sender'
 import { applyView, captureView, cascade, newView, selectedIn, spaceOf, splitsIn, stateForView, viewFromState } from './features/window-state'
 
@@ -108,6 +112,8 @@ const HOUSEKEEPING_EVERY = 5 * 60_000
 // Windows takes over 100 ms to name the default browser the first time, and the main process waits for it.
 const DEFAULT_BROWSER_DELAY = 3_000
 const FAVICON_PRUNE_DELAY = 60_000
+/** After the first pages, which start first. */
+const DOWNLOADS_GO_ON_DELAY = 3000
 const FAVICON_PRUNE_EVERY = 24 * 3600_000
 // Slack past the revealed sidebar's edge: room to grab it to resize, and no enter/leave flicker at the screen's edge.
 const SIDEBAR_REVEAL_GRACE_PX = 32
@@ -124,7 +130,8 @@ class WindowSession {
   /** Closing because a window of the other kind took its place (`Browser.reopenWindows`). */
   replaced = false
   fullscreenTab: LiveTab | undefined
-  layout: AppState['layout'] = { content: { x: 0, y: 0, width: 0, height: 0 }, views: [] }
+  fullWithoutTab = false
+  layout: AppState['layout'] = { windowWidth: 0, content: { x: 0, y: 0, width: 0, height: 0 }, views: [] }
   uiTarget = new StateTarget()
   overlayTarget = new StateTarget()
   readonly search: PageSearch
@@ -166,6 +173,7 @@ export class Browser implements TabHost {
   private onBattery = false
   readonly seaHour: number | undefined
   readonly canvases = new Canvases(this)
+  readonly relightReader = new Map<LiveTab, () => void>()
   readonly devtools = new DockedDevtools(
     (tab) => this.inWin(this.winOf(tab), () => this.relayout()),
     (tab, event, input) => {
@@ -176,6 +184,8 @@ export class Browser implements TabHost {
   readonly tabs = new Tabs(this)
   readonly splits = new Splits(this)
   readonly spaces = new Spaces(this)
+  /** Loaded when a site first asks for the screen. */
+  sharing: Sharing | undefined
   readonly whatsNew = new WhatsNew(this)
   readonly practice = new Practice(this)
   readonly liveFolders = new LiveFolders(this)
@@ -188,7 +198,9 @@ export class Browser implements TabHost {
   recordingShortcut = false
   readonly downloads = new DownloadList({
     toast: (text, downloadId) => (downloadId ? this.toastOfDownload(text, downloadId) : this.toast(text)),
-    pageToAsk: (page) => this.pageToAskAboutDownloads(page),
+    profiles: () => this.profiles,
+    profileIds: () => this.state.profiles.map(({ id }) => id),
+    pageToAsk: (page, file) => this.pageToAskAboutDownloads(page, file),
     closeOpenedForDownload: (page) => this.closeOpenedForDownload(page),
     changed: () => this.emitSoon(),
     progressed: () => this.emitSlowly(),
@@ -220,7 +232,7 @@ export class Browser implements TabHost {
     this.main = main
     this.seaHour = main ? INCOGNITO_HOUR : process.env.YARC_TEST ? Number(process.env.YARC_SEA_HOUR ?? STILL_HOUR) : undefined
     this.extensions = new Extensions(this)
-    this.profiles = new Profiles((runtime) => this.onProfileCreated(runtime), !!main, () => this.syncPrompts())
+    this.profiles = new Profiles((runtime) => this.onProfileCreated(runtime), !!main, () => this.syncPrompts(), (page) => this.askForAnotherFolder(page), (page) => [...this.tabsInSight()].some((id) => this.live.get(id)?.wc === page))
     this.sleeping = new Map(this.profiles.tabHistories?.kept)
     if (main) {
       this.favicons = undefined
@@ -312,8 +324,9 @@ export class Browser implements TabHost {
     return this.store.activeSpace
   }
 
-  /** Call before start(), so pages load with last run's session cookies. Waits a second at most. */
+  /** Call before start(), so pages load with last run's session cookies. Once they can be decrypted it waits a second at most. */
   async restoreSessions(): Promise<void> {
+    await this.profiles.prepareCookieEncryption()
     const restored = this.profiles.restoreSessionCookies(this.state.profiles.map((profile) => profile.id))
     await Promise.race([restored, sleep(1000)])
   }
@@ -332,7 +345,11 @@ export class Browser implements TabHost {
     const saved = this.state.windows
     if (!saved.length) saved.push({ ...viewFromState(this.state, newId()), ...this.legacyBounds() })
     const lastFocused = saved[saved.length - 1]
-    if (!this.incognito) this.followTheSea()
+    if (!this.incognito) {
+      this.followTheSea()
+      // Before the windows open, or one opens on a canvas that is about to go.
+      this.canvases.discardTemporary()
+    }
     saved.forEach((view) => this.openWindow(view, view !== lastFocused))
     if (this.incognito) return
     setInterval(() => {
@@ -342,6 +359,7 @@ export class Browser implements TabHost {
       if (Date.now() - this.lastFaviconPrune >= FAVICON_PRUNE_EVERY) this.pruneFavicons()
     }, HOUSEKEEPING_EVERY)
     setTimeout(() => this.pruneFavicons(), FAVICON_PRUNE_DELAY).unref()
+    setTimeout(() => void this.downloads.goOn(), DOWNLOADS_GO_ON_DELAY).unref()
     setTimeout(() => (this.defaultBrowser ??= defaultBrowserState()), DEFAULT_BROWSER_DELAY).unref()
     this.tabs.autoArchive()
     this.liveFolders.start()
@@ -450,6 +468,13 @@ export class Browser implements TabHost {
       win.on(eventName as 'maximize', () =>
         this.inWin(window, () => {
           this.layout()
+          for (const { id } of window.layout.views) this.live.get(id)?.hearFullScreen()
+          // On Windows a page's own event comes just after its window's.
+          if (eventName === 'enter-full-screen') setImmediate(() => (window.fullWithoutTab = !window.fullscreenTab))
+          if (eventName === 'leave-full-screen') {
+            window.fullWithoutTab = false
+            window.fullscreenTab?.hearFullScreen(true)
+          }
           this.emit()
           this.saveBounds(window)
         })
@@ -459,13 +484,19 @@ export class Browser implements TabHost {
     // Detach the pages before the window goes, so they stay alive for the other windows.
     win.on('close', (event) => {
       const quits = process.platform !== 'darwin' && BrowserWindow.getAllWindows().length === 1
-      if (quits && runningDownloadNames().length) {
+      if (quits && this.runningDownloads().length) {
         event.preventDefault()
         return app.quit()
+      }
+      if (this.incognito && this.wins.length === 1 && this.downloads.running().length) {
+        event.preventDefault()
+        return void this.closeWithDownloads(window)
       }
       window.main.show([])
       window.main.setTop(undefined)
     })
+    // Windows shuts down without asking apps to quit.
+    win.on('session-end', () => this.stopDownloads())
     win.on('closed', () => this.onWindowClosed(window, windowId))
     win.webContents.once('did-finish-load', () => {
       perf?.mark('sidebar loaded')
@@ -481,6 +512,15 @@ export class Browser implements TabHost {
     if (active && this.hasItem(active)) this.activate(active)
     else this.layout()
     return window
+  }
+
+  private async closeWithDownloads(window: WindowSession): Promise<void> {
+    const { closingIncognitoWhileDownloading } = await import('./features/download-questions')
+    if (!window.open) return
+    this.use(window)
+    if (!(await this.ask(closingIncognitoWhileDownloading(this.downloads.running())))) return
+    this.downloads.stop()
+    window.main.win.close()
   }
 
   openNewWindow(): void {
@@ -527,6 +567,7 @@ export class Browser implements TabHost {
       if (!this.quitting && !window.replaced) this.state.windows = this.state.windows.filter((view) => view !== window.view)
       if (this.cur === window) this.use(this.wins[this.wins.length - 1])
       for (const other of this.wins) if (this.waitsForPage(other)) this.inWin(other, () => this.layout())
+      if (this.sharing) this.relayoutAll()
       if (this.extensions.activeDebuggers().length > 0) this.scheduleDebuggerRelayout()
       this.syncMirrors()
       this.store.save()
@@ -623,6 +664,7 @@ export class Browser implements TabHost {
 
   private dispose(): void {
     Browser.all.delete(this)
+    this.downloads.stop()
     for (const little of this.openLittles()) little.discard()
     for (const runtime of this.profiles.all()) {
       this.adblock.detach(runtime.session)
@@ -652,26 +694,21 @@ export class Browser implements TabHost {
     }
   }
 
-  private sharePickerPage: WebContents | undefined
+  private async askWhatToShare(request: ShareRequest, reply: ShareReply, profileId: ID): Promise<void> {
+    const { Sharing } = await import('./features/sharing')
+    this.sharing ??= new Sharing(this)
+    this.sharing.picker.ask(request, reply, profileId)
+  }
 
-  readonly sharePicker = new SharePicker((mode, page) => {
-    this.sharePickerPage = page
-    const tab = page && [...this.live.values()].find((live) => live.wc === page)
+  showSharePicker(mode: OverlayMode, asker: WebContents | undefined): void {
+    const tab = asker && [...this.live.values()].find((live) => live.wc === asker)
     if (tab) this.use(this.winOf(tab))
     this.setOverlay(mode)
-  })
-
-  answerSharePick(id: string, sourceId?: string, systemAudio = false): boolean {
-    const page = this.sharePickerPage
-    if (!this.sharePicker.answer(id, sourceId, systemAudio)) return false
-    this.sharePickerPage = undefined
-    if (sourceId && page && !page.isDestroyed()) this.profiles.markCapturing(page)
-    return true
   }
 
   private onProfileCreated(runtime: ProfileRuntime): void {
-    this.downloads.watch(runtime, this.profiles)
-    this.sharePicker.answerFor(runtime.session)
+    this.downloads.watch(runtime)
+    onShareRequest(runtime.session, (request, reply) => this.askWhatToShare(request, reply, runtime.id))
     this.adblock.attach(runtime.session)
     if (!this.incognito) void this.extensions.setup(runtime)
   }
@@ -709,11 +746,13 @@ export class Browser implements TabHost {
   private withPanelData(window: WindowSession, snap: AppState, mode: OverlayMode): AppState {
     const bends = this.bendsPanel(window, mode)
     if (bends) snap = { ...snap, bends }
-    if (mode.kind === 'library') return { ...snap, archive: this.state.archive }
+    if (mode.kind === 'library') return { ...snap, archive: this.state.archive, downloads: this.downloads.all() }
     if (mode.kind === 'settings') return { ...snap, agentConnect: this.agent?.connect(), sitePermissions: Object.fromEntries(this.state.profiles.map((profile) => [profile.id, this.profiles.decisions(profile.id).list()])) }
-    if (mode.kind === 'adblock') {
+    if (mode.kind === 'adblock' || mode.kind === 'site') {
       const tab = this.live.get(mode.itemId)
-      return { ...snap, blockedHosts: tab && !tab.destroyed ? this.adblock.blockedHosts(tab.wc) : [] }
+      const blockedHosts = tab && !tab.destroyed ? this.adblock.blockedHosts(tab.wc) : []
+      if (mode.kind === 'adblock') return { ...snap, blockedHosts }
+      return { ...snap, blockedHosts, sitePermissions: { [mode.profileId]: this.profiles.decisions(mode.profileId).list().filter((row) => row.origin === mode.origin) } }
     }
     if (mode.kind === 'onboarding') {
       if (mode.screen !== 'hello') this.defaultBrowser ??= defaultBrowserState()
@@ -730,6 +769,10 @@ export class Browser implements TabHost {
   private sidebarEntrance(window: WindowSession, mode = window.main.overlayMode): AppState['sidebarEntrance'] {
     if (mode.kind === 'onboarding') return 'waiting'
     return Date.now() < this.sidebarArrivesUntil ? 'arriving' : undefined
+  }
+
+  get theme(): SpaceTheme {
+    return themeForSpace(this.space, this.state.settings.theme)
   }
 
   private followTheSea(): void {
@@ -768,6 +811,7 @@ export class Browser implements TabHost {
       info.aiListed = this.aiHints.hinted(info.url, this.state.settings) || undefined
       Object.assign(info, this.bends.summaryOf(tab.wc))
       info.agent = this.agent?.actedOn(id)
+      info.sharedWith = this.sharing?.sitesSeeing(id)
       live[id] = info
     }
     return live
@@ -802,6 +846,7 @@ export class Browser implements TabHost {
       seaMoving: !this.state.settings.reduceMotion && !pauseHarbour && isInFront && this.seaShows(window, mode),
       seaHour: this.seaHour,
       sidebarEntrance: this.sidebarEntrance(window, mode),
+      pagesMoving: window.main.pagesMoving,
       tour: this.tour,
       peek: window.peek && !window.peek.tab.destroyed ? window.peek.tab.info() : undefined,
       layout: window.layout,
@@ -855,7 +900,16 @@ export class Browser implements TabHost {
       }
     }
     this.practice.tell()
+    this.relightReaders()
     emitted()
+  }
+
+  private relightReaders(): void {
+    for (const [tab, relight] of this.relightReader) {
+      const isHidden = tab.host === this && !this.docksDevtools(tab)
+      if (tab.destroyed || tab.reader !== 'open') this.relightReader.delete(tab)
+      else if (!isHidden) this.inWin(this.winOf(tab), relight)
+    }
   }
 
   emitSoon(): void {
@@ -917,7 +971,7 @@ export class Browser implements TabHost {
     const win = this.window?.win
     if (!win || win.isDestroyed()) return
     this.window.toasts ??= new ToastView(win, this.windowInput(window), (press) => this.resumeIn(window, () => this.toastPressed(press)), () => this.returnKeyboard(window))
-    this.window.toasts.show({ text, theme: themeForSpace(this.space, this.state.settings.theme), ...extras }, window.layout.content)
+    this.window.toasts.show({ text, theme: this.theme, ...extras }, window.layout.content)
   }
 
   /** In a card over the current window, in its space's colours; no without a window to ask in. */
@@ -929,20 +983,41 @@ export class Browser implements TabHost {
       waitingChanged: () => this.resumeIn(window, () => this.syncPrompts()),
       failed: () => this.resumeIn(window, () => this.toast('YARC couldn’t ask its question, so nothing was changed. Try again.'))
     })
-    return window.main.questions.ask({ ...question, theme: themeForSpace(this.space, this.state.settings.theme) })
+    return window.main.questions.ask({ ...question, theme: this.theme })
+  }
+
+  runningDownloads(): Running[] {
+    return this.everyController().flatMap(({ downloads, incognito }) => downloads.running().map((download) => ({ ...download, incognito })))
+  }
+
+  private littleQuestions = new WeakMap<BrowserWindow, QuestionView>()
+
+  private askForAnotherFolder(page: WebContents | null): Promise<boolean> {
+    const win = page && BrowserWindow.fromWebContents(page)
+    if (!win) return Promise.resolve(false)
+    const window = this.wins.find((candidate) => candidate.main.win === win)
+    if (window) return new Promise((resolve) => this.inWin(window, () => resolve(this.ask(PROTECTED_FOLDER))))
+    const questions = this.littleQuestions.get(win) ?? new QuestionView(win, { waitingChanged: () => {}, failed: () => {} })
+    this.littleQuestions.set(win, questions)
+    return questions.ask({ ...PROTECTED_FOLDER, theme: this.theme })
   }
 
   /** Asks first when downloads would stop, in the window in front; a yes stops them. */
   async mayQuit(): Promise<boolean> {
-    const running = runningDownloadNames()
+    const running = this.runningDownloads()
     if (!running.length) return true
     const focused = BrowserWindow.getFocusedWindow()
     const inFront = (focused && this.everyController().find((browser) => browser.isMainWindow(focused))) ?? this
     inFront.useFocused()
     inFront.focusWindow()
-    if (!(await inFront.ask(stoppingDownloads(running)))) return false
-    stopDownloads()
+    const { quittingWhileDownloading } = await import('./features/download-questions')
+    if (!(await inFront.ask(quittingWhileDownloading(running)))) return false
+    this.stopDownloads()
     return true
+  }
+
+  private stopDownloads(): void {
+    for (const { downloads } of this.everyController()) downloads.stop()
   }
 
   private toastedDownloads = new Map<ID, WindowSession>()
@@ -953,7 +1028,7 @@ export class Browser implements TabHost {
   private toastOfDownload(text: string, id: ID): void {
     const first = this.toastedDownloads.get(id)
     const window = first?.open ? first : this.cur
-    const state = this.downloads.items.find((item) => item.id === id)?.state
+    const state = this.downloads.find(id)?.state
     if (state === 'progressing') this.toastedDownloads.set(id, window)
     else this.toastedDownloads.delete(id)
     const extras: Omit<ToastMessage, 'text' | 'theme'> = { key: id, press: { kind: state === 'interrupted' ? 'downloadAgain' : 'download', id } }
@@ -970,7 +1045,7 @@ export class Browser implements TabHost {
     if (press?.kind === 'openPopup') return this.openBlockedPopup(press.tabId, Number(press.id))
     if (press?.kind === 'downloadAgain') return this.downloads.resume(press.id)
     if (press?.kind !== 'download') return
-    const download = this.downloads.items.find((item) => item.id === press.id)
+    const download = this.downloads.find(press.id)
     if (download?.state === 'completed') void this.downloads.open(download.id, false, this.window.win)
     else this.setOverlay({ kind: 'library', tab: 'downloads' })
   }
@@ -1027,6 +1102,24 @@ export class Browser implements TabHost {
   relayout(): void {
     this.layout()
     this.changed()
+  }
+
+  /** The pages move with the sidebar instead of jumping. Not under a panel, nor as a peeked sidebar docks, nor with a bar beside them: the UI's process draws that, and never in the same frame as the page moves. */
+  slideWithSidebar(): void {
+    const window = this.cur
+    const { splitId, devtools, debuggers, sidePanel } = window.layout
+    const besideABar = !!(splitId || devtools?.length || debuggers?.length || sidePanel)
+    const jumps = window.main.overlayMode.kind !== 'none' || besideABar || motionReduced()
+    this.layout(false, {
+      distance: jumps ? 0 : this.state.settings.sidebarWidth - PAD,
+      ended: () =>
+        this.resumeIn(window, () => {
+          if (this.state.settings.sidebarVisible && showsPeekingSidebar(this.window.overlayMode)) this.setOverlay({ kind: 'none' }, false)
+          this.syncTrafficLights()
+          this.emitSoon()
+        })
+    })
+    this.emit()
   }
 
   activeTab(): LiveTab | undefined {
@@ -1135,7 +1228,7 @@ export class Browser implements TabHost {
   }
 
   private mayKeepOnceClosed(tab: LiveTab): boolean {
-    return tab.mayHoldText && !this.incognito && !tab.destroyed && !this.profiles.mayStillCapture(tab.wc.id)
+    return tab.mayHoldText && !this.incognito && !tab.destroyed && !this.profiles.mayStillCapture(tab.wc.id) && !this.sharing?.needs(tab.itemId)
   }
 
   private async keepClosedPage(id: ID, tab: LiveTab, window: WindowSession): Promise<ClosedPages> {
@@ -1158,7 +1251,10 @@ export class Browser implements TabHost {
     this.live.delete(id)
     for (const window of this.wins) {
       if (window.open) window.main.detach(tab.view)
-      if (window.fullscreenTab === tab) window.fullscreenTab = undefined
+      if (window.fullscreenTab !== tab) continue
+      window.fullscreenTab = undefined
+      // Not at once: the window lays itself out as it leaves, which would open the page of this tab again before it is out of the sidebar.
+      if (!window.fullWithoutTab) setImmediate(() => window.open && window.main.win.setFullScreen(false))
     }
     return tab
   }
@@ -1197,6 +1293,7 @@ export class Browser implements TabHost {
     this.layout()
     if (focus && this.pageInFront()) tab.wc.focus()
     this.changed()
+    this.emit()
   }
 
   focusWhatIsShown(): void {
@@ -1231,6 +1328,7 @@ export class Browser implements TabHost {
     this.layout()
     if (focus && this.pageInFront()) page.wc.focus()
     this.changed()
+    this.emit()
   }
 
   private get sidebarInSight(): boolean {
@@ -1238,7 +1336,14 @@ export class Browser implements TabHost {
   }
 
   private syncTrafficLights(): void {
-    this.window.setTrafficLights(this.sidebarInSight, trafficLightsAt(this.frame()))
+    const { pagesMoving, peekingSidebarDrawn } = this.window
+    const uncovered = this.state.settings.sidebarVisible && !pagesMoving
+    this.window.setTrafficLights(uncovered || peekingSidebarDrawn, trafficLightsAt(this.frame()))
+  }
+
+  peekingSidebarDrawn(): void {
+    this.window.peekingSidebarDrawn = showsPeekingSidebar(this.window.overlayMode)
+    this.syncTrafficLights()
   }
 
   private peekArea(): Rect {
@@ -1262,14 +1367,13 @@ export class Browser implements TabHost {
     }
   }
 
-  layout(keepElsewhere = false): void {
+  layout(keepElsewhere = false, slide?: SlideOrder): void {
     const mainWindow = this.window
     if (!mainWindow || mainWindow.win.isDestroyed()) return
     const settings = this.state.settings
     const fullscreen = this.cur.fullscreenTab
     const laidOut = stopwatch('layout')
     let content = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen, settings.titleBarLocked)
-    this.syncTrafficLights()
     mainWindow.setAppearance(appearanceOf(this.space, settings.theme))
     const views: AppState['layout']['views'] = []
     let splitId: ID | undefined
@@ -1401,9 +1505,10 @@ export class Browser implements TabHost {
           rect: panelDocked.panel
         }
       }
-      this.show(slots)
+      this.show(slots, slide)
     }
-    this.cur.layout = { content: pageArea ?? layoutArea, views, splitId, devtools, sidePanel, debuggers }
+    this.syncTrafficLights()
+    this.cur.layout = { windowWidth: mainWindow.size().width, content: pageArea ?? layoutArea, views, splitId, devtools, sidePanel, debuggers }
     this.tabs.hidden.shown(views.map((view) => view.id))
     mainWindow.toasts?.place(pageArea ?? layoutArea)
     this.dropAiNoticeLeftBehind()
@@ -1418,6 +1523,7 @@ export class Browser implements TabHost {
     this.emitSoon()
     laidOut()
     for (const other of this.wins) if (other !== this.cur && this.waitsForPage(other)) this.inWin(other, () => this.layout())
+    this.canvases.showing((view) => this.wins.some((window) => window.open && window.main.isShown(view)))
     if (activeDebuggers.length === 0) {
       this.lastDebuggerVisibility = undefined
     } else {
@@ -1433,10 +1539,15 @@ export class Browser implements TabHost {
     }
   }
 
+  private shownAs(id: ID): { view: View; wc: WebContents } | undefined {
+    const canvas = this.canvases.opened(id)
+    return canvas ? { view: canvas.stage, wc: canvas.wc } : this.live.get(id)
+  }
+
   private waitsForPage(window: WindowSession): boolean {
     if (!window.open) return false
     return window.layout.views.some((pane) => {
-      const view = pane.elsewhere ? this.live.get(pane.id)?.view : undefined
+      const view = pane.elsewhere ? this.shownAs(pane.id)?.view : undefined
       return !!view && !this.wins.some((other) => other.open && other.main.isShown(view))
     })
   }
@@ -1480,6 +1591,10 @@ export class Browser implements TabHost {
 
   private ownedElsewhere(view: View): boolean {
     return this.wins.some((other) => other !== this.cur && other.open && other.main.isShown(view))
+  }
+
+  private heldElsewhere(view: View): boolean {
+    return this.media.floating.view === view || this.wins.some((other) => other !== this.cur && other.open && other.main.holds(view))
   }
 
   private visibleDebuggerWcIds(): Set<number> {
@@ -1554,15 +1669,18 @@ export class Browser implements TabHost {
   }
 
   /** A page can be in one window only: one another window shows moves here, and that window shows a still of it. */
-  private show(slots: ViewSlot[]): void {
+  private show(slots: ViewSlot[], slide?: SlideOrder): void {
     // A view has one parent: the floating video goes back into its page first.
     this.media.takeBackFloating(slots.map((slot) => slot.view))
     for (const other of this.wins) {
       if (other === this.cur || !other.open) continue
-      for (const { view } of slots) if (other.main.isShown(view)) this.lend(other, view)
+      for (const { view } of slots) {
+        if (other.main.isShown(view)) this.lend(other, view)
+        else other.main.detach(view)
+      }
     }
-    this.window.show(slots)
-    this.canvases.showing((view) => this.wins.some((window) => window.open && window.main.isShown(view)))
+    const outOfSight = this.sharing?.views().filter((view) => !slots.some((slot) => slot.view === view) && !this.heldElsewhere(view))
+    this.window.show(slots, outOfSight, slide)
   }
 
   private lend(window: WindowSession, view: View): void {
@@ -1577,13 +1695,12 @@ export class Browser implements TabHost {
       window.layout.sidePanel = undefined
       return this.emitSoon()
     }
-    const pane = window.layout.views.find((shown) => this.live.get(shown.id)?.view === view)
+    const pane = window.layout.views.find((shown) => this.shownAs(shown.id)?.view === view)
     if (!pane) return
     pane.elsewhere = true
-    const tab = this.live.get(pane.id)!
     // The mirror only sends a frame when the page paints again; a still page needs one now.
-    void tab.wc
-      .capturePage()
+    void this.shownAs(pane.id)!
+      .wc.capturePage()
       .then((image) => {
         if (window.open && !image.isEmpty()) window.main.ui.send(IPC.still, { id: pane.id, image: stillOf(image) })
       })
@@ -1596,15 +1713,15 @@ export class Browser implements TabHost {
     for (const window of this.wins) {
       if (!window.open) continue
       for (const pane of window.layout.views) {
-        const tab = pane.elsewhere ? this.live.get(pane.id) : undefined
-        if (tab && !tab.destroyed) pages.add(tab.wc)
+        const page = pane.elsewhere ? this.shownAs(pane.id) : undefined
+        if (page && !page.wc.isDestroyed()) pages.add(page.wc)
       }
     }
     this.mirror.watch(pages)
   }
 
   private sendStill(wc: WebContents, image: string): void {
-    const id = this.itemIdFor(wc)
+    const id = this.itemIdFor(wc) ?? this.canvases.pageOf(wc)?.id
     if (!id) return
     for (const window of this.wins) {
       if (window.open && window.layout.views.some((pane) => pane.id === id && pane.elsewhere)) window.main.ui.send(IPC.still, { id, image })
@@ -1616,7 +1733,7 @@ export class Browser implements TabHost {
     const current = this.window.overlayMode
     if (mode.kind === 'tour') this.tour ??= startTour()
     else if (this.tour && mode.kind === 'none') mode = { kind: 'tour' }
-    if (current.kind === 'share-picker' && mode.kind !== 'share-picker') this.sharePicker.answer(current.id)
+    if (current.kind === 'share-picker' && mode.kind !== 'share-picker') this.sharing?.picker.answer(current.id)
     if (mode.kind !== 'settings') this.recordingShortcut = false
     if (mode.kind !== 'peek') this.dropPeek()
     this.bends.screenLeft(this, current, mode)
@@ -1628,6 +1745,7 @@ export class Browser implements TabHost {
     mode = this.placed(mode)
     if (mode.kind === 'none') this.cur.overlayTarget.reset()
     else if (mode.kind !== current.kind && this.window.overlay) this.sendOverlayFull(this.cur, mode)
+    if (mode.kind === 'library' && current.kind !== 'library') void this.downloads.load().then((saved) => saved.lookForFiles())
     this.window.setOverlay(mode, overlayRect(mode, this.frame(), !!this.cur.tabDrag))
     this.syncTrafficLights()
     if (mode.kind === 'none' && refocus) this.focusWhatIsShown()
@@ -1677,14 +1795,14 @@ export class Browser implements TabHost {
     const activeFirst = [...this.cur.layout.views.map((pane) => pane.id)].sort((first, second) => Number(second === active) - Number(first === active))
     for (const id of activeFirst) {
       const tab = this.live.get(id)
-      if (tab && !tab.destroyed && this.window.isShown(tab.view)) ids.push(tab.wc.id)
+      if (tab && !tab.destroyed && (tab.problem || this.window.isShown(tab.view))) ids.push(tab.wc.id)
     }
     return ids
   }
 
   private answerPrompt(id: string, answer: 'allow' | 'deny' | 'dismiss'): void {
     this.profiles.permissionQueue.answer(id, answer)
-    if (!this.window.prompt?.visible && this.window.overlayMode.kind === 'none') this.activeTab()?.wc.focus()
+    if (!this.window.prompt?.visible && this.window.overlayMode.kind === 'none') this.focusWhatIsShown()
   }
 
   private hideWhenPointerLeaves(mode: OverlayMode): void {
@@ -1974,9 +2092,11 @@ export class Browser implements TabHost {
     })
   }
 
-  private pageToAskAboutDownloads(page: WebContents): WebContents | undefined {
-    const tab = this.allTabs().find((open) => open.wc === page)
-    if (!tab || tab.userActivated) return undefined
+  private pageToAskAboutDownloads(page: WebContents, file: DownloadItem): WebContents | undefined {
+    const tabs = this.allTabs()
+    const tab = tabs.find((open) => open.wc === page)
+    const clicked = file.hasUserGesture() && !tabs.some((open) => open.savesWhileLeft(file))
+    if (!tab || tab.userActivated || clicked) return undefined
     if (!tab.openedByClick) return tab.waitsForFirstPage ? tab.openedBy : page
     tab.openedByClick = false
     return undefined
@@ -2037,8 +2157,6 @@ export class Browser implements TabHost {
   onTabFullscreen(tab: LiveTab, on: boolean): void {
     this.use(this.winOf(tab))
     this.cur.fullscreenTab = on ? tab : undefined
-    const win = this.window.win
-    if (on !== win.isFullScreen()) win.setFullScreen(on)
     this.layout()
     // A page in full screen could draw a fake browser or system: say whose page it is and how to leave.
     if (on && this.pageInFront()) {
@@ -2233,7 +2351,7 @@ export class Browser implements TabHost {
   shutdown(): void {
     this.quitting = true
     runEvery([
-      stopDownloads,
+      () => this.stopDownloads(),
       () => this.historySync?.shutdown(),
       () => this.agent?.shutdown(),
       () => this.ownBends?.flush(),

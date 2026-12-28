@@ -25,12 +25,12 @@
   font-weight: 600;
 }
 
-.share-tabs {
+.share-kinds {
   display: flex;
   gap: var(--spacing-xs);
 }
 
-.share-tabs button {
+.share-kinds button {
   padding: var(--spacing-3xs) var(--spacing-md);
   border: 1px solid var(--panel-line);
   border-radius: var(--radius-pill);
@@ -41,29 +41,49 @@
   cursor: default;
 }
 
-.share-tabs button:hover {
+.share-kinds button:hover {
   background: var(--urlfield);
   color: var(--text);
 }
 
-.share-tabs button.on {
+.share-kinds button.on {
   background: color-mix(in oklab, var(--space) 22%, transparent);
   border-color: transparent;
   color: var(--text);
   font-weight: 600;
 }
 
-.share-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: var(--spacing-lg);
+.share-sources {
+  --stays-put-between-kinds: 340px;
+
+  height: var(--stays-put-between-kinds);
   padding: var(--spacing-lg) var(--spacing-4xl);
   overflow-y: auto;
 }
 
-.share-source {
+.share-sources:has(> .spinner) {
+  display: grid;
+  place-items: center;
+}
+
+.share-sources > .spinner {
+  width: 24px;
+  height: 24px;
+}
+
+.share-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--spacing-lg);
+}
+
+.share-list {
   display: flex;
   flex-direction: column;
+}
+
+.share-source {
+  display: flex;
   gap: var(--spacing-xs);
   padding: var(--spacing-sm);
   border: 2px solid transparent;
@@ -75,6 +95,15 @@
   cursor: default;
 }
 
+.share-grid .share-source {
+  flex-direction: column;
+}
+
+.share-list .share-source {
+  align-items: center;
+  gap: var(--spacing-md);
+}
+
 .share-source:hover {
   background: var(--hover);
 }
@@ -83,7 +112,7 @@
   border-color: var(--accent);
 }
 
-.share-source img,
+.share-grid img,
 .share-source .share-blank {
   width: 100%;
   aspect-ratio: 16 / 10;
@@ -95,6 +124,20 @@
 .share-name {
   font-size: var(--type-sm);
   overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.share-list .share-name {
+  flex: 1;
+  font-size: var(--type-md);
+}
+
+.share-site {
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--type-sm);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -115,4 +158,8 @@
   align-items: center;
   gap: var(--spacing-xs);
   font-size: var(--type-md);
+}
+
+.share-picker .btn:disabled {
+  opacity: var(--disabled-opacity);
 }

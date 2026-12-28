@@ -6,6 +6,7 @@ import {
   answerSaveDialogWith,
   app,
   base,
+  bringToFront,
   capturedMenuLabels,
   captureNextMenu,
   chooseFromCapturedMenu,
@@ -39,18 +40,6 @@ const notePrintedPages = () =>
     wc.print = () => printed.push(wc.getTitle())
   })
 const printedPages = () => app.evaluate(() => (globalThis as any).printed as string[])
-
-/** Chromium gives a window's menu its keys only while that window is in front, and other apps share the desktop. */
-const bringToFront = () =>
-  expect
-    .poll(() =>
-      app.evaluate(() => {
-        const { win } = (globalThis as any).arcBrowser.window
-        win.focus()
-        return win.isFocused()
-      })
-    )
-    .toBe(true)
 
 const fillsTheScreen = () => app.evaluate(() => (globalThis as any).arcBrowser.window.win.isFullScreen())
 
@@ -160,7 +149,7 @@ test('in a Little Window, F11 fills the screen with it, Ctrl+P prints its page a
 })
 
 test('the command bar finds everyday commands by the words people type, and offers those for a page only when one is open', async () => {
-  const forPages = { print: 'Print', 'save page': 'Save Page As', 'save as pdf': 'Save as PDF', 'view source': 'View Page Source', mute: 'Mute / Unmute Tab', 'rename tab': 'Rename Tab', screenshot: 'Capture to Canvas' }
+  const forPages = { print: 'Print', 'save page': 'Save Page As', 'save as pdf': 'Save as PDF', 'view source': 'View Page Source', mute: 'Mute Tab', 'rename tab': 'Rename Tab', screenshot: 'Capture to Canvas', 'reading mode': 'Read This Page' }
   expect(await rowsFor('private window')).toContain('New Incognito Window')
   expect(await rowsFor('full screen')).toContain('Full Screen')
   for (const [words, command] of Object.entries(forPages)) expect(await rowsFor(words), `${words}, with no page`).not.toContain(command)

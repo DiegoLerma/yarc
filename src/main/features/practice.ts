@@ -47,7 +47,7 @@ export class Practice {
     browser.tour = undefined
     browser.setOverlay({ kind: 'none' })
     if (browse) {
-      if (isPracticeUrl(browser.activeTab()?.wc.getURL() ?? '')) browser.tabs.showStart()
+      if (isPracticeUrl(browser.activeTab()?.address ?? '')) browser.tabs.showStart()
       for (const [id, url] of this.created) {
         const found = findItem(browser.state, id)
         if (!found || found.item.url !== url || found.item.savedTitle) continue

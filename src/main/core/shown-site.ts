@@ -18,12 +18,15 @@ function withAccents(host: string): string {
     .join('.')
 }
 
+/** What somebody registered: the part of a host its cookies can be shared under. */
+export const registeredName = (host: string): string => getDomain(host, { allowPrivateDomains: true }) ?? host
+
 /** Nothing for a page that isn't on the web. On a shared host like github.io, the owner is the name someone registered there. */
 export function shownSite(address: string): ShownSite | undefined {
   const url = URL.parse(address)
   if (url?.protocol !== 'https:' && url?.protocol !== 'http:') return undefined
   const host = url.hostname.replace(/\.$/, '')
-  const owner = getDomain(host, { allowPrivateDomains: true }) ?? host
+  const owner = registeredName(host)
   const before = host.slice(0, host.length - owner.length)
   return { before: before === 'www.' ? '' : withAccents(before), owner: withAccents(owner) + (url.port && `:${url.port}`) }
 }

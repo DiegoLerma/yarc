@@ -1,4 +1,5 @@
 import { siteName, type SitePermissionRow } from '../../shared/permissions.ts'
+import { FileAccess } from './file-access.ts'
 
 export type SiteSetting = 'allow' | 'block'
 
@@ -24,6 +25,7 @@ export function keysFor(permission: string, mediaTypes?: MediaType[]): string[] 
 const dict = <T>(): Record<string, T> => Object.create(null) as Record<string, T>
 
 export class SiteDecisions {
+  readonly files = new FileAccess()
   private data: SitePermissionsFile
   private refusedOnPage = new Map<number, Set<string>>()
   private save: (data: SitePermissionsFile) => void
@@ -74,6 +76,7 @@ export class SiteDecisions {
 
   pageLeft(wcId: number): void {
     this.refusedOnPage.delete(wcId)
+    this.files.pageLeft(wcId)
   }
 
   list(): SitePermissionRow[] {

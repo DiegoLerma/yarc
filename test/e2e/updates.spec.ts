@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { app, closeOverlay, dispatch, openCommandBar, overlay, overlayKind, sidebar, useApp } from './app'
+import { app, closeOverlay, dispatch, openCommandBar, overlay, overlayKind, sidebar, toasts, useApp } from './app'
 
 useApp()
 
@@ -28,7 +28,7 @@ const commandBarResults = async (typed: string) => {
 
 test('the command bar offers to check for updates, and once one is found, to download it, while the sidebar shows Update Available until hidden', async () => {
   const beforeAnUpdate = await commandBarResults('updates')
-  await expect(beforeAnUpdate.filter({ hasText: 'Check for Updates' })).toHaveCount(1)
+  await expect(beforeAnUpdate.filter({ hasText: 'Check for Updates…' })).toHaveCount(1)
   await expect(beforeAnUpdate.filter({ hasText: 'Download YARC' })).toHaveCount(0)
 
   await updateFound()
@@ -100,4 +100,18 @@ test('a downloaded update shows Restart to Update, and a week later a relaunch c
   expect(await overlayKind(), 'the same day').toBe('none')
   await relaunchCheck(8)
   expect(await overlayKind(), 'a day later').toBe('update')
+})
+
+test('restarting to update says YARC installs and opens again, then closes with the installer’s progress in view', async () => {
+  test.skip(process.platform !== 'win32', 'Windows only: the installer')
+  await updateDownloaded()
+  await app.evaluate(() => {
+    const browser = (globalThis as any).arcBrowser
+    browser.updater.nsis = { quitAndInstall: (silent = false) => (browser.installer = { silent }) }
+  })
+
+  await (await sidebar()).getByRole('button', { name: 'Restart to Update' }).click()
+
+  await expect((await toasts()).getByText('Installing YARC 9.0.2. It closes now and opens again by itself.')).toBeVisible()
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.installer)).toEqual({ silent: false })
 })

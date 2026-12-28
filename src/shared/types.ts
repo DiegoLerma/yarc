@@ -1,9 +1,12 @@
+import type { Action } from './actions'
 import type { AppIconMode } from './day-cycle'
 import type { GalleryChoice } from './gallery'
 import type { Shortcuts } from './keymap'
 import type { LinkRoute } from './link-routes'
 import type { PageProblem } from './page-problems'
 import type { SitePermissionRow } from './permissions'
+import type { Reader } from './reader'
+import type { SettingId } from './settings-list'
 import type { Side } from './split'
 import type { ImportSummary, OnboardingScreen } from './onboarding'
 import type { TourProgress } from './tour'
@@ -190,6 +193,9 @@ export interface Settings {
   startSurfaceHidden: boolean
   /** The sea's sun rises and sets when it really does in this computer's time zone, instead of at 07:00 and 19:00. */
   seaFollowsSun: boolean
+  /** Of an article in the reader, in pixels. */
+  readerTextSize: number
+  readerSans: boolean
 }
 
 export interface PersistedState {
@@ -204,7 +210,7 @@ export interface PersistedState {
   /** So the next newer version shows What's New. */
   lastSeenVersion?: string
   seenSpotlights?: string[]
-  /** Get-started suggestions the empty command bar no longer shows, because they were used, answered in the welcome or hidden. */
+  /** What the empty command bar no longer suggests, because it was used, answered in the welcome or hidden. */
   getStartedUsed?: string[]
   /** The newest version whose changes the What's New board showed, or its pill was hidden for. */
   whatsNewSeenVersion?: string
@@ -297,10 +303,13 @@ export interface LiveInfo {
   bendsAttention: boolean
   /** An AI app read or acted on this tab in the last 30 seconds. */
   agent?: boolean
+  /** The site a page of which is being shown this tab. */
+  sharedWith?: string
   /** The page isn't showing: the window says why, where the page would be. */
   problem?: PageProblem
   /** Others on the network can read along: no https, or a certificate that couldn't be checked. */
   notSecure?: boolean
+  reader?: Reader
   /** On the list of AI-written sites, while AI hints are on and not switched off for the site. */
   aiListed?: boolean
 }
@@ -309,7 +318,10 @@ export interface DownloadItemInfo {
   id: ID
   filename: string
   path: string
+  /** Where it came from. */
   url: string
+  /** Where it was asked for, which can be asked again; empty when its page made it itself. */
+  address: string
   state: 'progressing' | 'completed' | 'cancelled' | 'interrupted'
   received: number
   total: number
@@ -319,6 +331,8 @@ export interface DownloadItemInfo {
   timeLeft?: string
   /** Why it failed, in words. */
   failure?: string
+  /** Moved or deleted since. */
+  missing?: boolean
 }
 
 export interface ExtensionInfo {
@@ -326,6 +340,8 @@ export interface ExtensionInfo {
   name: string
   optionsUrl?: string
   unpacked?: boolean
+  /** A new version waits, because it wants more than the extension may do. `undecided`: the user hasn't said Not Now to all of it. */
+  update?: { wants: string[]; undecided: boolean }
 }
 
 export interface SidePanelLayout {
@@ -344,6 +360,13 @@ export interface DebuggerBarLayout {
   rect: Rect
   fullscreen?: boolean
   background?: boolean
+}
+
+/** `artwork` is the picture itself, as a data URL. */
+export interface Song {
+  title: string
+  artist: string
+  artwork?: string
 }
 
 export interface AppState extends PersistedState {
@@ -373,12 +396,12 @@ export interface AppState extends PersistedState {
   /** The running YARC's version, for About; empty in a development build. */
   appVersion: string
   /** `elsewhere`: live in another window, shown here as a still. `bar`: a split pane's bar above the page. */
-  layout: { content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[]; sidePanel?: SidePanelLayout; debuggers?: DebuggerBarLayout[] }
+  layout: { windowWidth: number; content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[]; sidePanel?: SidePanelLayout; debuggers?: DebuggerBarLayout[] }
   update: UpdateStatus
   /** While changes wait that the user hasn't looked at: the sidebar's What's New pill. Nothing opens by itself. */
   whatsNew?: { boards: FeatureBoard[] }
   sitePermissions: Record<ID, SitePermissionRow[]>
-  /** Only while the shield's popover is open: what was blocked on its tab's page, most first. */
+  /** Only while the shield's popover or the site panel is open: what was blocked on its tab's page, most first. */
   blockedHosts: { host: string; count: number }[]
   /** The blocker every window shares; an incognito window's settings are a copy. */
   adblockOn: boolean
@@ -389,10 +412,12 @@ export interface AppState extends PersistedState {
   defaultBrowser?: DefaultBrowserState
   /** `waiting`: hidden under the welcome. `arriving`: just after it, sliding in once. */
   sidebarEntrance?: 'waiting' | 'arriving'
+  /** The pages are on their way to cover or uncover the pinned sidebar. */
+  pagesMoving?: 'sliding' | 'jumping'
   /** While the practice tour runs. */
   tour?: TourProgress
-  /** Tabs playing out of sight. `cards`: oldest first. `videos`: cards whose video can float again. */
-  media: { cards: ID[]; floating?: ID; videos: ID[] }
+  /** Tabs playing out of sight. `cards`: oldest first. `videos`: cards whose video can float again. `songs`: what their pages say they play. */
+  media: { cards: ID[]; floating?: ID; videos: ID[]; songs: Record<ID, Song> }
   historySync: HistorySyncStatus
   bends?: BendsPanel
   /** AI apps that called a tool in the last minute. */
@@ -429,13 +454,14 @@ export interface Rect {
   height: number
 }
 
-export interface ShareSource {
-  id: string
-  name: string
-  screen: boolean
-  /** A data: URL. */
-  thumbnail: string
-}
+export type ShareSource = { id: string; name: string } & (
+  | { kind: 'tab'; url: string; favicon?: string }
+  /** `thumbnail`: a data: URL. */
+  | { kind: 'window' | 'screen'; thumbnail: string }
+)
+
+/** 'not-allowed': macOS hasn't given YARC its Screen Recording permission. */
+export type SystemSources = ShareSource[] | 'not-allowed'
 
 export interface CommandBarPlace {
   x: number
@@ -454,15 +480,17 @@ export type OverlayMode =
       place?: CommandBarPlace
     }
   | { kind: 'find' }
-  | { kind: 'share-picker'; id: string; site: string; sources: ShareSource[]; systemAudio: boolean }
+  | { kind: 'share-picker'; id: string; site: string; tabs: ShareSource[]; withSound: ShareSource['kind'][] }
   /** A short message over the top of the page that doesn't take the keyboard. */
   | { kind: 'notice'; text: string }
   /** `explained`: the pointer is on Says who?, so the view has room for what it says under the notice. */
   | { kind: 'ai-notice'; itemId: ID; site: string; explained?: boolean }
   /** `searching`: Esc clears the search first. */
-  | { kind: 'settings'; section?: SettingsSection; searching?: boolean }
+  | { kind: 'settings'; section?: SettingsSection; setting?: SettingId; searching?: boolean }
   | { kind: 'library'; tab?: 'archive' | 'history' | 'downloads' | 'spaces' | 'bends' }
   | { kind: 'bends'; anchor: Rect }
+  /** As it was when it opened: how many cookies the site had, and whether its page is a PDF, which zooms on its own. */
+  | { kind: 'site'; itemId: ID; profileId: ID; origin: string; cookies: number; pdf: boolean; anchor?: Rect }
   | { kind: 'bend-editor'; bendId: ID; tab: BendEditorTab; picking?: boolean; repick?: string; height?: number }
   | { kind: 'bend-import' }
   | { kind: 'bend-review' }
@@ -503,13 +531,16 @@ export interface SearchResult {
   /** Typed without a scheme: YARC put https:// in front of `url`. */
   addedHttps?: boolean
   favicon?: string
-  /** For tabs and canvases: the item to activate. For commands: the command id. */
+  /** For tabs and canvases: the item to activate. For commands: the command id, or `action` instead. */
   target?: string
+  action?: Action
+  icon?: 'folder' | 'layers' | 'settings'
+  space?: Pick<Space, 'emoji' | 'color'>
   spaceId?: ID
   /** A heading the command bar shows above the first result of a group. */
   section?: string
-  /** Has only the typed letters, in order: "stg" in "Settings". */
-  lettersOnly?: true
+  /** Has only the typed letters, in order: "stg" in "Settings"; or is one of many a common word finds. */
+  farFetched?: true
   pickedBefore?: true
   rememberAs?: string[]
 }

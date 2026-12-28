@@ -1,17 +1,21 @@
-import { BaseWindow, screen, type BaseWindowConstructorOptions, type Rectangle, type WebContentsView } from 'electron'
-import { IPC, type FloatOp, type FloatState } from '../../shared/ipc'
+import { BaseWindow, screen, type BaseWindowConstructorOptions, type Rectangle, type View, type WebContents, type WebContentsView } from 'electron'
+import { IPC, type FloatOp, type FloatProgress, type FloatState } from '../../shared/ipc'
+import { sameRect } from '../../shared/state-sync'
 import type { ID } from '../../shared/types'
 import { FLOAT_MIN_WIDTH, floatingBounds, videoRatio } from './floating-layout'
-import { liftVideo, lowerVideo, skipMedia, styleFloatingVideo, toggleMedia, type VideoSize } from '../core/page-scripts'
+import { liftVideo, lowerVideo, mediaProgress, seekMedia, skipMedia, styleFloatingVideo, toggleMedia, unmuteMedia, type VideoSize } from '../core/page-scripts'
 import type { LiveTab } from '../core/tab'
 import { uiView } from '../core/ui-view'
 
 const mac = process.platform === 'darwin'
 
 export interface FloatingHost {
+  takeFromWindows(view: View): void
   backToTab(id: ID): void
   minimizeFloating(): void
   closeFloating(): void
+  muteFloating(muted: boolean): void
+  leaveFloating(step: 1 | -1): void
 }
 
 export interface FloatAnchor {
@@ -26,8 +30,10 @@ export class FloatingPlayer {
   private controls: WebContentsView | undefined
   private tab: LiveTab | undefined
   private cssKey: string | undefined
+  private progress: FloatProgress | undefined
   private ready = false
-  private lastBounds: Rectangle | undefined
+  private openedAt: Rectangle | undefined
+  private usersPlace: Rectangle | undefined
   private drag: { dx: number; dy: number; width: number; height: number } | undefined
   private latestOpen = 0
   private keepLifted: ReturnType<typeof setInterval> | undefined
@@ -45,6 +51,16 @@ export class FloatingPlayer {
 
   get window(): BaseWindow | undefined {
     return this.win && !this.win.isDestroyed() ? this.win : undefined
+  }
+
+  get controlsShown(): WebContents | undefined {
+    return this.window?.isVisible() ? this.controls?.webContents : undefined
+  }
+
+  focus(step: 1 | -1): void {
+    this.window?.focus()
+    this.controls?.webContents.focus()
+    this.controls?.webContents.send(IPC.focusArea, { step, entering: true })
   }
 
   /** `wanted` is asked again once the page answered, in case the user went back to the tab meanwhile. */
@@ -76,12 +92,14 @@ export class FloatingPlayer {
   release(): LiveTab | undefined {
     const tab = this.tab
     this.tab = undefined
+    this.progress = undefined
     this.drag = undefined
     clearInterval(this.keepLifted)
     this.keepLifted = undefined
     const win = this.window
     if (win?.isVisible()) {
-      this.remember()
+      const bounds = win.getBounds()
+      if (!sameRect(bounds, this.openedAt)) this.usersPlace = bounds
       win.hide()
     }
     if (win && tab) win.contentView.removeChildView(tab.view)
@@ -90,6 +108,7 @@ export class FloatingPlayer {
       if (this.cssKey) void tab.wc.removeInsertedCSS(this.cssKey).catch(() => {})
     }
     this.cssKey = undefined
+    this.update()
     return tab
   }
 
@@ -107,27 +126,44 @@ export class FloatingPlayer {
   }
 
   update(): void {
-    const tab = this.tab
-    if (!tab || !this.ready || !this.controls || this.controls.webContents.isDestroyed()) return
-    const info = tab.info()
-    const state: FloatState = { url: info.url, site: info.site, title: info.title, playing: tab.playing, muted: info.muted }
+    if (!this.ready || !this.controls || this.controls.webContents.isDestroyed()) return
+    const { tab, progress } = this
+    const state: FloatState | undefined = tab && { title: tab.info().title, playing: tab.playing, muted: tab.muted || !!progress?.muted, progress }
     this.controls.webContents.send(IPC.float, state)
+  }
+
+  private async askProgress(): Promise<void> {
+    const tab = this.tab
+    const progress = tab && (await mediaProgress(tab.wc))
+    if (!progress || this.tab !== tab) return
+    this.progress = progress
+    this.update()
+  }
+
+  private async toggleSound(tab: LiveTab): Promise<void> {
+    const silent = tab.muted || !!this.progress?.muted
+    this.host.muteFloating(!silent)
+    if (silent) await unmuteMedia(tab.wc)
+    await this.askProgress()
   }
 
   private show(anchor: FloatAnchor, size: VideoSize): void {
     const ratio = videoRatio(size.width, size.height)
-    const area = screen.getDisplayMatching(this.lastBounds ?? anchor.win).workArea
-    const bounds = floatingBounds({ win: anchor.win, area, ratio, sidebarRight: anchor.sidebarRight, last: this.lastBounds })
+    const area = screen.getDisplayMatching(this.usersPlace ?? anchor.win).workArea
+    const bounds = floatingBounds({ win: anchor.win, area, ratio, sidebarRight: anchor.sidebarRight, last: this.usersPlace })
+    const narrowest = Math.min(FLOAT_MIN_WIDTH, bounds.width)
     const win = this.window ?? this.create()
     win.setAspectRatio(ratio)
-    win.setMinimumSize(FLOAT_MIN_WIDTH, Math.round(FLOAT_MIN_WIDTH / ratio))
+    win.setMinimumSize(narrowest, Math.round(narrowest / ratio))
     win.setBounds(bounds)
     const tab = this.tab!
+    this.host.takeFromWindows(tab.view)
     tab.view.setBorderRadius(0)
     win.contentView.addChildView(tab.view, 0)
     this.layout()
     this.update()
     win.showInactive()
+    this.openedAt = win.getBounds()
   }
 
   private create(): BaseWindow {
@@ -162,8 +198,6 @@ export class FloatingPlayer {
     win.contentView.addChildView(controls)
 
     win.on('resize', () => this.layout())
-    win.on('resized', () => this.remember())
-    win.on('moved', () => this.remember())
     return win
   }
 
@@ -176,17 +210,14 @@ export class FloatingPlayer {
     this.controls?.setBounds(rect)
   }
 
-  private remember(): void {
-    const win = this.window
-    if (win) this.lastBounds = win.getBounds()
-  }
-
   op(op: FloatOp): void {
     const tab = this.tab
     switch (op.kind) {
       case 'sync':
         this.ready = true
         return this.update()
+      case 'progress':
+        return void this.askProgress()
       case 'back':
         if (tab) this.host.backToTab(tab.itemId)
         return
@@ -197,9 +228,17 @@ export class FloatingPlayer {
       case 'toggle':
         if (tab) void toggleMedia(tab.wc)
         return
-      case 'skip':
-        if (tab) void skipMedia(tab.wc, op.seconds)
+      case 'mute':
+        if (tab) void this.toggleSound(tab)
         return
+      case 'skip':
+        if (tab) void skipMedia(tab.wc, op.seconds).then(() => this.askProgress())
+        return
+      case 'seek':
+        if (tab) void seekMedia(tab.wc, op.time)
+        return
+      case 'leave':
+        return this.host.leaveFloating(op.step < 0 ? -1 : 1)
       case 'drag':
         return this.dragTo(op.phase, op.x, op.y)
     }
@@ -218,10 +257,7 @@ export class FloatingPlayer {
     if (!d) return
     // setBounds, not setPosition: Windows grows a moving window by a pixel at fractional scales.
     win.setBounds({ x: Math.round(x - d.dx), y: Math.round(y - d.dy), width: d.width, height: d.height })
-    if (phase === 'end') {
-      this.drag = undefined
-      this.remember()
-    }
+    if (phase === 'end') this.drag = undefined
   }
 }
 

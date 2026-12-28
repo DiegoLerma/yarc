@@ -18,45 +18,58 @@ body,
   cursor: default;
 }
 
-.float-scrim,
-.float-top,
-.float-middle {
+.float > :not(.float-middle),
+.float-middle > * {
   opacity: 0;
   transition: opacity var(--duration-toast) var(--ease);
 }
 
-.float:hover .float-scrim,
-.float:hover .float-top,
-.float:hover .float-middle,
-.float.paused .float-middle,
-.float.paused .float-scrim {
+.float.awake > *,
+.float.awake .float-middle > *,
+.float.paused .float-play {
   opacity: 1;
 }
 
+/* Dark enough behind the words and buttons for white on a white picture. */
 .float-scrim {
+  --behind-buttons: 28px;
+  --half-gone: min(54px, 28%);
+  --gone: min(92px, 46%);
   position: absolute;
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(to bottom, color-mix(in srgb, var(--black) 55%, transparent), transparent 42%),
-    radial-gradient(circle at 50% 55%, color-mix(in srgb, var(--black) 28%, transparent), transparent 55%);
+    linear-gradient(to bottom, color-mix(in srgb, var(--black) 44%, transparent) var(--behind-buttons), color-mix(in srgb, var(--black) 18%, transparent) var(--half-gone), transparent var(--gone)),
+    linear-gradient(to top, color-mix(in srgb, var(--black) 56%, transparent) var(--behind-buttons), color-mix(in srgb, var(--black) 22%, transparent) var(--half-gone), transparent var(--gone));
+}
+
+.float-top,
+.float-bottom {
+  position: absolute;
+  left: var(--spacing-2xs);
+  right: var(--spacing-2xs);
+  display: flex;
+  align-items: center;
 }
 
 .float-top {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  right: 6px;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3xs);
+  top: var(--spacing-2xs);
 }
 
-.float-host {
-  flex: 1;
-  min-width: 0;
-  padding: 0 var(--spacing-xs);
-  text-shadow: var(--text-shadow);
+.float-bottom {
+  bottom: var(--spacing-xs);
+  padding-left: var(--spacing-md);
+  font-size: var(--type-md);
+  font-weight: 600;
+}
+
+.float-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.float-back,
+.float-mute {
+  margin-left: auto;
 }
 
 .float-middle {
@@ -73,48 +86,96 @@ body,
   pointer-events: auto;
 }
 
-.float-btn {
+.float button {
+  --button: 32px;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: var(--button);
+  height: var(--button);
   padding: 0;
   border: 0;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--black) 32%, transparent);
+  border-radius: var(--radius-pill);
+  background: none;
   color: inherit;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 
-.float-btn:hover {
-  background: var(--on-dark-press);
+.float .float-middle > button {
+  background: color-mix(in srgb, var(--black) 45%, transparent);
 }
 
-.float-btn:active {
+.float .float-play {
+  --button: 42px;
+}
+
+.float button:hover,
+.float .float-middle > button:hover {
+  background: color-mix(in srgb, var(--black) 62%, transparent);
+}
+
+.float button:active {
   transform: scale(0.94);
 }
 
-.float-play {
-  width: 46px;
-  height: 46px;
-  border-radius: var(--radius-pill);
+.float button:focus-visible {
+  outline: 2px solid var(--white);
+  outline-offset: -2px;
 }
 
-.float-skip {
-  position: relative;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-pill);
-}
-
-.float-skip span {
+.float-bar {
+  --track: 6px;
+  --knob: 14px;
+  --reach: 18px;
+  --fill: color-mix(in oklab, var(--space) 60%, var(--white));
+  --fill-end: calc(var(--knob) / 2 + (100% - var(--knob)) * var(--played));
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -38%);
-  font-size: var(--type-3xs);
-  font-weight: 700;
+  inset: auto 0 0;
+  width: 100%;
+  height: var(--reach);
+  margin: 0;
+  appearance: none;
+  outline: none;
+  background: linear-gradient(to right, var(--fill) var(--fill-end), color-mix(in srgb, var(--white) 38%, transparent) var(--fill-end)) bottom / 100% var(--track) no-repeat;
+}
+
+.float-bar::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--knob);
+  height: var(--knob);
+  margin-top: calc(var(--reach) - (var(--track) + var(--knob)) / 2);
+  border-radius: var(--radius-pill);
+  background: var(--white);
+}
+
+.float-bar::-webkit-slider-runnable-track {
+  height: 100%;
+}
+
+.float-bar:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--fill);
+}
+
+@media (width < 280px) {
+  .float-time {
+    display: none;
+  }
+
+  .float-middle {
+    gap: var(--spacing-sm);
+  }
+
+  .float .float-play {
+    --button: 32px;
+  }
+
+  .float button svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .float-bar:not(:focus-visible) {
+    --track: 4px;
+    --knob: 0px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { activeTabId, app, base, capturedMenuLabels, captureNextMenu, dispatch, hits, inActiveTab, openCommandBar, openTab, otherSite, pageWithUrl, publicSite, selfSignedSite, sidebar, space, state, toasts, useApp } from './app'
+import { activeTabId, app, base, capturedMenuLabels, captureNextMenu, dispatch, hits, inActiveTab, openCommandBar, openTab, otherSite, pageWithUrl, paste, publicSite, selfSignedSite, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -74,6 +74,17 @@ test('a site typed by name that has no https says so, and opens without it only 
   await expect((await pageWithUrl('/forum')).locator('h1')).toHaveText('forum')
   await expect(problem).toHaveCount(0)
   await expect((await sidebar()).getByRole('button', { name: `Address: ${new URL(publicSite()).host}, not secure` })).toBeVisible()
+})
+
+test('a site without https that was pasted with other text, or in a list, can be opened without it too', async () => {
+  const site = new URL(publicSite()).host
+  await paste((await openCommandBar()).getByRole('combobox'), `The plan is at ${site}/plan, see you there`, { thenEnterAtOnce: true })
+  await expect((await shownProblem()).getByRole('heading')).toHaveText('Can’t open shop.test privately')
+
+  await paste((await openCommandBar()).getByRole('combobox'), `${site}/one\n${site}/two`, { thenEnterAtOnce: true })
+
+  await expect.poll(async () => (await space()).today.length).toBe(3)
+  await expect((await shownProblem()).getByRole('button', { name: 'Open Without Encryption' })).toBeVisible()
 })
 
 test('a link that asks for https is never offered without it', async () => {

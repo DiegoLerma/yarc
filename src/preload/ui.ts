@@ -35,6 +35,7 @@ const api: ArcApi = {
   deleteHistory: (url) => ipcRenderer.invoke(IPC.historyDelete, url),
   clearable: (range) => ipcRenderer.invoke(IPC.clearable, range),
   clearData: (range, kinds) => ipcRenderer.invoke(IPC.clearData, range, kinds),
+  shareSources: (kind) => ipcRenderer.invoke(IPC.shareSources, kind),
   little: (op, at) => ipcRenderer.invoke(IPC.littleOp, op, at),
   onPrompt: (cb) => listen(IPC.prompt, cb),
   prompt: (op) => ipcRenderer.invoke(IPC.promptOp, op),
