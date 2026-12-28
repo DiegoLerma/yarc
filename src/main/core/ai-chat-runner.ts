@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, type ChildProcess } from 'node:child_process'
 import { accessSync, constants, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { join, posix, win32 } from 'node:path'
 import {
@@ -48,12 +48,52 @@ export interface AiChatProcess {
   dispose(): void
 }
 
-function runHelpCommand(binary: string, env: NodeJS.ProcessEnv): Promise<{ ok: boolean; output: string }> {
-  return new Promise((resolve) => {
-    execFile(binary, ['--help'], { env, timeout: 8000, maxBuffer: 512 * 1024, windowsHide: true }, (err, stdout, stderr) => {
-      resolve({ ok: !err, output: `${stdout ?? ''}\n${stderr ?? ''}` })
-    })
+const HELP_TIMEOUT_MS = 8000
+
+function runHelpCommand(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs = HELP_TIMEOUT_MS
+): { promise: Promise<{ ok: boolean; output: string }>; cancel: () => void } {
+  let settled = false
+  let resolvePromise!: (value: { ok: boolean; output: string }) => void
+  const promise = new Promise<{ ok: boolean; output: string }>((resolve) => {
+    resolvePromise = resolve
   })
+  let child: ChildProcess | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const finish = (result: { ok: boolean; output: string }): void => {
+    if (settled) return
+    settled = true
+    if (timer) clearTimeout(timer)
+    resolvePromise(result)
+  }
+  const stop = (): void => {
+    finish({ ok: false, output: '' })
+    try {
+      // Escalate straight to SIGKILL so a binary ignoring SIGTERM cannot hang pre-flight verification.
+      if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    } catch {
+      // Already exited.
+    }
+  }
+  try {
+    child = execFile(
+      binary,
+      ['--help'],
+      { env, killSignal: 'SIGKILL', maxBuffer: 512 * 1024, windowsHide: true },
+      (err, stdout, stderr) => {
+        finish({ ok: !err, output: `${stdout ?? ''}\n${stderr ?? ''}` })
+      }
+    )
+    child.stdin?.end()
+  } catch {
+    finish({ ok: false, output: '' })
+    return { promise, cancel: () => {} }
+  }
+  timer = setTimeout(stop, timeoutMs)
+  timer.unref()
+  return { promise, cancel: stop }
 }
 
 function isExecutable(file: string, platform = process.platform): boolean {
@@ -120,7 +160,7 @@ export class AiChatRunner {
   private readonly workDir: string
   private readonly modelsCacheFile: string
   private readonly active = new Set<AiChatProcess>()
-  private readonly activeProbes = new Set<() => void>()
+  private readonly activeTasks = new Set<() => void>()
   private readonly announcedBinaries = new Set<string>()
   private readonly verifiedCapabilities = new Map<string, Promise<string | undefined>>()
   private modelsCache: ClaudeModelCatalog | undefined
@@ -143,11 +183,19 @@ export class AiChatRunner {
   }
 
   private verifyCapabilities(binary: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+    if (this.disposed) return Promise.resolve('AI runner has shut down.')
     const key = binarySignature(binary)
     const cached = this.verifiedCapabilities.get(key)
     if (cached) return cached
     const check = (async (): Promise<string | undefined> => {
-      const res = await runHelpCommand(binary, env)
+      const handle = runHelpCommand(binary, env)
+      this.activeTasks.add(handle.cancel)
+      let res: { ok: boolean; output: string }
+      try {
+        res = await handle.promise
+      } finally {
+        this.activeTasks.delete(handle.cancel)
+      }
       if (!res.ok) {
         return `Could not verify Claude Code CLI flags (${displayBinaryPath(binary)}). Update Claude Code and try again.`
       }
@@ -204,7 +252,7 @@ export class AiChatRunner {
       cancelled = true
       cancelHandle?.()
     }
-    this.activeProbes.add(cancel)
+    this.activeTasks.add(cancel)
     let cwd: string | undefined
     try {
       const capabilityError = await this.verifyCapabilities(binary, claudeHelpEnv(baseEnv, pathValue))
@@ -220,7 +268,7 @@ export class AiChatRunner {
       }
       return parsed
     } finally {
-      this.activeProbes.delete(cancel)
+      this.activeTasks.delete(cancel)
       if (cwd) {
         try {
           rmSync(cwd, { recursive: true, force: true })
@@ -324,8 +372,8 @@ export class AiChatRunner {
 
   disposeAll(): void {
     this.disposed = true
-    for (const cancel of [...this.activeProbes]) cancel()
-    this.activeProbes.clear()
+    for (const cancel of [...this.activeTasks]) cancel()
+    this.activeTasks.clear()
     for (const proc of [...this.active]) proc.dispose()
     this.active.clear()
     try {

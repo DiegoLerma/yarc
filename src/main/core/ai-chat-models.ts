@@ -180,6 +180,8 @@ export function probeClaudeModels(
   } catch {
     return { promise: Promise.resolve(undefined), cancel: () => {} }
   }
+  // Drain stderr so verbose CLI diagnostics cannot fill the pipe and stall initialization.
+  child.stderr.resume()
 
   let settled = false
   let buffer = ''
@@ -218,13 +220,20 @@ export function probeClaudeModels(
   }
 
   child.stdout.on('data', (chunk: Buffer) => {
+    const scanFrom = buffer.length
     buffer += decoder.write(chunk)
-    let newline = buffer.indexOf('\n')
-    while (newline >= 0) {
-      const line = buffer.slice(0, newline).trim()
-      buffer = buffer.slice(newline + 1)
-      if (line) processLine(line)
-      newline = buffer.indexOf('\n')
+    let start = 0
+    try {
+      let newline = buffer.indexOf('\n', scanFrom)
+      while (newline >= 0) {
+        const line = buffer.slice(start, newline).trim()
+        start = newline + 1
+        if (line) processLine(line)
+        if (settled) break
+        newline = buffer.indexOf('\n', start)
+      }
+    } finally {
+      buffer = settled ? '' : start > 0 ? buffer.slice(start) : buffer
     }
   })
   child.stdout.on('end', () => {

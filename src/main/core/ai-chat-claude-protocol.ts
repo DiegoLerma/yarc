@@ -151,7 +151,7 @@ export function unexpectedInitTools(tools: unknown, hasMcp = true): string[] {
   if (!Array.isArray(tools)) return ['<missing-tool-list>']
   const unexpected: string[] = []
   for (const entry of tools) {
-    if (typeof entry !== 'string') unexpected.push(String(entry))
+    if (typeof entry !== 'string') unexpected.push('<non-string-tool>')
     else if (!hasMcp || !isAllowedYarcTool(entry)) unexpected.push(entry)
   }
   return unexpected
@@ -182,7 +182,6 @@ export interface ParsedClaudeLine {
     | 'delta'
     | 'thinking'
     | 'toolStart'
-    | 'toolStop'
     | 'toolResult'
     | 'assistantSnapshot'
     | 'controlRequest'
@@ -261,7 +260,6 @@ export function parseClaudeStreamEvents(line: string, secretToken?: string): Par
       }
       return []
     }
-    if (streamEvent.type === 'content_block_stop' && index !== undefined) return [{ kind: 'toolStop', index }]
     if (streamEvent.type === 'content_block_delta' && streamEvent.delta && typeof streamEvent.delta === 'object') {
       const delta = streamEvent.delta as Record<string, unknown>
       if (delta.type === 'text_delta' && typeof delta.text === 'string' && delta.text) {

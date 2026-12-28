@@ -222,15 +222,6 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
         flushPendingSnapshotText()
         startedTools.add(parsed.toolId)
         emitTool({ id: parsed.toolId, name: parsed.toolName, status: 'running' })
-      } else if (parsed.kind === 'toolStop' && parsed.index !== undefined) {
-        if (cancelPending) continue
-        const textId = blockIdFor('text', parsed.index)
-        const textTail = deltaStream.flush(textId)
-        if (textTail && !closed) events.onDelta(textTail, textId)
-        if (closed) return
-        const thinkId = blockIdFor('thinking', parsed.index)
-        const thinkTail = thinkingStream.flush(thinkId)
-        if (thinkTail && !closed) events.onThinking(thinkTail, thinkId)
       } else if (parsed.kind === 'assistantSnapshot' && parsed.snapshotBlocks) {
         if (cancelPending) continue
         let textBlockIdx = 0
@@ -312,17 +303,21 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
   }
 
   child.stdout.on('data', (chunk: Buffer) => {
+    const scanFrom = buffer.length
     buffer += stdoutDecoder.write(chunk)
     drainingChunk = true
+    let start = 0
     try {
-      let newline = buffer.indexOf('\n')
+      let newline = buffer.indexOf('\n', scanFrom)
       while (newline >= 0) {
-        const line = buffer.slice(0, newline).trim()
-        buffer = buffer.slice(newline + 1)
+        const line = buffer.slice(start, newline).trim()
+        start = newline + 1
         if (line) processLine(line)
-        newline = buffer.indexOf('\n')
+        if (closed) break
+        newline = buffer.indexOf('\n', start)
       }
     } finally {
+      buffer = closed ? '' : start > 0 ? buffer.slice(start) : buffer
       drainingChunk = false
     }
     drainQueue()
@@ -432,6 +427,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     cancel(): void {
       if (closed) return
       pendingSends.length = 0
+      if (notifying) return
       if (!turnInFlight) {
         emitDone(undefined, 'interrupted')
         return

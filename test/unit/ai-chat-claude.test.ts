@@ -128,6 +128,7 @@ test('stream parsing keeps parallel tool results and warns on rate limits only w
 
 test('a run rejects unexpected tools, missing startup tool lists, and missing or disconnected browser sessions', () => {
   assert.match(initIsolationError(['Bash', `mcp__${CLAUDE_MCP_SERVER_NAME}__read_page`], [{ name: CLAUDE_MCP_SERVER_NAME, status: 'connected' }], true) ?? '', /unexpected tools.*Bash/i)
+  assert.match(initIsolationError([{ toString: null }], [{ name: CLAUDE_MCP_SERVER_NAME, status: 'connected' }], true) ?? '', /non-string-tool/i)
   assert.match(initIsolationError(undefined, undefined, true) ?? '', /missing-tool-list/i)
   assert.match(initIsolationError([], [{ name: CLAUDE_MCP_SERVER_NAME, status: 'failed' }], true) ?? '', /browser tools/i)
   assert.match(initIsolationError([`mcp__${CLAUDE_MCP_SERVER_NAME}__read_page`], undefined, true) ?? '', /browser tools/i)
@@ -173,6 +174,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   } else {
     console.log(JSON.stringify({ type: "stream_event", event: { type: "message_start" } }));
     console.log(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Prefix split-sec" } } }));
+    console.log(JSON.stringify({ type: "stream_event", event: { type: "content_block_stop", index: 0 } }));
     console.log(JSON.stringify({ type: "result", is_error: false, result: "Prefix split-secret-tok-777 done" }));
     process.exit(0);
   }

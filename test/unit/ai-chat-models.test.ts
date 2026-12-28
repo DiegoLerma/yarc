@@ -174,12 +174,22 @@ setInterval(() => {}, 1000);
     const pendingProbe = runner.probeClaudeCatalog(slowHelp)
     runner.disposeAll()
     assert.equal(await pendingProbe, undefined)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 
-    const readyDir = mkdtempSync(join(root, 'active-probe-'))
-    const activeProbeStub = join(root, 'active-probe')
-    writeFileSync(
-      activeProbeStub,
-      `#!/bin/sh
+test(
+  'cancelling an active model probe stops it before its timeout',
+  { skip: process.platform === 'win32' ? 'POSIX shell stub' : false, timeout: 10_000 },
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'yarc-models-cancel-'))
+    try {
+      const readyDir = mkdtempSync(join(root, 'active-probe-'))
+      const activeProbeStub = join(root, 'active-probe')
+      writeFileSync(
+        activeProbeStub,
+        `#!/bin/sh
 exec "${process.execPath}" -e '
 const fs = require("node:fs");
 const path = require("node:path");
@@ -193,22 +203,28 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 setInterval(() => {}, 1000);
 ' -- "$@"
 `
-    )
-    chmodSync(activeProbeStub, 0o755)
-    let handle: ReturnType<typeof probeClaudeModels> | undefined
-    const watcher = watch(readyDir, (_event, filename) => {
-      if (filename === 'initialized') {
+      )
+      chmodSync(activeProbeStub, 0o755)
+      let handle: ReturnType<typeof probeClaudeModels> | undefined
+      let cancelled = false
+      const watcher = watch(readyDir, (_event, filename) => {
+        if (filename === 'initialized') {
+          watcher.close()
+          cancelled = true
+          handle?.cancel()
+        }
+      })
+      try {
+        // Use a probe timeout far longer than the test timeout so falling through to timeout fails the test.
+        handle = probeClaudeModels(activeProbeStub, process.env, root, 60_000)
+        assert.equal(await handle.promise, undefined)
+        assert.equal(cancelled, true)
+      } finally {
         watcher.close()
         handle?.cancel()
       }
-    })
-    try {
-      handle = probeClaudeModels(activeProbeStub, process.env, root, 5000)
-      assert.equal(await handle.promise, undefined)
     } finally {
-      watcher.close()
+      rmSync(root, { recursive: true, force: true })
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true })
   }
-})
+)
