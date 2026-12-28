@@ -61,8 +61,10 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
   let nextToolSeq = 1
   let streamedAnyDelta = false
   let streamedThinkingInMessage = false
-  let streamedTextBlocks: { blockId: string; raw: string }[] = []
+  let streamedTextBlocks: ({ blockId: string; raw: string } | undefined)[] = []
   const streamedTextByIndex = new Map<number, { blockId: string; raw: string }>()
+  let reconciledTextIdx = 0
+  let reconciledSnapshotTexts: string[] = []
   let turnInFlight = false
   let cancelPending = false
   let notifying = false
@@ -145,6 +147,8 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     streamedThinkingInMessage = false
     streamedTextBlocks = []
     streamedTextByIndex.clear()
+    reconciledTextIdx = 0
+    reconciledSnapshotTexts = []
   }
 
   const blockIdFor = (kind: 'text' | 'thinking', index?: number): string => `claude-${turnSeq}-${messageSeq}-${kind}-${index ?? 0}`
@@ -224,7 +228,13 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
         emitTool({ id: parsed.toolId, name: parsed.toolName, status: 'running' })
       } else if (parsed.kind === 'assistantSnapshot' && parsed.snapshotBlocks) {
         if (cancelPending) continue
-        let textBlockIdx = 0
+        const snapTexts = parsed.snapshotBlocks.filter((block) => block.kind === 'text' && block.text)
+        // Claude usually emits one assistant snapshot per completed block; only restart from 0 when a snapshot repeats prior blocks cumulatively.
+        const isCumulative =
+          reconciledTextIdx > 0 &&
+          snapTexts.length > reconciledTextIdx &&
+          snapTexts.slice(0, reconciledTextIdx).every((block, idx) => block.text === reconciledSnapshotTexts[idx])
+        let skipTextBlocks = isCumulative ? reconciledTextIdx : 0
         for (const block of parsed.snapshotBlocks) {
           if (closed) return
           if (block.kind === 'thinking' && block.text && !streamedThinkingInMessage) {
@@ -236,8 +246,15 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
               emitTool({ id: block.toolId, name: block.toolName, status: 'running', input: block.toolInput })
             }
           } else if (block.kind === 'text' && block.text) {
-            const streamed = streamedTextBlocks[textBlockIdx++]
+            if (skipTextBlocks > 0) {
+              skipTextBlocks--
+              continue
+            }
+            const idx = reconciledTextIdx++
+            reconciledSnapshotTexts[idx] = block.text
+            const streamed = streamedTextBlocks[idx]
             if (!streamed) {
+              while (streamedTextBlocks.length <= idx) streamedTextBlocks.push(undefined)
               // Defer non-streamed text until `result` confirms this turn is not an auth or API error (which Claude repeats in `result`).
               pendingSnapshotText.push({ text: block.text, blockId: `claude-${turnSeq}-snap-text-${snapBlockSeq++}` })
             } else if (block.text.startsWith(streamed.raw) && block.text.length > streamed.raw.length) {
@@ -359,14 +376,14 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     }
   })
 
-  child.on('close', (code) => {
+  child.on('close', (code, signal) => {
     clearCancelTimer()
     clearStdinErrorTimer()
     const cleanStderr = redactStderrTail(`${stderrTail}${stderrDecoder.end()}`, stderrTruncated, secretToken)
     stderrTail = ''
     if (!closed) {
       closed = true
-      emitExit(claudeExitHint(cleanStderr, code))
+      emitExit(claudeExitHint(cleanStderr, code, signal))
     }
   })
 

@@ -9,6 +9,7 @@ import {
   CLAUDE_MCP_SERVER_NAME,
   CLAUDE_REQUIRED_FLAGS,
   claudeArgs,
+  claudeExitHint,
   claudeMcpConfig,
   initIsolationError,
   parseClaudeStreamEvents,
@@ -124,6 +125,8 @@ test('stream parsing keeps parallel tool results and warns on rate limits only w
   assert.equal(translateClaudeError('API Error: 400 (request_id: req_01429abc)'), undefined)
   assert.match(translateClaudeError('HTTP 401 failed to authenticate') ?? '', /claude auth login/i)
   assert.match(translateClaudeError('HTTP 429 Too Many Requests') ?? '', /temporary usage limit/i)
+  assert.equal(claudeExitHint('', 0, null), undefined)
+  assert.match(claudeExitHint('', null, 'SIGKILL') ?? '', /SIGKILL/)
 })
 
 test('a run rejects unexpected tools, missing startup tool lists, and missing or disconnected browser sessions', () => {
@@ -471,6 +474,100 @@ setInterval(() => {}, 1000);
     })
     assert.equal(exitCount, 1)
     assert.match(exitMessage ?? '', /Failed to communicate with Claude Code/i)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a session killed mid-reply explains the termination signal', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'yarc-claude-signal-'))
+  try {
+    const stub = writeNodeStub(
+      root,
+      'sigkill-claude',
+      `
+const readline = require("node:readline");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.type !== "user") return;
+  const payload =
+    JSON.stringify({ type: "system", subtype: "init", tools: [] }) + "\\n" +
+    JSON.stringify({ type: "stream_event", event: { type: "message_start" } }) + "\\n" +
+    JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Halfway " } } }) + "\\n";
+  process.stdout.write(payload, () => process.kill(process.pid, "SIGKILL"));
+});
+`
+    )
+    let partial = ''
+    const exitMessage = await new Promise<string | undefined>((resolve, reject) => {
+      const proc = spawnClaudeProcess(
+        { binary: stub, cwd: root, env: process.env, model: 'default' },
+        {
+          onDelta: (chunk) => {
+            partial += chunk
+          },
+          onThinking: () => {},
+          onTool: () => {},
+          onDone: () => reject(new Error('Expected abrupt exit instead of completion')),
+          onError: (err) => reject(new Error(err)),
+          onExit: resolve
+        }
+      )
+      proc.send('start')
+    })
+    assert.equal(partial, 'Halfway ')
+    assert.match(exitMessage ?? '', /SIGKILL/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('separate per-block snapshots keep earlier text intact even when a later block starts with the same prefix', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'yarc-claude-per-block-'))
+  try {
+    const stub = writeNodeStub(
+      root,
+      'per-block-claude',
+      `
+const readline = require("node:readline");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.type !== "user") return;
+  console.log(JSON.stringify({ type: "system", subtype: "init", tools: [] }));
+  console.log(JSON.stringify({ type: "stream_event", event: { type: "message_start" } }));
+  console.log(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Yes" } } }));
+  console.log(JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Yes" }] } }));
+  console.log(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Yes, and " } } }));
+  console.log(JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Yes, and more" }] } }));
+  console.log(JSON.stringify({ type: "result", is_error: false, result: "Yes, and more" }));
+  process.stdin.destroy();
+});
+`
+    )
+    const byBlock = new Map<string, string>()
+    await new Promise<void>((resolve, reject) => {
+      const proc = spawnClaudeProcess(
+        { binary: stub, cwd: root, env: process.env, model: 'default' },
+        {
+          onDelta: (chunk, blockId) => {
+            const key = blockId ?? 'default'
+            byBlock.set(key, `${byBlock.get(key) ?? ''}${chunk}`)
+          },
+          onThinking: () => {},
+          onTool: () => {},
+          onDone: () => {
+            proc.dispose()
+            resolve()
+          },
+          onError: (err) => reject(new Error(err)),
+          onExit: (err) => {
+            if (err) reject(new Error(err))
+          }
+        }
+      )
+      proc.send('hello')
+    })
+    assert.deepEqual([...byBlock.values()], ['Yes', 'Yes, and more'])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

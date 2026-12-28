@@ -142,9 +142,10 @@ export function translateClaudeError(message: string): string | undefined {
   return undefined
 }
 
-export function claudeExitHint(cleanStderr: string, code: number | null): string | undefined {
-  if (!code) return undefined
-  return translateClaudeError(cleanStderr) ?? (cleanStderr.trim().split('\n').slice(-2).join(' ') || `Claude Code exited unexpectedly (code ${code}).`)
+export function claudeExitHint(cleanStderr: string, code: number | null, signal: NodeJS.Signals | null = null): string | undefined {
+  if (code === 0 && !signal) return undefined
+  const fallback = signal ? `Claude Code was terminated by signal ${signal}.` : `Claude Code exited unexpectedly (code ${code ?? 'unknown'}).`
+  return translateClaudeError(cleanStderr) ?? (cleanStderr.trim().split('\n').slice(-2).join(' ') || fallback)
 }
 
 export function unexpectedInitTools(tools: unknown, hasMcp = true): string[] {
