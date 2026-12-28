@@ -158,19 +158,21 @@ process.stdin.on('data', (chunk) => {
         const once = await chrome.runtime.sendNativeMessage('org.yarc.echo_host', { text: 'héllo ✓' })
         const port = chrome.runtime.connectNative('org.yarc.echo_host')
         const replies = []
+        let localDisconnectFired = false
+        port.onDisconnect.addListener(() => { localDisconnectFired = true })
         const both = new Promise((resolve) => port.onMessage.addListener((reply) => replies.push(reply.echo + ':' + reply.filler.length) === 2 && resolve()))
         port.postMessage({ text: 'first' })
         port.postMessage({ text: 'second' })
         await both
         port.disconnect()
-        console.log('RESULT ' + JSON.stringify({ once: once.echo + ':' + once.filler.length, replies }))
+        console.log('RESULT ' + JSON.stringify({ once: once.echo + ':' + once.filler.length, name: port.name, localDisconnectFired, replies }))
       })().catch((error) => console.log('RESULT ' + JSON.stringify({ error: String(error) })))`
     },
     'RESULT '
   )
 
   expect(result.id).toBe(id)
-  expect(JSON.parse(result.message)).toEqual({ once: 'héllo ✓:200000', replies: ['first:200000', 'second:200000'] })
+  expect(JSON.parse(result.message)).toEqual({ once: 'héllo ✓:200000', name: 'org.yarc.echo_host', localDisconnectFired: false, replies: ['first:200000', 'second:200000'] })
 })
 
 // electron-chrome-extensions wrote to a host's closed stdin with no error listener: an uncaught EPIPE crashed the app (#122).
@@ -184,14 +186,154 @@ test('an extension whose native messaging host stops reading gets a disconnect, 
       'manifest.json': { manifest_version: 3, name: 'closed host', version: '1.0', key, permissions: ['nativeMessaging'], background: { service_worker: 'bg.js' } },
       'bg.js': `const port = chrome.runtime.connectNative('org.yarc.closed_host')
         const ping = setInterval(() => port.postMessage({ ping: true }), 100)
-        port.onDisconnect.addListener(() => { clearInterval(ping); console.log('native host disconnected') })`
+        port.onDisconnect.addListener(() => { clearInterval(ping); console.log('RESULT ' + JSON.stringify({ error: chrome.runtime.lastError?.message ?? null })) })`
     },
-    'native host disconnected'
+    'RESULT '
   )
 
   expect(heard.id).toBe(id)
+  expect(JSON.parse(heard.message)).toEqual({ error: 'Native host has exited.' })
   expect(readFileSync(join(userData, 'logs', 'main.log'), 'utf8')).not.toContain('EPIPE')
   expect((await state()).spaces.length).toBeGreaterThan(0)
+})
+
+test('missing, disallowed and exiting native hosts report errors instead of hanging, and reloading or unloading an extension stops its host', async () => {
+  test.skip(process.platform === 'win32', 'Windows finds hosts in the registry')
+  const { key, id } = fixedId()
+  const workerPidFile = join(userData, 'worker-host.pid')
+  const pagePidFile = join(userData, 'page-host.pid')
+  installHost('org.yarc.exiting_host', id, '#!/bin/sh\nexit 0\n')
+  installHost('org.yarc.worker_host', id, `#!/bin/sh\necho $$ > ${JSON.stringify(workerPidFile)}\nexec sleep 30\n`)
+  installHost('org.yarc.page_host', id, `#!/bin/sh\necho $$ > ${JSON.stringify(pagePidFile)}\nexec sleep 30\n`)
+  const hostFolder = join(userData, 'NativeMessagingHosts')
+  writeFileSync(
+    join(hostFolder, 'org.yarc.forbidden_host.json'),
+    JSON.stringify({ name: 'org.yarc.forbidden_host', description: 'e2e', path: 'org.yarc.exiting_host.sh', type: 'stdio', allowed_origins: ['chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/'] })
+  )
+
+  const readPid = (file: string): number => {
+    try {
+      const pid = Number(readFileSync(file, 'utf8').trim())
+      return Number.isInteger(pid) && pid > 0 ? pid : 0
+    } catch {
+      return 0
+    }
+  }
+  const isAlive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const result = await loadAndHear(
+    {
+      'manifest.json': { manifest_version: 3, name: 'native lifecycle', version: '1.0', key, permissions: ['nativeMessaging'], background: { service_worker: 'bg.js' } },
+      'page.html': '<!doctype html><title>native page</title><script src="page.js"></script>',
+      'page.js': `if (!location.search.includes('done')) {
+        const port = chrome.runtime.connectNative('org.yarc.page_host')
+        port.postMessage({ ping: true })
+      }`,
+      'bg.js': `;(async () => {
+        const messageError = (hostName) => chrome.runtime.sendNativeMessage(hostName, {}).then(() => 'unexpected', (error) => error.message)
+        const missing = await messageError('org.yarc.missing_host')
+        const traversal = await messageError('../escape')
+        const forbidden = await messageError('org.yarc.forbidden_host')
+        const exited = await messageError('org.yarc.exiting_host')
+        const connectMissing = await new Promise((resolve) => {
+          const port = chrome.runtime.connectNative('org.yarc.missing_host')
+          port.onDisconnect.addListener(() => resolve(chrome.runtime.lastError?.message ?? null))
+        })
+        const clearedAfterDisconnect = chrome.runtime.lastError ?? null
+        const live = chrome.runtime.connectNative('org.yarc.worker_host')
+        live.postMessage({ ping: true })
+        console.log('RESULT ' + JSON.stringify({ missing, traversal, forbidden, exited, connectMissing, clearedAfterDisconnect }))
+      })().catch((error) => console.log('RESULT ' + JSON.stringify({ error: String(error) })))`
+    },
+    'RESULT '
+  )
+
+  expect(result.id).toBe(id)
+  expect(JSON.parse(result.message)).toEqual({
+    missing: 'Specified native messaging host not found.',
+    traversal: 'Specified native messaging host not found.',
+    forbidden: 'Access to the specified native messaging host is forbidden.',
+    exited: 'Native host has exited.',
+    connectMissing: 'Specified native messaging host not found.',
+    clearedAfterDisconnect: null
+  })
+
+  await expect.poll(() => readPid(workerPidFile)).toBeGreaterThan(0)
+  const workerHostPid = readPid(workerPidFile)
+
+  await openTab(`chrome-extension://${id}/page.html`)
+  const extPage = await pageWithUrl(`chrome-extension://${id}/page.html`)
+  await expect.poll(() => readPid(pagePidFile)).toBeGreaterThan(0)
+  const pageHostPid = readPid(pagePidFile)
+
+  await extPage.goto(`chrome-extension://${id}/page.html?done=1`)
+  await expect.poll(() => isAlive(pageHostPid)).toBe(false)
+
+  const profileId = await profileInFront()
+  await app.evaluate(
+    (_electron, { profile, extensionId }) => {
+      ;(globalThis as any).arcBrowser.profiles.get(profile).session.extensions.removeExtension(extensionId)
+    },
+    { profile: profileId, extensionId: id }
+  )
+
+  await expect.poll(() => isAlive(workerHostPid)).toBe(false)
+})
+
+test('on Linux, an extension finds a native host registered under the user’s Chromium config folder', async () => {
+  test.skip(process.platform !== 'linux', 'Linux only: Chromium XDG native messaging paths')
+  const { key, id } = fixedId()
+  const xdgConfig = join(userData, 'xdg-config')
+  const chromiumHosts = join(xdgConfig, 'chromium', 'NativeMessagingHosts')
+  mkdirSync(chromiumHosts, { recursive: true })
+  const scriptPath = join(chromiumHosts, 'org.yarc.xdg_host.sh')
+  writeFileSync(
+    scriptPath,
+    `#!/usr/bin/env node
+let unread = Buffer.alloc(0)
+process.stdin.on('data', (chunk) => {
+  unread = Buffer.concat([unread, chunk])
+  if (unread.length < 4) return
+  const length = unread.readUInt32LE(0)
+  if (unread.length < 4 + length) return
+  const incoming = JSON.parse(unread.subarray(4, 4 + length).toString())
+  const reply = Buffer.from(JSON.stringify({ pong: incoming.ping }))
+  const header = Buffer.alloc(4)
+  header.writeUInt32LE(reply.length)
+  process.stdout.write(Buffer.concat([header, reply]))
+})
+`
+  )
+  chmodSync(scriptPath, 0o755)
+  writeFileSync(
+    join(chromiumHosts, 'org.yarc.xdg_host.json'),
+    JSON.stringify({ name: 'org.yarc.xdg_host', description: 'e2e', path: scriptPath, type: 'stdio', allowed_origins: [`chrome-extension://${id}/`] })
+  )
+
+  await app.evaluate((_electron, configHome) => {
+    process.env.XDG_CONFIG_HOME = configHome
+  }, xdgConfig)
+
+  const result = await loadAndHear(
+    {
+      'manifest.json': { manifest_version: 3, name: 'xdg native host', version: '1.0', key, permissions: ['nativeMessaging'], background: { service_worker: 'bg.js' } },
+      'bg.js': `;(async () => {
+        const reply = await chrome.runtime.sendNativeMessage('org.yarc.xdg_host', { ping: 'chromium' })
+        console.log('RESULT ' + JSON.stringify(reply))
+      })().catch((error) => console.log('RESULT ' + JSON.stringify({ error: String(error) })))`
+    },
+    'RESULT '
+  )
+
+  expect(result.id).toBe(id)
+  expect(JSON.parse(result.message)).toEqual({ pong: 'chromium' })
 })
 
 test('chrome.identity resolves OAuth redirects, rejects without permission, and lets close shortcut cancel interactive sign-in', async () => {

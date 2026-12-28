@@ -1,5 +1,5 @@
 diff --git a/dist/chrome-extension-api.preload.js b/dist/chrome-extension-api.preload.js
-index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f8372d6bf20d93da214d062ac74667632235a43a 100644
+index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..99b623d3820cdd1a6c869332c5c185606a1feb56 100644
 --- a/dist/chrome-extension-api.preload.js
 +++ b/dist/chrome-extension-api.preload.js
 @@ -59,6 +59,9 @@
@@ -12,26 +12,43 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f8372d6bf20d93da214d062ac7466763
          console.error(e);
          result = void 0;
        }
-@@ -75,7 +78,7 @@
+@@ -75,14 +78,20 @@
        const connectionId = import_electron2.contextBridge.executeInMainWorld({
          func: () => crypto.randomUUID()
        });
 -      invokeExtension(extensionId, "runtime.connectNative", {}, connectionId, application);
-+      invokeExtension(extensionId, "runtime.connectNative", {}, connectionId, application).catch(disconnect);
        const onMessage = (_event, message) => {
          receive(message);
        };
-@@ -90,7 +93,8 @@
++      // YARC: forward host disconnect errors and remove listeners when connectNative is refused.
++      const onDisconnect = (_event, errorMessage) => {
++        import_electron2.ipcRenderer.off(`crx-native-msg-${connectionId}`, onMessage);
++        disconnect(errorMessage);
++      };
+       import_electron2.ipcRenderer.on(`crx-native-msg-${connectionId}`, onMessage);
+-      import_electron2.ipcRenderer.once(`crx-native-msg-${connectionId}-disconnect`, () => {
++      import_electron2.ipcRenderer.once(`crx-native-msg-${connectionId}-disconnect`, onDisconnect);
++      invokeExtension(extensionId, "runtime.connectNative", {}, connectionId, application).catch((error) => {
+         import_electron2.ipcRenderer.off(`crx-native-msg-${connectionId}`, onMessage);
+-        disconnect();
++        import_electron2.ipcRenderer.off(`crx-native-msg-${connectionId}-disconnect`, onDisconnect);
++        disconnect(error instanceof Error ? error.message : String(error));
+       });
+       const send = (message) => {
+         import_electron2.ipcRenderer.send(`crx-native-msg-${connectionId}`, message);
+@@ -90,7 +99,10 @@
        callback(connectionId, send);
      };
      const disconnectNative = (extensionId, connectionId) => {
 -      invokeExtension(extensionId, "runtime.disconnectNative", {}, connectionId);
++      import_electron2.ipcRenderer.removeAllListeners(`crx-native-msg-${connectionId}`);
++      import_electron2.ipcRenderer.removeAllListeners(`crx-native-msg-${connectionId}-disconnect`);
 +      invokeExtension(extensionId, "runtime.disconnectNative", {}, connectionId).catch(() => {
 +      });
      };
      const electronContext = {
        invokeExtension,
-@@ -104,7 +108,20 @@
+@@ -104,7 +116,20 @@
        const chrome = globalThis.chrome || {};
        const extensionId = chrome.runtime?.id;
        const manifest = extensionId && chrome.runtime.getManifest?.() || {};
@@ -53,7 +70,58 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f8372d6bf20d93da214d062ac7466763
        function imageData2base64(imageData) {
          const canvas = document.createElement("canvas");
          const ctx = canvas.getContext("2d");
-@@ -272,6 +289,7 @@
+@@ -174,11 +199,11 @@
+         }
+       }
+       class NativePort {
+-        constructor() {
++        constructor(name) {
+           this.connectionId = "";
+           this.connected = false;
+           this.pending = [];
+-          this.name = "";
++          this.name = name || "";
+           this._init = (connectionId, send) => {
+             this.connected = true;
+             this.connectionId = connectionId;
+@@ -197,17 +222,32 @@
+           ;
+           this.onMessage._emit(message);
+         }
+-        _disconnect() {
+-          this.disconnect();
++        // YARC: only remote disconnects fire onDisconnect (with runtime.lastError); local disconnect() does not, matching Chrome.
++        _disconnect(errorMessage) {
++          if (!this.connected) return;
++          this.connected = false;
++          this._send = () => {
++          };
++          const previousError = chrome.runtime.lastError;
++          if (errorMessage) chrome.runtime.lastError = { message: errorMessage };
++          try {
++            this.onDisconnect._emit(this);
++          } finally {
++            if (errorMessage) {
++              if (previousError === void 0) delete chrome.runtime.lastError;
++              else chrome.runtime.lastError = previousError;
++            }
++          }
+         }
+         postMessage(message) {
+           this._send(message);
+         }
+         disconnect() {
+           if (this.connected) {
+-            electron.disconnectNative(extensionId, this.connectionId);
+-            this.onDisconnect._emit();
+             this.connected = false;
++            this._send = () => {
++            };
++            electron.disconnectNative(extensionId, this.connectionId);
+           }
+         }
+       }
+@@ -272,6 +312,7 @@
            }
          },
          contextMenus: {
@@ -61,7 +129,7 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f8372d6bf20d93da214d062ac7466763
            factory: (base) => {
              let menuCounter = 0;
              const menuCallbacks = {};
-@@ -295,7 +313,8 @@
+@@ -295,7 +336,8 @@
                    menuCallbacks[createProperties.id] = createProperties.onclick;
                    delete createProperties.onclick;
                  }
@@ -71,7 +139,7 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f8372d6bf20d93da214d062ac7466763
                  return createProperties.id;
                },
                update: invokeExtension2("contextMenus.update", { noop: true }),
-@@ -307,6 +326,7 @@
+@@ -307,6 +349,7 @@
            }
          },
          cookies: {
@@ -79,7 +147,7 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f8372d6bf20d93da214d062ac7466763
            factory: (base) => {
              return {
                ...base,
-@@ -382,6 +402,7 @@
+@@ -382,6 +425,7 @@
            }
          },
          notifications: {
@@ -87,7 +155,16 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f8372d6bf20d93da214d062ac7466763
            factory: (base) => {
              return {
                ...base,
-@@ -505,6 +526,7 @@
+@@ -433,7 +477,7 @@
+             return {
+               ...base,
+               connectNative: (application) => {
+-                const port = new NativePort();
++                const port = new NativePort(application);
+                 const receive = port._receive.bind(port);
+                 const disconnect = port._disconnect.bind(port);
+                 const callback = (connectionId, send) => {
+@@ -505,6 +549,7 @@
            }
          },
          webNavigation: {
@@ -156,7 +233,7 @@ index c20b7dc693640cd0e809aa7c8904e804ed8fcb97..8d82bedb5d2bbbb1c51bc41718b577fa
        updateIcon(info) {
          const iconSize = 32;
 diff --git a/dist/cjs/index.js b/dist/cjs/index.js
-index a91ca8fd07194abb081e9bb35fad0060fefddf91..1e77a0ac941556ca71b066da1f8f21b3632fd3b0 100644
+index a91ca8fd07194abb081e9bb35fad0060fefddf91..ca094d9f65b8c939095cfb077f7ffc481f6807c2 100644
 --- a/dist/cjs/index.js
 +++ b/dist/cjs/index.js
 @@ -135,12 +135,15 @@ var _PopupView = class _PopupView extends import_node_events.EventEmitter {
@@ -441,9 +518,62 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..1e77a0ac941556ca71b066da1f8f21b3
      this.ctx.router.sendEvent(extensionId, "contextMenus.onClicked", data, tab);
    }
  };
-@@ -1829,7 +1966,8 @@ async function readNativeMessagingHostConfig(application) {
+@@ -1779,6 +1916,17 @@ function readRegistryKey(hive, path4, key) {
+ 
+ // src/browser/api/lib/native-messaging-host.ts
+ var d7 = (0, import_debug7.default)("electron-chrome-extensions:nativeMessaging");
++// YARC: Chrome's host name rule (prevents path traversal) and 1 MiB host-to-extension message cap.
++var NATIVE_HOST_NAME = /^[a-z0-9_]+(\.[a-z0-9_]+)*$/;
++var MAX_NATIVE_MESSAGE_BYTES = 1024 * 1024;
++function nativeError(message) {
++  const err = new Error(message);
++  err.name = "Refused";
++  return err;
++}
++function senderAlive(sender) {
++  return Boolean(sender && !sender.isDestroyed());
++}
+ function isValidConfig(config) {
+   return typeof config === "object" && config !== null && typeof config.name === "string" && typeof config.description === "string" && typeof config.path === "string" && config.type === "stdio" && Array.isArray(config.allowed_origins);
+ }
+@@ -1801,13 +1949,19 @@ async function getConfigSearchPaths(application) {
+         path2.join(import_electron6.app.getPath("userData"), "NativeMessagingHosts", appJson)
+       ];
+       break;
+-    case "linux":
++    case "linux": {
++      // YARC: respect XDG_CONFIG_HOME and also check Chromium's native messaging directories.
++      const xdgConfig = process.env.XDG_CONFIG_HOME?.trim();
++      const configHome = xdgConfig && path2.isAbsolute(xdgConfig) ? xdgConfig : path2.join(os.homedir(), ".config");
+       searchPaths = [
+         path2.join("/etc/opt/chrome/native-messaging-hosts/", appJson),
+-        path2.join(os.homedir(), ".config/google-chrome/NativeMessagingHosts/", appJson),
++        path2.join("/etc/chromium/native-messaging-hosts/", appJson),
++        path2.join(configHome, "google-chrome/NativeMessagingHosts/", appJson),
++        path2.join(configHome, "chromium/NativeMessagingHosts/", appJson),
+         path2.join(import_electron6.app.getPath("userData"), "NativeMessagingHosts", appJson)
+       ];
+       break;
++    }
+     case "win32": {
+       searchPaths = (await Promise.allSettled([
+         readRegistryKey("HKLM", `Software\\Google\\Chrome\\NativeMessagingHosts\\${application}`),
+@@ -1821,15 +1975,20 @@ async function getConfigSearchPaths(application) {
+   return searchPaths;
+ }
+ async function readNativeMessagingHostConfig(application) {
++  if (typeof application !== "string" || !NATIVE_HOST_NAME.test(application)) {
++    d7("invalid native messaging host name: %s", application);
++    return;
++  }
+   const searchPaths = await getConfigSearchPaths(application);
+   d7("searching", searchPaths);
+   for (const filePath of searchPaths) {
+     try {
+       const data = await import_node_fs2.promises.readFile(filePath);
        const config = JSON.parse(data.toString());
-       if (isValidConfig(config)) {
+-      if (isValidConfig(config)) {
++      if (isValidConfig(config) && config.name === application) {
          d7("read config in %s", filePath, config);
 -        return config;
 +        // YARC: Chrome allows a host path relative to its manifest on Windows (1Password's is).
@@ -451,7 +581,18 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..1e77a0ac941556ca71b066da1f8f21b3
        } else {
          d7("%s contained invalid config", filePath, config);
        }
-@@ -1849,14 +1987,23 @@ var NativeMessagingHost = class {
+@@ -1844,52 +2003,120 @@ async function readNativeMessagingHostConfig(application) {
+   }
+ }
+ var NativeMessagingHost = class {
+-  constructor(extensionId, sender, connectionId, application, keepAlive = true) {
++  constructor(extensionId, sender, connectionId, application, keepAlive = true, onDestroy) {
++    this.extensionId = extensionId;
+     this.connected = false;
++    this.destroyed = false;
++    this.error = void 0;
++    this.onDestroy = onDestroy;
++    this.senderVersionId = typeof sender?.versionId === "number" ? sender.versionId : void 0;
      this.receiveExtensionMessage = (_event, message) => {
        this.send(message);
      };
@@ -465,16 +606,35 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..1e77a0ac941556ca71b066da1f8f21b3
 -        this.sender.send(`crx-native-msg-${this.connectionId}`, message);
 -      } else {
 -        this.resolveResponse?.(message);
++      if (this.destroyed) return;
 +      this.unread = Buffer.concat([this.unread, data]);
-+      while (this.unread.length >= 4 && this.unread.length >= 4 + this.unread.readUInt32LE(0)) {
++      while (this.unread.length >= 4) {
 +        const length = this.unread.readUInt32LE(0);
-+        const message = JSON.parse(this.unread.subarray(4, 4 + length).toString());
++        if (length > MAX_NATIVE_MESSAGE_BYTES) {
++          this.destroy("Native host sent a message that is too large.");
++          return;
++        }
++        if (this.unread.length < 4 + length) return;
++        let message;
++        try {
++          message = JSON.parse(this.unread.subarray(4, 4 + length).toString());
++        } catch {
++          this.destroy("Error when communicating with the native messaging host.");
++          return;
++        }
 +        this.unread = this.unread.subarray(4 + length);
 +        d7("receive: %s", message);
-+        if (this.keepAlive && this.sender) {
++        if (this.keepAlive) {
++          if (!senderAlive(this.sender)) {
++            this.destroy();
++            return;
++          }
 +          this.sender.send(`crx-native-msg-${this.connectionId}`, message);
 +        } else {
-+          this.resolveResponse?.(message);
++          const resolve = this.resolveResponse;
++          this.resolveResponse = void 0;
++          this.rejectResponse = void 0;
++          resolve?.(message);
 +          // YARC: as in Chrome, a one-off message ends its host once answered.
 +          this.destroy();
 +          return;
@@ -482,22 +642,144 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..1e77a0ac941556ca71b066da1f8f21b3
        }
      };
      this.keepAlive = keepAlive;
-@@ -1907,6 +2054,10 @@ var NativeMessagingHost = class {
-     this.process = (0, import_node_child_process.spawn)(config.path, [extensionUrl], {
-       shell: false
-     });
+     this.sender = sender;
+-    if (keepAlive) {
+-      this.sender.ipc.on(`crx-native-msg-${connectionId}`, this.receiveExtensionMessage);
++    if (senderAlive(sender)) {
++      if (keepAlive) sender.ipc.on(`crx-native-msg-${connectionId}`, this.receiveExtensionMessage);
++      if (typeof sender.once === "function") {
++        const onSenderGone = () => this.destroy();
++        sender.once("destroyed", onSenderGone);
++        sender.once("render-process-gone", onSenderGone);
++        sender.once("did-navigate", onSenderGone);
++        this.senderCleanup = () => {
++          if (senderAlive(sender)) {
++            sender.off("destroyed", onSenderGone);
++            sender.off("render-process-gone", onSenderGone);
++            sender.off("did-navigate", onSenderGone);
++          }
++        };
++      }
+     }
+     this.connectionId = connectionId;
+     this.ready = this.launch(application, extensionId);
+   }
+-  destroy() {
++  destroy(errorMessage) {
++    if (this.destroyed) return;
++    this.destroyed = true;
+     this.connected = false;
++    if (errorMessage) this.error = errorMessage;
++    this.pending = void 0;
++    this.senderCleanup?.();
++    this.senderCleanup = void 0;
+     if (this.process) {
+-      this.process.kill();
++      const proc = this.process;
+       this.process = void 0;
++      proc.kill();
+     }
+-    if (this.keepAlive && this.sender) {
+-      this.sender.ipc.off(`crx-native-msg-${this.connectionId}`, this.receiveExtensionMessage);
+-      this.sender.send(`crx-native-msg-${this.connectionId}-disconnect`);
++    const reject = this.rejectResponse;
++    this.resolveResponse = void 0;
++    this.rejectResponse = void 0;
++    reject?.(nativeError(errorMessage || "Native host has exited."));
++    if (this.keepAlive && this.sender && senderAlive(this.sender)) {
++      try {
++        this.sender.ipc.off(`crx-native-msg-${this.connectionId}`, this.receiveExtensionMessage);
++        if (errorMessage) {
++          this.sender.send(`crx-native-msg-${this.connectionId}-disconnect`, errorMessage);
++        } else {
++          this.sender.send(`crx-native-msg-${this.connectionId}-disconnect`);
++        }
++      } catch {
++      }
+     }
+     this.sender = void 0;
++    const onDestroy = this.onDestroy;
++    this.onDestroy = void 0;
++    onDestroy?.();
+   }
+   async launch(application, extensionId) {
+     const config = await readNativeMessagingHostConfig(application);
++    if (this.destroyed) return;
+     if (!config) {
+       d7("launch: unable to find %s for %s", application, extensionId);
+-      this.destroy();
++      this.destroy("Specified native messaging host not found.");
+       return;
+     }
+     const extensionUrl = `chrome-extension://${extensionId}/`;
+     if (!config.allowed_origins?.includes(extensionUrl)) {
+       d7("launch: %s not in allowed origins", extensionId);
+-      this.destroy();
++      this.destroy("Access to the specified native messaging host is forbidden.");
+       return;
+     }
+     let isFile = false;
+@@ -1899,25 +2126,36 @@ var NativeMessagingHost = class {
+     } catch (error) {
+       d7("launch: unable to find %s", config.path, error);
+     }
++    if (this.destroyed) return;
+     if (!isFile) {
+-      this.destroy();
++      this.destroy("Failed to start native messaging host.");
+       return;
+     }
+     d7("launch: spawning %s for %s", config.path, extensionId);
+-    this.process = (0, import_node_child_process.spawn)(config.path, [extensionUrl], {
+-      shell: false
++    try {
++      this.process = (0, import_node_child_process.spawn)(config.path, [extensionUrl], {
++        shell: false
++      });
++    } catch (err) {
++      d7("spawn error: %s", err);
++      this.destroy("Failed to start native messaging host.");
++      return;
++    }
 +    this.process.stdin.on("error", (err) => {
 +      d7("stdin error: %s", err);
-+      this.destroy();
-+    });
++      this.destroy("Native host has exited.");
+     });
      this.process.stdout.on("data", this.receive);
++    // YARC: stdout close fires once buffered replies drain, without waiting on grandchildren that inherit stderr.
++    this.process.stdout.on("close", () => {
++      this.destroy("Native host has exited.");
++    });
      this.process.stderr.on("data", (data) => {
        d7("stderr: %s", data.toString());
-@@ -1934,10 +2085,11 @@ var NativeMessagingHost = class {
+     });
+     this.process.on("error", (err) => {
+       d7("error: %s", err);
+-      this.destroy();
+-    });
+-    this.process.on("exit", (code) => {
+-      d7("exited %d", code);
+-      this.destroy();
++      this.destroy("Failed to start native messaging host.");
+     });
+     this.connected = true;
+     if (this.pending && this.pending.length > 0) {
+@@ -1928,22 +2166,32 @@ var NativeMessagingHost = class {
+   }
+   send(json) {
+     d7("send", json);
++    if (this.destroyed) return;
+     if (!this.connected) {
+       const pending = this.pending || (this.pending = []);
+       pending.push(json);
        d7("send: pending");
        return;
      }
 -    const message = JSON.stringify(json);
++    if (!this.process?.stdin?.writable) {
++      this.destroy("Native host has exited.");
++      return;
++    }
 +    // YARC: the length prefix counts bytes, not UTF-16 characters.
 +    const message = Buffer.from(JSON.stringify(json));
      const buffer = Buffer.alloc(4 + message.length);
@@ -507,7 +789,75 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..1e77a0ac941556ca71b066da1f8f21b3
      this.process.stdin.write(buffer);
    }
    sendAndReceive(message) {
-@@ -2283,6 +2435,7 @@ var RoutingDelegate = class _RoutingDelegate {
+-    this.send(message);
+-    return new Promise((resolve) => {
++    if (this.destroyed) {
++      return Promise.reject(nativeError(this.error || "Native host has exited."));
++    }
++    return new Promise((resolve, reject) => {
+       this.resolveResponse = resolve;
++      this.rejectResponse = reject;
++      this.send(message);
+     });
+   }
+ };
+@@ -1954,18 +2202,38 @@ var RuntimeAPI = class extends import_node_events3.EventEmitter {
+     super();
+     this.ctx = ctx;
+     this.hostMap = {};
++    // YARC: stop native messaging hosts when their extension unloads, their service worker stops, or the app quits.
++    this.ctx.session.extensions?.on("extension-unloaded", (_event, extension) => {
++      for (const host of Object.values(this.hostMap)) {
++        if (host && host.extensionId === extension.id) host.destroy();
++      }
++    });
++    this.ctx.session.serviceWorkers?.on("running-status-changed", (details) => {
++      if (details.runningStatus !== "stopping" && details.runningStatus !== "stopped") return;
++      for (const host of Object.values(this.hostMap)) {
++        if (host && host.senderVersionId === details.versionId) host.destroy();
++      }
++    });
++    import_electron6.app.on("will-quit", () => {
++      for (const host of Object.values(this.hostMap)) host?.destroy();
++    });
+     this.connectNative = async (event, connectionId, application) => {
+       const host = new NativeMessagingHost(
+         event.extension.id,
+         event.sender,
+         connectionId,
+-        application
++        application,
++        true,
++        () => {
++          if (this.hostMap[connectionId] === host) delete this.hostMap[connectionId];
++        }
+       );
+       this.hostMap[connectionId] = host;
+     };
+     this.disconnectNative = (event, connectionId) => {
+-      this.hostMap[connectionId]?.destroy();
+-      this.hostMap[connectionId] = void 0;
++      const host = this.hostMap[connectionId];
++      if (!host || host.extensionId !== event.extension.id) return;
++      host.destroy();
+     };
+     this.sendNativeMessage = async (event, application, message) => {
+       const connectionId = (0, import_node_crypto.randomUUID)();
+@@ -1974,8 +2242,12 @@ var RuntimeAPI = class extends import_node_events3.EventEmitter {
+         event.sender,
+         connectionId,
+         application,
+-        false
++        false,
++        () => {
++          if (this.hostMap[connectionId] === host) delete this.hostMap[connectionId];
++        }
+       );
++      this.hostMap[connectionId] = host;
+       await host.ready;
+       return await host.sendAndReceive(message);
+     };
+@@ -2283,6 +2555,7 @@ var RoutingDelegate = class _RoutingDelegate {
      };
      this.onAddListener = (event, extensionId, eventName) => {
        const observer = this.sessionMap.get(getSessionFromEvent(event));
@@ -515,7 +865,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..1e77a0ac941556ca71b066da1f8f21b3
        const listener = event.type === "frame" ? {
          type: event.type,
          extensionId,
-@@ -2295,6 +2448,7 @@ var RoutingDelegate = class _RoutingDelegate {
+@@ -2295,6 +2568,7 @@ var RoutingDelegate = class _RoutingDelegate {
      };
      this.onRemoveListener = (event, extensionId, eventName) => {
        const observer = this.sessionMap.get(getSessionFromEvent(event));
@@ -523,7 +873,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..1e77a0ac941556ca71b066da1f8f21b3
        const listener = event.type === "frame" ? {
          type: event.type,
          extensionId,
-@@ -2464,11 +2618,16 @@ var ExtensionRouter = class {
+@@ -2464,11 +2738,16 @@ var ExtensionRouter = class {
      if (eventSession !== session2 && !handler.allowRemote) {
        throw new Error(`${handlerName} does not support calling from a remote session`);
      }
@@ -541,7 +891,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..1e77a0ac941556ca71b066da1f8f21b3
        const manifest = extension?.manifest;
        if (!extension || !manifest.permissions?.includes(handler.permission)) {
          throw new Error(
-@@ -2477,7 +2636,8 @@ var ExtensionRouter = class {
+@@ -2477,7 +2756,8 @@ var ExtensionRouter = class {
        }
      }
      const extEvent = event.type === "frame" ? { type: event.type, sender: event.sender, extension } : { type: event.type, sender: event.serviceWorker, extension };
@@ -551,7 +901,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..1e77a0ac941556ca71b066da1f8f21b3
      d8(`${handlerName} result: %r`, result);
      return result;
    }
-@@ -2512,10 +2672,12 @@ var ExtensionRouter = class {
+@@ -2512,10 +2792,12 @@ var ExtensionRouter = class {
        if (targetExtensionId && targetExtensionId !== extensionId) {
          continue;
        }
@@ -565,7 +915,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..1e77a0ac941556ca71b066da1f8f21b3
          }).catch((error) => {
            d8("failed to send %s to %s", eventName, extensionId);
            console.error(error);
-@@ -2525,7 +2687,9 @@ var ExtensionRouter = class {
+@@ -2525,7 +2807,9 @@ var ExtensionRouter = class {
            console.error(`Unable to send '${eventName}' to extension host for ${extensionId}`);
            return;
          }
@@ -576,7 +926,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..1e77a0ac941556ca71b066da1f8f21b3
        }
        sentCount++;
      }
-@@ -2703,6 +2867,7 @@ var ElectronChromeExtensions = class _ElectronChromeExtensions extends import_no
+@@ -2703,6 +2987,7 @@ var ElectronChromeExtensions = class _ElectronChromeExtensions extends import_no
      }
      sessionMap.set(session2, this);
      const router = new ExtensionRouter(session2);
@@ -645,7 +995,7 @@ index cc2e3ece8344bb82d23c4895462e1191a231d137..15eda6273f0dc3ea5a1ae8156cb7f794
        updateIcon(info) {
          const iconSize = 32;
 diff --git a/dist/esm/index.mjs b/dist/esm/index.mjs
-index 43929222572e4d6875cc192aca0750da79d8ff14..060a8cc0888de42fdb90fc4330d03ea12b3575e3 100644
+index 43929222572e4d6875cc192aca0750da79d8ff14..7eba5d68faed1f760caca26815d8ba881f392f1a 100644
 --- a/dist/esm/index.mjs
 +++ b/dist/esm/index.mjs
 @@ -98,12 +98,15 @@ var _PopupView = class _PopupView extends EventEmitter {
@@ -930,9 +1280,62 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..060a8cc0888de42fdb90fc4330d03ea1
      this.ctx.router.sendEvent(extensionId, "contextMenus.onClicked", data, tab);
    }
  };
-@@ -1792,7 +1929,8 @@ async function readNativeMessagingHostConfig(application) {
+@@ -1742,6 +1879,17 @@ function readRegistryKey(hive, path4, key) {
+ 
+ // src/browser/api/lib/native-messaging-host.ts
+ var d7 = debug7("electron-chrome-extensions:nativeMessaging");
++// YARC: Chrome's host name rule (prevents path traversal) and 1 MiB host-to-extension message cap.
++var NATIVE_HOST_NAME = /^[a-z0-9_]+(\.[a-z0-9_]+)*$/;
++var MAX_NATIVE_MESSAGE_BYTES = 1024 * 1024;
++function nativeError(message) {
++  const err = new Error(message);
++  err.name = "Refused";
++  return err;
++}
++function senderAlive(sender) {
++  return Boolean(sender && !sender.isDestroyed());
++}
+ function isValidConfig(config) {
+   return typeof config === "object" && config !== null && typeof config.name === "string" && typeof config.description === "string" && typeof config.path === "string" && config.type === "stdio" && Array.isArray(config.allowed_origins);
+ }
+@@ -1764,13 +1912,19 @@ async function getConfigSearchPaths(application) {
+         path2.join(app2.getPath("userData"), "NativeMessagingHosts", appJson)
+       ];
+       break;
+-    case "linux":
++    case "linux": {
++      // YARC: respect XDG_CONFIG_HOME and also check Chromium's native messaging directories.
++      const xdgConfig = process.env.XDG_CONFIG_HOME?.trim();
++      const configHome = xdgConfig && path2.isAbsolute(xdgConfig) ? xdgConfig : path2.join(os.homedir(), ".config");
+       searchPaths = [
+         path2.join("/etc/opt/chrome/native-messaging-hosts/", appJson),
+-        path2.join(os.homedir(), ".config/google-chrome/NativeMessagingHosts/", appJson),
++        path2.join("/etc/chromium/native-messaging-hosts/", appJson),
++        path2.join(configHome, "google-chrome/NativeMessagingHosts/", appJson),
++        path2.join(configHome, "chromium/NativeMessagingHosts/", appJson),
+         path2.join(app2.getPath("userData"), "NativeMessagingHosts", appJson)
+       ];
+       break;
++    }
+     case "win32": {
+       searchPaths = (await Promise.allSettled([
+         readRegistryKey("HKLM", `Software\\Google\\Chrome\\NativeMessagingHosts\\${application}`),
+@@ -1784,15 +1938,20 @@ async function getConfigSearchPaths(application) {
+   return searchPaths;
+ }
+ async function readNativeMessagingHostConfig(application) {
++  if (typeof application !== "string" || !NATIVE_HOST_NAME.test(application)) {
++    d7("invalid native messaging host name: %s", application);
++    return;
++  }
+   const searchPaths = await getConfigSearchPaths(application);
+   d7("searching", searchPaths);
+   for (const filePath of searchPaths) {
+     try {
+       const data = await fs2.readFile(filePath);
        const config = JSON.parse(data.toString());
-       if (isValidConfig(config)) {
+-      if (isValidConfig(config)) {
++      if (isValidConfig(config) && config.name === application) {
          d7("read config in %s", filePath, config);
 -        return config;
 +        // YARC: Chrome allows a host path relative to its manifest on Windows (1Password's is).
@@ -940,7 +1343,18 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..060a8cc0888de42fdb90fc4330d03ea1
        } else {
          d7("%s contained invalid config", filePath, config);
        }
-@@ -1812,14 +1950,23 @@ var NativeMessagingHost = class {
+@@ -1807,52 +1966,120 @@ async function readNativeMessagingHostConfig(application) {
+   }
+ }
+ var NativeMessagingHost = class {
+-  constructor(extensionId, sender, connectionId, application, keepAlive = true) {
++  constructor(extensionId, sender, connectionId, application, keepAlive = true, onDestroy) {
++    this.extensionId = extensionId;
+     this.connected = false;
++    this.destroyed = false;
++    this.error = void 0;
++    this.onDestroy = onDestroy;
++    this.senderVersionId = typeof sender?.versionId === "number" ? sender.versionId : void 0;
      this.receiveExtensionMessage = (_event, message) => {
        this.send(message);
      };
@@ -954,16 +1368,35 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..060a8cc0888de42fdb90fc4330d03ea1
 -        this.sender.send(`crx-native-msg-${this.connectionId}`, message);
 -      } else {
 -        this.resolveResponse?.(message);
++      if (this.destroyed) return;
 +      this.unread = Buffer.concat([this.unread, data]);
-+      while (this.unread.length >= 4 && this.unread.length >= 4 + this.unread.readUInt32LE(0)) {
++      while (this.unread.length >= 4) {
 +        const length = this.unread.readUInt32LE(0);
-+        const message = JSON.parse(this.unread.subarray(4, 4 + length).toString());
++        if (length > MAX_NATIVE_MESSAGE_BYTES) {
++          this.destroy("Native host sent a message that is too large.");
++          return;
++        }
++        if (this.unread.length < 4 + length) return;
++        let message;
++        try {
++          message = JSON.parse(this.unread.subarray(4, 4 + length).toString());
++        } catch {
++          this.destroy("Error when communicating with the native messaging host.");
++          return;
++        }
 +        this.unread = this.unread.subarray(4 + length);
 +        d7("receive: %s", message);
-+        if (this.keepAlive && this.sender) {
++        if (this.keepAlive) {
++          if (!senderAlive(this.sender)) {
++            this.destroy();
++            return;
++          }
 +          this.sender.send(`crx-native-msg-${this.connectionId}`, message);
 +        } else {
-+          this.resolveResponse?.(message);
++          const resolve = this.resolveResponse;
++          this.resolveResponse = void 0;
++          this.rejectResponse = void 0;
++          resolve?.(message);
 +          // YARC: as in Chrome, a one-off message ends its host once answered.
 +          this.destroy();
 +          return;
@@ -971,22 +1404,144 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..060a8cc0888de42fdb90fc4330d03ea1
        }
      };
      this.keepAlive = keepAlive;
-@@ -1870,6 +2017,10 @@ var NativeMessagingHost = class {
-     this.process = spawn2(config.path, [extensionUrl], {
-       shell: false
-     });
+     this.sender = sender;
+-    if (keepAlive) {
+-      this.sender.ipc.on(`crx-native-msg-${connectionId}`, this.receiveExtensionMessage);
++    if (senderAlive(sender)) {
++      if (keepAlive) sender.ipc.on(`crx-native-msg-${connectionId}`, this.receiveExtensionMessage);
++      if (typeof sender.once === "function") {
++        const onSenderGone = () => this.destroy();
++        sender.once("destroyed", onSenderGone);
++        sender.once("render-process-gone", onSenderGone);
++        sender.once("did-navigate", onSenderGone);
++        this.senderCleanup = () => {
++          if (senderAlive(sender)) {
++            sender.off("destroyed", onSenderGone);
++            sender.off("render-process-gone", onSenderGone);
++            sender.off("did-navigate", onSenderGone);
++          }
++        };
++      }
+     }
+     this.connectionId = connectionId;
+     this.ready = this.launch(application, extensionId);
+   }
+-  destroy() {
++  destroy(errorMessage) {
++    if (this.destroyed) return;
++    this.destroyed = true;
+     this.connected = false;
++    if (errorMessage) this.error = errorMessage;
++    this.pending = void 0;
++    this.senderCleanup?.();
++    this.senderCleanup = void 0;
+     if (this.process) {
+-      this.process.kill();
++      const proc = this.process;
+       this.process = void 0;
++      proc.kill();
+     }
+-    if (this.keepAlive && this.sender) {
+-      this.sender.ipc.off(`crx-native-msg-${this.connectionId}`, this.receiveExtensionMessage);
+-      this.sender.send(`crx-native-msg-${this.connectionId}-disconnect`);
++    const reject = this.rejectResponse;
++    this.resolveResponse = void 0;
++    this.rejectResponse = void 0;
++    reject?.(nativeError(errorMessage || "Native host has exited."));
++    if (this.keepAlive && this.sender && senderAlive(this.sender)) {
++      try {
++        this.sender.ipc.off(`crx-native-msg-${this.connectionId}`, this.receiveExtensionMessage);
++        if (errorMessage) {
++          this.sender.send(`crx-native-msg-${this.connectionId}-disconnect`, errorMessage);
++        } else {
++          this.sender.send(`crx-native-msg-${this.connectionId}-disconnect`);
++        }
++      } catch {
++      }
+     }
+     this.sender = void 0;
++    const onDestroy = this.onDestroy;
++    this.onDestroy = void 0;
++    onDestroy?.();
+   }
+   async launch(application, extensionId) {
+     const config = await readNativeMessagingHostConfig(application);
++    if (this.destroyed) return;
+     if (!config) {
+       d7("launch: unable to find %s for %s", application, extensionId);
+-      this.destroy();
++      this.destroy("Specified native messaging host not found.");
+       return;
+     }
+     const extensionUrl = `chrome-extension://${extensionId}/`;
+     if (!config.allowed_origins?.includes(extensionUrl)) {
+       d7("launch: %s not in allowed origins", extensionId);
+-      this.destroy();
++      this.destroy("Access to the specified native messaging host is forbidden.");
+       return;
+     }
+     let isFile = false;
+@@ -1862,25 +2089,36 @@ var NativeMessagingHost = class {
+     } catch (error) {
+       d7("launch: unable to find %s", config.path, error);
+     }
++    if (this.destroyed) return;
+     if (!isFile) {
+-      this.destroy();
++      this.destroy("Failed to start native messaging host.");
+       return;
+     }
+     d7("launch: spawning %s for %s", config.path, extensionId);
+-    this.process = spawn2(config.path, [extensionUrl], {
+-      shell: false
++    try {
++      this.process = spawn2(config.path, [extensionUrl], {
++        shell: false
++      });
++    } catch (err) {
++      d7("spawn error: %s", err);
++      this.destroy("Failed to start native messaging host.");
++      return;
++    }
 +    this.process.stdin.on("error", (err) => {
 +      d7("stdin error: %s", err);
-+      this.destroy();
-+    });
++      this.destroy("Native host has exited.");
+     });
      this.process.stdout.on("data", this.receive);
++    // YARC: stdout close fires once buffered replies drain, without waiting on grandchildren that inherit stderr.
++    this.process.stdout.on("close", () => {
++      this.destroy("Native host has exited.");
++    });
      this.process.stderr.on("data", (data) => {
        d7("stderr: %s", data.toString());
-@@ -1897,10 +2048,11 @@ var NativeMessagingHost = class {
+     });
+     this.process.on("error", (err) => {
+       d7("error: %s", err);
+-      this.destroy();
+-    });
+-    this.process.on("exit", (code) => {
+-      d7("exited %d", code);
+-      this.destroy();
++      this.destroy("Failed to start native messaging host.");
+     });
+     this.connected = true;
+     if (this.pending && this.pending.length > 0) {
+@@ -1891,22 +2129,32 @@ var NativeMessagingHost = class {
+   }
+   send(json) {
+     d7("send", json);
++    if (this.destroyed) return;
+     if (!this.connected) {
+       const pending = this.pending || (this.pending = []);
+       pending.push(json);
        d7("send: pending");
        return;
      }
 -    const message = JSON.stringify(json);
++    if (!this.process?.stdin?.writable) {
++      this.destroy("Native host has exited.");
++      return;
++    }
 +    // YARC: the length prefix counts bytes, not UTF-16 characters.
 +    const message = Buffer.from(JSON.stringify(json));
      const buffer = Buffer.alloc(4 + message.length);
@@ -996,7 +1551,75 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..060a8cc0888de42fdb90fc4330d03ea1
      this.process.stdin.write(buffer);
    }
    sendAndReceive(message) {
-@@ -2246,6 +2398,7 @@ var RoutingDelegate = class _RoutingDelegate {
+-    this.send(message);
+-    return new Promise((resolve) => {
++    if (this.destroyed) {
++      return Promise.reject(nativeError(this.error || "Native host has exited."));
++    }
++    return new Promise((resolve, reject) => {
+       this.resolveResponse = resolve;
++      this.rejectResponse = reject;
++      this.send(message);
+     });
+   }
+ };
+@@ -1917,18 +2165,38 @@ var RuntimeAPI = class extends EventEmitter3 {
+     super();
+     this.ctx = ctx;
+     this.hostMap = {};
++    // YARC: stop native messaging hosts when their extension unloads, their service worker stops, or the app quits.
++    this.ctx.session.extensions?.on("extension-unloaded", (_event, extension) => {
++      for (const host of Object.values(this.hostMap)) {
++        if (host && host.extensionId === extension.id) host.destroy();
++      }
++    });
++    this.ctx.session.serviceWorkers?.on("running-status-changed", (details) => {
++      if (details.runningStatus !== "stopping" && details.runningStatus !== "stopped") return;
++      for (const host of Object.values(this.hostMap)) {
++        if (host && host.senderVersionId === details.versionId) host.destroy();
++      }
++    });
++    app2.on("will-quit", () => {
++      for (const host of Object.values(this.hostMap)) host?.destroy();
++    });
+     this.connectNative = async (event, connectionId, application) => {
+       const host = new NativeMessagingHost(
+         event.extension.id,
+         event.sender,
+         connectionId,
+-        application
++        application,
++        true,
++        () => {
++          if (this.hostMap[connectionId] === host) delete this.hostMap[connectionId];
++        }
+       );
+       this.hostMap[connectionId] = host;
+     };
+     this.disconnectNative = (event, connectionId) => {
+-      this.hostMap[connectionId]?.destroy();
+-      this.hostMap[connectionId] = void 0;
++      const host = this.hostMap[connectionId];
++      if (!host || host.extensionId !== event.extension.id) return;
++      host.destroy();
+     };
+     this.sendNativeMessage = async (event, application, message) => {
+       const connectionId = randomUUID();
+@@ -1937,8 +2205,12 @@ var RuntimeAPI = class extends EventEmitter3 {
+         event.sender,
+         connectionId,
+         application,
+-        false
++        false,
++        () => {
++          if (this.hostMap[connectionId] === host) delete this.hostMap[connectionId];
++        }
+       );
++      this.hostMap[connectionId] = host;
+       await host.ready;
+       return await host.sendAndReceive(message);
+     };
+@@ -2246,6 +2518,7 @@ var RoutingDelegate = class _RoutingDelegate {
      };
      this.onAddListener = (event, extensionId, eventName) => {
        const observer = this.sessionMap.get(getSessionFromEvent(event));
@@ -1004,7 +1627,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..060a8cc0888de42fdb90fc4330d03ea1
        const listener = event.type === "frame" ? {
          type: event.type,
          extensionId,
-@@ -2258,6 +2411,7 @@ var RoutingDelegate = class _RoutingDelegate {
+@@ -2258,6 +2531,7 @@ var RoutingDelegate = class _RoutingDelegate {
      };
      this.onRemoveListener = (event, extensionId, eventName) => {
        const observer = this.sessionMap.get(getSessionFromEvent(event));
@@ -1012,7 +1635,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..060a8cc0888de42fdb90fc4330d03ea1
        const listener = event.type === "frame" ? {
          type: event.type,
          extensionId,
-@@ -2427,11 +2581,16 @@ var ExtensionRouter = class {
+@@ -2427,11 +2701,16 @@ var ExtensionRouter = class {
      if (eventSession !== session2 && !handler.allowRemote) {
        throw new Error(`${handlerName} does not support calling from a remote session`);
      }
@@ -1030,7 +1653,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..060a8cc0888de42fdb90fc4330d03ea1
        const manifest = extension?.manifest;
        if (!extension || !manifest.permissions?.includes(handler.permission)) {
          throw new Error(
-@@ -2440,7 +2599,8 @@ var ExtensionRouter = class {
+@@ -2440,7 +2719,8 @@ var ExtensionRouter = class {
        }
      }
      const extEvent = event.type === "frame" ? { type: event.type, sender: event.sender, extension } : { type: event.type, sender: event.serviceWorker, extension };
@@ -1040,7 +1663,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..060a8cc0888de42fdb90fc4330d03ea1
      d8(`${handlerName} result: %r`, result);
      return result;
    }
-@@ -2475,10 +2635,12 @@ var ExtensionRouter = class {
+@@ -2475,10 +2755,12 @@ var ExtensionRouter = class {
        if (targetExtensionId && targetExtensionId !== extensionId) {
          continue;
        }
@@ -1054,7 +1677,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..060a8cc0888de42fdb90fc4330d03ea1
          }).catch((error) => {
            d8("failed to send %s to %s", eventName, extensionId);
            console.error(error);
-@@ -2488,7 +2650,9 @@ var ExtensionRouter = class {
+@@ -2488,7 +2770,9 @@ var ExtensionRouter = class {
            console.error(`Unable to send '${eventName}' to extension host for ${extensionId}`);
            return;
          }
@@ -1065,7 +1688,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..060a8cc0888de42fdb90fc4330d03ea1
        }
        sentCount++;
      }
-@@ -2666,6 +2830,7 @@ var ElectronChromeExtensions = class _ElectronChromeExtensions extends EventEmit
+@@ -2666,6 +2950,7 @@ var ElectronChromeExtensions = class _ElectronChromeExtensions extends EventEmit
      }
      sessionMap.set(session2, this);
      const router = new ExtensionRouter(session2);
