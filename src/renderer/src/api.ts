@@ -103,7 +103,7 @@ export function useAppearance(appearance: Space['appearance']): void {
   }, [appearance])
 }
 
-export function useSpaceTheme(theme: SpaceTheme | undefined): void {
+export function useSpaceTheme(theme: SpaceTheme | undefined, solidFrame = false): void {
   // React may let the window be drawn before a useEffect runs: the next space's tabs then come in the last one's colours, and the fade jumps.
   useLayoutEffect(() => {
     if (!theme?.color) return
@@ -113,7 +113,8 @@ export function useSpaceTheme(theme: SpaceTheme | undefined): void {
   useLayoutEffect(() => {
     document.documentElement.dataset.scene = theme?.scene ?? ''
     document.body.classList.toggle('sea-space', Boolean(theme?.scene))
-  }, [theme?.scene])
+    document.body.classList.toggle('solid-frame', Boolean(theme?.scene && solidFrame))
+  }, [theme?.scene, solidFrame])
   useAppearance(theme?.appearance)
 }
 

@@ -611,8 +611,8 @@ test('a peeking sidebar stays out while the pointer is near it, slides back once
   expect((await state()).sidebarReveal).toBe(false)
 })
 
-test('the revealed sidebar uses the same dark landscape gradient as the frame over a web page', async () => {
-  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+test('the revealed sidebar uses the same optional dark landscape gradient as the frame over a web page', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'dark', solidLandscapeFrame: true } })
   await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'harbour' })
   await openTab('/reading')
   await moveWindowOffThePointer()

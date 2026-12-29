@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { hasLandscape, themeForSpace } from '../../shared/sea'
 import { createRoot } from 'react-dom/client'
 import { devtoolsHeightWithin, devtoolsWidthWithin } from '../../shared/devtools-layout'
@@ -57,12 +57,13 @@ function App() {
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
   usePhotoCleanup(state?.galleryPhotos)
   useSpaceMotion(state)
-  useSpaceTheme(state && space && themeForSpace(space, state.settings.theme, sea.galleryDay))
+  useSpaceTheme(state && space && themeForSpace(space, state.settings.theme, sea.galleryDay), state?.settings.solidLandscapeFrame)
   const title = state && space ? windowTitle(state, space) : document.title
   useEffect(() => void (document.title = title), [title])
   if (!state || !space) return null
   const s = state.settings
   const hidden = !s.sidebarVisible && !state.pagesMoving
+  const sidebarColumn = hidden || s.solidLandscapeFrame ? 0 : s.sidebarWidth
   const fullscreenPage =
     state.layout.views.length === 1 &&
     state.layout.content.x === 0 &&
@@ -70,14 +71,15 @@ function App() {
   const toolbar = showsToolbar(state)
 
   return (
-    <div className={cx(isMac ? 'mac' : 'win', toolbar && 'with-toolbar', showsLockedTitleBar(state) && 'with-title-bar', hidden && 'sidebar-hidden', state.pagesMoving, s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%' }}>
-      <SceneFade id={sceneId(space)} background={space.background} rect={state.layout.content}>
+    <div className={cx(isMac ? 'mac' : 'win', toolbar && 'with-toolbar', showsLockedTitleBar(state) && 'with-title-bar', hidden && 'sidebar-hidden', state.pagesMoving, s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%', '--sidebar-column': `${sidebarColumn}px` } as CSSProperties}>
+      <SceneFade id={sceneId(space)} background={space.background} rect={s.solidLandscapeFrame ? state.layout.content : undefined}>
         {space.background === 'gallery' ? (
           <GalleryImage choice={space.gallery} day={sea.galleryDay} />
         ) : (
-          <SpaceLandscape space={space} sea={sea} moving={state.seaMoving} home={state.layout.views.length === 0 ? state.layout.content : undefined} />
+          <SpaceLandscape space={space} sea={sea} moving={state.seaMoving} home={state.layout.views.length === 0 ? state.layout.content : undefined} sidebar={sidebarColumn} />
         )}
       </SceneFade>
+      {!s.solidLandscapeFrame && <div className={cx('page-frost', state.layout.views.length > 0 && 'on')} />}
       {!hidden && !fullscreenPage ? <Sidebar state={state} /> : null}
       {toolbar && !fullscreenPage ? <Toolbar state={state} /> : null}
       {hidden ? (

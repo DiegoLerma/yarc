@@ -1,8 +1,6 @@
 .harbour,
-.harbour-scene,
 .harbour-layer,
-.harbour-details,
-.harbour::after {
+.harbour-details {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -12,7 +10,22 @@
 }
 
 .harbour {
+  display: flex;
   background: var(--sea-day-sky-1);
+}
+
+.sidebar-right .harbour {
+  flex-direction: row-reverse;
+}
+
+.harbour-scene,
+.harbour-sidebar {
+  position: relative;
+  overflow: hidden;
+}
+
+.harbour-scene {
+  flex: 1;
 }
 
 .harbour-details {
@@ -127,8 +140,4 @@
   0% { translate: var(--flight-start); opacity: 0; }
   15%, 85% { opacity: 0.85; }
   100% { translate: var(--flight-end); opacity: 0; }
-}
-
-.harbour::after {
-  content: '';
 }

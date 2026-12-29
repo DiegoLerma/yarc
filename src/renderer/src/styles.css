@@ -5,8 +5,28 @@
 @import './pane.css';
 @import './accessibility.css';
 
-body.page-index.sea-space,
-body.sea-space .sidebar.floating {
+body.page-index.sea-space::before {
+  opacity: 0;
+}
+
+body.sea-space:not(.solid-frame) :is(.sidebar, .toolbar, .page-frost) {
+  --tint: var(--landscape-frost);
+  --tint-2: var(--landscape-frost);
+  --text-3: var(--text-2);
+}
+
+body.sea-space:not(.solid-frame) .urlbar:hover {
+  background: var(--hover);
+}
+
+.sidebar:not(.floating),
+.toolbar,
+.page-frost {
+  background-color: var(--tint);
+}
+
+body.page-index.solid-frame,
+body.solid-frame .sidebar.floating {
   --frame-angle: 175deg;
   --glow-top: var(--landscape-top);
   --glow-bottom: var(--landscape-bottom);
@@ -15,8 +35,8 @@ body.sea-space .sidebar.floating {
   --tint-2: var(--landscape-end);
 }
 
-body.page-index.sea-space::before,
-body.sea-space .sidebar.floating::before {
+body.page-index.solid-frame::before,
+body.solid-frame .sidebar.floating::before {
   opacity: 0.08;
 }
 
@@ -31,7 +51,7 @@ body.sea-space .sidebar.floating {
   pointer-events: none;
 }
 
-.scenes {
+.scenes.framed {
   overflow: hidden;
   border-radius: var(--radius-md);
 }
@@ -58,6 +78,26 @@ body.sea-space .sidebar.floating {
   }
 }
 
+.page-frost {
+  position: absolute;
+  inset: 0 0 0 var(--sidebar-column);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-space) var(--ease);
+}
+
+.sidebar-right .page-frost {
+  inset: 0 var(--sidebar-column) 0 0;
+}
+
+.with-toolbar .page-frost {
+  top: var(--top-bar-height);
+}
+
+.page-frost.on {
+  opacity: 1;
+}
+
 /* They go along with the pages (src/main/core/page-slide.ts). */
 .sliding > [style*='left: ']:not(.scenes),
 .sliding > .toolbar > * {
@@ -65,7 +105,7 @@ body.sea-space .sidebar.floating {
 }
 
 /* The picture is already as wide as the destination. Keep it behind the frame until the page covers it. */
-:is(.sliding, .jumping) > .scenes {
+:is(.sliding, .jumping) > .scenes.framed {
   opacity: 0;
 }
 

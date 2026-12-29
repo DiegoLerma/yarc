@@ -10,10 +10,10 @@ import './sea.css'
 
 const Harbour = lazyPanel(() => import('./Harbour'), (scene) => scene.default)
 
-export function SpaceLandscape({ space, sea, moving, home }: { space: Space; sea: ReturnType<typeof useSeaNow>; moving: boolean; home?: Rect }) {
-  if (space.background === 'sea') return <Sea view={sea.view} moving={moving} water={space.color} sky={space.color2} />
+export function SpaceLandscape({ space, sea, moving, home, sidebar }: { space: Space; sea: ReturnType<typeof useSeaNow>; moving: boolean; home?: Rect; sidebar: number }) {
+  if (space.background === 'sea') return <Sea view={sea.view} moving={moving} water={space.color} sky={space.color2} sidebar={sidebar} />
   if (space.background !== 'harbour') return null
-  return <Harbour clock={sea.clock} localDay={sea.localDay} moving={moving} home={home} />
+  return <Harbour clock={sea.clock} localDay={sea.localDay} moving={moving} home={home} sidebar={sidebar} />
 }
 
 export function SceneFade({ id, background, rect, children }: { id: string | undefined; background?: Space['background']; rect?: Rect; children: ReactNode }) {
@@ -31,7 +31,7 @@ export function SceneFade({ id, background, rect, children }: { id: string | und
   // The last image still loading can also be taken out of the picture, and then no load event comes.
   useEffect(showOnceLoaded)
   return (
-    <div className="scenes" data-background={background} style={rect && { left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
+    <div className={cx('scenes', rect && 'framed')} data-background={background} style={rect && { left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
       {scenes.current.map((scene) => (
         <div
           key={scene.id}
@@ -58,9 +58,10 @@ interface SeaProps {
   moving: boolean
   water?: string
   sky?: string
+  sidebar?: number
 }
 
-export function Sea({ view, moving, water, sky }: SeaProps) {
+export function Sea({ view, moving, water, sky, sidebar = 0 }: SeaProps) {
   const id = useId()
   const phases = useMemo(() => WAVES.map((wave) => wavePhase(wave.periodSeconds)), [])
   const palette = useMemo(() => seaPalette(view, water, sky), [view, water, sky])
@@ -73,7 +74,8 @@ export function Sea({ view, moving, water, sky }: SeaProps) {
     '--sun-fill': palette.disc,
     '--light': palette.light,
     '--power': strength,
-    '--intensity': light?.intensity
+    '--intensity': light?.intensity,
+    '--sidebar': sidebar + 'px'
   } as CSSProperties
   return (
     <div className="sea" data-moving={moving || undefined} data-light={light?.source} style={style} aria-hidden="true">

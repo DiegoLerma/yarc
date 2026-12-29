@@ -261,6 +261,7 @@ function General({ state, liveSlot }: { state: AppState; liveSlot: number }) {
         <Row {...rowText('theme')}>
           <Choice className="set-seg set-theme" label="Theme" value={settings.theme} options={themeChoices(state.incognito)} onChange={(theme) => patch({ theme })} />
         </Row>
+        <ToggleRow {...rowText('solidLandscapeFrame')} checked={settings.solidLandscapeFrame} onChange={(on) => patch({ solidLandscapeFrame: on })} />
         <Row {...rowText('appIcon')}>
           <Choice className="set-seg" label="App icon" value={settings.appIcon} options={APP_ICON_MODES} onChange={(appIcon) => patch({ appIcon })} />
         </Row>

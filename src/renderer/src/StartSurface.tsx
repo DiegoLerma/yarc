@@ -21,7 +21,7 @@ export function StartSurface({ state, rect }: { state: AppState; rect: Rect }) {
     <div className="start-surface" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
       <SceneFade id={hasLandscape(space.background) ? undefined : 'sea'}>
         {state.incognito ? (
-          <SpaceLandscape space={{ ...space, background: 'harbour' }} sea={sea} moving={false} home={rect} />
+          <SpaceLandscape space={{ ...space, background: 'harbour' }} sea={sea} moving={false} home={rect} sidebar={0} />
         ) : (
           <Sea view={sea.view} moving={state.seaMoving} />
         )}

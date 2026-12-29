@@ -505,16 +505,9 @@ test('a panel, a question and a toast follow the dark browser theme in daylight 
   await expect.poll(() => themeShown(settings)).toEqual(['light', ''])
 })
 
-test('the quietest text on a panel has 4.5:1 contrast over every scene, by day and by night', async () => {
-  const settings = await openSettings()
-  const lowest = await settings.evaluate(() => {
-    const root = document.documentElement
-    const swatch = document.body.appendChild(document.createElement('i'))
+async function expectReadable(page: Page, samples: { where: string; background: string[]; text: string }[]) {
+  const contrasts = await page.evaluate((samples) => {
     const paint = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!
-    const resolved = (token: string) => {
-      swatch.style.color = `var(${token})`
-      return getComputedStyle(swatch).color
-    }
     const luminance = (...layers: string[]) => {
       for (const layer of layers) {
         paint.fillStyle = layer
@@ -523,20 +516,35 @@ test('the quietest text on a panel has 4.5:1 contrast over every scene, by day a
       const [red, green, blue] = [...paint.getImageData(0, 0, 1, 1).data].map((channel) => (channel / 255 <= 0.04045 ? channel / 255 / 12.92 : ((channel / 255 + 0.055) / 1.055) ** 2.4))
       return 0.2126 * red + 0.7152 * green + 0.0722 * blue
     }
-    const contrast = (text: string, background: string) => {
-      const [darker, lighter] = [luminance(resolved(background)), luminance(resolved(background), resolved(text))].sort((one, other) => one - other)
-      return (lighter + 0.05) / (darker + 0.05)
+    return samples.map(({ where, background, text }) => {
+      const [darker, lighter] = [luminance(...background), luminance(...background, text)].sort((one, other) => one - other)
+      return { where, ratio: (lighter + 0.05) / (darker + 0.05) }
+    })
+  }, samples)
+  expect(contrasts.filter(({ ratio }) => ratio < 4.5)).toEqual([])
+}
+
+test('the quietest text on a panel has 4.5:1 contrast over every scene, by day and by night', async () => {
+  const settings = await openSettings()
+  const samples = await settings.evaluate(() => {
+    const root = document.documentElement
+    const swatch = document.body.appendChild(document.createElement('i'))
+    const resolved = (token: string) => {
+      swatch.style.color = `var(${token})`
+      return getComputedStyle(swatch).color
     }
     const scenes = ['', 'sea', 'harbour', 'seto', 'nordland', 'amalfi', 'vik', 'luz', 'photo']
     return ['light', 'dark'].flatMap((appearance) =>
       scenes.flatMap((scene) => {
         root.dataset.appearance = appearance
         root.dataset.scene = scene
-        return ['--panel', '--panel-frame-top', '--panel-frame-bottom'].map((background) => ({ where: `${appearance} ${scene} ${background}`, ratio: contrast('--text-3', background) }))
+        return ['--panel', '--panel-frame-top', '--panel-frame-bottom'].map((token) => ({
+          where: `${appearance} ${scene} ${token}`, background: [resolved(token)], text: resolved('--text-3')
+        }))
       })
     )
   })
-  expect(lowest.filter(({ ratio }) => ratio < 4.5)).toEqual([])
+  await expectReadable(settings, samples)
 })
 
 const hideWindowWithoutBlur = () =>
@@ -547,7 +555,7 @@ const hideWindowWithoutBlur = () =>
     win.removeAllListeners('blur').hide()
   })
 
-test("a space's Sea background is drawn beside the sidebar until it's turned off, then the start surface shows the sea; its waves move while the window is in front, and stop once it is hidden", async () => {
+test("a space's Sea background is drawn behind the sidebar until it's turned off, then the start surface shows the sea; its waves move while the window is in front, and stop once it is hidden", async () => {
   const ui = await sidebar()
   const { id } = await space()
   await expect(ui.locator('.start-surface')).toBeVisible()
@@ -555,6 +563,7 @@ test("a space's Sea background is drawn beside the sidebar until it's turned off
   await dispatch({ type: 'updateSpace', id, background: 'sea' })
   await expect(ui.locator('body')).toHaveClass(/\bsea-space\b/)
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(1)
+  await expect.poll(() => ui.locator('.scenes[data-background=sea] .sea').boundingBox()).toEqual(await ui.locator('body').boundingBox())
 
   await dispatch({ type: 'updateSpace', id, background: '' })
 
@@ -566,10 +575,59 @@ test("a space's Sea background is drawn beside the sidebar until it's turned off
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(0)
 })
 
-test('daytime landscapes keep a dark frame and follow the browser when its theme changes', async () => {
+test('secondary text on the frost stays readable even over black in Light and white in Dark', async () => {
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'harbour' })
+  const ui = await sidebar()
+  await expect(ui.locator('.harbour-sidebar')).toBeVisible()
+  for (const theme of ['light', 'dark'] as const) {
+    await dispatch({ type: 'settings', patch: { theme } })
+    await expect(ui.locator('html')).toHaveAttribute('data-appearance', theme)
+    for (const hovered of ['.space-name', '.urlbar']) {
+      await ui.locator(hovered).hover()
+      const samples = await ui.evaluate(({ theme, hovered }) => {
+        const underneath = theme === 'light' ? 'black' : 'white'
+        return ['.space-name', '.newtab', '.divider', '.urlbar'].map((selector) => {
+          const item = document.querySelector(selector)!
+          const frost = getComputedStyle(item.closest('.sidebar, .toolbar')!).backgroundColor
+          const { color, backgroundColor } = getComputedStyle(item)
+          return { where: `${theme} ${selector} hovering ${hovered}`, background: [underneath, frost, backgroundColor], text: color }
+        })
+      }, { theme, hovered })
+      await expectReadable(ui, samples)
+    }
+  }
+})
+
+test('landscapes run under the frost until a solid frame is chosen in Settings', async () => {
   const ui = await sidebar()
   const { id } = await space()
-  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  await dispatch({ type: 'updateSpace', id, background: 'gallery', gallery: 'luz' })
+  const picture = ui.locator('.gallery-image')
+  await expect.poll(() => picture.boundingBox()).toEqual(await ui.locator('body').boundingBox())
+  const frost = await ui.locator('.sidebar').evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(frost).toMatch(/^rgba\(.+, 0\.[1-9]/)
+  if (process.platform !== 'darwin') await expect(ui.locator('.toolbar')).toHaveCSS('background-color', frost)
+
+  const settings = await openSettings()
+  const solid = settings.getByRole('switch', { name: 'Solid frame for landscapes' })
+  await expect(solid).not.toBeChecked()
+  await solid.click()
+  await expect.poll(() => picture.boundingBox()).toEqual((await state()).layout.content)
+  await expect(ui.locator('.sidebar')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await restart()
+  const after = await sidebar()
+  await expect.poll(() => after.locator('.gallery-image').boundingBox()).toEqual((await state()).layout.content)
+  const saved = (await openSettings()).getByRole('switch', { name: 'Solid frame for landscapes' })
+  await expect(saved).toBeChecked()
+  await saved.click()
+  await expect(after.locator('.sidebar')).toHaveCSS('background-color', frost)
+  await expect.poll(() => after.locator('.gallery-image').boundingBox()).toEqual(await after.locator('body').boundingBox())
+})
+
+test('the optional solid frame fits the landscape beside the sidebar and follows the browser theme', async () => {
+  const ui = await sidebar()
+  const { id } = await space()
+  await dispatch({ type: 'settings', patch: { theme: 'dark', solidLandscapeFrame: true } })
   await dispatch({ type: 'updateSpace', id, background: 'harbour', appearance: 'light' })
   await expect(ui.locator('.harbour-sun')).toBeVisible()
   await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
@@ -664,6 +722,8 @@ test('over a landscape, the frame around an open page has the colors of the side
   await expect.poll(stepUnderThePage).toBeLessThan(12)
   await dispatch({ type: 'showStart' })
   await expect((await sidebar()).locator('.start-surface')).toBeVisible()
+  await expect.poll(stepUnderThePage).toBeGreaterThan(40)
+  await dispatch({ type: 'settings', patch: { solidLandscapeFrame: true } })
   await expect.poll(stepUnderThePage).toBeLessThan(12)
   await expect.poll(async () => stepBetween(await colorsByTheSidebar('picture'))).toBeGreaterThan(40)
 })
@@ -743,9 +803,8 @@ test('the sun and its reflection stay in place when a tab opens and closes, with
   })
   for (const sidebarRight of [false, true]) {
     await dispatch({ type: 'settings', patch: { sidebarRight, sidebarWidth: 260 } })
-    const content = (await state()).layout.content
-    await expect.poll(() => sea.boundingBox()).toEqual(content)
-    expect(await sea.locator('.sea-sky').boundingBox()).toEqual(content)
+    await expect(sea.locator('.sea-sky')).toHaveCSS('left', sidebarRight ? '0px' : '260px')
+    await expect(sea.locator('.sea-reflection')).toHaveCSS('left', sidebarRight ? '0px' : '260px')
     const sun = await centre('.sea-sun')
     expect(await centre('.sea-glow')).toBeCloseTo(sun, 0)
     const tab = await openTab('/reading')
@@ -779,7 +838,7 @@ test('both Dippers fit in a narrow night sky with the sidebar on either side', a
   const sky = ui.locator('.sea-sky')
   for (const sidebarRight of [false, true]) {
     await dispatch({ type: 'settings', patch: { sidebarRight, sidebarWidth: 260 } })
-    await expect.poll(() => sky.boundingBox()).toEqual((await state()).layout.content)
+    await expect(sky).toHaveCSS('left', sidebarRight ? '0px' : '260px')
     await expect.poll(() => sky.evaluate((box) => box.clientWidth)).toBeLessThanOrEqual(260)
     const starsInView = await sky.evaluate((box) => {
       const bounds = box.getBoundingClientRect()
