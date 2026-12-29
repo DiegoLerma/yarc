@@ -162,11 +162,12 @@ function mergeNoProxy(values: (string | undefined)[]): string {
   return entries.join(',')
 }
 
-// Pre-flight `--help` and `features list` inspection needs no credentials or proxy settings.
+// Pre-flight `--help` and `features list` inspection needs no credentials or proxy settings (Codex keeps `CODEX_HOME` so custom config dirs are honored).
 export function cliHelpEnv(
   baseEnv: NodeJS.ProcessEnv = process.env,
   pathValue?: string,
-  platform = process.platform
+  platform = process.platform,
+  provider?: 'claude' | 'codex'
 ): NodeJS.ProcessEnv {
   const entries = normalizeEnvEntries(baseEnv, platform)
   const lookup = new Map<string, string>(entries.map(([key, value]) => [platform === 'win32' ? key.toUpperCase() : key, value]))
@@ -175,9 +176,10 @@ export function cliHelpEnv(
   for (const [key, value] of entries) {
     const upper = key.toUpperCase()
     if (upper === 'PATH') continue
+    const allowCodexHome = provider === 'codex' && (platform === 'win32' ? upper === 'CODEX_HOME' : key === 'CODEX_HOME')
     if (platform === 'win32') {
-      if (OS_ENV_ALLOWLIST.has(upper) || WINDOWS_ENV_ALLOWLIST.has(upper)) out[key] = value
-    } else if (OS_ENV_ALLOWLIST.has(key)) {
+      if (OS_ENV_ALLOWLIST.has(upper) || WINDOWS_ENV_ALLOWLIST.has(upper) || allowCodexHome) out[key] = value
+    } else if (OS_ENV_ALLOWLIST.has(key) || allowCodexHome) {
       out[key] = value
     }
   }

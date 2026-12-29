@@ -509,7 +509,13 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       console.log(JSON.stringify({ jsonrpc: "2.0", method: "error", params: { threadId: "t1", turnId: "turn-1", willRetry: false, error: { message: "Temporary upstream failure" } } }));
       console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { threadId: "t1", turn: { id: "turn-1", status: "failed" } } }));
     } else {
+      // Late events from turn-1 arriving BEFORE turn-2 is confirmed must also be ignored.
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/started", params: { threadId: "t1", turn: { id: "turn-1" } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { threadId: "t1", turnId: "turn-1", itemId: "pre-stale", delta: "PRE_STALE" } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { threadId: "t1", turn: { id: "turn-1", status: "completed" } } }));
       console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { turn: { id: "turn-2" } } }));
+      // Late turn/started and events arriving AFTER turn-2 is confirmed must not overwrite or pollute turn-2.
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/started", params: { threadId: "t1", turn: { id: "turn-stale-new" } } }));
       console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { threadId: "t1", turnId: "turn-1", itemId: "stale", delta: "STALE_TEXT" } }));
       console.log(JSON.stringify({ jsonrpc: "2.0", method: "thread/tokenUsage/updated", params: { threadId: "t1", turnId: "turn-1", tokenUsage: { last: { inputTokens: 15, outputTokens: 2 } } } }));
       console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { threadId: "t1", turnId: "turn-2", itemId: "m2", delta: "Second reply" } }));
@@ -588,16 +594,16 @@ test('a hung Codex startup aborts when the startup deadline expires', { skip: pr
   }
 })
 
-test('cancelling Codex during pre-flight or startup stops it cleanly without launching a session', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
-  const root = mkdtempSync(join(tmpdir(), 'yarc-codex-cancel-start-'))
+test('cancelling Codex during pre-flight verification prevents launching a session and cleans its working folder', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'yarc-codex-cancel-preflight-'))
   try {
-    const marker = join(root, 'app-server-started')
-    const preflightDone = join(root, 'preflight-done')
+    const launchLog = join(root, 'launches.log')
     const preflightStub = writeNodeStub(
       root,
       'preflight-codex',
       `
 const fs = require("node:fs");
+const readline = require("node:readline");
 const args = process.argv.slice(2);
 if (args[0] === "app-server" && args.includes("--help")) {
   console.log("  -c, --config <k=v>");
@@ -609,31 +615,27 @@ if (args[0] === "features" && args[1] === "list") {
   console.log("shell_tool stable true");
   console.log("unified_exec stable true");
   console.log("hooks stable true");
-  fs.writeFileSync(${JSON.stringify(preflightDone)}, "done");
   process.exit(0);
 }
-fs.writeFileSync(${JSON.stringify(marker)}, "started");
-setInterval(() => {}, 1000);
+fs.appendFileSync(${JSON.stringify(launchLog)}, "launch\\n");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
+  else if (msg.method === "config/read") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { config: {} } }));
+  else if (msg.method === "thread/start") {
+    console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { thread: { id: "t1", ephemeral: true }, sandbox: { type: "readOnly", networkAccess: false }, approvalPolicy: "untrusted", approvalsReviewer: "user" } }));
+    process.stdin.destroy();
+  }
+});
 `
     )
-    const { existsSync, watch } = await import('node:fs')
-    const runner = new AiChatRunner(join(root, 'user-data'))
+    const { readFileSync, readdirSync } = await import('node:fs')
+    const userData = join(root, 'user-data')
+    const runner = new AiChatRunner(userData)
     const doneStatuses: string[] = []
     let exitCount = 0
     let exitMessage: string | undefined = 'unset'
-    const settledPreflight = new Promise<void>((resolve) => {
-      const watcher = watch(root, (_event, filename) => {
-        if (filename === 'preflight-done') {
-          watcher.close()
-          resolve()
-        }
-      })
-      if (existsSync(preflightDone)) {
-        watcher.close()
-        resolve()
-      }
-    })
-    const proc = runner.spawn(
+    const cancelled = runner.spawn(
       { provider: 'codex', binary: preflightStub, model: 'default' },
       {
         onDelta: () => {},
@@ -649,17 +651,38 @@ setInterval(() => {}, 1000);
         }
       }
     )
-    proc.send('cancelled before ready')
-    proc.cancel()
-    await settledPreflight
-    await new Promise((resolve) => setImmediate(resolve))
+    cancelled.send('cancelled before ready')
+    cancelled.cancel()
+    // Launch a second session sharing the same cached pre-flight check and wait for it to finish; launch count must stay 1.
+    await new Promise<void>((resolve, reject) => {
+      runner.spawn(
+        { provider: 'codex', binary: preflightStub, model: 'default' },
+        {
+          onDelta: () => {},
+          onThinking: () => {},
+          onTool: () => {},
+          onDone: () => {},
+          onError: (err) => reject(new Error(err)),
+          onExit: (msg) => (msg ? reject(new Error(msg)) : resolve())
+        }
+      )
+    })
     assert.deepEqual(doneStatuses, ['interrupted'])
     assert.equal(exitCount, 1)
     assert.equal(exitMessage, undefined)
-    assert.equal(existsSync(marker), false)
+    assert.deepEqual(readFileSync(launchLog, 'utf8').trim().split('\n'), ['launch'])
+    assert.deepEqual(readdirSync(join(userData, 'ai-chat-work')), [])
+    runner.disposeAll()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 
+test('cancelling Codex during startup handshake disposes the process before emitting interrupted and exit', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'yarc-codex-cancel-handshake-'))
+  try {
     const hungStub = writeNodeStub(root, 'hung-codex', 'setInterval(() => {}, 1000);')
-    let reentrantIgnored = true
+    const eventsOrder: string[] = []
     let handshakeExit: string | undefined = 'unset'
     const direct = spawnCodexProcess(
       { binary: hungStub, cwd: root, env: process.env, model: 'default' },
@@ -667,20 +690,70 @@ setInterval(() => {}, 1000);
         onDelta: () => {},
         onThinking: () => {},
         onTool: () => {},
-        onDone: () => {
-          direct.send('should not queue')
-          reentrantIgnored = true
+        onDone: (_usage, status) => {
+          eventsOrder.push(`done:${status}`)
+          // Re-entrant send after disposal must be ignored safely.
+          direct.send('ignored after cancel')
         },
         onError: () => {},
         onExit: (msg) => {
+          eventsOrder.push('exit')
           handshakeExit = msg
         }
       },
       60_000
     )
     direct.cancel()
-    assert.equal(reentrantIgnored, true)
+    assert.deepEqual(eventsOrder, ['done:interrupted', 'exit'])
     assert.equal(handshakeExit, undefined)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('Codex pre-flight verification honors CODEX_HOME without exposing credentials or proxies', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'yarc-codex-help-home-'))
+  try {
+    const customHome = join(root, 'custom-codex')
+    const stub = writeNodeStub(
+      root,
+      'codex-home-check',
+      `
+const args = process.argv.slice(2);
+if (args[0] === "app-server" && args.includes("--help")) {
+  if (process.env.OPENAI_API_KEY || process.env.HTTPS_PROXY) process.exit(9);
+  console.log("  -c, --config <k=v>");
+  console.log("      --disable <F>");
+  console.log("      --stdio");
+  process.exit(0);
+}
+if (args[0] === "features" && args[1] === "list") {
+  if (process.env.OPENAI_API_KEY || process.env.HTTPS_PROXY) process.exit(9);
+  if (process.env.CODEX_HOME !== ${JSON.stringify(customHome)}) process.exit(7);
+  console.log("shell_tool stable true");
+  console.log("unified_exec stable true");
+  console.log("hooks stable true");
+  process.exit(0);
+}
+const readline = require("node:readline");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
+  else if (msg.method === "model/list") {
+    console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { data: [{ id: "gpt-6.3-astra", model: "gpt-6.3-astra", displayName: "GPT-6.3-Astra" }], nextCursor: null } }));
+  }
+});
+`
+    )
+    const runner = new AiChatRunner(join(root, 'user-data'))
+    const envWithCustomHome = { ...process.env, CODEX_HOME: customHome, OPENAI_API_KEY: 'sk-secret', HTTPS_PROXY: 'http://127.0.0.1:8080' }
+    const catalog = await runner.probeCatalog('codex', stub, envWithCustomHome)
+    assert.deepEqual(
+      catalog?.models.map((m) => m.id),
+      ['gpt-6.3-astra']
+    )
+    const wrongHome = await runner.probeCatalog('codex', stub, { ...envWithCustomHome, CODEX_HOME: join(root, 'other-codex') })
+    assert.equal(wrongHome, undefined)
     runner.disposeAll()
   } finally {
     rmSync(root, { recursive: true, force: true })

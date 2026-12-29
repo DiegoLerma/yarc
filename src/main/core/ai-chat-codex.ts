@@ -84,6 +84,7 @@ export function spawnCodexProcess(
   let notifying = false
   let drainingChunk = false
   const pendingSends: string[] = []
+  const finishedTurnIds = new Set<string>()
   const opaqueToolIds = new Map<string, string>()
   let cancelTimer: ReturnType<typeof setTimeout> | undefined
   let startupTimer: ReturnType<typeof setTimeout> | undefined
@@ -188,6 +189,7 @@ export function spawnCodexProcess(
     activeTurnId = undefined
     pendingTurnError = undefined
     pendingSends.length = 0
+    finishedTurnIds.clear()
     clearTurnBuffers()
     clearTimers()
     terminateChild(child, 2000)
@@ -357,7 +359,7 @@ export function spawnCodexProcess(
           return
         }
         const turn = parsed.result?.turn && typeof parsed.result.turn === 'object' ? (parsed.result.turn as Record<string, unknown>) : undefined
-        if (typeof turn?.id === 'string' && turn.id) {
+        if (typeof turn?.id === 'string' && turn.id && turnInFlight && !finishedTurnIds.has(turn.id)) {
           activeTurnId = turn.id
           if (cancelPending) sendInterruptFor(turn.id)
         }
@@ -369,7 +371,7 @@ export function spawnCodexProcess(
     if (parsed.threadId && threadId && parsed.threadId !== threadId) return
 
     if (parsed.kind === 'turnStarted') {
-      if (!turnInFlight) return
+      if (!turnInFlight || activeTurnId || finishedTurnIds.has(parsed.turnId)) return
       activeTurnId = parsed.turnId
       if (cancelPending) sendInterruptFor(parsed.turnId)
       return
@@ -379,8 +381,8 @@ export function spawnCodexProcess(
       return
     }
 
-    // Ignore late or out-of-order events belonging to an earlier turn.
-    if (parsed.turnId && activeTurnId && parsed.turnId !== activeTurnId) return
+    // Ignore late or out-of-order events belonging to an earlier or unconfirmed turn.
+    if (parsed.turnId && (finishedTurnIds.has(parsed.turnId) || !activeTurnId || parsed.turnId !== activeTurnId)) return
 
     if (parsed.kind === 'agentDelta') {
       if (!cancelPending && turnInFlight) pushChannelDelta(textChannel, parsed.itemId, parsed.delta)
@@ -439,6 +441,8 @@ export function spawnCodexProcess(
       const wasInFlight = turnInFlight
       const wasCancelled = cancelPending
       const savedError = pendingTurnError
+      if (activeTurnId) finishedTurnIds.add(activeTurnId)
+      if (parsed.turnId) finishedTurnIds.add(parsed.turnId)
       turnInFlight = false
       cancelPending = false
       activeTurnId = undefined

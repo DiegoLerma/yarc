@@ -113,6 +113,12 @@ test('Codex keeps only OpenAI and Codex auth with loopback proxy bypass and gate
   assert.equal(direct.OPENAI_BASE_URL, 'https://api.example/v1')
   assert.equal(direct.NO_PROXY, 'intranet.local,corp.internal,127.0.0.1,localhost,::1')
   assert.equal(direct.no_proxy, 'intranet.local,corp.internal,127.0.0.1,localhost,::1')
+  const codexHelp = cliHelpEnv(base, '/usr/bin', 'linux', 'codex')
+  assert.equal(codexHelp.CODEX_HOME, '/home/tester/.codex')
+  assert.equal(codexHelp.CODEX_API_KEY, undefined)
+  assert.equal(codexHelp.OPENAI_API_KEY, undefined)
+  assert.equal(codexHelp.HTTPS_PROXY, undefined)
+  assert.equal(cliHelpEnv(base, '/usr/bin', 'linux', 'claude').CODEX_HOME, undefined)
   for (const dropped of [
     'ANTHROPIC_API_KEY',
     'CLAUDE_CODE_OAUTH_TOKEN',

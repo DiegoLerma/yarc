@@ -289,20 +289,28 @@ setInterval(() => {}, 1000);
   }
 )
 
+function writeCodexProbeStub(dir: string, name: string, script: string): string {
+  const scriptFile = join(dir, `${name}.cjs`)
+  const file = join(dir, name)
+  writeFileSync(scriptFile, script)
+  writeFileSync(file, `#!/bin/sh\nexec "${process.execPath}" "${scriptFile}" "$@"\n`)
+  chmodSync(file, 0o755)
+  return file
+}
+
 test(
-  'live Codex model discovery uses restricted flags, follows pages, drains stderr, and cancels before timeout',
+  'live Codex model discovery uses restricted flags, follows pages, and drains stderr',
   { skip: process.platform === 'win32' ? 'POSIX shell stub' : false, timeout: 10_000 },
   async () => {
     const root = mkdtempSync(join(tmpdir(), 'yarc-codex-models-probe-'))
     try {
-      const codexStub = join(root, 'fake-codex')
-      writeFileSync(
-        codexStub,
-        `#!/bin/sh
-exec "${process.execPath}" -e '
-const args = process.argv.slice(1);
+      const codexStub = writeCodexProbeStub(
+        root,
+        'fake-codex',
+        `
+const args = process.argv.slice(2);
 if (args[0] !== "app-server" || !args.includes("--stdio")) process.exit(2);
-if (!args.includes("approvals_reviewer=\\"user\\"") || !args.includes("web_search=\\"disabled\\"")) process.exit(3);
+if (!args.includes('approvals_reviewer="user"') || !args.includes('web_search="disabled"')) process.exit(3);
 if (!args.includes("agents.enabled=false") || !args.includes("notify=[]") || !args.includes("project_root_markers=[]") || !args.includes("skills.include_instructions=false")) process.exit(3);
 const disabled = [];
 for (let i = 0; i < args.length; i++) if (args[i] === "--disable") disabled.push(args[i + 1]);
@@ -333,10 +341,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     }
   }
 });
-' -- "$@"
 `
       )
-      chmodSync(codexStub, 0o755)
       const res = await probeCodexModels(codexStub, process.env, root, ['shell_tool', 'unified_exec', 'hooks'], 5000).promise
       assert.deepEqual(
         res?.models.map((entry) => [entry.id, entry.label]),
@@ -345,12 +351,28 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
           ['gpt-6.2-sol', 'GPT-6.2-Sol']
         ]
       )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+)
 
-      const partialFailStub = join(root, 'partial-fail-codex')
-      writeFileSync(
-        partialFailStub,
-        `#!/bin/sh
-exec "${process.execPath}" -e '
+test(
+  'live Codex model discovery discards partial catalogs when pagination errors, exits early, or omits data',
+  { skip: process.platform === 'win32' ? 'POSIX shell stub' : false, timeout: 10_000 },
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'yarc-codex-models-partial-'))
+    try {
+      const page2Cases: [string, string][] = [
+        ['partial-fail', 'console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: "page 2 failed" } }));'],
+        ['early-exit', 'process.exit(3);'],
+        ['missing-data', 'console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { nextCursor: null } }));']
+      ]
+      for (const [name, page2Action] of page2Cases) {
+        const stub = writeCodexProbeStub(
+          root,
+          name,
+          `
 const readline = require("node:readline");
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const msg = JSON.parse(line);
@@ -362,74 +384,31 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         result: { data: [{ id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "GPT-6.2-Sol" }], nextCursor: "page-2" }
       }));
     } else {
-      console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: "page 2 failed" } }));
+      ${page2Action}
     }
   }
 });
-' -- "$@"
 `
-      )
-      chmodSync(partialFailStub, 0o755)
-      assert.equal(await probeCodexModels(partialFailStub, process.env, root, ['shell_tool', 'unified_exec', 'hooks'], 5000).promise, undefined)
-
-      const earlyExitStub = join(root, 'early-exit-codex')
-      writeFileSync(
-        earlyExitStub,
-        `#!/bin/sh
-exec "${process.execPath}" -e '
-const readline = require("node:readline");
-readline.createInterface({ input: process.stdin }).on("line", (line) => {
-  const msg = JSON.parse(line);
-  if (msg.method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
-  else if (msg.method === "model/list") {
-    if (!msg.params?.cursor) {
-      console.log(JSON.stringify({
-        jsonrpc: "2.0", id: msg.id,
-        result: { data: [{ id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "GPT-6.2-Sol" }], nextCursor: "page-2" }
-      }));
-    } else {
-      process.exit(3);
+        )
+        assert.equal(await probeCodexModels(stub, process.env, root, ['shell_tool', 'unified_exec', 'hooks'], 5000).promise, undefined, name)
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
     }
   }
-});
-' -- "$@"
-`
-      )
-      chmodSync(earlyExitStub, 0o755)
-      assert.equal(await probeCodexModels(earlyExitStub, process.env, root, ['shell_tool', 'unified_exec', 'hooks'], 5000).promise, undefined)
+)
 
-      const missingDataStub = join(root, 'missing-data-codex')
-      writeFileSync(
-        missingDataStub,
-        `#!/bin/sh
-exec "${process.execPath}" -e '
-const readline = require("node:readline");
-readline.createInterface({ input: process.stdin }).on("line", (line) => {
-  const msg = JSON.parse(line);
-  if (msg.method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
-  else if (msg.method === "model/list") {
-    if (!msg.params?.cursor) {
-      console.log(JSON.stringify({
-        jsonrpc: "2.0", id: msg.id,
-        result: { data: [{ id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "GPT-6.2-Sol" }], nextCursor: "page-2" }
-      }));
-    } else {
-      console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { nextCursor: null } }));
-    }
-  }
-});
-' -- "$@"
-`
-      )
-      chmodSync(missingDataStub, 0o755)
-      assert.equal(await probeCodexModels(missingDataStub, process.env, root, ['shell_tool', 'unified_exec', 'hooks'], 5000).promise, undefined)
-
+test(
+  'cancelling an active Codex model probe stops it before its timeout',
+  { skip: process.platform === 'win32' ? 'POSIX shell stub' : false, timeout: 10_000 },
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'yarc-codex-models-cancel-'))
+    try {
       const readyDir = mkdtempSync(join(root, 'codex-cancel-'))
-      const hangStub = join(root, 'hang-codex')
-      writeFileSync(
-        hangStub,
-        `#!/bin/sh
-exec "${process.execPath}" -e '
+      const hangStub = writeCodexProbeStub(
+        root,
+        'hang-codex',
+        `
 const fs = require("node:fs");
 const path = require("node:path");
 const readline = require("node:readline");
@@ -438,10 +417,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   if (msg.method === "initialize") fs.writeFileSync(path.join(${JSON.stringify(readyDir)}, "ready"), "1");
 });
 setInterval(() => {}, 1000);
-' -- "$@"
 `
       )
-      chmodSync(hangStub, 0o755)
       let handle: ReturnType<typeof probeCodexModels> | undefined
       let cancelled = false
       const watcher = watch(readyDir, (_event, filename) => {

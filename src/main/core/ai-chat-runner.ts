@@ -205,7 +205,7 @@ export class AiChatRunner {
 
   private verifyCapabilities(provider: AiChatProvider, binary: string, env: NodeJS.ProcessEnv): Promise<CapabilityCheckResult> {
     if (this.disposed) return Promise.resolve({ error: 'AI runner has shut down.' })
-    const key = `${provider}:${binarySignature(binary)}`
+    const key = `${provider}:${binarySignature(binary)}:${provider === 'codex' ? (env.CODEX_HOME ?? '') : ''}`
     const cached = this.verifiedCapabilities.get(key)
     if (cached) return cached
     const check = (async (): Promise<CapabilityCheckResult> => {
@@ -319,7 +319,7 @@ export class AiChatRunner {
     this.activeTasks.add(cancel)
     let cwd: string | undefined
     try {
-      const check = await this.verifyCapabilities(provider, binary, cliHelpEnv(baseEnv, pathValue))
+      const check = await this.verifyCapabilities(provider, binary, cliHelpEnv(baseEnv, pathValue, process.platform, provider))
       if (check.error || cancelled || this.disposed) return undefined
       cwd = mkdtempSync(join(this.workDir, 'probe-'))
       const handle =
@@ -375,7 +375,7 @@ export class AiChatRunner {
 
     const cwd = mkdtempSync(join(this.workDir, 'run-'))
     const env = provider === 'claude' ? claudeChildEnv(baseEnv, pathValue) : codexChildEnv(baseEnv, pathValue)
-    const helpEnv = cliHelpEnv(baseEnv, pathValue)
+    const helpEnv = cliHelpEnv(baseEnv, pathValue, process.platform, provider)
     const activeSet = this.active
     let inner: AiChatProcess | undefined
     let disposed = false
