@@ -32,26 +32,30 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const newTabRow = useRef<HTMLButtonElement>(null)
   const tabList = useRef<HTMLDivElement>(null)
   const listedSpace = useRef<ID>(undefined)
+  const autoScroll = useRef({ frame: 0, rate: 0, at: 0 })
 
   const clearSectionHint = (section?: 'favorites' | 'pinned') =>
     setHint((current) => (current && 'section' in current && (!section || current.section === section) ? undefined : current))
   const setSectionHint = (section: 'favorites' | 'pinned') =>
     setHint((current) => (current && 'section' in current && current.section === section ? current : { section }))
+  const stopAutoscroll = () => {
+    autoScroll.current.rate = 0
+    cancelAnimationFrame(autoScroll.current.frame)
+    autoScroll.current.frame = 0
+  }
 
   useEffect(() => arc.onEdit(setEdit), [])
   useEffect(() => {
     if (!crossTabDrag) return
+    const controller = new AbortController()
     const clear = (event: Event) => {
-      if (event.type === 'blur' || event.type === 'mousedown' || (event instanceof MouseEvent && event.buttons === 0)) {
+      if (event.type !== 'mousemove' || (event as MouseEvent).buttons === 0) {
         setCrossTabDrag(false)
         clearSectionHint()
       }
     }
-    const events = ['mousemove', 'mousedown', 'blur'] as const
-    for (const type of events) window.addEventListener(type, clear)
-    return () => {
-      for (const type of events) window.removeEventListener(type, clear)
-    }
+    for (const type of ['mousemove', 'mousedown', 'blur']) window.addEventListener(type, clear, { signal: controller.signal })
+    return () => controller.abort()
   }, [crossTabDrag])
   useEffect(() => {
     if (!dropPending) return
@@ -100,11 +104,37 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   useLayoutEffect(() => {
     if (tabDragActive) setListScrolled((tabList.current?.scrollTop ?? 0) > 0)
   }, [tabDragActive, space.id])
+  useEffect(() => stopAutoscroll, [showFavDrop])
+
+  const listTop = () => tabList.current?.getBoundingClientRect().top
+
+  const trackAutoscroll = (event: DragEvent) => {
+    const list = tabList.current
+    const top = listTop()
+    const offset = top === undefined ? -1 : event.clientY - top
+    if (!showFavDrop || !hasDragTab(event) || !list || list.scrollTop <= 0 || offset < 0 || offset >= 66) return stopAutoscroll()
+    const scroll = autoScroll.current
+    scroll.rate = 240 + 560 * (1 - offset / 66)
+    if (scroll.frame) return
+    scroll.at = performance.now()
+    const tick = (now: number) => {
+      const target = tabList.current
+      if (!target || !scroll.rate || target.scrollTop <= 0) {
+        scroll.frame = 0
+        return
+      }
+      target.scrollTop -= (scroll.rate * Math.min(50, now - scroll.at)) / 1000
+      scroll.at = now
+      scroll.frame = requestAnimationFrame(tick)
+    }
+    scroll.frame = requestAnimationFrame(tick)
+  }
 
   const onDrop = useCallback((event: DragEvent, to: DropTarget) => {
     event.preventDefault()
     event.stopPropagation()
     const id = readDrag(event)
+    stopAutoscroll()
     setHint(undefined)
     setDragging(false)
     setCrossTabDrag(false)
@@ -113,22 +143,22 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   }, [])
 
   const inUpperFavoritesZone = (event: DragEvent): boolean => {
-    if (!showFavDrop || !hasDragTab(event)) return false
     const sidebarEl = sidebarRef.current
-    const listTop = tabList.current?.getBoundingClientRect().top
-    if (!sidebarEl || listTop === undefined) return false
+    const top = listTop()
+    if (!showFavDrop || !hasDragTab(event) || !sidebarEl || top === undefined) return false
     const upperBound = sidebarEl.querySelector<HTMLElement>('.urlbar')?.getBoundingClientRect().bottom ?? sidebarEl.getBoundingClientRect().top
-    return event.clientY >= upperBound && event.clientY <= listTop
+    return event.clientY >= upperBound && event.clientY <= top
+  }
+
+  const acceptEmptyDrop = (event: DragEvent, section: 'favorites' | 'pinned') => {
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    setSectionHint(section)
   }
 
   const acceptUpperFavorites = (event: DragEvent) => {
-    if (!inUpperFavoritesZone(event)) {
-      if (event.clientY < (tabList.current?.getBoundingClientRect().top ?? 0)) clearSectionHint('favorites')
-      return
-    }
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'move'
-    setSectionHint('favorites')
+    if (inUpperFavoritesZone(event)) acceptEmptyDrop(event, 'favorites')
+    else if (event.clientY < (listTop() ?? 0)) clearSectionHint('favorites')
   }
 
   const dropEmpty = (event: DragEvent, section: 'favorites' | 'pinned') => {
@@ -139,10 +169,8 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const emptyDropHandlers = (section: 'favorites' | 'pinned') => {
     const accept = (event: DragEvent) => {
       if (!hasDragTab(event)) return
-      event.preventDefault()
       event.stopPropagation()
-      event.dataTransfer.dropEffect = 'move'
-      setSectionHint(section)
+      acceptEmptyDrop(event, section)
     }
     return {
       onDragEnter: accept,
@@ -154,6 +182,11 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       },
       onDrop: (event: DragEvent) => hasDragTab(event) && dropEmpty(event, section)
     }
+  }
+
+  const onDragCapture = (event: DragEvent) => {
+    if (!dragging && !crossTabDrag && hasDragTab(event)) setCrossTabDrag(true)
+    trackAutoscroll(event)
   }
 
   return (
@@ -177,23 +210,21 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         setDragId(id)
         if (id && findTab(state, space, id)) dispatch({ type: 'tabDrag', id })
       }}
-      onDragEnterCapture={(event) => {
-        if (!dragging && hasDragTab(event)) setCrossTabDrag(true)
-      }}
-      onDragOverCapture={(event) => {
-        if (!dragging && hasDragTab(event) && !crossTabDrag) setCrossTabDrag(true)
-      }}
+      onDragEnterCapture={onDragCapture}
+      onDragOverCapture={onDragCapture}
       onDragEnter={acceptUpperFavorites}
       onDragOver={acceptUpperFavorites}
       onDrop={(event) => inUpperFavoritesZone(event) && dropEmpty(event, 'favorites')}
       onDragLeave={(event) => {
         const next = event.relatedTarget as Node | null
         if (next && event.currentTarget.contains(next)) return
+        stopAutoscroll()
         clearSectionHint()
         if (crossTabDrag) setCrossTabDrag(false)
       }}
       onDragEnd={() => {
         // Fires however the drag ends, even with Escape or outside the window.
+        stopAutoscroll()
         setDragging(false)
         setCrossTabDrag(false)
         setDragId(undefined)
@@ -239,7 +270,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       <div
         ref={tabList}
         className="scroll"
-        data-drop-slots={emptyDropMode}
+        data-drops={emptyDropMode}
         onScroll={tabDragActive ? (event) => setListScrolled(event.currentTarget.scrollTop > 0) : undefined}
         onDragOverCapture={(event) => hasDragSpace(event) && event.stopPropagation()}
       >

@@ -75,17 +75,13 @@ function dropPosAt(event: DragEvent, middle: 'into' | 'split' | undefined, canSp
 }
 
 export function useRowDrop(id: ID, pos: RowDrop | undefined, setHint: (hint: DropHint | undefined) => void, middle: 'into' | 'split' | undefined, canSplit = false) {
-  const onDragEnter = (event: DragEvent) => {
-    event.preventDefault()
-    event.stopPropagation()
-  }
   const onDragOver = (event: DragEvent) => {
     event.preventDefault()
     event.stopPropagation()
     const next = dropPosAt(event, middle, canSplit)
     if (pos !== next) setHint({ id, pos: next })
   }
-  return { onDragEnter, onDragOver, cls: pos && DROP_CLASS[pos] }
+  return { onDragOver, cls: pos && DROP_CLASS[pos] }
 }
 
 export function SplitPreview({ liveById, items, beside, dragged, side }: { liveById: Record<ID, LiveInfo | undefined>; items: TabItem[]; beside: ID; dragged: TabItem; side: 'left' | 'right' }) {
@@ -211,7 +207,7 @@ export const TabRow = memo(function TabRow({
   onDrop: OnDrop
 }) {
   const away = section === 'pinned' && isAwayFromSaved(item, live?.address)
-  const { onDragEnter, onDragOver, cls } = useRowDrop(item.id, dropPos, setHint, 'split', canSplitDrop)
+  const { onDragOver, cls } = useRowDrop(item.id, dropPos, setHint, 'split', canSplitDrop)
   const title = liveTabTitle(item, live?.title)
 
   let status: ReactNode = null
@@ -240,7 +236,6 @@ export const TabRow = memo(function TabRow({
       {...spokenTab(item, live, inSplit)}
       draggable={!editing}
       onDragStart={(event) => startDrag(event, item.id)}
-      onDragEnter={onDragEnter}
       onDragOver={onDragOver}
       onDrop={(event) => {
         if ((dropPos === 'split-left' || dropPos === 'split-right') && dragTab) {

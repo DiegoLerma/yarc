@@ -14,7 +14,7 @@
   --three-rows: 126px;
   --edge-fade: 20px;
 
-  anchor-name: --tab-list;
+  anchor-name: --list;
   scroll-padding-block: var(--edge-fade);
   mask-image: linear-gradient(transparent, var(--black) var(--fade-above), var(--black) calc(100% - var(--fade-below)), transparent);
   /* Not the shorthand: the build's minifier would put the timeline in it, and Chromium then drops the animation. */
@@ -36,14 +36,9 @@
   anchor-name: --space-name;
 }
 
-.scroll > .newtab {
-  anchor-name: --new-tab;
-}
-
 .empty-drop {
   --fav-drop: 46px;
   --pin-drop: 40px;
-  --drop-base: transparent;
 
   position: absolute;
   border-radius: var(--radius-lg);
@@ -53,15 +48,13 @@
   color: var(--text-3);
   font-size: var(--type-sm);
   animation: fade var(--duration-pop) var(--ease);
-  transition: var(--duration-fade) var(--ease);
-  transition-property: background, color, border-color;
+  transition: background var(--duration-fade) var(--ease);
 }
 
 .favorites-drop {
-  z-index: 2;
-  top: anchor(--tab-list top);
-  left: anchor(--tab-list left);
-  right: anchor(--tab-list right);
+  top: anchor(--list top);
+  left: anchor(--list left);
+  right: anchor(--list right);
   margin-inline: var(--spacing-2xs);
   height: var(--fav-drop);
 }
@@ -73,33 +66,33 @@
 .favorites-drop.over-list {
   --drop-base: var(--bg);
 
-  background: color-mix(in oklab, var(--bg) 92%, transparent);
+  background: var(--bg);
   box-shadow: var(--shadow-sm);
 }
 
 .empty-drop.drop-into {
   border-color: transparent;
   color: var(--text);
-  background: color-mix(in oklab, var(--accent) 14%, var(--drop-base));
+  background: color-mix(in oklab, var(--accent) 14%, var(--drop-base, transparent));
 }
 
 .pin-drop {
   inset-inline: var(--spacing-2xs);
 }
 
-.scroll[data-drop-slots='both'] .pin-drop {
+[data-drops='both'] .pin-drop {
   top: calc(var(--fav-drop) + var(--spacing-2xs));
   height: var(--pin-drop);
 }
 
-.scroll[data-drop-slots='pinned'] .pin-drop {
+[data-drops='pinned'] .pin-drop {
   top: calc(anchor(--space-name bottom) + var(--spacing-3xs));
   bottom: calc(anchor(--new-tab top) + var(--spacing-3xs));
 }
 
-.scroll[data-drop-slots='both'] > :is(.space-name, .divider, .newtab),
-.scroll[data-drop-slots='favorites'] > .space-name,
-.scroll[data-drop-slots='pinned'] > .divider {
+[data-drops='both'] > :is(.space-name, .divider, .newtab),
+[data-drops='favorites'] > .space-name,
+[data-drops='pinned'] > .divider {
   visibility: hidden;
 }
 
@@ -401,6 +394,7 @@
 }
 
 .newtab {
+  anchor-name: --new-tab;
   color: var(--text-2);
 }
 

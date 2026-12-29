@@ -80,11 +80,6 @@ export const FavoriteTile = memo(function FavoriteTile({
       title={tabTooltip(item, live)}
       draggable
       onDragStart={(event) => startDrag(event, item.id)}
-      onDragEnter={(event) => {
-        if (!hasDragTab(event)) return
-        event.preventDefault()
-        event.stopPropagation()
-      }}
       onDragOver={(event) => {
         if (!hasDragTab(event)) return
         event.preventDefault()
@@ -269,7 +264,7 @@ function SplitRow({
 
 function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<PinnedNode, { kind: 'folder' }>; ctx: Ctx; index: number; parentId?: ID; onDrop: OnDrop }) {
   const pos = rowDropPos(ctx.hint, node.id)
-  const { onDragEnter, onDragOver, cls } = useRowDrop(node.id, pos, ctx.setHint, 'into')
+  const { onDragOver, cls } = useRowDrop(node.id, pos, ctx.setHint, 'into')
   const editing = ctx.edit?.kind === 'renameFolder' && ctx.edit.id === node.id
   const showsRows = node.open || [...walkPinned(node.children)].some((child) => ctx.shownInClosedFolders.has(child.id))
   return (
@@ -281,7 +276,6 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
         aria-expanded={node.open}
         draggable={!editing}
         onDragStart={(event) => startDrag(event, node.id, 'folder')}
-        onDragEnter={onDragEnter}
         onDragOver={onDragOver}
         onDrop={(event) =>
           onDrop(event, pos === 'into' ? { section: 'pinned', folderId: node.id, index: node.children.length } : { section: 'pinned', folderId: parentId, index: pos === 'after' ? index + 1 : index })
@@ -333,7 +327,7 @@ function FolderRow({ node, ctx, index, parentId, onDrop }: { node: Extract<Pinne
 
 function CanvasRow({ node, ctx, index, folderId, onDrop }: { node: PinnedCanvas; ctx: Ctx; index: number; folderId?: ID; onDrop: OnDrop }) {
   const pos = rowDropPos(ctx.hint, node.id)
-  const { onDragEnter, onDragOver, cls } = useRowDrop(node.id, pos, ctx.setHint, undefined)
+  const { onDragOver, cls } = useRowDrop(node.id, pos, ctx.setHint, undefined)
   const editing = ctx.edit?.kind === 'renameCanvas' && ctx.edit.id === node.id
   const active = ctx.space.activeItemId === node.id
   return (
@@ -344,7 +338,6 @@ function CanvasRow({ node, ctx, index, folderId, onDrop }: { node: PinnedCanvas;
       aria-selected={active}
       draggable={!editing}
       onDragStart={(event) => startDrag(event, node.id, 'canvas')}
-      onDragEnter={onDragEnter}
       onDragOver={onDragOver}
       onDrop={(event) => onDrop(event, { section: 'pinned', folderId, index: pos === 'after' ? index + 1 : index })}
       onClick={(event: MouseEvent) => {

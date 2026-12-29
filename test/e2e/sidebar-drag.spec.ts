@@ -406,3 +406,40 @@ test('dragging a tab from the bottom of a scrolled list keeps the Favorites targ
   await expect.poll(async () => (await state()).profiles[0].favorites.length).toBe(1)
   await expect(ui.locator('.empty-drop')).toHaveCount(0)
 })
+
+test('holding a mouse drag near the top of a scrolled list scrolls back up to reach the Pin target', async () => {
+  await app.evaluate((_electron, origin) => {
+    const browser = (globalThis as any).arcBrowser
+    for (let index = 1; index <= 35; index++) {
+      browser.space.today.push({ id: `autoscroll-${index}`, url: `${origin}/autoscroll-${index}`, title: `Autoscroll ${index}` })
+    }
+    browser.changed()
+  }, base)
+  const ui = await sidebar()
+  await expect(ui.locator('[aria-label="Today"] .row')).toHaveCount(35)
+  await waitRowMotion(ui)
+
+  const scrollBefore = await ui.evaluate(() => {
+    const list = document.querySelector('.scroll')!
+    list.scrollTop = list.scrollHeight
+    return list.scrollTop
+  })
+  expect(scrollBefore).toBeGreaterThan(200)
+
+  const lastRow = ui.locator('[aria-label="Today"] .row').last()
+  const lastBox = (await lastRow.boundingBox())!
+  const listBox = (await ui.locator('.scroll').boundingBox())!
+
+  await ui.mouse.move(lastBox.x + 40, lastBox.y + lastBox.height / 2)
+  await ui.mouse.down()
+  await ui.mouse.move(listBox.x + 60, listBox.y + 15, { steps: 6 })
+  await expect(ui.locator('.favorites-drop')).toBeVisible()
+  await expect.poll(async () => ui.evaluate(() => document.querySelector('.scroll')!.scrollTop), { timeout: 5000 }).toBe(0)
+
+  const pinBox = (await ui.locator('.pin-drop').boundingBox())!
+  expect(pinBox.y).toBeGreaterThanOrEqual(listBox.y)
+  await ui.mouse.move(pinBox.x + pinBox.width / 2, pinBox.y + pinBox.height / 2, { steps: 3 })
+  await ui.mouse.up()
+
+  await expect.poll(async () => (await state()).spaces[0].pinned.map((node) => node.id)).toEqual(['autoscroll-35'])
+})
