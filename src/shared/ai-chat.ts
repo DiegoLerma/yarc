@@ -1,3 +1,5 @@
+export type AiChatProvider = 'claude' | 'codex'
+
 export type AiChatEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
 export interface AiChatModelOption {
@@ -8,7 +10,7 @@ export interface AiChatModelOption {
 }
 
 export interface AiChatProviderInfo {
-  id: 'claude'
+  id: AiChatProvider
   label: string
   available: boolean
   binaryPath?: string
@@ -40,8 +42,39 @@ export const CLAUDE_DEFAULT_MODELS: AiChatModelOption[] = [
 
 export const CLAUDE_EFFORTS: AiChatEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
+export const CODEX_DEFAULT_MODELS: AiChatModelOption[] = [
+  { id: 'default', label: 'Codex Default', hint: 'Uses your Codex CLI default model' }
+]
+
+export const CODEX_EFFORTS: AiChatEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']
+
 export function isSafeAiChatModelId(model?: string): model is string {
   return typeof model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,119}$/.test(model)
+}
+
+export function validateLocalYarcMcpUrl(url: string): string {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error('Invalid local MCP server URL.')
+  }
+  const port = Number(parsed.port)
+  if (
+    parsed.protocol !== 'http:' ||
+    parsed.hostname !== '127.0.0.1' ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535 ||
+    parsed.pathname !== '/mcp' ||
+    parsed.username ||
+    parsed.password ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    throw new Error('MCP server URL must be a local YARC endpoint (http://127.0.0.1:<port>/mcp).')
+  }
+  return parsed.href
 }
 
 export function redactSecretToken(text: string, token?: string): string {
