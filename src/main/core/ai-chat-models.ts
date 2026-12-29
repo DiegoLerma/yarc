@@ -369,7 +369,8 @@ export function probeCodexModels(
       // Never replace a complete cached catalog with a truncated or partially failed pagination run.
       if (msg.error) return finish(undefined)
       const result = msg.result && typeof msg.result === 'object' ? (msg.result as Record<string, unknown>) : undefined
-      if (Array.isArray(result?.data)) collected.push(...result.data)
+      if (!Array.isArray(result?.data)) return finish(undefined)
+      collected.push(...result.data)
       const nextCursor = typeof result?.nextCursor === 'string' && result.nextCursor ? result.nextCursor : undefined
       if (nextCursor) {
         if (pages < MAX_CODEX_MODEL_PAGES) requestPage(nextCursor)
@@ -383,7 +384,7 @@ export function probeCodexModels(
   attachLineReader(child.stdout, processLine, { isStopped: () => settled })
   child.stdin.on('error', () => finish(undefined))
   child.on('error', () => finish(undefined))
-  child.on('close', () => finish(collected.length ? parseCodexModelList(collected) : undefined))
+  child.on('close', () => finish(undefined))
 
   writeRpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'yarc', version: '1.0.0' }, capabilities: null } })
 

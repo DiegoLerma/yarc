@@ -295,16 +295,8 @@ export class AiChatRunner {
     }
   }
 
-  detectClaude(baseEnv: NodeJS.ProcessEnv = process.env, platform = process.platform): { info: AiChatProviderInfo; binary?: string } {
-    return this.detectProvider('claude', baseEnv, platform)
-  }
-
-  detectCodex(baseEnv: NodeJS.ProcessEnv = process.env, platform = process.platform): { info: AiChatProviderInfo; binary?: string } {
-    return this.detectProvider('codex', baseEnv, platform)
-  }
-
   detectProviders(baseEnv: NodeJS.ProcessEnv = process.env, platform = process.platform): AiChatProviderInfo[] {
-    return [this.detectClaude(baseEnv, platform).info, this.detectCodex(baseEnv, platform).info]
+    return [this.detectProvider('claude', baseEnv, platform).info, this.detectProvider('codex', baseEnv, platform).info]
   }
 
   async probeCatalog(
@@ -353,14 +345,6 @@ export class AiChatRunner {
         }
       }
     }
-  }
-
-  probeClaudeCatalog(binaryOverride?: string, baseEnv: NodeJS.ProcessEnv = process.env): Promise<ParsedModelCatalog | undefined> {
-    return this.probeCatalog('claude', binaryOverride, baseEnv)
-  }
-
-  probeCodexCatalog(binaryOverride?: string, baseEnv: NodeJS.ProcessEnv = process.env): Promise<ParsedModelCatalog | undefined> {
-    return this.probeCatalog('codex', binaryOverride, baseEnv)
   }
 
   spawn(
@@ -422,6 +406,14 @@ export class AiChatRunner {
         if (disposed) return
         pendingSends.length = 0
         if (inner) return inner.cancel()
+        if (provider === 'codex') {
+          disposed = true
+          activeSet.delete(proxy)
+          cleanupCwd()
+          events.onDone(undefined, 'interrupted')
+          events.onExit()
+          return
+        }
         events.onDone(undefined, 'interrupted')
       },
       dispose(): void {

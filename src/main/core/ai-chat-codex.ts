@@ -7,14 +7,15 @@ import {
   redactStderrTail,
   redactToolEvent,
   redactUsage,
+  validateLocalYarcMcpUrl,
   type AiChatUsage
 } from '../../shared/ai-chat.ts'
 import { attachLineReader, terminateChild } from './ai-chat-claude.ts'
 import {
   CODEX_MCP_SERVER_NAME,
   CODEX_REQUIRED_DISABLE_FEATURES,
+  codexBaseArgs,
   codexExitHint,
-  codexSpawnArgs,
   codexThreadIsolationError,
   codexThreadStartParams,
   parseCodexAppServerLine,
@@ -41,8 +42,9 @@ export function spawnCodexProcess(
   if (options.model && options.model !== 'default' && !isSafeAiChatModelId(options.model)) {
     throw new Error('Invalid Codex model identifier.')
   }
+  const validatedMcpUrl = options.mcp ? validateLocalYarcMcpUrl(options.mcp.url) : undefined
   const disabledFeatures = options.disabledFeatures ?? CODEX_REQUIRED_DISABLE_FEATURES
-  const args = codexSpawnArgs(disabledFeatures, options.mcp?.url)
+  const args = codexBaseArgs(disabledFeatures)
   const childEnv: NodeJS.ProcessEnv = options.mcp ? { ...options.env, YARC_MCP_TOKEN: options.mcp.token } : options.env
 
   let child: ChildProcessWithoutNullStreams
@@ -313,7 +315,7 @@ export function spawnCodexProcess(
         let threadParams: Record<string, unknown>
         try {
           threadParams = codexThreadStartParams(
-            { cwd: options.cwd, model: options.model, instructions: options.instructions, mcpUrl: options.mcp?.url, mcpServerName: activeMcpServerName },
+            { cwd: options.cwd, model: options.model, instructions: options.instructions, mcpUrl: validatedMcpUrl, mcpServerName: activeMcpServerName },
             inheritedMcpNames
           )
         } catch (err) {
@@ -372,6 +374,14 @@ export function spawnCodexProcess(
       if (cancelPending) sendInterruptFor(parsed.turnId)
       return
     }
+    if (parsed.kind === 'notice') {
+      if (!closed) events.onNotice?.(redactSecretToken(parsed.text, secretToken))
+      return
+    }
+
+    // Ignore late or out-of-order events belonging to an earlier turn.
+    if (parsed.turnId && activeTurnId && parsed.turnId !== activeTurnId) return
+
     if (parsed.kind === 'agentDelta') {
       if (!cancelPending && turnInFlight) pushChannelDelta(textChannel, parsed.itemId, parsed.delta)
       return
@@ -403,30 +413,25 @@ export function spawnCodexProcess(
       if (parsed.cumulative) {
         if (typeof parsed.inputTokens === 'number') {
           threadTotalInput = parsed.inputTokens
-          latestUsage.inputTokens = Math.max(0, parsed.inputTokens - turnStartInput)
+          if (turnInFlight && !cancelPending) latestUsage.inputTokens = Math.max(0, parsed.inputTokens - turnStartInput)
         }
         if (typeof parsed.outputTokens === 'number') {
           threadTotalOutput = parsed.outputTokens
-          latestUsage.outputTokens = Math.max(0, parsed.outputTokens - turnStartOutput)
+          if (turnInFlight && !cancelPending) latestUsage.outputTokens = Math.max(0, parsed.outputTokens - turnStartOutput)
         }
-      } else {
+      } else if (turnInFlight && !cancelPending) {
         if (typeof parsed.inputTokens === 'number') latestUsage.inputTokens = (latestUsage.inputTokens ?? 0) + parsed.inputTokens
         if (typeof parsed.outputTokens === 'number') latestUsage.outputTokens = (latestUsage.outputTokens ?? 0) + parsed.outputTokens
       }
       return
     }
-    if (parsed.kind === 'notice') {
-      if (!closed) events.onNotice?.(redactSecretToken(parsed.text, secretToken))
-      return
-    }
     if (parsed.kind === 'error') {
-      if (!turnInFlight || (parsed.turnId && activeTurnId && parsed.turnId !== activeTurnId)) return
+      if (!turnInFlight) return
       // Record the diagnostic and let `turn/completed` close the turn so retries and finalization stay ordered.
       pendingTurnError = { text: parsed.text, details: parsed.errorDetails }
       return
     }
     if (parsed.kind === 'turnCompleted') {
-      if (parsed.turnId && activeTurnId && parsed.turnId !== activeTurnId) return
       if (cancelTimer) {
         clearTimeout(cancelTimer)
         cancelTimer = undefined
@@ -540,8 +545,8 @@ export function spawnCodexProcess(
       pendingSends.length = 0
       if (notifying) return
       if (!threadId || !mcpReady) {
-        events.onDone(undefined, 'interrupted')
         dispose()
+        events.onDone(undefined, 'interrupted')
         emitExit()
         return
       }

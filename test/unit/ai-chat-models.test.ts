@@ -231,7 +231,7 @@ setInterval(() => {}, 1000);
     )
     chmodSync(slowHelp, 0o755)
     const runner = new AiChatRunner(join(root, 'user-data'))
-    const pendingProbe = runner.probeClaudeCatalog(slowHelp)
+    const pendingProbe = runner.probeCatalog('claude', slowHelp)
     runner.disposeAll()
     assert.equal(await pendingProbe, undefined)
   } finally {
@@ -371,6 +371,58 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       )
       chmodSync(partialFailStub, 0o755)
       assert.equal(await probeCodexModels(partialFailStub, process.env, root, ['shell_tool', 'unified_exec', 'hooks'], 5000).promise, undefined)
+
+      const earlyExitStub = join(root, 'early-exit-codex')
+      writeFileSync(
+        earlyExitStub,
+        `#!/bin/sh
+exec "${process.execPath}" -e '
+const readline = require("node:readline");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
+  else if (msg.method === "model/list") {
+    if (!msg.params?.cursor) {
+      console.log(JSON.stringify({
+        jsonrpc: "2.0", id: msg.id,
+        result: { data: [{ id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "GPT-6.2-Sol" }], nextCursor: "page-2" }
+      }));
+    } else {
+      process.exit(3);
+    }
+  }
+});
+' -- "$@"
+`
+      )
+      chmodSync(earlyExitStub, 0o755)
+      assert.equal(await probeCodexModels(earlyExitStub, process.env, root, ['shell_tool', 'unified_exec', 'hooks'], 5000).promise, undefined)
+
+      const missingDataStub = join(root, 'missing-data-codex')
+      writeFileSync(
+        missingDataStub,
+        `#!/bin/sh
+exec "${process.execPath}" -e '
+const readline = require("node:readline");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
+  else if (msg.method === "model/list") {
+    if (!msg.params?.cursor) {
+      console.log(JSON.stringify({
+        jsonrpc: "2.0", id: msg.id,
+        result: { data: [{ id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "GPT-6.2-Sol" }], nextCursor: "page-2" }
+      }));
+    } else {
+      console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { nextCursor: null } }));
+    }
+  }
+});
+' -- "$@"
+`
+      )
+      chmodSync(missingDataStub, 0o755)
+      assert.equal(await probeCodexModels(missingDataStub, process.env, root, ['shell_tool', 'unified_exec', 'hooks'], 5000).promise, undefined)
 
       const readyDir = mkdtempSync(join(root, 'codex-cancel-'))
       const hangStub = join(root, 'hang-codex')

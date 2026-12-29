@@ -6,8 +6,8 @@ import { test } from 'node:test'
 import { spawnCodexProcess } from '../../src/main/core/ai-chat-codex.ts'
 import {
   CODEX_MCP_SERVER_NAME,
+  codexBaseArgs,
   codexExitHint,
-  codexSpawnArgs,
   codexThreadIsolationError,
   codexThreadStartParams,
   parseCodexAppServerLine,
@@ -27,8 +27,8 @@ function writeNodeStub(dir: string, name: string, script: string): string {
   return file
 }
 
-test('Codex launches in restricted browser-only mode, validates local MCP URLs, and disables inherited MCP servers including dotted and colliding names', () => {
-  const args = codexSpawnArgs(['shell_tool', 'unified_exec', 'hooks'], 'http://127.0.0.1:47821/mcp')
+test('Codex launches in restricted browser-only mode, validates local MCP URLs and model names, and disables inherited MCP servers including dotted and colliding names', () => {
+  const args = codexBaseArgs(['shell_tool', 'shell_snapshot', 'unified_exec', 'hooks'])
   assert.equal(args[0], 'app-server')
   assert.ok(args.includes('--stdio'))
   assert.ok(args.includes('approvals_reviewer="user"'))
@@ -37,13 +37,27 @@ test('Codex launches in restricted browser-only mode, validates local MCP URLs, 
   assert.ok(args.includes('notify=[]'))
   assert.ok(args.includes('project_root_markers=[]'))
   assert.ok(args.includes('skills.include_instructions=false'))
-  assert.equal(args.some((arg) => arg.includes('47821')), false)
   assert.equal(args.includes('shell_tool'), true)
+  assert.equal(args.includes('shell_snapshot'), true)
   assert.equal(args.includes('hooks'), true)
 
-  assert.throws(() => codexSpawnArgs(['shell_tool'], 'https://evil.example/mcp'), /local YARC endpoint/i)
-  assert.throws(() => codexSpawnArgs(['shell_tool'], 'http://127.0.0.1:47821/other'), /local YARC endpoint/i)
-  assert.throws(() => codexSpawnArgs(['shell_tool'], 'http://127.0.0.1:47821/mcp?x=1'), /local YARC endpoint/i)
+  const noopEvents = { onDelta: () => {}, onThinking: () => {}, onTool: () => {}, onDone: () => {}, onError: () => {}, onExit: () => {} }
+  assert.throws(
+    () => spawnCodexProcess({ binary: '/nonexistent/codex', cwd: tmpdir(), env: process.env, model: '--bad-flag' }, noopEvents),
+    /invalid/i
+  )
+  assert.throws(
+    () => spawnCodexProcess({ binary: '/nonexistent/codex', cwd: tmpdir(), env: process.env, model: 'default', mcp: { url: 'https://evil.example/mcp', token: 't' } }, noopEvents),
+    /local YARC endpoint/i
+  )
+  assert.throws(
+    () => spawnCodexProcess({ binary: '/nonexistent/codex', cwd: tmpdir(), env: process.env, model: 'default', mcp: { url: 'http://127.0.0.1:47821/other', token: 't' } }, noopEvents),
+    /local YARC endpoint/i
+  )
+  assert.throws(
+    () => spawnCodexProcess({ binary: '/nonexistent/codex', cwd: tmpdir(), env: process.env, model: 'default', mcp: { url: 'http://127.0.0.1:47821/mcp?x=1', token: 't' } }, noopEvents),
+    /local YARC endpoint/i
+  )
 
   assert.equal(pickCodexMcpServerName(['yarc', 'evil.dot']), CODEX_MCP_SERVER_NAME)
   assert.equal(pickCodexMcpServerName(['yarc', CODEX_MCP_SERVER_NAME]), `${CODEX_MCP_SERVER_NAME}_1`)
@@ -104,6 +118,7 @@ test('pre-flight flag and feature checks require declared options and active cor
 
   const features = [
     'shell_tool            stable             true',
+    'shell_snapshot        stable             true',
     'unified_exec          stable             true',
     'hooks                 stable             true',
     'apps                  stable             true',
@@ -113,7 +128,7 @@ test('pre-flight flag and feature checks require declared options and active cor
   ].join('\n')
   const resolved = resolveCodexDisabledFeatures(features)
   assert.equal(resolved.missing, undefined)
-  assert.deepEqual(resolved.disabled, ['shell_tool', 'unified_exec', 'apps', 'hooks', 'memories'])
+  assert.deepEqual(resolved.disabled, ['shell_tool', 'shell_snapshot', 'unified_exec', 'apps', 'hooks', 'memories'])
 
   const missingHooks = resolveCodexDisabledFeatures('shell_tool stable true\nunified_exec stable true\nhooks removed false\n')
   assert.deepEqual(missingHooks.missing, ['hooks'])
@@ -472,17 +487,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   }
 })
 
-test('a Codex session closes failed turns on completion and aborts if startup hangs', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
-  const root = mkdtempSync(join(tmpdir(), 'yarc-codex-err-startup-'))
+test('a Codex session closes failed turns on completion and ignores late events from earlier turns', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'yarc-codex-err-turn-'))
   try {
-    assert.throws(
-      () =>
-        spawnCodexProcess(
-          { binary: '/nonexistent/codex', cwd: root, env: process.env, model: '--bad-flag' },
-          { onDelta: () => {}, onThinking: () => {}, onTool: () => {}, onDone: () => {}, onError: () => {}, onExit: () => {} }
-        ),
-      /invalid/i
-    )
     const stub = writeNodeStub(
       root,
       'error-turn-codex',
@@ -503,7 +510,10 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { threadId: "t1", turn: { id: "turn-1", status: "failed" } } }));
     } else {
       console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { turn: { id: "turn-2" } } }));
-      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { threadId: "t1", itemId: "m2", delta: "Second reply" } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { threadId: "t1", turnId: "turn-1", itemId: "stale", delta: "STALE_TEXT" } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "thread/tokenUsage/updated", params: { threadId: "t1", turnId: "turn-1", tokenUsage: { last: { inputTokens: 15, outputTokens: 2 } } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { threadId: "t1", turnId: "turn-2", itemId: "m2", delta: "Second reply" } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "thread/tokenUsage/updated", params: { threadId: "t1", turnId: "turn-2", tokenUsage: { last: { inputTokens: 40, outputTokens: 5 } } } }));
       console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { threadId: "t1", turn: { id: "turn-2", status: "completed" } } }));
       process.stdin.destroy();
     }
@@ -513,6 +523,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     )
     const errors: string[] = []
     let reply = ''
+    let finalUsage: { inputTokens?: number; outputTokens?: number } | undefined
     await new Promise<void>((resolve, reject) => {
       const proc = spawnCodexProcess(
         { binary: stub, cwd: root, env: process.env, model: 'default' },
@@ -522,8 +533,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
           },
           onThinking: () => {},
           onTool: () => {},
-          onDone: (_usage, status) => {
+          onDone: (usage, status) => {
             assert.equal(status, 'completed')
+            finalUsage = { inputTokens: usage?.inputTokens, outputTokens: usage?.outputTokens }
             resolve()
           },
           onError: (err) => {
@@ -539,38 +551,137 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     })
     assert.deepEqual(errors, ['Temporary upstream failure'])
     assert.equal(reply, 'Second reply')
+    assert.deepEqual(finalUsage, { inputTokens: 40, outputTokens: 5 })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a hung Codex startup aborts when the startup deadline expires', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'yarc-codex-timeout-'))
+  try {
+    const hungStub = writeNodeStub(root, 'hung-codex', 'setInterval(() => {}, 1000);')
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    let exitMessage: string | undefined
+    let exited = false
+    const proc = spawnCodexProcess(
+      { binary: hungStub, cwd: root, env: process.env, model: 'default' },
+      {
+        onDelta: () => {},
+        onThinking: () => {},
+        onTool: () => {},
+        onDone: () => {},
+        onError: () => {},
+        onExit: (msg) => {
+          exited = true
+          exitMessage = msg
+        }
+      },
+      15_000
+    )
+    t.mock.timers.tick(15_000)
+    assert.equal(exited, true)
+    assert.match(exitMessage ?? '', /timed out while starting/i)
+    proc.dispose()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('cancelling Codex during pre-flight or startup stops it cleanly without launching a session', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'yarc-codex-cancel-start-'))
+  try {
+    const marker = join(root, 'app-server-started')
+    const preflightDone = join(root, 'preflight-done')
+    const preflightStub = writeNodeStub(
+      root,
+      'preflight-codex',
+      `
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args[0] === "app-server" && args.includes("--help")) {
+  console.log("  -c, --config <k=v>");
+  console.log("      --disable <F>");
+  console.log("      --stdio");
+  process.exit(0);
+}
+if (args[0] === "features" && args[1] === "list") {
+  console.log("shell_tool stable true");
+  console.log("unified_exec stable true");
+  console.log("hooks stable true");
+  fs.writeFileSync(${JSON.stringify(preflightDone)}, "done");
+  process.exit(0);
+}
+fs.writeFileSync(${JSON.stringify(marker)}, "started");
+setInterval(() => {}, 1000);
+`
+    )
+    const { existsSync, watch } = await import('node:fs')
+    const runner = new AiChatRunner(join(root, 'user-data'))
+    const doneStatuses: string[] = []
+    let exitCount = 0
+    let exitMessage: string | undefined = 'unset'
+    const settledPreflight = new Promise<void>((resolve) => {
+      const watcher = watch(root, (_event, filename) => {
+        if (filename === 'preflight-done') {
+          watcher.close()
+          resolve()
+        }
+      })
+      if (existsSync(preflightDone)) {
+        watcher.close()
+        resolve()
+      }
+    })
+    const proc = runner.spawn(
+      { provider: 'codex', binary: preflightStub, model: 'default' },
+      {
+        onDelta: () => {},
+        onThinking: () => {},
+        onTool: () => {},
+        onDone: (_usage, status) => {
+          doneStatuses.push(status ?? 'completed')
+        },
+        onError: () => {},
+        onExit: (msg) => {
+          exitCount++
+          exitMessage = msg
+        }
+      }
+    )
+    proc.send('cancelled before ready')
+    proc.cancel()
+    await settledPreflight
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual(doneStatuses, ['interrupted'])
+    assert.equal(exitCount, 1)
+    assert.equal(exitMessage, undefined)
+    assert.equal(existsSync(marker), false)
 
     const hungStub = writeNodeStub(root, 'hung-codex', 'setInterval(() => {}, 1000);')
-    const hungExit = await new Promise<string | undefined>((resolve) => {
-      spawnCodexProcess(
-        { binary: hungStub, cwd: root, env: process.env, model: 'default' },
-        { onDelta: () => {}, onThinking: () => {}, onTool: () => {}, onDone: () => {}, onError: () => {}, onExit: resolve },
-        80
-      )
-    })
-    assert.match(hungExit ?? '', /timed out while starting/i)
-
-    let cancelledDone = false
-    const cancelledExit = await new Promise<string | undefined>((resolve) => {
-      const proc = spawnCodexProcess(
-        { binary: hungStub, cwd: root, env: process.env, model: 'default' },
-        {
-          onDelta: () => {},
-          onThinking: () => {},
-          onTool: () => {},
-          onDone: (_usage, status) => {
-            if (status === 'interrupted') cancelledDone = true
-          },
-          onError: () => {},
-          onExit: resolve
+    let reentrantIgnored = true
+    let handshakeExit: string | undefined = 'unset'
+    const direct = spawnCodexProcess(
+      { binary: hungStub, cwd: root, env: process.env, model: 'default' },
+      {
+        onDelta: () => {},
+        onThinking: () => {},
+        onTool: () => {},
+        onDone: () => {
+          direct.send('should not queue')
+          reentrantIgnored = true
         },
-        60_000
-      )
-      proc.send('never starts')
-      proc.cancel()
-    })
-    assert.equal(cancelledDone, true)
-    assert.equal(cancelledExit, undefined)
+        onError: () => {},
+        onExit: (msg) => {
+          handshakeExit = msg
+        }
+      },
+      60_000
+    )
+    direct.cancel()
+    assert.equal(reentrantIgnored, true)
+    assert.equal(handshakeExit, undefined)
+    runner.disposeAll()
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

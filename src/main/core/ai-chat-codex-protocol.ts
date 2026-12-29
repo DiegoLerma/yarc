@@ -9,6 +9,8 @@ export const CODEX_REQUIRED_DISABLE_FEATURES = ['shell_tool', 'unified_exec', 'h
 // Disables every non-browser Codex feature recognized by the installed CLI (intersected with `codex features list` at pre-flight).
 export const CODEX_DISABLE_FEATURES = [
   'shell_tool',
+  'shell_snapshot',
+  'shell_snapshot_v2',
   'unified_exec',
   'incremental_exec_tools',
   'apps',
@@ -99,12 +101,6 @@ export function codexBaseArgs(disabledFeatures: readonly string[] = CODEX_REQUIR
     args.push('--disable', feature)
   }
   return args
-}
-
-// Validate the local MCP URL eagerly before spawning; MCP servers are configured per thread in `thread/start` so nested JSON keys avoid dotted-key parsing bugs and keep the URL out of argv.
-export function codexSpawnArgs(disabledFeatures: readonly string[], mcpUrl?: string): string[] {
-  if (mcpUrl) validateLocalYarcMcpUrl(mcpUrl)
-  return codexBaseArgs(disabledFeatures)
 }
 
 // Pick a server key that does not collide with any inherited `[mcp_servers.<name>]` entry in the user's `config.toml`.
@@ -210,12 +206,12 @@ export type ParsedCodexRpc =
   | { kind: 'unknownRequest'; id: number | string }
   | { kind: 'mcpStatus'; threadId?: string; name: string; status: string }
   | { kind: 'turnStarted'; threadId?: string; turnId: string }
-  | { kind: 'agentDelta'; threadId?: string; itemId: string; delta: string }
-  | { kind: 'reasoningDelta'; threadId?: string; itemId: string; delta: string }
-  | { kind: 'tool'; threadId?: string; toolId: string; toolName: string; toolStatus: 'running' | 'done' | 'error'; toolInput?: string; toolOutput?: string }
-  | { kind: 'agentCompleted'; threadId?: string; itemId: string; text: string }
-  | { kind: 'reasoningCompleted'; threadId?: string; itemId: string; text: string }
-  | { kind: 'tokenUsage'; threadId?: string; inputTokens?: number; outputTokens?: number; cumulative: boolean }
+  | { kind: 'agentDelta'; threadId?: string; turnId?: string; itemId: string; delta: string }
+  | { kind: 'reasoningDelta'; threadId?: string; turnId?: string; itemId: string; delta: string }
+  | { kind: 'tool'; threadId?: string; turnId?: string; toolId: string; toolName: string; toolStatus: 'running' | 'done' | 'error'; toolInput?: string; toolOutput?: string }
+  | { kind: 'agentCompleted'; threadId?: string; turnId?: string; itemId: string; text: string }
+  | { kind: 'reasoningCompleted'; threadId?: string; turnId?: string; itemId: string; text: string }
+  | { kind: 'tokenUsage'; threadId?: string; turnId?: string; inputTokens?: number; outputTokens?: number; cumulative: boolean }
   | { kind: 'turnCompleted'; threadId?: string; turnId?: string; status: 'completed' | 'interrupted' | 'failed'; durationMs?: number; error?: string; errorDetails?: string }
   | { kind: 'notice'; threadId?: string; text: string }
   | { kind: 'error'; threadId?: string; turnId?: string; text: string; errorDetails?: string }
@@ -320,6 +316,7 @@ export function parseCodexAppServerLine(line: string, secretToken?: string): Par
   if (!method) return undefined
   const params = msg.params && typeof msg.params === 'object' && !Array.isArray(msg.params) ? (msg.params as Record<string, unknown>) : {}
   const threadId = safeString(params.threadId)
+  const turnId = safeString(params.turnId)
 
   if (method === 'mcpServer/startupStatus/updated') {
     const name = safeString(params.name)
@@ -330,20 +327,20 @@ export function parseCodexAppServerLine(line: string, secretToken?: string): Par
 
   if (method === 'turn/started') {
     const turn = params.turn && typeof params.turn === 'object' && !Array.isArray(params.turn) ? (params.turn as Record<string, unknown>) : undefined
-    const turnId = safeString(turn?.id)
-    if (turnId) return { kind: 'turnStarted', threadId, turnId }
+    const startedTurnId = safeString(turn?.id)
+    if (startedTurnId) return { kind: 'turnStarted', threadId, turnId: startedTurnId }
     return undefined
   }
 
   if (method === 'item/agentMessage/delta') {
     const delta = safeString(params.delta)
-    if (delta) return { kind: 'agentDelta', threadId, itemId: safeString(params.itemId) || 'codex-msg', delta }
+    if (delta) return { kind: 'agentDelta', threadId, turnId, itemId: safeString(params.itemId) || 'codex-msg', delta }
     return undefined
   }
 
   if (method === 'item/reasoning/summaryTextDelta' || method === 'item/reasoning/textDelta') {
     const delta = safeString(params.delta)
-    if (delta) return { kind: 'reasoningDelta', threadId, itemId: safeString(params.itemId) || 'codex-reason', delta }
+    if (delta) return { kind: 'reasoningDelta', threadId, turnId, itemId: safeString(params.itemId) || 'codex-reason', delta }
     return undefined
   }
 
@@ -352,18 +349,18 @@ export function parseCodexAppServerLine(line: string, secretToken?: string): Par
     if (!item) return undefined
     const isStarted = method === 'item/started'
     const tool = summarizeCodexToolItem(item, isStarted, secretToken)
-    if (tool) return { kind: 'tool', threadId, ...tool }
+    if (tool) return { kind: 'tool', threadId, turnId, ...tool }
     if (!isStarted) {
       const itemType = safeString(item.type)
       const itemId = safeString(item.id) || 'codex-item'
       if (itemType === 'agentMessage') {
         const text = safeString(item.text)
-        if (text) return { kind: 'agentCompleted', threadId, itemId, text }
+        if (text) return { kind: 'agentCompleted', threadId, turnId, itemId, text }
       }
       if (itemType === 'reasoning') {
         const parts = [...(Array.isArray(item.summary) ? item.summary : []), ...(Array.isArray(item.content) ? item.content : [])]
           .filter((entry): entry is string => typeof entry === 'string' && !!entry.trim())
-        if (parts.length) return { kind: 'reasoningCompleted', threadId, itemId, text: parts.join('\n') }
+        if (parts.length) return { kind: 'reasoningCompleted', threadId, turnId, itemId, text: parts.join('\n') }
       }
     }
     return undefined
@@ -378,6 +375,7 @@ export function parseCodexAppServerLine(line: string, secretToken?: string): Par
       return {
         kind: 'tokenUsage',
         threadId,
+        turnId,
         inputTokens: typeof source.inputTokens === 'number' ? source.inputTokens : undefined,
         outputTokens: typeof source.outputTokens === 'number' ? source.outputTokens : undefined,
         cumulative: !!total
@@ -388,13 +386,13 @@ export function parseCodexAppServerLine(line: string, secretToken?: string): Par
 
   if (method === 'turn/completed') {
     const turn = params.turn && typeof params.turn === 'object' && !Array.isArray(params.turn) ? (params.turn as Record<string, unknown>) : {}
-    const turnId = safeString(turn.id)
+    const completedTurnId = safeString(turn.id)
     const rawStatus = safeString(turn.status) ?? 'completed'
     const status = rawStatus === 'interrupted' ? 'interrupted' : rawStatus === 'failed' ? 'failed' : 'completed'
     const errObj = turn.error && typeof turn.error === 'object' && !Array.isArray(turn.error) ? (turn.error as Record<string, unknown>) : undefined
     const { message: error, details: errorDetails } = extractErrorDetails(errObj)
     const durationMs = typeof turn.durationMs === 'number' ? turn.durationMs : undefined
-    return { kind: 'turnCompleted', threadId, turnId, status, durationMs, error, errorDetails }
+    return { kind: 'turnCompleted', threadId, turnId: completedTurnId, status, durationMs, error, errorDetails }
   }
 
   if (method === 'error') {
@@ -402,7 +400,7 @@ export function parseCodexAppServerLine(line: string, secretToken?: string): Par
     const { message, details } = extractErrorDetails(errObj)
     const text = message || safeString(params.message) || 'Codex returned an error.'
     if (params.willRetry === true) return { kind: 'notice', threadId, text }
-    return { kind: 'error', threadId, turnId: safeString(params.turnId), text, errorDetails: details ?? text }
+    return { kind: 'error', threadId, turnId, text, errorDetails: details ?? text }
   }
 
   if (method === 'warning') {

@@ -224,11 +224,11 @@ test('executable lookup ignores relative PATH entries, refuses .cmd wrappers on 
 
     const runner = new AiChatRunner(join(root, 'user-data'))
     const winEnv = { PATH: winDir, USERPROFILE: root, LOCALAPPDATA: join(root, 'local-app') }
-    const detectedClaude = runner.detectClaude(winEnv, 'win32')
+    const detectedClaude = runner.detectProvider('claude', winEnv, 'win32')
     assert.equal(detectedClaude.info.available, false)
     assert.match(detectedClaude.info.detail ?? '', /claude\.exe/i)
 
-    const detectedCodex = runner.detectCodex(winEnv, 'win32')
+    const detectedCodex = runner.detectProvider('codex', winEnv, 'win32')
     assert.equal(detectedCodex.info.available, false)
     assert.match(detectedCodex.info.detail ?? '', /codex\.exe/i)
 
