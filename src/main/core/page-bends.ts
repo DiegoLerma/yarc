@@ -189,14 +189,14 @@ export function bendPages(session: Session): void {
 }
 
 export function refreshBends(page: WebContents): void {
-  if (page.isDestroyed()) return
+  if (page.isDestroyed() || page.isCrashed()) return
   try {
     page.mainFrame.send(PAGE_IPC.bendsChanged)
   } catch {}
 }
 
 export function probeZaps(page: WebContents, probe: ZapProbe): Promise<ZapProbed | undefined> {
-  if (page.isDestroyed() || !bendable(page.mainFrame.url)) return Promise.resolve(undefined)
+  if (page.isDestroyed() || page.isCrashed() || !bendable(page.getURL())) return Promise.resolve(undefined)
   const request = ++lastProbe
   const frame = page.mainFrame
   return new Promise((resolve) => {

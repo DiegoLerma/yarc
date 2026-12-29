@@ -12,6 +12,8 @@ import {
   closeOverlay,
   dispatch,
   downloadsGoToNewFolder,
+  endProcess,
+  inActiveTab,
   openCommandBar,
   openTab,
   overlay,
@@ -149,6 +151,21 @@ test('a Bend switched off in the Library leaves the open page without a reload, 
 
   await expect(library.getByRole('switch', { name: 'Calm test site' })).toBeChecked()
   await expect(tab.locator('#same')).toHaveCSS('display', 'none')
+})
+
+test('a Bend can be switched off, and the computer can turn dark, while a page it changed has crashed', async () => {
+  await makeBend()
+  const crashedTab = await openTab('/one')
+  const letterSpacing = () => inActiveTab<string | undefined>(`[...document.querySelectorAll('p')].map((paragraph) => getComputedStyle(paragraph).letterSpacing)[0]`)
+  await expect.poll(letterSpacing).toBe('3px')
+  await endProcess(crashedTab)
+  await expect((await sidebar()).getByRole('alert').getByRole('heading')).toHaveText('This page stopped working')
+
+  await app.evaluate(({ nativeTheme }) => void nativeTheme.emit('updated'))
+  await dispatch({ type: 'bend', op: 'toggle', id: 'calm', on: false })
+  await dispatch({ type: 'reload' })
+
+  await expect.poll(letterSpacing).toBe('normal')
 })
 
 test('Bend This Site makes a Bend for the page in front, under the name typed', async () => {

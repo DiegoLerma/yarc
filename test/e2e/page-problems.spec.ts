@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { activeTabId, app, base, capturedMenuLabels, captureNextMenu, dispatch, hits, inActiveTab, openCommandBar, openTab, otherSite, pageWithUrl, paste, publicSite, selfSignedSite, sidebar, space, state, toasts, useApp } from './app'
+import { activeTabId, app, base, capturedMenuLabels, captureNextMenu, dispatch, endProcess, hits, inActiveTab, openCommandBar, openTab, otherSite, pageWithUrl, paste, publicSite, selfSignedSite, sidebar, space, state, toasts, useApp } from './app'
 
 useApp()
 
@@ -14,10 +14,6 @@ const pageIsOnScreen = (id: string) =>
     const browser = (globalThis as any).arcBrowser
     return browser.window.isShown(browser.live.get(tabId).view)
   }, id)
-
-/** From outside: on the Linux runner neither forcefullyCrashRenderer nor chrome://crash took the page down. */
-const endProcess = (id: string) =>
-  app.evaluate((_electron, tabId) => void process.kill((globalThis as any).arcBrowser.live.get(tabId).wc.getOSProcessId(), 'SIGKILL'), id)
 
 /** Asked in main: Playwright is done with a page whose process ended, even after it loads again. */
 const titleInFront = () => inActiveTab<string>('document.title')
@@ -155,6 +151,29 @@ test('a page still zooms and has its menu when a frame of another site in it cra
   await captureNextMenu('pageMenu')
   await page.mouse.click(400, 500, { button: 'right' })
   expect(await capturedMenuLabels('pageMenu')).toContain('Save Page As…')
+})
+
+// Electron 45.8.1 and 45.8.2 crash here (electron/electron#56405); GitHub's pull request pages did.
+test('a page survives asking what is visible inside size containers it hasn’t drawn yet', async () => {
+  const id = await openTab('/one')
+
+  await inActiveTab(`{
+    const style = document.createElement('style')
+    style.textContent = '.box { container-type: inline-size; display: inline-block; content-visibility: auto }'
+    document.head.append(style)
+    const children = [0, 1, 2].map(() => {
+      const box = document.createElement('span')
+      box.className = 'box'
+      box.append(document.createElement('span'))
+      document.body.append(box)
+      return box.firstChild
+    })
+    children.forEach((child) => child.checkVisibility())
+    document.body.style.fontSize = '14px'
+    children.forEach((child) => child.checkVisibility())
+  }`)
+
+  expect(await app.evaluate((_electron, tabId) => (globalThis as any).arcBrowser.live.get(tabId).wc.isCrashed(), id)).toBe(false)
 })
 
 test('a page that came from a form can be reloaded after a crash too', async () => {
