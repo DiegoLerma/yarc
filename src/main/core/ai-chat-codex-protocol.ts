@@ -1,4 +1,4 @@
-import { isSafeAiChatModelId, redactSecretToken, validateLocalYarcMcpUrl, type AiChatUsage } from '../../shared/ai-chat.ts'
+import { isSafeAiChatModelId, redactSecretToken, validateLocalYarcMcpUrl } from '../../shared/ai-chat.ts'
 
 export const CODEX_MCP_SERVER_NAME = 'yarc_assistant'
 
@@ -79,7 +79,22 @@ export function resolveCodexDisabledFeatures(featuresOutput: string): { disabled
 }
 
 export function codexBaseArgs(disabledFeatures: readonly string[] = CODEX_REQUIRED_DISABLE_FEATURES): string[] {
-  const args = ['app-server', '--stdio', '-c', 'approvals_reviewer="user"', '-c', 'web_search="disabled"']
+  const args = [
+    'app-server',
+    '--stdio',
+    '-c',
+    'approvals_reviewer="user"',
+    '-c',
+    'web_search="disabled"',
+    '-c',
+    'agents.enabled=false',
+    '-c',
+    'notify=[]',
+    '-c',
+    'project_root_markers=[]',
+    '-c',
+    'skills.include_instructions=false'
+  ]
   for (const feature of disabledFeatures) {
     args.push('--disable', feature)
   }
@@ -143,16 +158,14 @@ export function codexThreadIsolationError(result: Record<string, unknown> | unde
   if (!result) return 'Codex app-server returned an empty thread response.'
   const thread = result.thread && typeof result.thread === 'object' && !Array.isArray(result.thread) ? (result.thread as Record<string, unknown>) : undefined
   if (typeof thread?.id !== 'string' || !thread.id) return 'Codex app-server failed to open thread: missing thread.id.'
+  if (thread.ephemeral !== true) {
+    return 'Isolation check failed: Codex did not confirm an ephemeral thread.'
+  }
 
-  const sandbox = result.sandbox
-  const sandboxReadOnly =
-    sandbox === 'read-only' ||
-    (!!sandbox &&
-      typeof sandbox === 'object' &&
-      !Array.isArray(sandbox) &&
-      ((sandbox as Record<string, unknown>).type === 'readOnly' || (sandbox as Record<string, unknown>).type === 'read-only') &&
-      (sandbox as Record<string, unknown>).networkAccess === false)
-  if (!sandboxReadOnly) {
+  const sandbox = result.sandbox && typeof result.sandbox === 'object' && !Array.isArray(result.sandbox)
+    ? (result.sandbox as Record<string, unknown>)
+    : undefined
+  if (!sandbox || sandbox.type !== 'readOnly' || sandbox.networkAccess !== false) {
     return 'Isolation check failed: Codex did not confirm a read-only no-network sandbox.'
   }
   if (result.approvalPolicy !== 'untrusted') {
@@ -190,22 +203,22 @@ export function codexExitHint(cleanStderr: string, code: number | null, signal: 
 
 export type ParsedCodexRpc =
   | { kind: 'response'; id: number | string; result?: Record<string, unknown>; error?: string }
-  | { kind: 'elicitation'; id: number | string; mcpServer?: string; elicitMode?: string; approvalKindMeta?: string }
+  | { kind: 'elicitation'; id: number | string; threadId?: string; turnId?: string; mcpServer?: string; elicitMode?: string; approvalKindMeta?: string }
   | { kind: 'permissionsRequest'; id: number | string }
-  | { kind: 'decisionRequest'; id: number | string }
+  | { kind: 'decisionRequest'; id: number | string; decision: 'decline' | 'denied' }
   | { kind: 'userInputRequest'; id: number | string }
-  | { kind: 'unknownRequest'; id: number | string; method: string }
-  | { kind: 'mcpStatus'; name: string; status: string; error?: string }
-  | { kind: 'turnStarted'; turnId: string }
-  | { kind: 'agentDelta'; itemId: string; delta: string }
-  | { kind: 'reasoningDelta'; itemId: string; delta: string }
-  | { kind: 'tool'; toolId: string; toolName: string; toolStatus: 'running' | 'done' | 'error'; toolInput?: string; toolOutput?: string }
-  | { kind: 'agentCompleted'; itemId: string; text: string }
-  | { kind: 'reasoningCompleted'; itemId: string; text: string }
-  | { kind: 'tokenUsage'; usage: AiChatUsage }
-  | { kind: 'turnCompleted'; turnId?: string; status: 'completed' | 'interrupted' | 'failed'; durationMs?: number; error?: string; errorDetails?: string }
-  | { kind: 'notice'; text: string }
-  | { kind: 'error'; text: string; errorDetails?: string }
+  | { kind: 'unknownRequest'; id: number | string }
+  | { kind: 'mcpStatus'; threadId?: string; name: string; status: string }
+  | { kind: 'turnStarted'; threadId?: string; turnId: string }
+  | { kind: 'agentDelta'; threadId?: string; itemId: string; delta: string }
+  | { kind: 'reasoningDelta'; threadId?: string; itemId: string; delta: string }
+  | { kind: 'tool'; threadId?: string; toolId: string; toolName: string; toolStatus: 'running' | 'done' | 'error'; toolInput?: string; toolOutput?: string }
+  | { kind: 'agentCompleted'; threadId?: string; itemId: string; text: string }
+  | { kind: 'reasoningCompleted'; threadId?: string; itemId: string; text: string }
+  | { kind: 'tokenUsage'; threadId?: string; inputTokens?: number; outputTokens?: number; cumulative: boolean }
+  | { kind: 'turnCompleted'; threadId?: string; turnId?: string; status: 'completed' | 'interrupted' | 'failed'; durationMs?: number; error?: string; errorDetails?: string }
+  | { kind: 'notice'; threadId?: string; text: string }
+  | { kind: 'error'; threadId?: string; turnId?: string; text: string; errorDetails?: string }
 
 function safeString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined
@@ -286,50 +299,51 @@ export function parseCodexAppServerLine(line: string, secretToken?: string): Par
       return {
         kind: 'elicitation',
         id,
+        threadId: safeString(params.threadId),
+        turnId: safeString(params.turnId),
         mcpServer: safeString(params.serverName),
         elicitMode: safeString(params.mode),
         approvalKindMeta: safeString(meta?.codex_approval_kind)
       }
     }
     if (method === 'item/permissions/requestApproval') return { kind: 'permissionsRequest', id }
-    if (
-      method === 'item/commandExecution/requestApproval' ||
-      method === 'item/fileChange/requestApproval' ||
-      method === 'execCommandApproval' ||
-      method === 'applyPatchApproval'
-    ) {
-      return { kind: 'decisionRequest', id }
+    if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
+      return { kind: 'decisionRequest', id, decision: 'decline' }
+    }
+    if (method === 'execCommandApproval' || method === 'applyPatchApproval') {
+      return { kind: 'decisionRequest', id, decision: 'denied' }
     }
     if (method === 'item/tool/requestUserInput') return { kind: 'userInputRequest', id }
-    return { kind: 'unknownRequest', id, method }
+    return { kind: 'unknownRequest', id }
   }
 
   if (!method) return undefined
   const params = msg.params && typeof msg.params === 'object' && !Array.isArray(msg.params) ? (msg.params as Record<string, unknown>) : {}
+  const threadId = safeString(params.threadId)
 
   if (method === 'mcpServer/startupStatus/updated') {
     const name = safeString(params.name)
     const status = safeString(params.status)
-    if (name && status) return { kind: 'mcpStatus', name, status, error: safeString(params.error) }
+    if (name && status) return { kind: 'mcpStatus', threadId, name, status }
     return undefined
   }
 
   if (method === 'turn/started') {
     const turn = params.turn && typeof params.turn === 'object' && !Array.isArray(params.turn) ? (params.turn as Record<string, unknown>) : undefined
     const turnId = safeString(turn?.id)
-    if (turnId) return { kind: 'turnStarted', turnId }
+    if (turnId) return { kind: 'turnStarted', threadId, turnId }
     return undefined
   }
 
   if (method === 'item/agentMessage/delta') {
     const delta = safeString(params.delta)
-    if (delta) return { kind: 'agentDelta', itemId: safeString(params.itemId) || 'codex-msg', delta }
+    if (delta) return { kind: 'agentDelta', threadId, itemId: safeString(params.itemId) || 'codex-msg', delta }
     return undefined
   }
 
   if (method === 'item/reasoning/summaryTextDelta' || method === 'item/reasoning/textDelta') {
     const delta = safeString(params.delta)
-    if (delta) return { kind: 'reasoningDelta', itemId: safeString(params.itemId) || 'codex-reason', delta }
+    if (delta) return { kind: 'reasoningDelta', threadId, itemId: safeString(params.itemId) || 'codex-reason', delta }
     return undefined
   }
 
@@ -338,18 +352,18 @@ export function parseCodexAppServerLine(line: string, secretToken?: string): Par
     if (!item) return undefined
     const isStarted = method === 'item/started'
     const tool = summarizeCodexToolItem(item, isStarted, secretToken)
-    if (tool) return { kind: 'tool', ...tool }
+    if (tool) return { kind: 'tool', threadId, ...tool }
     if (!isStarted) {
       const itemType = safeString(item.type)
       const itemId = safeString(item.id) || 'codex-item'
       if (itemType === 'agentMessage') {
         const text = safeString(item.text)
-        if (text) return { kind: 'agentCompleted', itemId, text }
+        if (text) return { kind: 'agentCompleted', threadId, itemId, text }
       }
       if (itemType === 'reasoning') {
         const parts = [...(Array.isArray(item.summary) ? item.summary : []), ...(Array.isArray(item.content) ? item.content : [])]
           .filter((entry): entry is string => typeof entry === 'string' && !!entry.trim())
-        if (parts.length) return { kind: 'reasoningCompleted', itemId, text: parts.join('\n') }
+        if (parts.length) return { kind: 'reasoningCompleted', threadId, itemId, text: parts.join('\n') }
       }
     }
     return undefined
@@ -357,16 +371,16 @@ export function parseCodexAppServerLine(line: string, secretToken?: string): Par
 
   if (method === 'thread/tokenUsage/updated') {
     const tokenUsage = params.tokenUsage && typeof params.tokenUsage === 'object' ? (params.tokenUsage as Record<string, unknown>) : undefined
-    const last = tokenUsage?.last && typeof tokenUsage.last === 'object' ? (tokenUsage.last as Record<string, unknown>) : undefined
     const total = tokenUsage?.total && typeof tokenUsage.total === 'object' ? (tokenUsage.total as Record<string, unknown>) : undefined
-    const source = last ?? total
+    const last = tokenUsage?.last && typeof tokenUsage.last === 'object' ? (tokenUsage.last as Record<string, unknown>) : undefined
+    const source = total ?? last
     if (source) {
       return {
         kind: 'tokenUsage',
-        usage: {
-          inputTokens: typeof source.inputTokens === 'number' ? source.inputTokens : undefined,
-          outputTokens: typeof source.outputTokens === 'number' ? source.outputTokens : undefined
-        }
+        threadId,
+        inputTokens: typeof source.inputTokens === 'number' ? source.inputTokens : undefined,
+        outputTokens: typeof source.outputTokens === 'number' ? source.outputTokens : undefined,
+        cumulative: !!total
       }
     }
     return undefined
@@ -380,20 +394,20 @@ export function parseCodexAppServerLine(line: string, secretToken?: string): Par
     const errObj = turn.error && typeof turn.error === 'object' && !Array.isArray(turn.error) ? (turn.error as Record<string, unknown>) : undefined
     const { message: error, details: errorDetails } = extractErrorDetails(errObj)
     const durationMs = typeof turn.durationMs === 'number' ? turn.durationMs : undefined
-    return { kind: 'turnCompleted', turnId, status, durationMs, error, errorDetails }
+    return { kind: 'turnCompleted', threadId, turnId, status, durationMs, error, errorDetails }
   }
 
   if (method === 'error') {
     const errObj = params.error && typeof params.error === 'object' && !Array.isArray(params.error) ? (params.error as Record<string, unknown>) : undefined
     const { message, details } = extractErrorDetails(errObj)
     const text = message || safeString(params.message) || 'Codex returned an error.'
-    if (params.willRetry === true) return { kind: 'notice', text }
-    return { kind: 'error', text, errorDetails: details ?? text }
+    if (params.willRetry === true) return { kind: 'notice', threadId, text }
+    return { kind: 'error', threadId, turnId: safeString(params.turnId), text, errorDetails: details ?? text }
   }
 
   if (method === 'warning') {
     const text = safeString(params.message)
-    if (text) return { kind: 'notice', text }
+    if (text) return { kind: 'notice', threadId, text }
   }
 
   return undefined

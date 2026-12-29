@@ -33,6 +33,10 @@ test('Codex launches in restricted browser-only mode, validates local MCP URLs, 
   assert.ok(args.includes('--stdio'))
   assert.ok(args.includes('approvals_reviewer="user"'))
   assert.ok(args.includes('web_search="disabled"'))
+  assert.ok(args.includes('agents.enabled=false'))
+  assert.ok(args.includes('notify=[]'))
+  assert.ok(args.includes('project_root_markers=[]'))
+  assert.ok(args.includes('skills.include_instructions=false'))
   assert.equal(args.some((arg) => arg.includes('47821')), false)
   assert.equal(args.includes('shell_tool'), true)
   assert.equal(args.includes('hooks'), true)
@@ -118,7 +122,7 @@ test('pre-flight flag and feature checks require declared options and active cor
 test('Codex thread isolation verification and error translation fail closed without misclassifying unrelated errors', () => {
   assert.equal(
     codexThreadIsolationError({
-      thread: { id: 'thr-1' },
+      thread: { id: 'thr-1', ephemeral: true },
       sandbox: { type: 'readOnly', networkAccess: false },
       approvalPolicy: 'untrusted',
       approvalsReviewer: 'user'
@@ -128,7 +132,25 @@ test('Codex thread isolation verification and error translation fail closed with
   assert.match(codexThreadIsolationError({ thread: {} }) ?? '', /missing thread\.id/i)
   assert.match(
     codexThreadIsolationError({
-      thread: { id: 'thr-1' },
+      thread: { id: 'thr-1', ephemeral: false },
+      sandbox: { type: 'readOnly', networkAccess: false },
+      approvalPolicy: 'untrusted',
+      approvalsReviewer: 'user'
+    }) ?? '',
+    /ephemeral/i
+  )
+  assert.match(
+    codexThreadIsolationError({
+      thread: { id: 'thr-1', ephemeral: true },
+      sandbox: 'read-only',
+      approvalPolicy: 'untrusted',
+      approvalsReviewer: 'user'
+    }) ?? '',
+    /read-only no-network/i
+  )
+  assert.match(
+    codexThreadIsolationError({
+      thread: { id: 'thr-1', ephemeral: true },
       sandbox: { type: 'readOnly', networkAccess: true },
       approvalPolicy: 'untrusted',
       approvalsReviewer: 'user'
@@ -137,7 +159,7 @@ test('Codex thread isolation verification and error translation fail closed with
   )
   assert.match(
     codexThreadIsolationError({
-      thread: { id: 'thr-1' },
+      thread: { id: 'thr-1', ephemeral: true },
       sandbox: { type: 'workspaceWrite', networkAccess: false },
       approvalPolicy: 'untrusted',
       approvalsReviewer: 'user'
@@ -146,7 +168,7 @@ test('Codex thread isolation verification and error translation fail closed with
   )
   assert.match(
     codexThreadIsolationError({
-      thread: { id: 'thr-1' },
+      thread: { id: 'thr-1', ephemeral: true },
       sandbox: { type: 'readOnly', networkAccess: false },
       approvalPolicy: 'never',
       approvalsReviewer: 'user'
@@ -155,7 +177,7 @@ test('Codex thread isolation verification and error translation fail closed with
   )
   assert.match(
     codexThreadIsolationError({
-      thread: { id: 'thr-1' },
+      thread: { id: 'thr-1', ephemeral: true },
       sandbox: { type: 'readOnly', networkAccess: false },
       approvalPolicy: 'untrusted',
       approvalsReviewer: 'auto_review'
@@ -193,7 +215,7 @@ test('Codex thread isolation verification and error translation fail closed with
   }
 })
 
-test('a running Codex session isolates MCP servers, approves only YARC browser tool calls, redacts split secrets, cancels, and handles a follow-up turn', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
+test('a running Codex session isolates MCP servers and threads, enforces strict elicitation and usage deltas, redacts split secrets, cancels, and handles follow-up turns', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'yarc-codex-session-'))
   try {
     const secretToken = 'codex-ephemeral-secret-777'
@@ -219,7 +241,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     if (mcps[activeName]?.enabled !== true || mcps[activeName]?.bearer_token_env_var !== "YARC_MCP_TOKEN") process.exit(6);
     console.log(JSON.stringify({
       jsonrpc: "2.0", id: msg.id,
-      result: { thread: { id: "thr-1" }, model: "gpt-6.3-astra", sandbox: { type: "readOnly", networkAccess: false }, approvalPolicy: "untrusted", approvalsReviewer: "user" }
+      result: { thread: { id: "thr-1", ephemeral: true }, model: "gpt-6.3-astra", sandbox: { type: "readOnly", networkAccess: false }, approvalPolicy: "untrusted", approvalsReviewer: "user" }
     }));
     console.log(JSON.stringify({ jsonrpc: "2.0", method: "mcpServer/startupStatus/updated", params: { threadId: "thr-1", name: activeName, status: "ready" } }));
   } else if (msg.method === "turn/start") {
@@ -227,35 +249,44 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     const tid = "turn-" + turnNum;
     const activeName = ${JSON.stringify(`${CODEX_MCP_SERVER_NAME}_1`)};
     console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { turn: { id: tid } } }));
-    console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/started", params: { turn: { id: tid } } }));
+    console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/started", params: { threadId: "thr-1", turn: { id: tid } } }));
     if (turnNum === 1) {
+      // Interleaved foreign-thread traffic must be ignored.
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { threadId: "thr-foreign", itemId: "f1", delta: "SUBAGENT_LEAK" } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { threadId: "thr-foreign", turn: { id: "sub-1", status: "completed" } } }));
       console.log(JSON.stringify({ jsonrpc: "2.0", id: 101, method: "item/commandExecution/requestApproval", params: { command: "id" } }));
-      console.log(JSON.stringify({ jsonrpc: "2.0", id: 102, method: "item/fileChange/requestApproval", params: { reason: "write" } }));
-      console.log(JSON.stringify({ jsonrpc: "2.0", id: 103, method: "mcpServer/elicitation/request", params: { serverName: "other_mcp", mode: "form", _meta: { codex_approval_kind: "mcp_tool_call" } } }));
-      console.log(JSON.stringify({ jsonrpc: "2.0", id: 104, method: "mcpServer/elicitation/request", params: { serverName: activeName, mode: "url" } }));
-      console.log(JSON.stringify({ jsonrpc: "2.0", id: 105, method: "mcpServer/elicitation/request", params: { serverName: activeName, mode: "form", _meta: { codex_approval_kind: "mcp_tool_call" } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", id: 102, method: "applyPatchApproval", params: { reason: "legacy write" } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", id: 103, method: "mcpServer/elicitation/request", params: { threadId: "thr-1", turnId: tid, serverName: "other_mcp", mode: "form", _meta: { codex_approval_kind: "mcp_tool_call" } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", id: 104, method: "mcpServer/elicitation/request", params: { threadId: "thr-1", turnId: tid, serverName: activeName, mode: "url", _meta: { codex_approval_kind: "mcp_tool_call" } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", id: 105, method: "mcpServer/elicitation/request", params: { threadId: "thr-1", turnId: tid, serverName: activeName, mode: "form" } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", id: 106, method: "mcpServer/elicitation/request", params: { threadId: "thr-1", turnId: "other-turn", serverName: activeName, mode: "form", _meta: { codex_approval_kind: "mcp_tool_call" } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", id: 107, method: "mcpServer/elicitation/request", params: { threadId: "thr-1", turnId: tid, serverName: activeName, mode: "form", _meta: { codex_approval_kind: "mcp_tool_call" } } }));
     } else if (turnNum === 2) {
-      console.log(JSON.stringify({ jsonrpc: "2.0", method: "warning", params: { message: "Slow turn" } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "warning", params: { threadId: "thr-1", message: "Slow turn" } }));
     } else {
-      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { itemId: "m1", delta: "Token codex-ephem" } }));
-      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/completed", params: { item: { id: "m1", type: "agentMessage", text: "Token codex-ephemeral-secret-777 " + decisions.join(",") } } }));
-      console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { turn: { id: tid, status: "completed", durationMs: 42 } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "thread/tokenUsage/updated", params: { threadId: "thr-1", tokenUsage: { total: { inputTokens: 450, outputTokens: 50 }, last: { inputTokens: 150, outputTokens: 20 } } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { threadId: "thr-1", itemId: "m1", delta: "Token codex-ephem" } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/completed", params: { threadId: "thr-1", item: { id: "m1", type: "agentMessage", text: "Token codex-ephemeral-secret-777 " + decisions.join(",") } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { threadId: "thr-1", turn: { id: tid, status: "completed", durationMs: 42 } } }));
       process.stdin.destroy();
     }
   } else if (msg.method === "turn/interrupt") {
-    console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { turn: { id: msg.params.turnId, status: "interrupted" } } }));
+    console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { threadId: "thr-1", turn: { id: msg.params.turnId, status: "interrupted" } } }));
   } else if (msg.id && msg.result) {
     decisions.push(msg.id + ":" + (msg.result.decision || msg.result.action));
-    if (decisions.length === 5) {
-      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/started", params: { item: { id: "t1", type: "mcpToolCall", tool: "read_page", arguments: { token: ${JSON.stringify(secretToken)} } } } }));
-      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/completed", params: { item: { id: "t1", type: "mcpToolCall", tool: "read_page", status: "completed", result: "ok " + ${JSON.stringify(secretToken)} } } }));
-      console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { turn: { id: "turn-1", status: "completed" } } }));
+    if (decisions.length === 7) {
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "thread/tokenUsage/updated", params: { threadId: "thr-1", tokenUsage: { total: { inputTokens: 100, outputTokens: 10 }, last: { inputTokens: 100, outputTokens: 10 } } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/started", params: { threadId: "thr-1", item: { id: "t1", type: "mcpToolCall", tool: "read_page", arguments: { token: ${JSON.stringify(secretToken)} } } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/completed", params: { threadId: "thr-1", item: { id: "t1", type: "mcpToolCall", tool: "read_page", status: "completed", result: "ok " + ${JSON.stringify(secretToken)} } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "thread/tokenUsage/updated", params: { threadId: "thr-1", tokenUsage: { total: { inputTokens: 300, outputTokens: 30 }, last: { inputTokens: 200, outputTokens: 20 } } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { threadId: "thr-1", turn: { id: "turn-1", status: "completed" } } }));
     }
   }
 });
 `
     )
     const statuses: string[] = []
+    const usages: { inputTokens?: number; outputTokens?: number }[] = []
     const tools: { id: string; input?: string; output?: string; status: string }[] = []
     let finalReply = ''
     await new Promise<void>((resolve, reject) => {
@@ -276,8 +307,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
           onThinking: () => {},
           onTool: (tool) => tools.push({ id: tool.id, input: tool.input, output: tool.output, status: tool.status }),
           onNotice: () => proc.cancel(),
-          onDone: (_usage, status) => {
+          onDone: (usage, status) => {
             statuses.push(status ?? 'completed')
+            usages.push({ inputTokens: usage?.inputTokens, outputTokens: usage?.outputTokens })
             if (statuses.length === 1) proc.send('cancel me')
             else if (statuses.length === 2) proc.send('final turn')
             else resolve()
@@ -292,10 +324,12 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     })
 
     assert.deepEqual(statuses, ['completed', 'interrupted', 'completed'])
+    assert.deepEqual(usages[0], { inputTokens: 300, outputTokens: 30 })
+    assert.deepEqual(usages[2], { inputTokens: 150, outputTokens: 20 })
     assert.equal(tools[0]?.id, 'codex-tool-1')
     assert.doesNotMatch(tools[0]?.input ?? '', new RegExp(secretToken))
     assert.doesNotMatch(tools[1]?.output ?? '', new RegExp(secretToken))
-    assert.equal(finalReply, 'Token [redacted] 101:decline,102:decline,103:decline,104:decline,105:accept')
+    assert.equal(finalReply, 'Token [redacted] 101:decline,102:denied,103:decline,104:decline,105:decline,106:decline,107:accept')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -314,7 +348,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   if (msg.method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
   else if (msg.method === "config/read") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { config: {} } }));
   else if (msg.method === "thread/start") {
-    console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { thread: { id: "t1" }, sandbox: { type: "readOnly", networkAccess: false }, approvalPolicy: "untrusted", approvalsReviewer: "user" } }));
+    console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { thread: { id: "t1", ephemeral: true }, sandbox: { type: "readOnly", networkAccess: false }, approvalPolicy: "untrusted", approvalsReviewer: "user" } }));
     console.log(JSON.stringify({ jsonrpc: "2.0", method: "mcpServer/startupStatus/updated", params: { name: ${JSON.stringify(CODEX_MCP_SERVER_NAME)}, status: "failed", error: "connection refused" } }));
   }
 });
@@ -339,7 +373,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   if (msg.method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
   else if (msg.method === "config/read") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { config: {} } }));
   else if (msg.method === "thread/start") {
-    console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { thread: { id: "t1" }, sandbox: { type: "readOnly", networkAccess: false }, approvalPolicy: "untrusted", approvalsReviewer: "user" } }));
+    console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { thread: { id: "t1", ephemeral: true }, sandbox: { type: "readOnly", networkAccess: false }, approvalPolicy: "untrusted", approvalsReviewer: "user" } }));
     console.log(JSON.stringify({ jsonrpc: "2.0", method: "mcpServer/startupStatus/updated", params: { name: "rogue_server", status: "starting" } }));
   }
 });
@@ -404,7 +438,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   if (msg.method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
   else if (msg.method === "config/read") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { config: {} } }));
   else if (msg.method === "thread/start") {
-    console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { thread: { id: "t1" }, sandbox: { type: "readOnly", networkAccess: false }, approvalPolicy: "untrusted", approvalsReviewer: "user" } }));
+    console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { thread: { id: "t1", ephemeral: true }, sandbox: { type: "readOnly", networkAccess: false }, approvalPolicy: "untrusted", approvalsReviewer: "user" } }));
   } else if (msg.method === "turn/start") {
     const payload =
       JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { turn: { id: "u1" } } }) + "\\n" +
@@ -438,8 +472,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   }
 })
 
-test('a delayed failure completion after a turn error does not cut short a queued follow-up turn', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
-  const root = mkdtempSync(join(tmpdir(), 'yarc-codex-stale-turn-'))
+test('a Codex session closes failed turns on completion and aborts if startup hangs', { skip: process.platform === 'win32' ? 'POSIX shell stub' : false }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'yarc-codex-err-startup-'))
   try {
     assert.throws(
       () =>
@@ -451,7 +485,7 @@ test('a delayed failure completion after a turn error does not cut short a queue
     )
     const stub = writeNodeStub(
       root,
-      'stale-turn-codex',
+      'error-turn-codex',
       `
 const readline = require("node:readline");
 let turns = 0;
@@ -460,17 +494,17 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   if (msg.method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
   else if (msg.method === "config/read") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { config: {} } }));
   else if (msg.method === "thread/start") {
-    console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { thread: { id: "t1" }, sandbox: { type: "readOnly", networkAccess: false }, approvalPolicy: "untrusted", approvalsReviewer: "user" } }));
+    console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { thread: { id: "t1", ephemeral: true }, sandbox: { type: "readOnly", networkAccess: false }, approvalPolicy: "untrusted", approvalsReviewer: "user" } }));
   } else if (msg.method === "turn/start") {
     turns++;
     if (turns === 1) {
       console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { turn: { id: "turn-1" } } }));
-      console.log(JSON.stringify({ jsonrpc: "2.0", method: "error", params: { willRetry: false, error: { message: "Temporary upstream failure" } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "error", params: { threadId: "t1", turnId: "turn-1", willRetry: false, error: { message: "Temporary upstream failure" } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { threadId: "t1", turn: { id: "turn-1", status: "failed" } } }));
     } else {
-      console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { turn: { id: "turn-1", status: "failed" } } }));
       console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { turn: { id: "turn-2" } } }));
-      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { itemId: "m2", delta: "Second reply" } }));
-      console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { turn: { id: "turn-2", status: "completed" } } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { threadId: "t1", itemId: "m2", delta: "Second reply" } }));
+      console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { threadId: "t1", turn: { id: "turn-2", status: "completed" } } }));
       process.stdin.destroy();
     }
   }
@@ -505,6 +539,38 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     })
     assert.deepEqual(errors, ['Temporary upstream failure'])
     assert.equal(reply, 'Second reply')
+
+    const hungStub = writeNodeStub(root, 'hung-codex', 'setInterval(() => {}, 1000);')
+    const hungExit = await new Promise<string | undefined>((resolve) => {
+      spawnCodexProcess(
+        { binary: hungStub, cwd: root, env: process.env, model: 'default' },
+        { onDelta: () => {}, onThinking: () => {}, onTool: () => {}, onDone: () => {}, onError: () => {}, onExit: resolve },
+        80
+      )
+    })
+    assert.match(hungExit ?? '', /timed out while starting/i)
+
+    let cancelledDone = false
+    const cancelledExit = await new Promise<string | undefined>((resolve) => {
+      const proc = spawnCodexProcess(
+        { binary: hungStub, cwd: root, env: process.env, model: 'default' },
+        {
+          onDelta: () => {},
+          onThinking: () => {},
+          onTool: () => {},
+          onDone: (_usage, status) => {
+            if (status === 'interrupted') cancelledDone = true
+          },
+          onError: () => {},
+          onExit: resolve
+        },
+        60_000
+      )
+      proc.send('never starts')
+      proc.cancel()
+    })
+    assert.equal(cancelledDone, true)
+    assert.equal(cancelledExit, undefined)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

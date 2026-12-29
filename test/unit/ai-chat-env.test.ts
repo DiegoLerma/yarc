@@ -99,6 +99,7 @@ test('Codex keeps only OpenAI and Codex auth with loopback proxy bypass and gate
     ...sampleEnv(),
     CODEX_HOME: '/home/tester/.codex',
     CODEX_API_KEY: 'codex-key',
+    CODEX_CA_CERTIFICATE: '/etc/ssl/corp-ca.pem',
     OPENAI_BASE_URL: 'https://api.example/v1',
     AZURE_OPENAI_API_KEY: 'az-openai-secret',
     AZURE_OPENAI_API_VERSION: '2025-04-01'
@@ -107,6 +108,7 @@ test('Codex keeps only OpenAI and Codex auth with loopback proxy bypass and gate
   assert.equal(direct.HOME, '/home/tester')
   assert.equal(direct.CODEX_HOME, '/home/tester/.codex')
   assert.equal(direct.CODEX_API_KEY, 'codex-key')
+  assert.equal(direct.CODEX_CA_CERTIFICATE, '/etc/ssl/corp-ca.pem')
   assert.equal(direct.OPENAI_API_KEY, 'sk-openai-secret')
   assert.equal(direct.OPENAI_BASE_URL, 'https://api.example/v1')
   assert.equal(direct.NO_PROXY, 'intranet.local,corp.internal,127.0.0.1,localhost,::1')

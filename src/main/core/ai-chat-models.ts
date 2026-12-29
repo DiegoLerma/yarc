@@ -1,9 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { StringDecoder } from 'node:string_decoder'
 import { isSafeAiChatModelId, type AiChatEffort, type AiChatModelOption, type AiChatProvider } from '../../shared/ai-chat.ts'
-import { terminateChild } from './ai-chat-claude.ts'
+import { attachLineReader, terminateChild } from './ai-chat-claude.ts'
 import { claudeBaseArgs } from './ai-chat-claude-protocol.ts'
 import { CODEX_REQUIRED_DISABLE_FEATURES, codexBaseArgs } from './ai-chat-codex-protocol.ts'
 
@@ -205,6 +204,11 @@ export function loadModelCatalogCache(file: string): ModelCatalogCache {
       const catalog = sanitizeCachedProvider(record[provider])
       if (catalog) out[provider] = catalog
     }
+    // Preserve Claude-only caches written before multi-provider support until the next save.
+    if (!out.claude && Array.isArray(record.models)) {
+      const legacy = sanitizeCachedProvider(record)
+      if (legacy) out.claude = legacy
+    }
     return out
   } catch {
     return {}
@@ -244,8 +248,6 @@ export function probeClaudeModels(
   child.stderr.resume()
 
   let settled = false
-  let lineParts: string[] = []
-  const decoder = new StringDecoder('utf8')
   let resolvePromise!: (value: ParsedModelCatalog | undefined) => void
   const promise = new Promise<ParsedModelCatalog | undefined>((resolve) => {
     resolvePromise = resolve
@@ -279,30 +281,7 @@ export function probeClaudeModels(
     finish(parseClaudeInitModels(inner?.models))
   }
 
-  child.stdout.on('data', (chunk: Buffer) => {
-    const text = decoder.write(chunk)
-    if (!text) return
-    let start = 0
-    let newline = text.indexOf('\n')
-    while (newline >= 0) {
-      const piece = text.slice(start, newline)
-      const line = (lineParts.length ? `${lineParts.join('')}${piece}` : piece).trim()
-      lineParts = []
-      start = newline + 1
-      if (line) processLine(line)
-      if (settled) break
-      newline = text.indexOf('\n', start)
-    }
-    if (settled) lineParts = []
-    else if (start < text.length) lineParts.push(start === 0 ? text : text.slice(start))
-  })
-  child.stdout.on('end', () => {
-    const tailText = decoder.end()
-    if (tailText) lineParts.push(tailText)
-    const tail = lineParts.join('').trim()
-    lineParts = []
-    if (tail) processLine(tail)
-  })
+  attachLineReader(child.stdout, processLine, { isStopped: () => settled })
   child.stdin.on('error', () => finish(undefined))
   child.on('error', () => finish(undefined))
   child.on('close', () => finish(undefined))
@@ -335,8 +314,6 @@ export function probeCodexModels(
   child.stderr.resume()
 
   let settled = false
-  let lineParts: string[] = []
-  const decoder = new StringDecoder('utf8')
   let nextReqId = 2
   let activeListId = 0
   let pages = 0
@@ -389,39 +366,21 @@ export function probeCodexModels(
       return
     }
     if (activeListId && msg.id === activeListId && !msg.method) {
-      if (msg.error) return finish(collected.length ? parseCodexModelList(collected) : undefined)
+      // Never replace a complete cached catalog with a truncated or partially failed pagination run.
+      if (msg.error) return finish(undefined)
       const result = msg.result && typeof msg.result === 'object' ? (msg.result as Record<string, unknown>) : undefined
       if (Array.isArray(result?.data)) collected.push(...result.data)
       const nextCursor = typeof result?.nextCursor === 'string' && result.nextCursor ? result.nextCursor : undefined
-      if (nextCursor && pages < MAX_CODEX_MODEL_PAGES) requestPage(nextCursor)
-      else finish(parseCodexModelList(collected))
+      if (nextCursor) {
+        if (pages < MAX_CODEX_MODEL_PAGES) requestPage(nextCursor)
+        else finish(undefined)
+      } else {
+        finish(parseCodexModelList(collected))
+      }
     }
   }
 
-  child.stdout.on('data', (chunk: Buffer) => {
-    const text = decoder.write(chunk)
-    if (!text) return
-    let start = 0
-    let newline = text.indexOf('\n')
-    while (newline >= 0) {
-      const piece = text.slice(start, newline)
-      const line = (lineParts.length ? `${lineParts.join('')}${piece}` : piece).trim()
-      lineParts = []
-      start = newline + 1
-      if (line) processLine(line)
-      if (settled) break
-      newline = text.indexOf('\n', start)
-    }
-    if (settled) lineParts = []
-    else if (start < text.length) lineParts.push(start === 0 ? text : text.slice(start))
-  })
-  child.stdout.on('end', () => {
-    const tailText = decoder.end()
-    if (tailText) lineParts.push(tailText)
-    const tail = lineParts.join('').trim()
-    lineParts = []
-    if (tail) processLine(tail)
-  })
+  attachLineReader(child.stdout, processLine, { isStopped: () => settled })
   child.stdin.on('error', () => finish(undefined))
   child.on('error', () => finish(undefined))
   child.on('close', () => finish(collected.length ? parseCodexModelList(collected) : undefined))

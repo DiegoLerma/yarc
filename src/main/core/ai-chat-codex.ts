@@ -1,7 +1,15 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
-import { BlockStreamRedactor, isSafeAiChatModelId, redactSecretToken, redactStderrTail, redactToolEvent, redactUsage, type AiChatUsage } from '../../shared/ai-chat.ts'
-import { terminateChild } from './ai-chat-claude.ts'
+import {
+  BlockStreamRedactor,
+  isSafeAiChatModelId,
+  redactSecretToken,
+  redactStderrTail,
+  redactToolEvent,
+  redactUsage,
+  type AiChatUsage
+} from '../../shared/ai-chat.ts'
+import { attachLineReader, terminateChild } from './ai-chat-claude.ts'
 import {
   CODEX_MCP_SERVER_NAME,
   CODEX_REQUIRED_DISABLE_FEATURES,
@@ -16,9 +24,20 @@ import {
 import type { AiChatAdapterEvents, AiChatProcess, AiChatSpawnOptions } from './ai-chat-runner.ts'
 
 const INTERRUPT_GRACE_MS = 4000
-const MCP_CONNECT_TIMEOUT_MS = 15_000
+const STARTUP_TIMEOUT_MS = 15_000
 
-export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAdapterEvents): AiChatProcess {
+interface StreamChannel {
+  kind: 'text' | 'thinking'
+  raw: Map<string, string>
+  redactor: BlockStreamRedactor
+  emit: (text: string, blockId?: string) => void
+}
+
+export function spawnCodexProcess(
+  options: AiChatSpawnOptions,
+  events: AiChatAdapterEvents,
+  startupTimeoutMs = STARTUP_TIMEOUT_MS
+): AiChatProcess {
   if (options.model && options.model !== 'default' && !isSafeAiChatModelId(options.model)) {
     throw new Error('Invalid Codex model identifier.')
   }
@@ -28,19 +47,13 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
 
   let child: ChildProcessWithoutNullStreams
   try {
-    child = spawn(options.binary, args, {
-      cwd: options.cwd,
-      env: childEnv,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true
-    })
+    child = spawn(options.binary, args, { cwd: options.cwd, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
   } catch (err) {
     throw new Error(redactSecretToken(`Failed to start Codex: ${err instanceof Error ? err.message : String(err)}`, options.mcp?.token))
   }
 
-  const stdoutDecoder = new StringDecoder('utf8')
   const stderrDecoder = new StringDecoder('utf8')
-  let lineParts: string[] = []
+  const secretToken = options.mcp?.token
   let stderrTail = ''
   let stderrTruncated = false
   let closed = false
@@ -49,10 +62,14 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
   let activeMcpServerName: string = CODEX_MCP_SERVER_NAME
   let mcpReady = !options.mcp
   let activeTurnId: string | undefined
-  let lastErroredTurnId: string | undefined
   let activeTurnStartedAt = 0
   let resolvedModel: string | undefined = options.model !== 'default' ? options.model : undefined
   let latestUsage: AiChatUsage = {}
+  let threadTotalInput = 0
+  let threadTotalOutput = 0
+  let turnStartInput = 0
+  let turnStartOutput = 0
+  let pendingTurnError: { text: string; details?: string } | undefined
   let turnSeq = 0
   let nextToolSeq = 1
   let nextRpcId = 1
@@ -65,16 +82,81 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
   let notifying = false
   let drainingChunk = false
   const pendingSends: string[] = []
-  const streamedAgentRaw = new Map<string, string>()
-  const streamedReasonRaw = new Map<string, string>()
   const opaqueToolIds = new Map<string, string>()
   let cancelTimer: ReturnType<typeof setTimeout> | undefined
-  let mcpTimer: ReturnType<typeof setTimeout> | undefined
+  let startupTimer: ReturnType<typeof setTimeout> | undefined
   let stdinErrorTimer: ReturnType<typeof setTimeout> | undefined
 
-  const secretToken = options.mcp?.token
-  const deltaStream = new BlockStreamRedactor(secretToken)
-  const thinkingStream = new BlockStreamRedactor(secretToken)
+  const textChannel: StreamChannel = {
+    kind: 'text',
+    raw: new Map(),
+    redactor: new BlockStreamRedactor(secretToken),
+    emit: (text, blockId) => events.onDelta(text, blockId)
+  }
+  const thinkingChannel: StreamChannel = {
+    kind: 'thinking',
+    raw: new Map(),
+    redactor: new BlockStreamRedactor(secretToken),
+    emit: (text, blockId) => events.onThinking(text, blockId)
+  }
+
+  const blockIdFor = (kind: 'text' | 'thinking', itemId: string): string => `codex-${turnSeq}-${kind}-${itemId}`
+
+  const pushChannelDelta = (ch: StreamChannel, itemId: string, delta: string): void => {
+    if (closed) return
+    ch.raw.set(itemId, (ch.raw.get(itemId) ?? '') + delta)
+    const blockId = blockIdFor(ch.kind, itemId)
+    const clean = ch.redactor.push(blockId, delta)
+    if (clean) ch.emit(clean, blockId)
+  }
+
+  const completeChannelBlock = (ch: StreamChannel, itemId: string, fullText: string): void => {
+    const prev = ch.raw.get(itemId)
+    const blockId = blockIdFor(ch.kind, itemId)
+    if (prev === undefined) {
+      ch.raw.set(itemId, fullText)
+      const clean = ch.redactor.push(blockId, fullText)
+      if (clean && !closed) ch.emit(clean, blockId)
+    } else if (fullText.startsWith(prev) && fullText.length > prev.length) {
+      ch.raw.set(itemId, fullText)
+      const clean = ch.redactor.push(blockId, fullText.slice(prev.length))
+      if (clean && !closed) ch.emit(clean, blockId)
+    }
+    const rest = ch.redactor.flush(blockId)
+    if (rest && !closed) ch.emit(rest, blockId)
+  }
+
+  const flushStreams = (): void => {
+    for (const ch of [textChannel, thinkingChannel]) {
+      if (closed) return
+      ch.redactor.flushAll((text, id) => {
+        if (!closed) ch.emit(text, id)
+      })
+    }
+  }
+
+  const clearTurnBuffers = (): void => {
+    textChannel.raw.clear()
+    thinkingChannel.raw.clear()
+    textChannel.redactor.clear()
+    thinkingChannel.redactor.clear()
+    opaqueToolIds.clear()
+  }
+
+  const clearTimers = (): void => {
+    if (cancelTimer) {
+      clearTimeout(cancelTimer)
+      cancelTimer = undefined
+    }
+    if (startupTimer) {
+      clearTimeout(startupTimer)
+      startupTimer = undefined
+    }
+    if (stdinErrorTimer) {
+      clearTimeout(stdinErrorTimer)
+      stdinErrorTimer = undefined
+    }
+  }
 
   const opaqueToolId = (raw: string): string => {
     let id = opaqueToolIds.get(raw)
@@ -85,69 +167,7 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
     return id
   }
 
-  const blockIdFor = (kind: 'text' | 'thinking', itemId: string): string => `codex-${turnSeq}-${kind}-${itemId}`
-
-  const emitDelta = (text: string, blockId: string): void => {
-    if (closed) return
-    const clean = deltaStream.push(blockId, text)
-    if (clean) events.onDelta(clean, blockId)
-  }
-
-  const emitThinking = (text: string, blockId: string): void => {
-    if (closed) return
-    const clean = thinkingStream.push(blockId, text)
-    if (clean) events.onThinking(clean, blockId)
-  }
-
-  const flushStreams = (): void => {
-    deltaStream.flushAll((text, id) => {
-      if (!closed) events.onDelta(text, id)
-    })
-    if (!closed) {
-      thinkingStream.flushAll((text, id) => {
-        if (!closed) events.onThinking(text, id)
-      })
-    }
-  }
-
-  const emitTool = (tool: Parameters<AiChatAdapterEvents['onTool']>[0]): void => {
-    if (!closed) events.onTool(redactToolEvent({ ...tool, id: opaqueToolId(tool.id) }, secretToken))
-  }
-
-  const emitDone = (usage: AiChatUsage | undefined, status: 'completed' | 'interrupted'): void => {
-    if (!closed) events.onDone(redactUsage(usage, secretToken), status)
-  }
-
-  const emitNotice = (message: string): void => {
-    if (!closed) events.onNotice?.(redactSecretToken(message, secretToken))
-  }
-
-  const emitError = (message: string): void => {
-    if (!closed) events.onError(redactSecretToken(message, secretToken))
-  }
-
   const emitExit = (message?: string): void => events.onExit(message === undefined ? undefined : redactSecretToken(message, secretToken))
-
-  const clearCancelTimer = (): void => {
-    if (cancelTimer) {
-      clearTimeout(cancelTimer)
-      cancelTimer = undefined
-    }
-  }
-
-  const clearMcpTimer = (): void => {
-    if (mcpTimer) {
-      clearTimeout(mcpTimer)
-      mcpTimer = undefined
-    }
-  }
-
-  const clearStdinErrorTimer = (): void => {
-    if (stdinErrorTimer) {
-      clearTimeout(stdinErrorTimer)
-      stdinErrorTimer = undefined
-    }
-  }
 
   const writeRpc = (payload: object): void => {
     if (closed || stdinBroken || child.stdin.destroyed || !child.stdin.writable) return
@@ -164,15 +184,10 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
     turnInFlight = false
     cancelPending = false
     activeTurnId = undefined
+    pendingTurnError = undefined
     pendingSends.length = 0
-    streamedAgentRaw.clear()
-    streamedReasonRaw.clear()
-    opaqueToolIds.clear()
-    deltaStream.clear()
-    thinkingStream.clear()
-    clearCancelTimer()
-    clearMcpTimer()
-    clearStdinErrorTimer()
+    clearTurnBuffers()
+    clearTimers()
     terminateChild(child, 2000)
   }
 
@@ -191,20 +206,19 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
     turnSeq++
     activeTurnStartedAt = Date.now()
     activeTurnId = undefined
+    pendingTurnError = undefined
     turnInFlight = true
     cancelPending = false
     latestUsage = {}
-    streamedAgentRaw.clear()
-    streamedReasonRaw.clear()
-    opaqueToolIds.clear()
-    deltaStream.clear()
-    thinkingStream.clear()
-    clearCancelTimer()
-    turnReqId = nextRpcId++
-    const params: Record<string, unknown> = {
-      threadId,
-      input: [{ type: 'text', text: prompt, text_elements: [] }]
+    turnStartInput = threadTotalInput
+    turnStartOutput = threadTotalOutput
+    clearTurnBuffers()
+    if (cancelTimer) {
+      clearTimeout(cancelTimer)
+      cancelTimer = undefined
     }
+    turnReqId = nextRpcId++
+    const params: Record<string, unknown> = { threadId, input: [{ type: 'text', text: prompt, text_elements: [] }] }
     if (options.effort) params.effort = options.effort
     if (options.model && options.model !== 'default') params.model = options.model
     writeRpc({ jsonrpc: '2.0', id: turnReqId, method: 'turn/start', params })
@@ -216,6 +230,16 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
     if (next !== undefined) sendTurnNow(next)
   }
 
+  const maybeFinishStartup = (): void => {
+    if (threadId && mcpReady) {
+      if (startupTimer) {
+        clearTimeout(startupTimer)
+        startupTimer = undefined
+      }
+      drainQueue()
+    }
+  }
+
   const handleRpcLine = (line: string): void => {
     if (closed) return
     const parsed = parseCodexAppServerLine(line, secretToken)
@@ -225,29 +249,29 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
       writeRpc({ jsonrpc: '2.0', id: parsed.id, error: { code: -32601, message: 'Method not supported in YARC browser-only mode.' } })
       return
     }
-
     if (parsed.kind === 'elicitation') {
       const allowYarcToolCall =
         !!options.mcp &&
         !!threadId &&
+        turnInFlight &&
         !cancelPending &&
         parsed.mcpServer === activeMcpServerName &&
-        parsed.elicitMode !== 'url' &&
-        (parsed.approvalKindMeta === undefined || parsed.approvalKindMeta === 'mcp_tool_call')
+        parsed.elicitMode === 'form' &&
+        parsed.approvalKindMeta === 'mcp_tool_call' &&
+        parsed.threadId === threadId &&
+        !!activeTurnId &&
+        parsed.turnId === activeTurnId
       writeRpc({ jsonrpc: '2.0', id: parsed.id, result: { action: allowYarcToolCall ? 'accept' : 'decline' } })
       return
     }
-
     if (parsed.kind === 'permissionsRequest') {
       writeRpc({ jsonrpc: '2.0', id: parsed.id, result: { permissions: {}, scope: 'turn' } })
       return
     }
-
     if (parsed.kind === 'decisionRequest') {
-      writeRpc({ jsonrpc: '2.0', id: parsed.id, result: { decision: 'decline' } })
+      writeRpc({ jsonrpc: '2.0', id: parsed.id, result: { decision: parsed.decision } })
       return
     }
-
     if (parsed.kind === 'userInputRequest') {
       writeRpc({ jsonrpc: '2.0', id: parsed.id, result: { answers: {} } })
       return
@@ -260,10 +284,10 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
         }
         return
       }
+      if (parsed.threadId && threadId && parsed.threadId !== threadId) return
       if (parsed.status === 'ready') {
         mcpReady = true
-        clearMcpTimer()
-        drainQueue()
+        maybeFinishStartup()
       } else if (parsed.status === 'failed' || parsed.status === 'cancelled') {
         abortWith('Could not connect Codex to YARC’s browser tools.')
       }
@@ -289,13 +313,7 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
         let threadParams: Record<string, unknown>
         try {
           threadParams = codexThreadStartParams(
-            {
-              cwd: options.cwd,
-              model: options.model,
-              instructions: options.instructions,
-              mcpUrl: options.mcp?.url,
-              mcpServerName: activeMcpServerName
-            },
+            { cwd: options.cwd, model: options.model, instructions: options.instructions, mcpUrl: options.mcp?.url, mcpServerName: activeMcpServerName },
             inheritedMcpNames
           )
         } catch (err) {
@@ -309,32 +327,27 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
         if (parsed.error) return abortWith(translateCodexError(parsed.error) ?? `Codex app-server failed to open thread: ${parsed.error}`)
         const isolationError = codexThreadIsolationError(parsed.result)
         if (isolationError) return abortWith(isolationError)
-        const thread = parsed.result?.thread as Record<string, unknown>
-        threadId = thread.id as string
+        threadId = (parsed.result?.thread as Record<string, unknown>).id as string
         if (typeof parsed.result?.model === 'string' && parsed.result.model) {
           resolvedModel = redactSecretToken(parsed.result.model, secretToken)
         }
-        if (options.mcp && !mcpReady) {
-          clearMcpTimer()
-          mcpTimer = setTimeout(() => {
-            if (!closed && !mcpReady) abortWith('Could not connect Codex to YARC’s browser tools.')
-          }, MCP_CONNECT_TIMEOUT_MS)
-          mcpTimer.unref()
-        }
-        drainQueue()
+        maybeFinishStartup()
         return
       }
       if (turnReqId && parsed.id === turnReqId) {
         if (parsed.error) {
-          clearCancelTimer()
+          if (cancelTimer) {
+            clearTimeout(cancelTimer)
+            cancelTimer = undefined
+          }
           turnInFlight = false
           cancelPending = false
           activeTurnId = undefined
-          deltaStream.clear()
-          thinkingStream.clear()
+          pendingTurnError = undefined
+          clearTurnBuffers()
           notifying = true
           try {
-            emitError(translateCodexError(parsed.error) ?? parsed.error)
+            if (!closed) events.onError(redactSecretToken(translateCodexError(parsed.error) ?? parsed.error, secretToken))
           } finally {
             notifying = false
           }
@@ -350,129 +363,95 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
       return
     }
 
+    // Ignore notifications belonging to any foreign thread.
+    if (parsed.threadId && threadId && parsed.threadId !== threadId) return
+
     if (parsed.kind === 'turnStarted') {
+      if (!turnInFlight) return
       activeTurnId = parsed.turnId
       if (cancelPending) sendInterruptFor(parsed.turnId)
       return
     }
-
     if (parsed.kind === 'agentDelta') {
-      if (cancelPending || !turnInFlight) return
-      const prev = streamedAgentRaw.get(parsed.itemId) ?? ''
-      streamedAgentRaw.set(parsed.itemId, prev + parsed.delta)
-      emitDelta(parsed.delta, blockIdFor('text', parsed.itemId))
+      if (!cancelPending && turnInFlight) pushChannelDelta(textChannel, parsed.itemId, parsed.delta)
       return
     }
-
     if (parsed.kind === 'reasoningDelta') {
-      if (cancelPending || !turnInFlight) return
-      const prev = streamedReasonRaw.get(parsed.itemId) ?? ''
-      streamedReasonRaw.set(parsed.itemId, prev + parsed.delta)
-      emitThinking(parsed.delta, blockIdFor('thinking', parsed.itemId))
+      if (!cancelPending && turnInFlight) pushChannelDelta(thinkingChannel, parsed.itemId, parsed.delta)
       return
     }
-
     if (parsed.kind === 'tool') {
-      if (cancelPending || !turnInFlight) return
-      emitTool({ id: parsed.toolId, name: parsed.toolName, status: parsed.toolStatus, input: parsed.toolInput, output: parsed.toolOutput })
+      if (!cancelPending && turnInFlight && !closed) {
+        events.onTool(
+          redactToolEvent(
+            { id: opaqueToolId(parsed.toolId), name: parsed.toolName, status: parsed.toolStatus, input: parsed.toolInput, output: parsed.toolOutput },
+            secretToken
+          )
+        )
+      }
       return
     }
-
     if (parsed.kind === 'agentCompleted') {
-      if (cancelPending || !turnInFlight) return
-      const prev = streamedAgentRaw.get(parsed.itemId)
-      const blockId = blockIdFor('text', parsed.itemId)
-      if (prev === undefined) {
-        streamedAgentRaw.set(parsed.itemId, parsed.text)
-        emitDelta(parsed.text, blockId)
-      } else if (parsed.text.startsWith(prev) && parsed.text.length > prev.length) {
-        const missing = parsed.text.slice(prev.length)
-        streamedAgentRaw.set(parsed.itemId, parsed.text)
-        emitDelta(missing, blockId)
-      }
-      const rest = deltaStream.flush(blockId)
-      if (rest && !closed) events.onDelta(rest, blockId)
+      if (!cancelPending && turnInFlight) completeChannelBlock(textChannel, parsed.itemId, parsed.text)
       return
     }
-
     if (parsed.kind === 'reasoningCompleted') {
-      if (cancelPending || !turnInFlight) return
-      const prev = streamedReasonRaw.get(parsed.itemId)
-      const blockId = blockIdFor('thinking', parsed.itemId)
-      if (prev === undefined) {
-        streamedReasonRaw.set(parsed.itemId, parsed.text)
-        emitThinking(parsed.text, blockId)
-      } else if (parsed.text.startsWith(prev) && parsed.text.length > prev.length) {
-        const missing = parsed.text.slice(prev.length)
-        streamedReasonRaw.set(parsed.itemId, parsed.text)
-        emitThinking(missing, blockId)
-      }
-      const rest = thinkingStream.flush(blockId)
-      if (rest && !closed) events.onThinking(rest, blockId)
+      if (!cancelPending && turnInFlight) completeChannelBlock(thinkingChannel, parsed.itemId, parsed.text)
       return
     }
-
     if (parsed.kind === 'tokenUsage') {
-      latestUsage = { ...latestUsage, ...parsed.usage }
+      if (parsed.cumulative) {
+        if (typeof parsed.inputTokens === 'number') {
+          threadTotalInput = parsed.inputTokens
+          latestUsage.inputTokens = Math.max(0, parsed.inputTokens - turnStartInput)
+        }
+        if (typeof parsed.outputTokens === 'number') {
+          threadTotalOutput = parsed.outputTokens
+          latestUsage.outputTokens = Math.max(0, parsed.outputTokens - turnStartOutput)
+        }
+      } else {
+        if (typeof parsed.inputTokens === 'number') latestUsage.inputTokens = (latestUsage.inputTokens ?? 0) + parsed.inputTokens
+        if (typeof parsed.outputTokens === 'number') latestUsage.outputTokens = (latestUsage.outputTokens ?? 0) + parsed.outputTokens
+      }
       return
     }
-
     if (parsed.kind === 'notice') {
-      emitNotice(parsed.text)
+      if (!closed) events.onNotice?.(redactSecretToken(parsed.text, secretToken))
       return
     }
-
     if (parsed.kind === 'error') {
-      clearCancelTimer()
-      const wasInFlight = turnInFlight
-      lastErroredTurnId = activeTurnId
-      turnInFlight = false
-      cancelPending = false
-      activeTurnId = undefined
-      deltaStream.clear()
-      thinkingStream.clear()
-      if (!wasInFlight) return
-      notifying = true
-      try {
-        emitError(translateCodexError(parsed.errorDetails ?? parsed.text) ?? parsed.text)
-      } finally {
-        notifying = false
-      }
-      drainQueue()
+      if (!turnInFlight || (parsed.turnId && activeTurnId && parsed.turnId !== activeTurnId)) return
+      // Record the diagnostic and let `turn/completed` close the turn so retries and finalization stay ordered.
+      pendingTurnError = { text: parsed.text, details: parsed.errorDetails }
       return
     }
-
     if (parsed.kind === 'turnCompleted') {
-      if (parsed.turnId && lastErroredTurnId && parsed.turnId === lastErroredTurnId) {
-        lastErroredTurnId = undefined
-        return
-      }
       if (parsed.turnId && activeTurnId && parsed.turnId !== activeTurnId) return
-      clearCancelTimer()
+      if (cancelTimer) {
+        clearTimeout(cancelTimer)
+        cancelTimer = undefined
+      }
       const wasInFlight = turnInFlight
       const wasCancelled = cancelPending
+      const savedError = pendingTurnError
       turnInFlight = false
       cancelPending = false
       activeTurnId = undefined
+      pendingTurnError = undefined
       if (!wasInFlight) return
       notifying = true
       try {
-        if (!wasCancelled && parsed.status !== 'failed') {
-          flushStreams()
-        } else {
-          deltaStream.clear()
-          thinkingStream.clear()
-        }
+        if (!wasCancelled && parsed.status !== 'failed') flushStreams()
+        else clearTurnBuffers()
         if (closed) return
         if (parsed.status === 'failed' && !wasCancelled) {
-          const rawError = parsed.error ?? 'Codex returned an error.'
-          emitError(translateCodexError(parsed.errorDetails ?? rawError) ?? rawError)
+          const rawError = parsed.error ?? savedError?.text ?? 'Codex returned an error.'
+          const details = parsed.errorDetails ?? savedError?.details ?? rawError
+          events.onError(redactSecretToken(translateCodexError(details) ?? rawError, secretToken))
         } else {
           const durationMs = parsed.durationMs ?? (activeTurnStartedAt ? Date.now() - activeTurnStartedAt : undefined)
-          emitDone(
-            { ...latestUsage, model: resolvedModel ?? latestUsage.model, durationMs },
-            wasCancelled || parsed.status === 'interrupted' ? 'interrupted' : 'completed'
-          )
+          const usage = redactUsage({ ...latestUsage, model: resolvedModel ?? latestUsage.model, durationMs }, secretToken)
+          events.onDone(usage, wasCancelled || parsed.status === 'interrupted' ? 'interrupted' : 'completed')
         }
       } finally {
         notifying = false
@@ -481,42 +460,15 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
     }
   }
 
-  child.stdout.on('data', (chunk: Buffer) => {
-    const text = stdoutDecoder.write(chunk)
-    if (!text) return
-    drainingChunk = true
-    try {
-      let start = 0
-      let newline = text.indexOf('\n')
-      while (newline >= 0) {
-        const piece = text.slice(start, newline)
-        const line = (lineParts.length ? `${lineParts.join('')}${piece}` : piece).trim()
-        lineParts = []
-        start = newline + 1
-        if (line) handleRpcLine(line)
-        if (closed) break
-        newline = text.indexOf('\n', start)
-      }
-      if (closed) lineParts = []
-      else if (start < text.length) lineParts.push(start === 0 ? text : text.slice(start))
-    } finally {
+  attachLineReader(child.stdout, handleRpcLine, {
+    isStopped: () => closed,
+    onChunkStart: () => {
+      drainingChunk = true
+    },
+    onChunkEnd: () => {
       drainingChunk = false
+      drainQueue()
     }
-    drainQueue()
-  })
-
-  child.stdout.on('end', () => {
-    const tailText = stdoutDecoder.end()
-    if (tailText) lineParts.push(tailText)
-    const tail = lineParts.join('').trim()
-    lineParts = []
-    drainingChunk = true
-    try {
-      if (tail) handleRpcLine(tail)
-    } finally {
-      drainingChunk = false
-    }
-    drainQueue()
   })
 
   child.stderr.on('data', (chunk: Buffer) => {
@@ -530,9 +482,7 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
   })
 
   child.on('error', (err) => {
-    clearCancelTimer()
-    clearMcpTimer()
-    clearStdinErrorTimer()
+    clearTimers()
     if (!closed) {
       closed = true
       emitExit(`Failed to start Codex: ${err.message}`)
@@ -540,9 +490,7 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
   })
 
   child.on('close', (code, signal) => {
-    clearCancelTimer()
-    clearMcpTimer()
-    clearStdinErrorTimer()
+    clearTimers()
     const cleanStderr = redactStderrTail(`${stderrTail}${stderrDecoder.end()}`, stderrTruncated, secretToken)
     stderrTail = ''
     if (!closed) {
@@ -557,11 +505,21 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
     // Give `close` a brief window to surface stderr hints before tearing down a child that closed stdin but stayed alive.
     stdinErrorTimer = setTimeout(() => {
       stdinErrorTimer = undefined
-      if (closed) return
-      abortWith(`Failed to communicate with Codex: ${err.message}`)
+      if (!closed) abortWith(`Failed to communicate with Codex: ${err.message}`)
     }, 400)
     stdinErrorTimer.unref()
   })
+
+  // Cover initialize, config/read, thread/start, and MCP readiness under one deadline so a hung child cannot stall startup.
+  startupTimer = setTimeout(() => {
+    if (closed || (threadId && mcpReady)) return
+    abortWith(
+      threadId && options.mcp && !mcpReady
+        ? 'Could not connect Codex to YARC’s browser tools.'
+        : 'Codex app-server timed out while starting.'
+    )
+  }, startupTimeoutMs)
+  startupTimer.unref()
 
   initReqId = nextRpcId++
   writeRpc({
@@ -581,19 +539,21 @@ export function spawnCodexProcess(options: AiChatSpawnOptions, events: AiChatAda
       if (closed) return
       pendingSends.length = 0
       if (notifying) return
+      if (!threadId || !mcpReady) {
+        events.onDone(undefined, 'interrupted')
+        dispose()
+        emitExit()
+        return
+      }
       if (!turnInFlight) {
-        emitDone(undefined, 'interrupted')
+        events.onDone(undefined, 'interrupted')
         return
       }
       cancelPending = true
       if (activeTurnId) sendInterruptFor(activeTurnId)
-      clearCancelTimer()
+      if (cancelTimer) clearTimeout(cancelTimer)
       cancelTimer = setTimeout(() => {
         if (cancelPending && !closed) {
-          cancelPending = false
-          turnInFlight = false
-          activeTurnId = undefined
-          pendingSends.length = 0
           dispose()
           emitExit()
         }
