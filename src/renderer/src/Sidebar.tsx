@@ -23,13 +23,45 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const [edit, setEdit] = useState<EditRequest>()
   const [hint, setHint] = useState<DropHint>()
   const [dragging, setDragging] = useState(false)
+  const [crossTabDrag, setCrossTabDrag] = useState(false)
+  const [dropPending, setDropPending] = useState<string>()
+  const [listScrolled, setListScrolled] = useState(false)
   const [dragId, setDragId] = useState<ID>()
   const switchSpaceOnSwipe = useSpaceSwipe(state)
+  const sidebarRef = useRef<HTMLDivElement>(null)
   const newTabRow = useRef<HTMLButtonElement>(null)
   const tabList = useRef<HTMLDivElement>(null)
   const listedSpace = useRef<ID>(undefined)
+  const autoScroll = useRef({ frame: 0, rate: 0, at: 0 })
+
+  const clearSectionHint = (section?: 'favorites' | 'pinned') =>
+    setHint((current) => (current && 'section' in current && (!section || current.section === section) ? undefined : current))
+  const setSectionHint = (section: 'favorites' | 'pinned') =>
+    setHint((current) => (current && 'section' in current && current.section === section ? current : { section }))
+  const stopAutoscroll = () => {
+    autoScroll.current.rate = 0
+    cancelAnimationFrame(autoScroll.current.frame)
+    autoScroll.current.frame = 0
+  }
 
   useEffect(() => arc.onEdit(setEdit), [])
+  useEffect(() => {
+    if (!crossTabDrag) return
+    const controller = new AbortController()
+    const clear = (event: Event) => {
+      if (event.type !== 'mousemove' || (event as MouseEvent).buttons === 0) {
+        setCrossTabDrag(false)
+        clearSectionHint()
+      }
+    }
+    for (const type of ['mousemove', 'mousedown', 'blur']) window.addEventListener(type, clear, { signal: controller.signal })
+    return () => controller.abort()
+  }, [crossTabDrag])
+  useEffect(() => {
+    if (!dropPending) return
+    const timer = setTimeout(() => setDropPending(undefined), 150)
+    return () => clearTimeout(timer)
+  }, [dropPending])
   useLayoutEffect(() => {
     if (state.pagesMoving && !floating) requestAnimationFrame(() => dispatch({ type: 'sidebarDrawn' }))
   }, [state.pagesMoving, state.settings.sidebarVisible])
@@ -43,7 +75,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
     listedSpace.current = space.id
     if (!row || dragging || row.matches(':hover')) return
     // scrollIntoView would measure a row that is still sliding where it is drawn.
-    const top = row.offsetTop - list.offsetTop
+    const top = row.offsetTop
     const fade = parseFloat(getComputedStyle(list).scrollPaddingTop)
     const lowest = top + row.offsetHeight + fade - list.clientHeight
     list.scrollTo({ top: Math.min(top - fade, Math.max(lowest, list.scrollTop)), behavior: sameList && !motionReduced() ? 'smooth' : 'instant' })
@@ -63,19 +95,103 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab, shownInClosedFolders }
   const favorites = profile?.favorites ?? []
   const right = state.settings.sidebarRight && !floating
+  const emptyKey = `${space.id}:${favorites.length}:${space.pinned.length}`
+  const tabDragActive = Boolean((dragging && dragTab) || crossTabDrag || dropPending === emptyKey)
+  const showFavDrop = tabDragActive && favorites.length === 0
+  const showPinDrop = tabDragActive && space.pinned.length === 0
+  const emptyDropMode = showFavDrop && showPinDrop ? 'both' : showFavDrop ? 'favorites' : showPinDrop ? 'pinned' : undefined
+
+  useLayoutEffect(() => {
+    if (tabDragActive) setListScrolled((tabList.current?.scrollTop ?? 0) > 0)
+  }, [tabDragActive, space.id])
+  useEffect(() => stopAutoscroll, [showFavDrop])
+
+  const listTop = () => tabList.current?.getBoundingClientRect().top
+
+  const trackAutoscroll = (event: DragEvent) => {
+    const list = tabList.current
+    const top = listTop()
+    const offset = top === undefined ? -1 : event.clientY - top
+    if (!showFavDrop || !hasDragTab(event) || !list || list.scrollTop <= 0 || offset < 0 || offset >= 66) return stopAutoscroll()
+    const scroll = autoScroll.current
+    scroll.rate = 240 + 560 * (1 - offset / 66)
+    if (scroll.frame) return
+    scroll.at = performance.now()
+    const tick = (now: number) => {
+      const target = tabList.current
+      if (!target || !scroll.rate || target.scrollTop <= 0) {
+        scroll.frame = 0
+        return
+      }
+      target.scrollTop -= (scroll.rate * Math.min(50, now - scroll.at)) / 1000
+      scroll.at = now
+      scroll.frame = requestAnimationFrame(tick)
+    }
+    scroll.frame = requestAnimationFrame(tick)
+  }
 
   const onDrop = useCallback((event: DragEvent, to: DropTarget) => {
     event.preventDefault()
     event.stopPropagation()
     const id = readDrag(event)
+    stopAutoscroll()
     setHint(undefined)
     setDragging(false)
+    setCrossTabDrag(false)
     setDragId(undefined)
     if (id) dispatch({ type: 'move', id, to })
   }, [])
 
+  const inUpperFavoritesZone = (event: DragEvent): boolean => {
+    const sidebarEl = sidebarRef.current
+    const top = listTop()
+    if (!showFavDrop || !hasDragTab(event) || !sidebarEl || top === undefined) return false
+    const upperBound = sidebarEl.querySelector<HTMLElement>('.urlbar')?.getBoundingClientRect().bottom ?? sidebarEl.getBoundingClientRect().top
+    return event.clientY >= upperBound && event.clientY <= top
+  }
+
+  const acceptEmptyDrop = (event: DragEvent, section: 'favorites' | 'pinned') => {
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    setSectionHint(section)
+  }
+
+  const acceptUpperFavorites = (event: DragEvent) => {
+    if (inUpperFavoritesZone(event)) acceptEmptyDrop(event, 'favorites')
+    else if (event.clientY < (listTop() ?? 0)) clearSectionHint('favorites')
+  }
+
+  const dropEmpty = (event: DragEvent, section: 'favorites' | 'pinned') => {
+    setDropPending(emptyKey)
+    onDrop(event, { section, index: 0 })
+  }
+
+  const emptyDropHandlers = (section: 'favorites' | 'pinned') => {
+    const accept = (event: DragEvent) => {
+      if (!hasDragTab(event)) return
+      event.stopPropagation()
+      acceptEmptyDrop(event, section)
+    }
+    return {
+      onDragEnter: accept,
+      onDragOver: accept,
+      onDragLeave: (event: DragEvent) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+        if (section === 'favorites' && event.clientY <= event.currentTarget.getBoundingClientRect().top) return
+        clearSectionHint(section)
+      },
+      onDrop: (event: DragEvent) => hasDragTab(event) && dropEmpty(event, section)
+    }
+  }
+
+  const onDragCapture = (event: DragEvent) => {
+    if (!dragging && !crossTabDrag && hasDragTab(event)) setCrossTabDrag(true)
+    trackAutoscroll(event)
+  }
+
   return (
     <div
+      ref={sidebarRef}
       className={cx('sidebar', floating && 'floating', right && 'right', !floating && state.sidebarEntrance)}
       role="navigation"
       aria-label="Sidebar"
@@ -88,14 +204,29 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       onDragStart={(event) => {
         if (!hasDragItem(event)) return
         setDragging(true)
+        setCrossTabDrag(false)
         // The row's own handler has just set what's dragged.
         const id = readDrag(event)
         setDragId(id)
         if (id && findTab(state, space, id)) dispatch({ type: 'tabDrag', id })
       }}
+      onDragEnterCapture={onDragCapture}
+      onDragOverCapture={onDragCapture}
+      onDragEnter={acceptUpperFavorites}
+      onDragOver={acceptUpperFavorites}
+      onDrop={(event) => inUpperFavoritesZone(event) && dropEmpty(event, 'favorites')}
+      onDragLeave={(event) => {
+        const next = event.relatedTarget as Node | null
+        if (next && event.currentTarget.contains(next)) return
+        stopAutoscroll()
+        clearSectionHint()
+        if (crossTabDrag) setCrossTabDrag(false)
+      }}
       onDragEnd={() => {
         // Fires however the drag ends, even with Escape or outside the window.
+        stopAutoscroll()
         setDragging(false)
+        setCrossTabDrag(false)
         setDragId(undefined)
         setHint(undefined)
         dispatch({ type: 'tabDrag' })
@@ -134,23 +265,15 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
             />
           ))}
         </RovingGroup>
-      ) : dragging && dragTab ? (
-        <div
-          className={cx('favorites-drop', hint && 'section' in hint && hint.section === 'favorites' && 'drop-into')}
-          onDragOver={(event) => {
-            if (!hasDragTab(event)) return
-            event.preventDefault()
-            setHint({ section: 'favorites' })
-          }}
-          onDrop={(event) => {
-            if (hasDragTab(event)) onDrop(event, { section: 'favorites', index: 0 })
-          }}
-        >
-          Drop to add to Favorites
-        </div>
       ) : null}
 
-      <div ref={tabList} className="scroll" onDragOverCapture={(event) => hasDragSpace(event) && event.stopPropagation()}>
+      <div
+        ref={tabList}
+        className="scroll"
+        data-drops={emptyDropMode}
+        onScroll={tabDragActive ? (event) => setListScrolled(event.currentTarget.scrollTop > 0) : undefined}
+        onDragOverCapture={(event) => hasDragSpace(event) && event.stopPropagation()}
+      >
         <div className="space-name" onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}>
           {space.emoji ? <span>{space.emoji}</span> : null}
           {space.name}
@@ -159,17 +282,8 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         <RovingGroup
           role="tree"
           aria-label="Pinned Tabs"
-          onDragOver={(event) => {
-            if (space.pinned.length === 0) {
-              event.preventDefault()
-              setHint({ section: 'pinned' })
-            }
-          }}
-          onDrop={(event) => onDrop(event, { section: 'pinned', index: space.pinned.length })}
+          onDrop={(event) => space.pinned.length > 0 && onDrop(event, { section: 'pinned', index: space.pinned.length })}
         >
-          {space.pinned.length === 0 && dragging ? (
-            <div className={cx('row empty-hint', hint && 'section' in hint && hint.section === 'pinned' && 'drop-into')}>Drop here to pin</div>
-          ) : null}
           <PinnedList nodes={space.pinned} ctx={ctx} onDrop={onDrop} />
         </RovingGroup>
 
@@ -207,7 +321,27 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
           <SidebarList list={space.today} ctx={ctx} section="today" onDrop={onDrop} />
           {state.putAway.length > 0 && <PutAwayLine key={space.id} tabs={state.putAway} />}
         </RovingGroup>
+
+        {showPinDrop ? (
+          <div className={cx('empty-drop pin-drop', hint && 'section' in hint && hint.section === 'pinned' && 'drop-into')} {...emptyDropHandlers('pinned')}>
+            Drop here to pin
+          </div>
+        ) : null}
       </div>
+
+      {showFavDrop ? (
+        <div
+          className={cx(
+            'empty-drop favorites-drop',
+            space.pinned.length > 0 && !listScrolled && 'compact',
+            listScrolled && 'over-list',
+            hint && 'section' in hint && hint.section === 'favorites' && 'drop-into'
+          )}
+          {...emptyDropHandlers('favorites')}
+        >
+          Drop to add to Favorites
+        </div>
+      ) : null}
 
       {state.media.cards.length > 0 && <MediaCards state={state} />}
       <SignInPill sync={state.historySync} />

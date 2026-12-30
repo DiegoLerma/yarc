@@ -14,6 +14,7 @@
   --three-rows: 126px;
   --edge-fade: 20px;
 
+  anchor-name: --list;
   scroll-padding-block: var(--edge-fade);
   mask-image: linear-gradient(transparent, var(--black) var(--fade-above), var(--black) calc(100% - var(--fade-below)), transparent);
   /* Not the shorthand: the build's minifier would put the timeline in it, and Chromium then drops the animation. */
@@ -23,11 +24,76 @@
   flex: 1 1 var(--three-rows);
   overflow-y: auto;
   overflow-x: hidden;
+  position: relative;
   margin: 0 calc(-1 * var(--spacing-2xs));
   padding: 0 var(--spacing-2xs);
   display: flex;
   flex-direction: column;
   gap: var(--spacing-3xs);
+}
+
+.scroll > .space-name {
+  anchor-name: --space-name;
+}
+
+.empty-drop {
+  --fav-drop: 46px;
+  --pin-drop: 40px;
+
+  position: absolute;
+  border-radius: var(--radius-lg);
+  border: 1.5px dashed var(--line);
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  font-size: var(--type-sm);
+  animation: fade var(--duration-pop) var(--ease);
+  transition: background var(--duration-fade) var(--ease);
+}
+
+.favorites-drop {
+  top: anchor(--list top);
+  left: anchor(--list left);
+  right: anchor(--list right);
+  margin-inline: var(--spacing-2xs);
+  height: var(--fav-drop);
+}
+
+.favorites-drop.compact {
+  height: anchor-size(--space-name height);
+}
+
+.favorites-drop.over-list {
+  --drop-base: var(--bg);
+
+  background: var(--bg);
+  box-shadow: var(--shadow-sm);
+}
+
+.empty-drop.drop-into {
+  border-color: transparent;
+  color: var(--text);
+  background: color-mix(in oklab, var(--accent) 14%, var(--drop-base, transparent));
+}
+
+.pin-drop {
+  inset-inline: var(--spacing-2xs);
+}
+
+[data-drops='both'] .pin-drop {
+  top: calc(var(--fav-drop) + var(--spacing-2xs));
+  height: var(--pin-drop);
+}
+
+[data-drops='pinned'] .pin-drop {
+  top: calc(anchor(--space-name bottom) + var(--spacing-3xs));
+  bottom: calc(anchor(--new-tab top) + var(--spacing-3xs));
+}
+
+[data-drops='both'] > :is(.space-name, .divider, .newtab),
+[data-drops='favorites'] > .space-name,
+[data-drops='pinned'] > .divider {
+  visibility: hidden;
 }
 
 .scroll::-webkit-scrollbar,
@@ -106,17 +172,6 @@
 
 .favorite.active::after {
   display: none;
-}
-
-.favorites-drop {
-  height: 46px;
-  border-radius: var(--radius-lg);
-  border: 1.5px dashed var(--line);
-  display: grid;
-  place-items: center;
-  color: var(--text-3);
-  font-size: var(--type-sm);
-  margin: var(--spacing-2xs) 0 var(--spacing-xs);
 }
 
 .row {
@@ -339,6 +394,7 @@
 }
 
 .newtab {
+  anchor-name: --new-tab;
   color: var(--text-2);
 }
 
@@ -368,12 +424,6 @@
 .drop-into {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-}
-
-.empty-hint {
-  color: var(--text-3);
-  font-size: var(--type-sm);
-  padding: var(--spacing-xs) var(--spacing-md);
 }
 
 .row.drop-split {

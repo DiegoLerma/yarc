@@ -11,9 +11,9 @@ const isMovedByHand = (): boolean => performance.now() - lastMovedByHand < HAND_
 const isRow = (node: Node): boolean => node instanceof Element && node.matches('.row, .children, .folder-note')
 
 function placesIn(list: HTMLElement): RowPlaces<HTMLElement> {
-  const { scrollTop, clientHeight, offsetTop } = list
+  const { scrollTop, clientHeight } = list
   const rows = list.querySelectorAll<HTMLElement>('.row, .divider, .folder-note')
-  return { scrolled: scrollTop, height: clientHeight, topsInList: new Map(Array.from(rows, (row) => [row, row.offsetTop - offsetTop])) }
+  return { scrolled: scrollTop, height: clientHeight, topsInList: new Map(Array.from(rows, (row) => [row, row.offsetTop])) }
 }
 
 const isSameSpace = (before: RowPlaces<HTMLElement>, after: RowPlaces<HTMLElement>): boolean =>
