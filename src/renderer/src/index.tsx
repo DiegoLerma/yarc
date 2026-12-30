@@ -384,39 +384,47 @@ function DevtoolsBar({ id, bottom, bar, rect, paneSpan, splitPaneBar }: { id: st
 
 function SidePanelChrome({ state }: { state: AppState }) {
   const panel = state.layout.sidePanel
-  if (!panel) return null
-  const areaSpan = panel.bar.x + panel.bar.width - state.layout.content.x
-  return <SidePanelBar panel={panel} areaSpan={areaSpan} />
+  if (panel) {
+    const areaSpan = panel.bar.x + panel.bar.width - state.layout.content.x
+    return <SidePanelBar panel={panel} areaSpan={areaSpan} />
+  }
+  const chat = state.layout.aiChat
+  if (!chat) return null
+  return <SidePanelResize x={chat.x} y={chat.y} width={chat.width} height={chat.height} areaSpan={chat.x + chat.width - state.layout.content.x} />
+}
+
+function SidePanelResize({ x, y, width, height, areaSpan }: { x: number; y: number; width: number; height: number; areaSpan: number }) {
+  const drag = useRef<{ start: number; width: number } | undefined>(undefined)
+  return (
+    <div
+      className="devtools-resize"
+      style={{ left: x - SPLIT_GAP, top: y, width: SPLIT_GAP, height }}
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId)
+        drag.current = { start: event.clientX, width }
+      }}
+      onPointerMove={(event) => {
+        const from = drag.current
+        if (!from) return
+        const resized = sidePanelWidthWithin(areaSpan, from.width + from.start - event.clientX)
+        if (resized && resized !== width) dispatch({ type: 'settings', patch: { sidePanelWidth: resized } })
+      }}
+      onPointerUp={() => (drag.current = undefined)}
+      onPointerCancel={() => (drag.current = undefined)}
+      onLostPointerCapture={() => (drag.current = undefined)}
+    />
+  )
 }
 
 function SidePanelBar({ panel, areaSpan }: { panel: SidePanelLayout; areaSpan: number }) {
-  const drag = useRef<{ start: number; width: number } | undefined>(undefined)
   const [missingIcon, setMissingIcon] = useState(false)
   const { bar, rect, extensionId, profileId, title } = panel
   const iconSrc = `crx://extension-icon/${extensionId}/32/2?partition=${encodeURIComponent(partitionOf(profileId))}`
   useEffect(() => setMissingIcon(false), [extensionId, profileId])
-  const edge = { left: bar.x - SPLIT_GAP, top: bar.y, width: SPLIT_GAP, height: bar.height + rect.height }
   return (
     <>
       <div className="pane-card" style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height + rect.height }} />
-      <div
-        className="devtools-resize"
-        style={edge}
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId)
-          drag.current = { start: event.clientX, width: bar.width }
-        }}
-        onPointerMove={(event) => {
-          const from = drag.current
-          if (!from) return
-          const wanted = from.width + from.start - event.clientX
-          const resized = sidePanelWidthWithin(areaSpan, wanted)
-          if (resized !== bar.width) dispatch({ type: 'settings', patch: { sidePanelWidth: resized } })
-        }}
-        onPointerUp={() => (drag.current = undefined)}
-        onPointerCancel={() => (drag.current = undefined)}
-        onLostPointerCapture={() => (drag.current = undefined)}
-      />
+      <SidePanelResize x={bar.x} y={bar.y} width={bar.width} height={bar.height + rect.height} areaSpan={areaSpan} />
       <div className="pane-bar side-panel-bar" style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height }}>
         <span className="side-panel-icon">
           {missingIcon ? <Icon name="puzzle" size={14} /> : <img src={iconSrc} alt="" onError={() => setMissingIcon(true)} />}

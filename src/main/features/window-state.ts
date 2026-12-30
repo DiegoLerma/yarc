@@ -4,13 +4,13 @@ import { spaceCanvases, spaceItems } from '../../shared/tree.ts'
 import type { ID, PersistedState, Rect, Space, Split, WindowView } from '../../shared/types'
 
 export function viewFromState(state: PersistedState, id: ID): WindowView {
-  const view: WindowView = { id, activeSpaceId: state.activeSpaceId, selected: {}, splits: {}, sidebarVisible: state.settings.sidebarVisible }
+  const view: WindowView = { id, activeSpaceId: state.activeSpaceId, selected: {}, splits: {}, sidebarVisible: state.settings.sidebarVisible, aiChatVisible: !!state.settings.aiChatVisible }
   captureView(state, view)
   return view
 }
 
 export function newView(id: ID, spaceId: ID, bounds?: Rect): WindowView {
-  return { id, activeSpaceId: spaceId, selected: {}, splits: {}, sidebarVisible: true, bounds }
+  return { id, activeSpaceId: spaceId, selected: {}, splits: {}, sidebarVisible: true, aiChatVisible: false, bounds }
 }
 
 export function captureView(state: PersistedState, view: WindowView): void {
@@ -22,6 +22,7 @@ export function captureView(state: PersistedState, view: WindowView): void {
     if (s.splits.length) view.splits[s.id] = s.splits
   }
   view.sidebarVisible = state.settings.sidebarVisible
+  view.aiChatVisible = !!state.settings.aiChatVisible
 }
 
 export function applyView(state: PersistedState, view: WindowView): void {
@@ -31,6 +32,7 @@ export function applyView(state: PersistedState, view: WindowView): void {
     s.splits = splitsIn(state, s, view)
   }
   state.settings.sidebarVisible = view.sidebarVisible
+  state.settings.aiChatVisible = !!view.aiChatVisible
 }
 
 export function stateForView<T extends PersistedState>(state: T, view: WindowView): T {
@@ -38,7 +40,7 @@ export function stateForView<T extends PersistedState>(state: T, view: WindowVie
     ...state,
     activeSpaceId: spaceOf(state, view),
     spaces: state.spaces.map((s) => ({ ...s, activeItemId: selectedIn(state, s, view), splits: splitsIn(state, s, view) })),
-    settings: { ...state.settings, sidebarVisible: view.sidebarVisible }
+    settings: { ...state.settings, sidebarVisible: view.sidebarVisible, aiChatVisible: !!view.aiChatVisible }
   }
 }
 

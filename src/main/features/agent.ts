@@ -40,6 +40,7 @@ export class Agent {
   private readonly guardState: AgentGuardState = { pageOwners: new WeakMap<WebContents, AgentApprovals>(), hasRead: false }
   private readonly approvals = new AgentApprovals(() => this.approvalsChanged(), this.guardState)
   private readonly spaceSessions = new Map<ID, SpaceSession>()
+  private readonly spaceClosedListeners = new Set<(spaceId: ID) => void>()
   private disposed = false
   private alerted: { approvalId: string; bounce?: number } | undefined
   private readonly toolbox: AgentTools
@@ -175,6 +176,16 @@ export class Agent {
     return ready
   }
 
+  onSpaceSessionClosed(listener: (spaceId: ID) => void): () => void {
+    this.spaceClosedListeners.add(listener)
+    return () => this.spaceClosedListeners.delete(listener)
+  }
+
+  /** Marks that page content was sent to an AI session (for example, user-selected text), keeping new-site approvals active. */
+  markPageRead(): void {
+    this.approvals.read()
+  }
+
   closeSpaceSession(spaceId: ID): void {
     const session = this.spaceSessions.get(spaceId)
     if (!session) return
@@ -183,6 +194,7 @@ export class Agent {
     session.server.close()
     session.approvals.dispose()
     this.wakeWaiting(spaceId)
+    for (const listener of [...this.spaceClosedListeners]) listener(spaceId)
     if (this.disposed) return
     if (!this.browser.state.settings.agentControl && !this.spaceSessions.size) this.setPaused(false)
     else this.browser.emitAll()

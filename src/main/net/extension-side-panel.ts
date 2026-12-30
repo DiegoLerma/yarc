@@ -31,6 +31,7 @@ export interface ExtensionSidePanelHost {
   activeTabIdInWindow(windowId: number): number | undefined
   lastTabActivationAt(windowId: number): number
   openExternalUrl(windowId: number, profileId: ID, url: string): void
+  onPanelOpened?(windowId: number): void
   onLayoutChanged(windowId: number): void
   onInput(windowId: number, event: Event, input: Input): void
 }
@@ -264,6 +265,7 @@ export class ExtensionSidePanels {
         existing.url = target.url
         existing.panel.navigate(target.url)
       }
+      this.host.onPanelOpened?.(windowId)
       this.host.onLayoutChanged(windowId)
       return
     }
@@ -310,6 +312,7 @@ export class ExtensionSidePanels {
     }
     if (scopedTabId !== undefined) this.tabPanels.set(scopedTabId, openRef)
     else this.windowPanels.set(windowId, openRef)
+    this.host.onPanelOpened?.(windowId)
     this.host.onLayoutChanged(windowId)
   }
 

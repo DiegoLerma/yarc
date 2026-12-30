@@ -1,0 +1,408 @@
+import { app, clipboard } from 'electron'
+import { randomUUID } from 'node:crypto'
+import { isWebUrl } from '../../shared/agent'
+import {
+  AI_CHAT_MAX_SELECTION_CHARS,
+  PROVIDER_EFFORTS,
+  PROVIDER_MODELS,
+  isSafeAiChatModelId,
+  normalizeAiChatModel,
+  type AiChatEffort,
+  type AiChatModelOption,
+  type AiChatOp,
+  type AiChatProvider,
+  type AiChatProviderInfo,
+  type AiChatViewState
+} from '../../shared/ai-chat'
+import type { ID } from '../../shared/types'
+import type { Browser } from '../browser'
+import { AiChatRunner } from '../core/ai-chat-runner'
+import { AiChatStore } from '../core/ai-chat-store'
+import {
+  buildAiChatViewState,
+  listSpaceThreadSummaries,
+  snapshotThreads,
+  type LiveThread
+} from './ai-chat-helpers'
+import {
+  currentAssistantMessage,
+  dispatchAiChatAction,
+  disposeThreadProcess,
+  failThreadTurn,
+  handleAiChatPromptOp,
+  type AiChatSessionHost
+} from './ai-chat-session'
+
+const STREAM_FLUSH_MS = 40
+const MODEL_PROBE_TTL_MS = 5 * 60_000
+
+export class AiChat {
+  private readonly browser: Browser
+  private runner: AiChatRunner | undefined
+  private store: AiChatStore | undefined
+  private initialized = false
+  private readonly allThreads = new Map<string, LiveThread>()
+  private readonly activeThreadBySpace = new Map<ID, string>()
+  private providers: AiChatProviderInfo[] = []
+  private binaries: Partial<Record<AiChatProvider, string>> = {}
+  private modelsRefreshing = false
+  private lastModelProbeAt = 0
+  private modelProbeToken = 0
+  private defaultProvider: AiChatProvider = 'claude'
+  private flushTimer: ReturnType<typeof setTimeout> | undefined
+  private readonly dirtySpaces = new Set<ID>()
+  private readonly stopListeningSpaceClose: (() => void) | undefined
+  private readonly sessionHost: AiChatSessionHost
+
+  constructor(browser: Browser) {
+    this.browser = browser
+    this.sessionHost = {
+      browser,
+      getRunner: () => this.runner,
+      getProviders: () => this.providers,
+      allThreads: () => this.allThreads.values(),
+      hasThread: (threadId) => this.allThreads.has(threadId),
+      syncProviderNotices: () => this.syncProviderNotices(),
+      persistSoon: () => this.persistSoon(),
+      schedulePush: (spaceId, immediate) => this.schedulePush(spaceId, immediate)
+    }
+    this.stopListeningSpaceClose = browser.agent?.onSpaceSessionClosed((spaceId) => this.onSpaceSessionClosed(spaceId))
+  }
+
+  private ensureReady(): void {
+    if (this.initialized) return
+    this.initialized = true
+    const userData = app.getPath('userData')
+    this.runner = new AiChatRunner(userData)
+    this.store = new AiChatStore(userData)
+    this.detectProvidersSync()
+    for (const saved of this.store.load()) {
+      const provider: AiChatProvider = saved.provider === 'codex' ? 'codex' : 'claude'
+      const known = this.modelsFor(provider)
+      const model =
+        saved.model && (known.some((entry) => entry.id === saved.model) || isSafeAiChatModelId(saved.model))
+          ? saved.model
+          : normalizeAiChatModel(provider, saved.model, known)
+      const live: LiveThread = {
+        ...saved,
+        provider,
+        model,
+        busy: false,
+        cancelling: false,
+        turnToken: 0,
+        spawnSeq: 0,
+        queue: [],
+        usesMcp: false
+      }
+      this.allThreads.set(live.id, live)
+      const currentId = this.activeThreadBySpace.get(live.spaceId)
+      const current = currentId ? this.allThreads.get(currentId) : undefined
+      if (!current || live.updatedAt > current.updatedAt) this.activeThreadBySpace.set(live.spaceId, live.id)
+    }
+    void this.probeModels(false)
+  }
+
+  private modelsFor(provider: AiChatProvider): AiChatModelOption[] {
+    return this.providers.find((entry) => entry.id === provider)?.models ?? PROVIDER_MODELS[provider]
+  }
+
+  private effortsFor(provider: AiChatProvider, modelId: string): AiChatEffort[] {
+    const info = this.providers.find((entry) => entry.id === provider)
+    const model = info?.models.find((entry) => entry.id === modelId)
+    if (model?.efforts?.length) return model.efforts
+    return info?.efforts?.length ? info.efforts : PROVIDER_EFFORTS[provider]
+  }
+
+  private detectProvidersSync(): void {
+    const claude = this.runner!.detectProvider('claude')
+    const codex = this.runner!.detectProvider('codex')
+    this.providers = [claude.info, codex.info]
+    this.binaries = {
+      ...(claude.binary ? { claude: claude.binary } : {}),
+      ...(codex.binary ? { codex: codex.binary } : {})
+    }
+    const first = this.providers.find((entry) => entry.available)
+    if (first) this.defaultProvider = first.id
+  }
+
+  private syncProviderNotices(): void {
+    if (!this.runner) return
+    let changed = false
+    this.providers = this.providers.map((info) => {
+      const nextNotice = this.runner!.versionNotice(info.id, this.binaries[info.id])
+      if (nextNotice === info.versionNotice) return info
+      changed = true
+      return { ...info, versionNotice: nextNotice }
+    })
+    if (changed) this.pushVisiblePanelSpaces()
+  }
+
+  private async probeModels(force = false): Promise<void> {
+    if (!this.runner || this.modelsRefreshing) return
+    if (!force && this.lastModelProbeAt && Date.now() - this.lastModelProbeAt < MODEL_PROBE_TTL_MS) return
+    if (force) this.detectProvidersSync()
+    const targets = (['claude', 'codex'] as const)
+      .map((provider) => ({ provider, binary: this.binaries[provider] }))
+      .filter((entry): entry is { provider: AiChatProvider; binary: string } => !!entry.binary)
+    if (!targets.length) return
+    const token = ++this.modelProbeToken
+    this.modelsRefreshing = true
+    this.pushVisiblePanelSpaces()
+    try {
+      await Promise.allSettled(
+        targets.map(async ({ provider, binary }) => {
+          const catalog = await this.runner!.probeCatalog(provider, binary)
+          if (this.modelProbeToken !== token) return
+          const versionNotice = this.runner!.versionNotice(provider, binary)
+          this.providers = this.providers.map((info) => {
+            if (info.id !== provider) return info
+            return {
+              ...info,
+              versionNotice,
+              models: catalog?.models.length ? catalog.models : info.models,
+              efforts: catalog?.efforts?.length ? catalog.efforts : info.efforts
+            }
+          })
+          this.pushVisiblePanelSpaces()
+        })
+      )
+    } finally {
+      if (this.modelProbeToken === token) {
+        this.modelsRefreshing = false
+        this.lastModelProbeAt = Date.now()
+        this.pushVisiblePanelSpaces()
+      }
+    }
+  }
+
+  private createThread(spaceId: ID, template?: Pick<LiveThread, 'provider' | 'model' | 'effort'>): LiveThread {
+    const provider = template?.provider ?? this.defaultProvider
+    const model = normalizeAiChatModel(provider, template?.model, this.modelsFor(provider))
+    const efforts = this.effortsFor(provider, model)
+    const thread: LiveThread = {
+      id: randomUUID(),
+      spaceId,
+      title: 'New chat',
+      updatedAt: Date.now(),
+      provider,
+      model,
+      effort: template?.effort && efforts.includes(template.effort) ? template.effort : efforts.includes('medium') ? 'medium' : efforts[0] ?? 'medium',
+      messages: [],
+      busy: false,
+      cancelling: false,
+      turnToken: 0,
+      spawnSeq: 0,
+      queue: [],
+      usesMcp: false
+    }
+    this.allThreads.set(thread.id, thread)
+    this.activeThreadBySpace.set(spaceId, thread.id)
+    return thread
+  }
+
+  private threadFor(spaceId: ID): LiveThread {
+    const activeId = this.activeThreadBySpace.get(spaceId)
+    return (activeId ? this.allThreads.get(activeId) : undefined) ?? this.createThread(spaceId)
+  }
+
+  private persistSoon(): void {
+    this.store?.scheduleSave(snapshotThreads(this.allThreads.values()))
+  }
+
+  private pushVisiblePanelSpaces(): void {
+    const pushed = new Set<ID>()
+    for (const windowSession of this.browser.wins) {
+      if (!windowSession.open || !windowSession.layout.aiChat) continue
+      const shownSpace = this.browser.shownSpaceOf(windowSession)
+      if (pushed.has(shownSpace)) continue
+      pushed.add(shownSpace)
+      this.schedulePush(shownSpace, true)
+    }
+    if (!pushed.has(this.browser.state.activeSpaceId)) this.schedulePush(this.browser.state.activeSpaceId, true)
+  }
+
+  private cancelThread(thread: LiveThread): void {
+    thread.turnToken++
+    if (thread.busy && thread.process) {
+      thread.cancelling = true
+      thread.process.cancel()
+    }
+    const current = currentAssistantMessage(thread)
+    if (current) {
+      current.pending = false
+      current.interrupted = true
+    }
+    thread.busy = false
+    thread.activeAssistantId = undefined
+    thread.queue.length = 0
+    this.persistSoon()
+    this.schedulePush(thread.spaceId, true)
+  }
+
+  viewState(spaceId: ID, isPeekOpen = false): AiChatViewState {
+    this.ensureReady()
+    const space = this.browser.state.spaces.find((candidate) => candidate.id === spaceId) ?? this.browser.space
+    const thread = this.threadFor(space.id)
+    const spaceTheme = this.browser.themeFor(space)
+    return buildAiChatViewState({
+      state: this.browser.state,
+      space,
+      appearance: spaceTheme.appearance,
+      scene: spaceTheme.scene,
+      thread,
+      allThreads: this.allThreads.values(),
+      isPeekOpen,
+      providers: this.providers,
+      modelsRefreshing: this.modelsRefreshing
+    })
+  }
+
+  private schedulePush(spaceId: ID, immediate = false): void {
+    this.dirtySpaces.add(spaceId)
+    if (immediate) {
+      if (this.flushTimer) {
+        clearTimeout(this.flushTimer)
+        this.flushTimer = undefined
+      }
+      this.flushDirty()
+      return
+    }
+    if (this.flushTimer) return
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = undefined
+      this.flushDirty()
+    }, STREAM_FLUSH_MS)
+  }
+
+  private flushDirty(): void {
+    const spaces = [...this.dirtySpaces]
+    this.dirtySpaces.clear()
+    for (const spaceId of spaces) this.browser.pushAiChatForSpace(spaceId)
+  }
+
+  openWithSelection(spaceId: ID, rawText: string, url: string, title: string, summarizeNow: boolean): void {
+    this.ensureReady()
+    const trimmed = rawText.trim()
+    if (!trimmed) return
+    const truncated = trimmed.length > AI_CHAT_MAX_SELECTION_CHARS
+    const text = trimmed.slice(0, AI_CHAT_MAX_SELECTION_CHARS)
+    const preview = text.replace(/\s+/g, ' ').slice(0, 140)
+    const thread = this.threadFor(spaceId)
+    thread.draftSelection = { text, preview, url, title, truncated }
+    this.browser.agent?.markPageRead()
+    this.schedulePush(spaceId, true)
+    if (summarizeNow) void this.handleOp(spaceId, { kind: 'summarize' })
+  }
+
+  summarizeActive(spaceId: ID): void {
+    void this.handleOp(spaceId, { kind: 'summarize' })
+  }
+
+  async handleOp(spaceId: ID, op: AiChatOp): Promise<void> {
+    this.ensureReady()
+    const space = this.browser.state.spaces.find((candidate) => candidate.id === spaceId)
+    if (!space) return
+    const thread = this.threadFor(space.id)
+
+    if (op.kind === 'close') return void this.browser.toggleAiChat(false)
+    if (op.kind === 'openUrl') return void (typeof op.url === 'string' && isWebUrl(op.url) && this.browser.tabs.open(op.url, 'tab'))
+    if (op.kind === 'copyText') {
+      if (typeof op.text !== 'string') return
+      clipboard.writeText(op.text)
+      return void this.browser.toast('Copied to clipboard')
+    }
+    if (op.kind === 'refreshModels') return void this.probeModels(!!op.force)
+    if (op.kind === 'setModel') {
+      if (thread.busy || typeof op.model !== 'string') return
+      const targetProvider: AiChatProvider = op.provider === 'claude' || op.provider === 'codex' ? op.provider : thread.provider
+      if (!this.modelsFor(targetProvider).some((entry) => entry.id === op.model)) return
+      if (targetProvider === thread.provider && thread.model === op.model) return
+      disposeThreadProcess(this.sessionHost, thread)
+      thread.provider = targetProvider
+      thread.model = op.model
+      const allowedEfforts = this.effortsFor(targetProvider, op.model)
+      if (!allowedEfforts.includes(thread.effort)) thread.effort = allowedEfforts.includes('medium') ? 'medium' : allowedEfforts[0] ?? 'medium'
+      this.persistSoon()
+      return void this.schedulePush(space.id, true)
+    }
+    if (op.kind === 'setEffort') {
+      if (thread.busy || !this.effortsFor(thread.provider, thread.model).includes(op.effort) || thread.effort === op.effort) return
+      disposeThreadProcess(this.sessionHost, thread)
+      thread.effort = op.effort
+      this.persistSoon()
+      return void this.schedulePush(space.id, true)
+    }
+    if (op.kind === 'clearSelection') {
+      thread.draftSelection = undefined
+      return void this.schedulePush(space.id, true)
+    }
+    if (op.kind === 'clearQueue') {
+      thread.queue.length = 0
+      return void this.schedulePush(space.id, true)
+    }
+    if (op.kind === 'newThread') {
+      if (thread.busy) return
+      if (thread.messages.length === 0) disposeThreadProcess(this.sessionHost, thread)
+      else this.createThread(space.id, thread)
+      return void this.schedulePush(space.id, true)
+    }
+    if (op.kind === 'selectThread') {
+      if (thread.busy || typeof op.threadId !== 'string') return
+      const target = this.allThreads.get(op.threadId)
+      if (!target || target.spaceId !== space.id) return
+      this.activeThreadBySpace.set(space.id, target.id)
+      return void this.schedulePush(space.id, true)
+    }
+    if (op.kind === 'deleteThread') {
+      if (typeof op.threadId !== 'string') return
+      const target = this.allThreads.get(op.threadId)
+      if (!target || target.spaceId !== space.id) return
+      disposeThreadProcess(this.sessionHost, target)
+      this.allThreads.delete(target.id)
+      if (this.activeThreadBySpace.get(space.id) === target.id) {
+        const next = listSpaceThreadSummaries(this.allThreads.values(), space.id)[0]
+        if (next) this.activeThreadBySpace.set(space.id, next.id)
+        else this.createThread(space.id, target)
+      }
+      this.persistSoon()
+      return void this.schedulePush(space.id, true)
+    }
+    if (op.kind === 'cancel') return void this.cancelThread(thread)
+    if (op.kind === 'retry') {
+      if (thread.busy || !thread.lastAction) return
+      const direct = !space.agentAccess
+      if (thread.lastAction.kind === 'summarize' && !thread.lastAction.selection && direct) {
+        return void this.browser.toast(`Allow Read in ${space.name} to summarize pages with AI.`)
+      }
+      return void (await dispatchAiChatAction(this.sessionHost, space, thread, thread.lastAction, direct))
+    }
+    if (op.kind === 'grantSpace') {
+      if (op.access !== '' && op.access !== 'read' && op.access !== 'act') return
+      this.browser.spaces.updateSpace({ type: 'updateSpace', id: space.id, agentAccess: op.access })
+      this.schedulePush(space.id, true)
+      return
+    }
+    if (op.kind === 'summarize' || op.kind === 'send') await handleAiChatPromptOp(this.sessionHost, space, thread, op)
+  }
+
+  private onSpaceSessionClosed(spaceId: ID): void {
+    for (const thread of this.allThreads.values()) {
+      if (thread.spaceId !== spaceId || !thread.usesMcp) continue
+      const wasBusy = thread.busy
+      // Already closing in Agent, so avoid a redundant closeSpaceSession re-entry.
+      disposeThreadProcess(this.sessionHost, thread, true)
+      if (wasBusy) failThreadTurn(this.sessionHost, thread, 'Browser access for this Space stopped.')
+    }
+  }
+
+  shutdown(): void {
+    this.stopListeningSpaceClose?.()
+    this.modelProbeToken++
+    if (this.flushTimer) clearTimeout(this.flushTimer)
+    if (!this.initialized) return
+    for (const thread of this.allThreads.values()) disposeThreadProcess(this.sessionHost, thread, true)
+    const liveSpaces = new Set(this.browser.state.spaces.map((space) => space.id))
+    this.store?.flushSync(snapshotThreads(this.allThreads.values(), liveSpaces, true))
+    this.runner?.disposeAll()
+  }
+}

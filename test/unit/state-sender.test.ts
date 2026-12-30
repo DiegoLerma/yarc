@@ -80,6 +80,7 @@ function sampleState(): AppState {
       syncReminderHidden: false,
       agentControl: false,
       agentPort: 0,
+      aiChatVisible: false,
       startSurfaceHidden: false,
       seaFollowsSun: false,
       readerTextSize: 19,

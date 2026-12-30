@@ -89,7 +89,9 @@ const COMMAND_WORDS: Record<string, Words> = {
   'Zap Something': { names: 'zap element, hide element', onlyFinds: 'boost' },
   'All Bends': { names: 'boosts, bends, all boosts, view boosts' },
   'Reload Without Bends': { names: 'reload without boosts', onlyFinds: 'boost' },
-  'About This Site': { names: 'site info, site information, page info, forget site', onlyFinds: 'permissions cookies' }
+  'About This Site': { names: 'site info, site information, page info, forget site', onlyFinds: 'permissions cookies' },
+  'Toggle AI Chat Sidebar': { names: 'ai chat, ai chat sidebar, close ai chat, assistant sidebar', onlyFinds: 'claude codex assistant' },
+  'Summarize Page with AI': { names: 'summarize page, summarize this page, ai summary', onlyFinds: 'claude codex assistant' }
 }
 
 const SETTING_WORDS: Partial<Record<SettingId | SettingsSection, Words>> = {

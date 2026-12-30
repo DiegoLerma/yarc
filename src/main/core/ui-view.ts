@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { IPC } from '../../shared/ipc'
 import { guardUi, uiOrigin, uiPageUrl } from './ui-origin'
 
-export type RendererPage = 'index' | 'overlay' | 'little' | 'prompt' | 'toast' | 'question' | 'float' | 'canvas' | 'agent-bar'
+export type RendererPage = 'index' | 'overlay' | 'little' | 'prompt' | 'toast' | 'question' | 'float' | 'canvas' | 'agent-bar' | 'ai-chat'
 
 let reduceMotion = false
 const uiViews = new Set<WebContents>()
