@@ -428,15 +428,11 @@ export class AiChatRunner {
         if (disposed) return
         pendingSends.length = 0
         if (inner) return inner.cancel()
-        if (provider === 'codex') {
-          disposed = true
-          activeSet.delete(proxy)
-          cleanupCwd()
-          events.onDone(undefined, 'interrupted')
-          events.onExit()
-          return
-        }
+        disposed = true
+        activeSet.delete(proxy)
+        cleanupCwd()
         events.onDone(undefined, 'interrupted')
+        events.onExit()
       },
       dispose(): void {
         disposed = true

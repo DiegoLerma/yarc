@@ -359,10 +359,22 @@ async function launch(env: Record<string, string> = {}, profileFolder = userData
   }
   const cliHome = join(profileFolder, 'cli-home')
   const cliBin = join(profileFolder, 'cli-bin')
-  const isolatedPath =
-    process.platform !== 'win32' && !('PATH' in env) && existsSync(cliBin)
-      ? `${cliBin}:${baseEnv.PATH ?? ''}`
-      : baseEnv.PATH
+  const hasExplicitPath = Object.keys(env).some((key) => (process.platform === 'win32' ? key.toUpperCase() === 'PATH' : key === 'PATH'))
+  let isolatedPath: string | undefined = baseEnv.PATH
+  if (!hasExplicitPath) {
+    if (process.platform !== 'win32' && existsSync(cliBin)) {
+      isolatedPath = `${cliBin}:${baseEnv.PATH ?? ''}`
+    } else if (process.platform === 'win32') {
+      const pathKey = Object.keys(baseEnv).find((key) => key.toUpperCase() === 'PATH')
+      if (pathKey) {
+        baseEnv[pathKey] = baseEnv[pathKey]
+          .split(';')
+          .filter((dir) => dir && !existsSync(join(dir, 'claude.exe')) && !existsSync(join(dir, 'codex.exe')))
+          .join(';')
+        isolatedPath = undefined
+      }
+    }
+  }
   const launched = await electron.launch({
     ...(exe ? { executablePath: exe, args: [OFFLINE, ...extraArgs] } : { args: ['out/main/index.js', OFFLINE, ...extraArgs] }),
     // Playwright otherwise adds --no-sandbox on Linux, and service-worker preloads (extension APIs) don't run without the sandbox.

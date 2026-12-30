@@ -58,15 +58,22 @@ export function sanitizeMentionLabels(rawLabels: Record<string, string> | undefi
   return Object.keys(safeLabels).length ? safeLabels : undefined
 }
 
-export function neutralizeMentionTokens(text: string, mentions: readonly { id: ID; token?: string }[]): string {
-  const tokenToId = new Map<string, ID>()
+export function neutralizeMentionTokens(
+  text: string,
+  mentions: readonly { id?: ID; token?: string }[],
+  includeIds = true
+): string {
+  const tokenToId = new Map<string, ID | undefined>()
   for (const item of mentions) {
     if (item.token && !tokenToId.has(item.token)) tokenToId.set(item.token, item.id)
   }
   const tokens = [...tokenToId.keys()].sort((first, second) => second.length - first.length)
   if (!tokens.length) return text
   const pattern = new RegExp(`(^|\\s)@(${tokens.map(escapeRegExp).join('|')})(?=$|[\\s.,;:!?)\\]])`, 'g')
-  return text.replace(pattern, (_whole, lead: string, token: string) => `${lead}[mentioned tab tab_id="${tokenToId.get(token)}"]`)
+  return text.replace(pattern, (_whole, lead: string, token: string) => {
+    const id = includeIds ? tokenToId.get(token) : undefined
+    return id ? `${lead}[mentioned tab tab_id="${id}"]` : `${lead}[mentioned tab]`
+  })
 }
 
 export function buildHistoryContext(priorTurns: readonly AiChatMessage[], maxChars = AI_CHAT_MAX_HISTORY_CHARS): string | undefined {
@@ -75,8 +82,9 @@ export function buildHistoryContext(priorTurns: readonly AiChatMessage[], maxCha
   let used = 0
   for (let index = priorTurns.length - 1; index >= 0 && kept.length < 24; index--) {
     const entry = priorTurns[index]
-    const body = entry.text.trim()
-    if (!body) continue
+    const rawBody = entry.text.trim()
+    if (!rawBody) continue
+    const body = entry.role === 'user' && entry.mentions?.length ? neutralizeMentionTokens(rawBody, entry.mentions, false) : rawBody
     const line = `${entry.role === 'user' ? 'User' : 'Assistant'}: ${body}`
     const cost = line.length + (kept.length ? 2 : 0)
     if (used + cost <= maxChars) {
@@ -132,9 +140,14 @@ export function buildAiChatPrompt(
   mentions: { id: ID; title: string; url: string; token?: string }[],
   selection: AiChatPendingAction['selection'],
   historyContext: string | undefined,
-  spaceAccess?: AgentAccess
+  spaceAccess?: AgentAccess,
+  mentionLabels?: Record<string, string>
 ): string {
-  const safeUserText = spaceAccess && mentions.length ? neutralizeMentionTokens(expandedUserText, mentions) : expandedUserText
+  const allMentionTokens: { id?: ID; token?: string }[] = [...mentions]
+  if (mentionLabels) {
+    for (const [id, token] of Object.entries(mentionLabels)) allMentionTokens.push({ id, token })
+  }
+  const safeUserText = allMentionTokens.length ? neutralizeMentionTokens(expandedUserText, allMentionTokens, !!spaceAccess) : expandedUserText
   const trustedLines: string[] = [
     `YARC sidebar context (Space "${space.name}", space_id="${space.id}"):`,
     `Current Space access: ${spaceAccess ?? 'off'} (browser-only).`,

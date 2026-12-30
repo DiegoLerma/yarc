@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { AiChatOp, AiChatViewState } from '../../shared/ai-chat'
 import { useSpaceTheme } from './api'
 import { Icon } from './icons'
 import { RECIPE_ICONS, accessAriaLabel } from './ai-chat-format'
-import { ChatComposer, type ComposerMenu } from './ai-chat-composer'
+import { ChatComposer, type ComposerDraft, type ComposerMenu } from './ai-chat-composer'
 import { AccessMenu, HistoryMenu } from './ai-chat-menus'
 import { MessageItem } from './ai-chat-messages'
 import './base.css'
@@ -21,6 +21,26 @@ function AiChatApp() {
   const [popoverOpen, setPopoverOpen] = useState(false)
   const [dismissedNotice, setDismissedNotice] = useState<string>()
   const listRef = useRef<HTMLDivElement>(null)
+  const draftsRef = useRef(new Map<string, ComposerDraft>())
+
+  const handleOp = useCallback((op: AiChatOp): Promise<boolean> => {
+    if (op.kind === 'deleteThread') draftsRef.current.delete(op.threadId)
+    return sendOp(op)
+  }, [])
+
+  const updateDraft = useCallback((threadId: string, next: ComposerDraft | undefined) => {
+    const store = draftsRef.current
+    if (!next || (!next.text && next.mentions.length === 0)) {
+      store.delete(threadId)
+      return
+    }
+    store.delete(threadId)
+    store.set(threadId, next)
+    if (store.size > 50) {
+      const oldest = store.keys().next().value
+      if (oldest) store.delete(oldest)
+    }
+  }, [])
 
   useEffect(() => {
     const off = api.onAiChat((next) => setState(next))
@@ -109,7 +129,7 @@ function AiChatApp() {
             disabled={state.busy}
             onClick={() => {
               setOpenMenu(null)
-              sendOp({ kind: 'newThread' })
+              void handleOp({ kind: 'newThread' })
             }}
           >
             <Icon name="plus" size={15} />
@@ -133,8 +153,8 @@ function AiChatApp() {
         </div>
       </header>
 
-      {openMenu === 'history' ? <HistoryMenu state={state} sendOp={sendOp} onClose={() => setOpenMenu(null)} /> : null}
-      {openMenu === 'access' ? <AccessMenu state={state} sendOp={sendOp} /> : null}
+      {openMenu === 'history' ? <HistoryMenu state={state} sendOp={handleOp} onClose={() => setOpenMenu(null)} /> : null}
+      {openMenu === 'access' ? <AccessMenu state={state} sendOp={handleOp} /> : null}
 
       {showProviderNotice ? (
         <div className="chat-notice" data-testid="ai-chat-provider-notice">
@@ -215,6 +235,16 @@ function AiChatApp() {
               <div className="chat-empty-head">
                 <div className="chat-empty-title">Connect a local agent</div>
                 <div className="chat-empty-sub">Install Claude Code or Codex on your computer to chat in YARC with your own subscription.</div>
+                <div className="chat-empty-actions">
+                  <button
+                    type="button"
+                    className="chat-btn"
+                    disabled={!!state.modelsRefreshing}
+                    onClick={() => void handleOp({ kind: 'refreshModels', force: true })}
+                  >
+                    {state.modelsRefreshing ? 'Checking…' : 'Check again'}
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -235,10 +265,12 @@ function AiChatApp() {
       <ChatComposer
         key={state.threadId}
         state={state}
+        initialDraft={draftsRef.current.get(state.threadId)}
+        onDraftChange={(next) => updateDraft(state.threadId, next)}
         openMenu={composerMenu}
         toggleMenu={toggleMenu}
         closeMenu={() => setOpenMenu(null)}
-        sendOp={sendOp}
+        sendOp={handleOp}
         onPopoverOpenChange={setPopoverOpen}
       />
     </div>

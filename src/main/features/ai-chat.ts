@@ -153,7 +153,10 @@ export class AiChat {
   private async probeModels(force = false): Promise<void> {
     if (!this.runner || this.modelsRefreshing) return
     if (!force && this.lastModelProbeAt && Date.now() - this.lastModelProbeAt < MODEL_PROBE_TTL_MS) return
-    if (force) this.detectProvidersSync()
+    if (force) {
+      this.detectProvidersSync()
+      this.pushVisiblePanelSpaces()
+    }
     const targets = (['claude', 'codex'] as const)
       .map((provider) => ({ provider, binary: this.binaries[provider] }))
       .filter((entry): entry is { provider: AiChatProvider; binary: string } => !!entry.binary)
@@ -238,9 +241,16 @@ export class AiChat {
   private cancelThread(thread: LiveThread): void {
     thread.turnToken++
     const proc = thread.busy ? thread.process : undefined
+    const hadMcp = thread.usesMcp
     if (proc) thread.cancelling = true
-    // Finish turn state before cancel() so a synchronous Codex onDone/onExit cannot re-enter failThreadTurn.
+    // Finish turn state before cancelling so a synchronous onDone/onExit cannot overwrite the interruption with an exit error.
     finishThreadTurn(this.sessionHost, thread, { status: 'interrupted' })
+    if (hadMcp) {
+      // Deny any pending AgentBar approval and stop the MCP-connected CLI so a late click or tool call cannot act after Stop.
+      this.browser.agent?.resetSpaceApprovals(thread.spaceId)
+      disposeThreadProcess(this.sessionHost, thread)
+      return
+    }
     proc?.cancel()
   }
 
@@ -403,12 +413,7 @@ export class AiChat {
     }
     if (op.kind === 'retry') {
       if (thread.busy || !thread.lastAction) return false
-      const direct = !!thread.lastAction.directWithoutMcp || !space.agentAccess
-      if (thread.lastAction.kind === 'summarize' && !thread.lastAction.selection && direct) {
-        this.browser.toast(`Allow Read in ${space.name} to summarize pages with AI.`)
-        return false
-      }
-      return await dispatchAiChatAction(this.sessionHost, space, thread, { ...thread.lastAction, directWithoutMcp: direct })
+      return await dispatchAiChatAction(this.sessionHost, space, thread, thread.lastAction, true)
     }
     if (op.kind === 'grantSpace') {
       if (op.access !== '' && op.access !== 'read' && op.access !== 'act') return false

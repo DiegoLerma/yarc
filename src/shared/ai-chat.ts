@@ -87,7 +87,7 @@ export interface AiChatPendingAction {
   mentionLabels?: Record<string, string>
   tabId?: ID
   selection?: { text: string; url: string; title: string; truncated: boolean }
-  directWithoutMcp?: boolean
+  requestedAccess?: AgentAccess
 }
 
 export interface AiChatViewState {

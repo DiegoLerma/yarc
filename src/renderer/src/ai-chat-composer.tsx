@@ -13,8 +13,15 @@ import { ProviderIcon } from './ai-chat-messages'
 
 export type ComposerMenu = 'model' | 'effort' | 'attach'
 
+export interface ComposerDraft {
+  text: string
+  mentions: DraftMention[]
+}
+
 export function ChatComposer({
   state,
+  initialDraft,
+  onDraftChange,
   openMenu,
   toggleMenu,
   closeMenu,
@@ -22,21 +29,29 @@ export function ChatComposer({
   onPopoverOpenChange
 }: {
   state: AiChatViewState
+  initialDraft?: ComposerDraft
+  onDraftChange: (draft: ComposerDraft | undefined) => void
   openMenu: ComposerMenu | null
   toggleMenu: (menu: ComposerMenu) => void
   closeMenu: () => void
   sendOp: (op: AiChatOp) => Promise<boolean>
   onPopoverOpenChange: (open: boolean) => void
 }) {
-  const [draft, setDraft] = useState('')
-  const [caret, setCaret] = useState(0)
-  const [mentions, setMentions] = useState<DraftMention[]>([])
+  const [draft, setDraft] = useState(() => initialDraft?.text ?? '')
+  const [caret, setCaret] = useState(() => initialDraft?.text.length ?? 0)
+  const [mentions, setMentions] = useState<DraftMention[]>(() => initialDraft?.mentions ?? [])
   const [popIndex, setPopIndex] = useState(0)
   const [submitting, setSubmitting] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const pendingCaretRef = useRef<number | null>(null)
   const draftRef = useRef(draft)
   draftRef.current = draft
+  const onDraftChangeRef = useRef(onDraftChange)
+  onDraftChangeRef.current = onDraftChange
+
+  useEffect(() => {
+    onDraftChangeRef.current(draft || mentions.length ? { text: draft, mentions } : undefined)
+  }, [draft, mentions])
 
   useEffect(() => {
     setMentions((current) => current.filter((entry) => state.tabs.some((tab) => tab.id === entry.id)))
@@ -123,6 +138,7 @@ export function ChatComposer({
     try {
       const accepted = await sendOp({ kind: 'send', text, mentions: activeMentions.map((entry) => entry.id), mentionLabels })
       if (accepted && draftRef.current === submittedDraft) {
+        onDraftChangeRef.current(undefined)
         setDraft('')
         setCaret(0)
         setMentions([])

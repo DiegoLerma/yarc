@@ -141,8 +141,14 @@ export function groupBlocks(blocks: AiChatBlock[]): RenderSegment[] {
   return segments
 }
 
+const HEADING_RE = /^(#{1,6})\s+(.*)$/
+const UL_RE = /^\s*[-*•]\s+/
+const OL_RE = /^\s*(\d+)\.\s+/
+const PIPE_RE = /^\s*\|/
 const isPipeTableRow = (line: string): boolean => /^\s*\|.+\|\s*$/.test(line)
 const isPipeTableSep = (line: string): boolean => /^\s*\|[\s:|-]+\|\s*$/.test(line) && line.includes('-')
+const isBlockStart = (line: string): boolean =>
+  line.startsWith('```') || HEADING_RE.test(line) || PIPE_RE.test(line) || UL_RE.test(line) || OL_RE.test(line)
 const parsePipeRow = (line: string): string[] =>
   line
     .trim()
@@ -153,7 +159,7 @@ const parsePipeRow = (line: string): string[] =>
 
 export function parseMarkdownBlocks(text: string): MarkdownBlock[] {
   const blocks: MarkdownBlock[] = []
-  const lines = text.split('\n')
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
   let lineIndex = 0
   while (lineIndex < lines.length) {
     const line = lines[lineIndex]
@@ -168,9 +174,11 @@ export function parseMarkdownBlocks(text: string): MarkdownBlock[] {
       blocks.push({ kind: 'code', code: codeLines.join('\n') })
       continue
     }
-    const headingMatch = /^(#{1,6})\s+(.+)$/.exec(line)
+    const headingMatch = HEADING_RE.exec(line)
     if (headingMatch) {
-      blocks.push({ kind: 'heading', level: headingMatch[1].length, text: headingMatch[2] })
+      const title = headingMatch[2].trim()
+      if (title) blocks.push({ kind: 'heading', level: headingMatch[1].length, text: title })
+      else blocks.push({ kind: 'paragraph', text: line.trimEnd() })
       lineIndex++
       continue
     }
@@ -185,30 +193,30 @@ export function parseMarkdownBlocks(text: string): MarkdownBlock[] {
       blocks.push({ kind: 'table', header, rows })
       continue
     }
-    if (/^\s*\|/.test(line)) {
+    if (PIPE_RE.test(line)) {
       const pipeLines: string[] = []
-      while (lineIndex < lines.length && /^\s*\|/.test(lines[lineIndex])) {
+      while (lineIndex < lines.length && PIPE_RE.test(lines[lineIndex])) {
         pipeLines.push(lines[lineIndex])
         lineIndex++
       }
       blocks.push({ kind: 'code', code: pipeLines.join('\n') })
       continue
     }
-    if (/^\s*[-*•]\s+/.test(line)) {
+    if (UL_RE.test(line)) {
       const items: string[] = []
-      while (lineIndex < lines.length && /^\s*[-*•]\s+/.test(lines[lineIndex])) {
-        items.push(lines[lineIndex].replace(/^\s*[-*•]\s+/, ''))
+      while (lineIndex < lines.length && UL_RE.test(lines[lineIndex])) {
+        items.push(lines[lineIndex].replace(UL_RE, ''))
         lineIndex++
       }
       blocks.push({ kind: 'ul', items })
       continue
     }
-    const olMatch = /^\s*(\d+)\.\s+/.exec(line)
+    const olMatch = OL_RE.exec(line)
     if (olMatch) {
       const start = Math.max(1, Number(olMatch[1]))
       const items: string[] = []
-      while (lineIndex < lines.length && /^\s*\d+\.\s+/.test(lines[lineIndex])) {
-        items.push(lines[lineIndex].replace(/^\s*\d+\.\s+/, ''))
+      while (lineIndex < lines.length && OL_RE.test(lines[lineIndex])) {
+        items.push(lines[lineIndex].replace(OL_RE, ''))
         lineIndex++
       }
       blocks.push({ kind: 'ol', start, items })
@@ -218,17 +226,10 @@ export function parseMarkdownBlocks(text: string): MarkdownBlock[] {
       lineIndex++
       continue
     }
-    const para: string[] = []
-    while (
-      lineIndex < lines.length &&
-      lines[lineIndex].trim() &&
-      !lines[lineIndex].startsWith('```') &&
-      !/^#{1,6}\s+/.test(lines[lineIndex]) &&
-      !/^\s*\|/.test(lines[lineIndex]) &&
-      !/^\s*([-*•]|\d+\.)\s+/.test(lines[lineIndex])
-    ) {
-      para.push(lines[lineIndex])
-      lineIndex++
+    // Always consume at least the current line so partial streaming input can never stall the parser.
+    const para: string[] = [lines[lineIndex++]]
+    while (lineIndex < lines.length && lines[lineIndex].trim() && !isBlockStart(lines[lineIndex])) {
+      para.push(lines[lineIndex++])
     }
     blocks.push({ kind: 'paragraph', text: para.join(' ') })
   }

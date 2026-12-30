@@ -2417,8 +2417,9 @@ export class Browser implements TabHost {
     this.aiChat.summarizeActive(window, spaceId, tabId, isPeekOpen)
   }
 
-  askAiSelection(text: string, url: string, title: string, summarizeNow: boolean): void {
+  askAiSelection(text: string, url: string, title: string, summarizeNow: boolean, expectedProfileId?: ID): void {
     if (this.incognito || !this.aiChat) return this.toast('AI chat is unavailable in incognito windows')
+    if (expectedProfileId && this.space.profileId !== expectedProfileId) return
     const window = this.cur
     const spaceId = this.space.id
     const wasVisible = this.state.settings.aiChatVisible

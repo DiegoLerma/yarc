@@ -174,7 +174,7 @@ test('AI chat is unavailable in incognito windows even when open in the main win
   expect(result).toEqual({ hasAiChat: false, hasView: false, visible: false })
 })
 
-test('text selection attaches a draft chip, New chat clears draft and selection, and Spaces keep independent chat state', async () => {
+test('text selection attaches a draft chip, New chat clears selection, Spaces isolate state, and Little Windows never cross profiles', async () => {
   await openTab(`${base}/alpha`)
   const firstSpace = (await state()).spaces[0]
   await dispatch({ type: 'createSpace', name: 'Research', color: '#10b981', profileId: firstSpace.profileId })
@@ -187,17 +187,21 @@ test('text selection attaches a draft chip, New chat clears draft and selection,
     ;(globalThis as any).arcBrowser.askAiSelection('Important clinical dosing note.', 'https://example.test/doc', 'Guide', false)
   })
   await expect(chat.locator('.chat-draft-chip')).toContainText('Important clinical dosing')
-  await chat.locator('textarea').fill('Draft message in Space 1')
+
+  // Cross-profile selection requests are refused cleanly.
+  await app.evaluate(() => {
+    ;(globalThis as any).arcBrowser.askAiSelection('Secret from another profile', 'https://other.test', 'Other', false, 'foreign-profile-id')
+  })
+  await expect(chat.locator('.chat-draft-chip')).toContainText('Important clinical dosing')
 
   await dispatch({ type: 'switchSpace', id: research.id })
   await expect(chat.locator('.chat-draft-chip')).toHaveCount(0)
   await dispatch({ type: 'switchSpace', id: firstSpace.id })
   await expect(chat.locator('.chat-draft-chip')).toContainText('Important clinical dosing')
 
-  // Clicking New chat clears both draft text and attached selection even on an empty thread.
+  // Clicking New chat clears attached selection even on an empty thread.
   await chat.getByRole('button', { name: 'New chat' }).click()
   await expect(chat.locator('.chat-draft-chip')).toHaveCount(0)
-  await expect(chat.locator('textarea')).toHaveValue('')
 })
 
 test('built-in sidebar runs local Claude and Codex CLIs, enforces first-turn Act approval, renders tables and lists, strips remote images, and warns on newer Codex versions', async () => {
@@ -357,7 +361,20 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   await dispatch({ type: 'toggleAiChat' })
   const chat = await aiChatPage()
 
-  // First turn in Act mode with an active tab must trigger YARC's new-site approval gate even before calling read_page.
+  // Composer draft text survives switching Spaces and back, and resets on New chat.
+  const firstSpace = (await state()).spaces[0]
+  await dispatch({ type: 'createSpace', name: 'DraftSpace', color: '#10b981', profileId: firstSpace.profileId })
+  const secondSpace = (await state()).spaces.find((entry) => entry.name === 'DraftSpace')!
+  await dispatch({ type: 'switchSpace', id: firstSpace.id })
+  await chat.locator('textarea').fill('Unsent draft in first space')
+  await dispatch({ type: 'switchSpace', id: secondSpace.id })
+  await expect(chat.locator('textarea')).toHaveValue('')
+  await dispatch({ type: 'switchSpace', id: firstSpace.id })
+  await expect(chat.locator('textarea')).toHaveValue('Unsent draft in first space')
+  await chat.getByRole('button', { name: 'New chat' }).click()
+  await expect(chat.locator('textarea')).toHaveValue('')
+
+  // First turn in Act mode with an active tab triggers YARC's new-site approval gate, and Stop revokes the pending approval immediately.
   await expect(chat.getByTestId('ai-chat-allow-act')).toBeVisible()
   await chat.getByTestId('ai-chat-allow-act').click()
   await expect.poll(async () => (await space()).agentAccess).toBe('act')
@@ -368,8 +385,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   await chat.locator('textarea').press('Enter')
   const bar = await pageWithUrl('agent-bar.html')
   await expect(bar.getByRole('button', { name: 'Deny' })).toBeVisible()
-  await bar.getByRole('button', { name: 'Deny' }).click()
-  await expect(chat.getByText(/Open result:/)).toBeVisible()
+  await chat.getByRole('button', { name: 'Stop' }).click()
+  await expect(bar.getByRole('button', { name: 'Deny' })).toHaveCount(0)
+  await expect(chat.locator('.chat-trace-label')).toHaveText('Opening tab stopped')
+  await expect(chat.getByText('Stopped', { exact: true })).toBeVisible()
+  expect((await space()).today.some((tab) => tab.url.includes('/exfil'))).toBe(false)
 
   // Switch to Read mode, start a fresh thread, and summarize the active page (verifying executed model matches trigger, tables & ordered lists render, and remote images are omitted).
   await chat.getByTestId('ai-chat-access-trigger').click()

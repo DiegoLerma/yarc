@@ -402,16 +402,100 @@ test('session dispatch marks page read on Act/tab context, preserves Off restric
   assert.equal(spawnedMcp.every((used) => used === false), true)
   assert.equal(offPrompts[1].includes('secret.example'), false)
 
-  // Direct retry with directWithoutMcp stays direct even after escalating Space access to Act.
-  await dispatchAiChatAction(offEnv.host, offState.spaces[0], offThread, { kind: 'send', text: 'Retry from Off', mentions: [], directWithoutMcp: true })
+  // Direct retry with Off requestedAccess stays direct even after escalating Space access to Act.
+  await dispatchAiChatAction(offEnv.host, offState.spaces[0], offThread, { kind: 'send', text: 'Retry from Off', mentions: [], requestedAccess: undefined })
   assert.equal(spawnedMcp.every((used) => used === false), true)
+
+  // Queued Read action is refused instead of escalating when Space upgrades Read -> Act, and later queued items still run.
+  const readState = sampleState('read')
+  const readPrompts: string[] = []
+  let finishReadFirst!: () => void
+  const readEnv = makeHost(readState, providers, (_opts, events) => ({
+    send: (prompt) => {
+      readPrompts.push(prompt)
+      if (readPrompts.length === 1) finishReadFirst = () => events.onDone(undefined, 'completed')
+      else events.onDone(undefined, 'completed')
+    },
+    cancel: () => {},
+    dispose: () => {}
+  }))
+  const readThread = makeThread()
+  readEnv.threads.set(readThread.id, readThread)
+  await handleAiChatPromptOp(readEnv.host, readState.spaces[0], readThread, { kind: 'send', text: 'Turn 1 in Read' })
+  await handleAiChatPromptOp(readEnv.host, readState.spaces[0], readThread, { kind: 'send', text: 'Queued in Read' })
+  readState.spaces[0].agentAccess = 'act'
+  await handleAiChatPromptOp(readEnv.host, readState.spaces[0], readThread, { kind: 'send', text: 'Queued in Act' })
+  finishReadFirst()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(readPrompts.length, 2)
+  assert.match(readPrompts[1], /Queued in Act/)
+  assert.ok(readEnv.toasts.some((msg) => /Read to Act/.test(msg)))
+
+  // Closing a tab whose summarize is queued skips the stale summarize and still drains subsequent queued messages.
+  const drainState = sampleState('read')
+  const drainPrompts: string[] = []
+  let finishDrainFirst!: () => void
+  const drainEnv = makeHost(drainState, providers, (_opts, events) => ({
+    send: (prompt) => {
+      drainPrompts.push(prompt)
+      if (drainPrompts.length === 1) finishDrainFirst = () => events.onDone(undefined, 'completed')
+      else events.onDone(undefined, 'completed')
+    },
+    cancel: () => {},
+    dispose: () => {}
+  }))
+  const drainThread = makeThread()
+  drainEnv.threads.set(drainThread.id, drainThread)
+  await handleAiChatPromptOp(drainEnv.host, drainState.spaces[0], drainThread, { kind: 'send', text: 'First turn' })
+  await handleAiChatPromptOp(drainEnv.host, drainState.spaces[0], drainThread, { kind: 'summarize' })
+  await handleAiChatPromptOp(drainEnv.host, drainState.spaces[0], drainThread, { kind: 'send', text: 'Third message survives' })
+  drainState.spaces[0].today = drainState.spaces[0].today.filter((item) => item.id !== 'tab-1')
+  finishDrainFirst()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(drainPrompts.length, 2)
+  assert.match(drainPrompts[1], /Third message survives/)
+  assert.equal(drainThread.queue.length, 0)
+
+  // Retry with replaceFailedTurn removes the failed user/assistant pair instead of duplicating the user bubble, and neutralizes @mentions even after switching to Off.
+  const retryState = sampleState('read')
+  const retryPrompts: string[] = []
+  let failOnce = true
+  const retryEnv = makeHost(retryState, providers, (_opts, events) => ({
+    send: (prompt) => {
+      retryPrompts.push(prompt)
+      if (failOnce) {
+        failOnce = false
+        events.onError('temporary failure')
+      } else {
+        events.onDone(undefined, 'completed')
+      }
+    },
+    cancel: () => {},
+    dispose: () => {}
+  }))
+  const retryThread = makeThread()
+  retryEnv.threads.set(retryThread.id, retryThread)
+  await handleAiChatPromptOp(retryEnv.host, retryState.spaces[0], retryThread, {
+    kind: 'send',
+    text: 'Check @PrivateReport now',
+    mentions: ['tab-1'],
+    mentionLabels: { 'tab-1': 'PrivateReport' }
+  })
+  assert.equal(retryThread.messages.length, 2)
+  retryState.spaces[0].agentAccess = undefined
+  await dispatchAiChatAction(retryEnv.host, retryState.spaces[0], retryThread, retryThread.lastAction!, true)
+  assert.equal(retryThread.messages.length, 2)
+  assert.equal(retryPrompts[1].includes('PrivateReport'), false)
+  assert.match(retryPrompts[1], /\[mentioned tab\]/)
+  const historyAfterOff = buildHistoryContext(retryThread.messages)
+  assert.equal(historyAfterOff?.includes('PrivateReport') ?? false, false)
 
   // 3. Queue capacity rejects the 11th message without dropping draftSelection; missing provider also preserves draftSelection.
   const busyThread = makeThread()
   busyThread.busy = true
   busyThread.draftSelection = { text: 'Keep me', preview: 'Keep me', url: 'https://a.test', title: 'A', truncated: false }
   for (let count = 0; count < AI_CHAT_MAX_QUEUED; count++) {
-    busyThread.queue.push({ kind: 'send', text: `q${count}`, mentions: [], directWithoutMcp: true })
+    busyThread.queue.push({ kind: 'send', text: `q${count}`, mentions: [], requestedAccess: undefined })
   }
   const rejectedQueue = await handleAiChatPromptOp(offEnv.host, offState.spaces[0], busyThread, { kind: 'send', text: '11th message' })
   assert.equal(rejectedQueue, false)
@@ -467,6 +551,14 @@ test('markdown parser preserves numbered list start offsets, headings h1-h6, and
       ['Sync', 'Local']
     ]
   })
+
+  // Partial streaming headings and CRLF endings must always terminate cleanly without looping.
+  assert.deepEqual(parseMarkdownBlocks('### '), [{ kind: 'paragraph', text: '###' }])
+  assert.deepEqual(parseMarkdownBlocks('### Heading\r\nBody line\r\n### \r\n'), [
+    { kind: 'heading', level: 3, text: 'Heading' },
+    { kind: 'paragraph', text: 'Body line' },
+    { kind: 'paragraph', text: '###' }
+  ])
 })
 
 test('AI chat shortcuts avoid Alt+A/Alt+S page conflicts and default summarize triggers', () => {

@@ -138,7 +138,6 @@ export async function handleAiChatPromptOp(
     host.browser.toast(`Queue is full (${AI_CHAT_MAX_QUEUED} messages max).`)
     return false
   }
-  const direct = !access
   const action: AiChatPendingAction = {
     kind: op.kind,
     text: cleaned,
@@ -146,7 +145,7 @@ export async function handleAiChatPromptOp(
     mentionLabels: op.kind === 'send' ? sanitizeMentionLabels(op.mentionLabels) : undefined,
     tabId: activeTab?.id,
     selection: thread.draftSelection,
-    directWithoutMcp: direct
+    requestedAccess: access
   }
   thread.draftSelection = undefined
   if (thread.busy) {
@@ -157,11 +156,39 @@ export async function handleAiChatPromptOp(
   return await dispatchAiChatAction(host, space, thread, action)
 }
 
+function resolveEffectiveAccess(
+  requested: Space['agentAccess'],
+  current: Space['agentAccess']
+): { ok: true; access: Space['agentAccess'] } | { ok: false; reason: string } {
+  // Never exceed the more restrictive permission between when the action was created and the Space's current access.
+  if (!requested || !current) return { ok: true, access: undefined }
+  if (requested === 'read' && current === 'act') {
+    return { ok: false, reason: 'Space access changed from Read to Act — send again if you want AI to act.' }
+  }
+  return { ok: true, access: current }
+}
+
+async function drainQueue(host: AiChatSessionHost, spaceId: ID, thread: LiveThread): Promise<void> {
+  while (!thread.busy && thread.queue.length > 0) {
+    const nextQueued = thread.queue.shift()!
+    const latestSpace = host.browser.state.spaces.find((candidate) => candidate.id === spaceId)
+    if (!latestSpace) {
+      thread.queue.length = 0
+      host.schedulePush(spaceId, true)
+      return
+    }
+    const started = await dispatchAiChatAction(host, latestSpace, thread, nextQueued)
+    if (started) return
+  }
+  host.schedulePush(spaceId, true)
+}
+
 export async function dispatchAiChatAction(
   host: AiChatSessionHost,
   space: Space,
   thread: LiveThread,
-  action: AiChatPendingAction
+  action: AiChatPendingAction,
+  replaceFailedTurn = false
 ): Promise<boolean> {
   if (thread.busy) return false
   const providerInfo = host.getProviders().find((entry) => entry.id === thread.provider)
@@ -170,9 +197,16 @@ export async function dispatchAiChatAction(
     host.schedulePush(space.id, true)
     return false
   }
-  // Never exceed the more restrictive permission between when the action was created and the Space's current access.
-  const direct = !!action.directWithoutMcp || !space.agentAccess
-  const effectiveAccess = direct ? undefined : space.agentAccess
+  const resolved = resolveEffectiveAccess(action.requestedAccess, space.agentAccess)
+  if (!resolved.ok) {
+    host.browser.toast(resolved.reason)
+    return false
+  }
+  const effectiveAccess = resolved.access
+  if (action.kind === 'summarize' && !action.selection && !effectiveAccess) {
+    host.browser.toast(`Allow Read in ${space.name} to summarize pages with AI.`)
+    return false
+  }
   const expanded = expandAiChatPrompt(action.text, DEFAULT_AI_CHAT_RECIPES)
   const { activeTab, tabs } = resolveActiveTabContext(host.browser.state, space, !!host.browser.cur.peek)
   const targetTab = effectiveAccess ? (action.tabId ? tabs.find((entry) => entry.id === action.tabId) : activeTab) : undefined
@@ -187,21 +221,32 @@ export async function dispatchAiChatAction(
         .filter((found): found is NonNullable<typeof found> => !!found && found.space.id === space.id)
     : []
 
+  if (replaceFailedTurn) {
+    const last = thread.messages[thread.messages.length - 1]
+    if (last?.role === 'assistant' && last.error) {
+      thread.messages.pop()
+      if (thread.messages[thread.messages.length - 1]?.role === 'user') thread.messages.pop()
+    }
+  }
+
   if (thread.messages.length === 0) thread.title = action.text.replace(/\s+/g, ' ').slice(0, 48)
   thread.updatedAt = Date.now()
-  thread.lastAction = { ...action, directWithoutMcp: direct }
+  thread.lastAction = { ...action, requestedAccess: effectiveAccess }
   const turnToken = ++thread.turnToken
   const priorTurns = thread.messages.slice()
+  const storedMentions = effectiveAccess
+    ? validMentions.map((found) => ({
+        id: found.item.id,
+        title: found.item.title || found.item.url,
+        token: action.mentionLabels?.[found.item.id]
+      }))
+    : Object.entries(action.mentionLabels ?? {}).map(([id, token]) => ({ id, title: token, token }))
   const userMessage: AiChatMessage = {
     id: randomUUID(),
     role: 'user',
     text: action.text,
     createdAt: Date.now(),
-    mentions: validMentions.map((found) => ({
-      id: found.item.id,
-      title: found.item.title || found.item.url,
-      token: action.mentionLabels?.[found.item.id]
-    })),
+    mentions: storedMentions.length ? storedMentions : undefined,
     selectionPreview: action.selection ? action.selection.text.replace(/\s+/g, ' ').slice(0, 120) : undefined
   }
   const assistantMessage: AiChatMessage = {
@@ -235,7 +280,8 @@ export async function dispatchAiChatAction(
     })),
     action.selection,
     historyContext,
-    effectiveAccess
+    effectiveAccess,
+    action.mentionLabels
   )
   const sendsPageContext = !!action.selection || (wantMcp && (!!targetTab || validMentions.length > 0)) || !!historyContext
   try {
@@ -337,12 +383,8 @@ async function ensureAiChatProcess(
           const turnStatus = status === 'interrupted' ? 'interrupted' : 'done'
           finishThreadTurn(host, thread, { status: turnStatus, usage })
           touchIdleTimer(host, thread)
-          if (turnStatus === 'done') {
-            const nextQueued = thread.queue.shift()
-            if (nextQueued) {
-              const latestSpace = host.browser.state.spaces.find((candidate) => candidate.id === space.id)
-              if (latestSpace) void dispatchAiChatAction(host, latestSpace, thread, nextQueued)
-            }
+          if (turnStatus === 'done' && thread.queue.length > 0) {
+            void drainQueue(host, space.id, thread)
           }
         },
         onError: (message) => {
