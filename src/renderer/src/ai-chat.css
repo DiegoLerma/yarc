@@ -195,18 +195,20 @@ body,
 }
 
 .chat-menu.from-top {
+  --chat-menu-top-max-height: 290px;
   top: var(--chat-menu-top);
   left: var(--spacing-sm);
   right: var(--spacing-sm);
-  max-height: 290px;
+  max-height: var(--chat-menu-top-max-height);
   overflow-y: auto;
   animation-name: chat-pop-down;
 }
 
 .chat-menu.from-context {
+  --chat-menu-context-width: 272px;
   top: var(--chat-menu-top);
   right: var(--spacing-sm);
-  width: min(272px, calc(100% - 16px));
+  width: min(var(--chat-menu-context-width), calc(100% - var(--spacing-sm) * 2));
   padding: var(--spacing-md);
   animation-name: chat-pop-down;
 }
@@ -219,10 +221,12 @@ body,
 }
 
 .chat-menu.above-composer {
+  --chat-menu-width: 268px;
+  --chat-menu-max-height: 280px;
   bottom: calc(100% + var(--spacing-sm));
   left: 0;
-  width: min(268px, 100%);
-  max-height: 280px;
+  width: min(var(--chat-menu-width), 100%);
+  max-height: var(--chat-menu-max-height);
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
@@ -234,22 +238,27 @@ body,
 }
 
 .chat-menu.above-composer.attach {
+  --chat-menu-attach-width: 220px;
   left: 0;
   right: auto;
-  width: min(220px, 100%);
+  width: min(var(--chat-menu-attach-width), 100%);
 }
 
 .chat-menu.above-composer.model {
+  --chat-menu-model-width: 276px;
+  --chat-menu-model-max-height: 460px;
+  --chat-menu-model-viewport-offset: 150px;
   left: auto;
   right: 0;
-  width: min(276px, 100%);
-  max-height: min(460px, calc(100vh - 150px));
+  width: min(var(--chat-menu-model-width), 100%);
+  max-height: min(var(--chat-menu-model-max-height), calc(100vh - var(--chat-menu-model-viewport-offset)));
 }
 
 .chat-menu.above-composer.effort {
+  --chat-menu-effort-width: 224px;
   left: auto;
   right: 0;
-  width: min(224px, calc(100% - 20px));
+  width: min(var(--chat-menu-effort-width), calc(100% - var(--spacing-md) * 2));
 }
 
 .chat-model-group {

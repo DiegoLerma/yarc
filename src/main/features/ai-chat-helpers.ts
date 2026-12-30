@@ -4,7 +4,7 @@ import { findCanvas, findItem } from '../../shared/tree.ts'
 import {
   AI_CHAT_MAX_HISTORY_CHARS,
   DEFAULT_AI_CHAT_RECIPES,
-  escapeRegExp,
+  splitMentionTokens,
   type AiChatBlock,
   type AiChatEffort,
   type AiChatMessage,
@@ -67,13 +67,15 @@ export function neutralizeMentionTokens(
   for (const item of mentions) {
     if (item.token && !tokenToId.has(item.token)) tokenToId.set(item.token, item.id)
   }
-  const tokens = [...tokenToId.keys()].sort((first, second) => second.length - first.length)
+  const tokens = [...tokenToId.keys()]
   if (!tokens.length) return text
-  const pattern = new RegExp(`(^|\\s)@(${tokens.map(escapeRegExp).join('|')})(?=$|[\\s.,;:!?)\\]])`, 'g')
-  return text.replace(pattern, (_whole, lead: string, token: string) => {
-    const id = includeIds ? tokenToId.get(token) : undefined
-    return id ? `${lead}[mentioned tab tab_id="${id}"]` : `${lead}[mentioned tab]`
-  })
+  return splitMentionTokens(text, tokens)
+    .map((segment) => {
+      if (segment.kind !== 'mention' || !segment.token) return segment.text
+      const id = includeIds ? tokenToId.get(segment.token) : undefined
+      return id ? `[mentioned tab tab_id="${id}"]` : '[mentioned tab]'
+    })
+    .join('')
 }
 
 export function buildHistoryContext(priorTurns: readonly AiChatMessage[], maxChars = AI_CHAT_MAX_HISTORY_CHARS): string | undefined {

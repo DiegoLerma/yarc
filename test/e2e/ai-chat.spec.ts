@@ -65,9 +65,10 @@ test('AI chat docks in the shared right-hand slot, resizes via sidePanelWidth, h
   expect(opened.layout.aiChat).toBeTruthy()
   expect(opened.layout.content.x + opened.layout.content.width).toBeLessThan(opened.layout.aiChat!.x)
 
-  // Resizing shares the same `sidePanelWidth` setting as extension side panels.
-  await dispatch({ type: 'settings', patch: { sidePanelWidth: 440 } })
-  await expect.poll(async () => (await state()).layout.aiChat?.width).toBe(440)
+  // Resizing shares the same `sidePanelWidth` setting as extension side panels (fit within 1024px CI displays too).
+  await dispatch({ type: 'settings', patch: { sidePanelWidth: 300 } })
+  await expect.poll(async () => (await state()).settings.sidePanelWidth).toBe(300)
+  await expect.poll(async () => (await state()).layout.aiChat?.width).toBe(300)
 
   // Space access starts at Off and can be changed from the panel's menu without turning on external AI Apps.
   await expect(chat.getByTestId('ai-chat-access-trigger')).toHaveAttribute('aria-label', 'Space access: Off')
@@ -418,7 +419,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   await expect(chat.locator('.chat-msg')).toHaveCount(0)
   await chat.locator('textarea').click()
   await chat.locator('textarea').pressSequentially('@')
-  await chat.locator('.chat-pop-item').first().dispatchEvent('mousedown')
+  await chat.locator('.chat-pop-item').first().click()
   await chat.locator('textarea').pressSequentially('ECHO_PROMPT')
   await chat.getByTestId('ai-chat-access-trigger').click()
   await chat.getByTestId('ai-chat-access-menu').getByRole('radio', { name: 'Off' }).click()

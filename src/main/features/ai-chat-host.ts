@@ -50,6 +50,10 @@ export class AiChatHost {
     return this.impl.viewState(spaceId, peekOpen)
   }
 
+  ensureLoaded(): void {
+    if (!this.disposed) void this.load(true)
+  }
+
   async handleOp(window: WindowSession, spaceId: ID, op: AiChatOp): Promise<boolean> {
     const impl = await this.load(true)
     if (this.disposed || !impl || !window.open) return false

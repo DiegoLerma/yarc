@@ -134,6 +134,7 @@ function readEnvValue(baseEnv: NodeJS.ProcessEnv, name: string, platform = proce
 
 function resolveSearchPath(baseEnv: NodeJS.ProcessEnv, platform = process.platform): string {
   const rawPath = readEnvValue(baseEnv, 'PATH', platform) ?? ''
+  if (readEnvValue(baseEnv, 'YARC_TEST', platform)) return rawPath
   const home = platform === 'win32' ? readEnvValue(baseEnv, 'USERPROFILE', platform) ?? readEnvValue(baseEnv, 'HOME', platform) : readEnvValue(baseEnv, 'HOME', platform)
   const localAppData = readEnvValue(baseEnv, 'LOCALAPPDATA', platform)
   return extendedPath(rawPath, home, platform, localAppData)

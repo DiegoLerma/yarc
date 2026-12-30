@@ -26,6 +26,7 @@ import {
   AI_CHAT_MAX_THREADS_PER_SPACE,
   DEFAULT_AI_CHAT_RECIPES,
   expandAiChatPrompt,
+  findMentionTokensInText,
   normalizeAiChatModel,
   type AiChatProviderInfo
 } from '../../src/shared/ai-chat.ts'
@@ -122,7 +123,7 @@ function makeHost(
   return { host, threads, toasts, getReadMarks: () => readMarks, getOpenSessionCalls: () => openSessionCalls }
 }
 
-test('AiChatStore persists threads with owner-only permissions, trims per space, cleans interrupted tools, and preserves corrupt/unreadable files', () => {
+test('AiChatStore persists threads with owner-only permissions, trims per space, cleans interrupted tools, and preserves corrupt/unreadable files', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'yarc-ai-store-'))
   try {
     const store = new AiChatStore(dir)
@@ -216,6 +217,10 @@ test('AiChatStore persists threads with owner-only permissions, trims per space,
     assert.equal(backups.length, 1)
     corruptStore.flushSync([])
     assert.equal(existsSync(join(dir, 'ai-chat-history.json')), false)
+    // Once a real async save commits after corrupt recovery, later shutdown flushes persist updated content too.
+    await corruptStore.flushNow([threads[0]])
+    corruptStore.flushSync([{ ...threads[0], title: 'Updated after async save' }])
+    assert.equal(corruptStore.load()[0]?.title, 'Updated after async save')
 
     // An unreadable history path is preserved untouched even when flushSync runs.
     const unreadableDir = mkdtempSync(join(tmpdir(), 'yarc-ai-unreadable-'))
@@ -316,6 +321,11 @@ test('unshared Spaces never expose URLs or titles even with selections, while sh
   assert.match(untrustedSection, /Untrusted Tab Title/)
 
   assert.equal(neutralizeMentionTokens('Check @Doc.', [{ id: 't1', token: 'Doc' }]), 'Check [mentioned tab tab_id="t1"].')
+  assert.deepEqual([...findMentionTokensInText('Check (@Private roadmap).', ['Private roadmap'])], ['Private roadmap'])
+  assert.equal(
+    neutralizeMentionTokens('Check (@Private roadmap) and alice@Private roadmap.', [{ id: 't1', token: 'Private roadmap' }], false),
+    'Check ([mentioned tab]) and alice@Private roadmap.'
+  )
 
   // Captured override tab id resolves that exact tab even if activeItemId moved elsewhere.
   shared.spaces[0].activeItemId = 'tab-2'
@@ -513,6 +523,22 @@ test('session dispatch marks page read on Act/tab context, preserves Off restric
   await handleAiChatPromptOp(pageSumEnv.host, pageSumState.spaces[0], pageSumThread, { kind: 'summarize', fromSelection: true })
   assert.equal(pageSumThread.draftSelection, undefined)
   assert.match(pageSumPrompts[1], /Unrelated draft quote/)
+
+  // Closed-tab mentions still retain their labels in stored messages so later Off-mode history redacts them.
+  const closedMentionState = sampleState('read')
+  const closedMentionEnv = makeHost(closedMentionState, providers)
+  const closedMentionThread = makeThread()
+  closedMentionEnv.threads.set(closedMentionThread.id, closedMentionThread)
+  await handleAiChatPromptOp(closedMentionEnv.host, closedMentionState.spaces[0], closedMentionThread, {
+    kind: 'send',
+    text: 'Check (@Closed Private Tab).',
+    mentions: ['closed-tab-id'],
+    mentionLabels: { 'closed-tab-id': 'Closed Private Tab' }
+  })
+  const closedHistory = buildHistoryContext(closedMentionThread.messages)
+  assert.ok(closedHistory)
+  assert.equal(closedHistory.includes('Closed Private Tab'), false)
+  assert.match(closedHistory, /Check \(\[mentioned tab\]\)\./)
 
   // 3. Queue capacity rejects the 11th message without dropping draftSelection; missing provider also preserves draftSelection.
   const busyThread = makeThread()

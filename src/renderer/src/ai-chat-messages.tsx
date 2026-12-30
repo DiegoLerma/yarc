@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { escapeRegExp, type AiChatBlock, type AiChatMessage, type AiChatOp, type AiChatProvider, type AiChatProviderInfo } from '../../shared/ai-chat'
+import { splitMentionTokens, type AiChatBlock, type AiChatMessage, type AiChatOp, type AiChatProvider, type AiChatProviderInfo } from '../../shared/ai-chat'
 import type { ID } from '../../shared/types'
 import { Icon } from './icons'
 import {
@@ -139,27 +139,17 @@ function useElapsedSeconds(active: boolean, startedAt: number): number {
 }
 
 function renderUserTextWithMentions(text: string, mentions?: { id: ID; title: string; token?: string }[]): ReactNode {
-  const tokens = [...new Set((mentions ?? []).map((entry) => entry.token).filter((token): token is string => !!token))].sort(
-    (first, second) => second.length - first.length
-  )
+  const tokens = (mentions ?? []).map((entry) => entry.token).filter((token): token is string => !!token)
   if (!tokens.length) return text
-  const pattern = new RegExp(`(^|\\s)(@(?:${tokens.map(escapeRegExp).join('|')}))(?=$|[\\s.,;:!?)\\]])`, 'g')
-  const parts: ReactNode[] = []
-  let last = 0
-  let match: RegExpExecArray | null
-  let key = 0
-  while ((match = pattern.exec(text)) !== null) {
-    const mentionStart = match.index + match[1].length
-    if (mentionStart > last) parts.push(text.slice(last, mentionStart))
-    parts.push(
-      <span key={key++} className="chat-inline-mention">
-        {match[2]}
+  return splitMentionTokens(text, tokens).map((segment, index) =>
+    segment.kind === 'mention' ? (
+      <span key={index} className="chat-inline-mention">
+        {segment.text}
       </span>
+    ) : (
+      segment.text
     )
-    last = mentionStart + match[2].length
-  }
-  if (last < text.length) parts.push(text.slice(last))
-  return parts
+  )
 }
 
 function TraceCluster({

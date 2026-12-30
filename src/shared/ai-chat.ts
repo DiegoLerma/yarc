@@ -127,7 +127,7 @@ export type AiChatOp =
   | { kind: 'setModel'; model: string; provider?: AiChatProvider }
   | { kind: 'refreshModels'; force?: boolean }
   | { kind: 'setEffort'; effort: AiChatEffort }
-  | { kind: 'send'; text: string; mentions?: ID[]; mentionLabels?: Record<string, string> }
+  | { kind: 'send'; text: string; mentions?: ID[]; mentionLabels?: Record<string, string>; spaceId?: ID; threadId?: string }
   | { kind: 'summarize'; fromSelection?: boolean }
   | { kind: 'retry' }
   | { kind: 'cancel' }
@@ -243,17 +243,58 @@ export function expandAiChatPrompt(raw: string, recipes: readonly AiChatRecipe[]
   return `User request: ${trimmed}`
 }
 
-export function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const MENTION_LEAD_PUNCTUATION = new Set(['(', '[', '{', '"', "'", '“', '‘'])
+const MENTION_TRAIL_PUNCTUATION = new Set(['.', ',', ';', ':', '!', '?', ')', ']', '}', '"', "'", '”', '’'])
+
+function isMentionLeadBoundary(char: string | undefined): boolean {
+  return !char || /\s/.test(char) || MENTION_LEAD_PUNCTUATION.has(char)
+}
+
+function isMentionTrailBoundary(char: string | undefined): boolean {
+  return !char || /\s/.test(char) || MENTION_TRAIL_PUNCTUATION.has(char)
+}
+
+export interface MentionTextSegment {
+  kind: 'text' | 'mention'
+  text: string
+  token?: string
+}
+
+export function splitMentionTokens(text: string, tokens: readonly string[]): MentionTextSegment[] {
+  const unique = [...new Set(tokens.filter(Boolean))].sort((first, second) => second.length - first.length)
+  if (!unique.length) return text ? [{ kind: 'text', text }] : []
+  const segments: MentionTextSegment[] = []
+  let last = 0
+  let cursor = 0
+  while (cursor < text.length) {
+    const atIndex = text.indexOf('@', cursor)
+    if (atIndex < 0) break
+    if (!isMentionLeadBoundary(atIndex > 0 ? text[atIndex - 1] : undefined)) {
+      cursor = atIndex + 1
+      continue
+    }
+    const matched = unique.find(
+      (token) => text.startsWith(token, atIndex + 1) && isMentionTrailBoundary(text[atIndex + 1 + token.length])
+    )
+    if (!matched) {
+      cursor = atIndex + 1
+      continue
+    }
+    if (atIndex > last) segments.push({ kind: 'text', text: text.slice(last, atIndex) })
+    const mentionEnd = atIndex + 1 + matched.length
+    segments.push({ kind: 'mention', text: text.slice(atIndex, mentionEnd), token: matched })
+    last = mentionEnd
+    cursor = mentionEnd
+  }
+  if (last < text.length) segments.push({ kind: 'text', text: text.slice(last) })
+  return segments
 }
 
 export function findMentionTokensInText(text: string, tokens: readonly string[]): Set<string> {
-  const unique = [...new Set(tokens.filter(Boolean))].sort((first, second) => second.length - first.length)
   const found = new Set<string>()
-  if (!unique.length) return found
-  const pattern = new RegExp(`(^|\\s)@(${unique.map(escapeRegExp).join('|')})(?=$|[\\s.,;:!?)\\]])`, 'g')
-  let match: RegExpExecArray | null
-  while ((match = pattern.exec(text)) !== null) found.add(match[2])
+  for (const segment of splitMentionTokens(text, tokens)) {
+    if (segment.kind === 'mention' && segment.token) found.add(segment.token)
+  }
   return found
 }
 

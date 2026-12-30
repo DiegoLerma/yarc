@@ -2394,7 +2394,10 @@ export class Browser implements TabHost {
   toggleAiChat(force?: boolean): void {
     if (this.incognito || !this.aiChat) return this.toast('AI chat is unavailable in incognito windows')
     const next = force ?? !this.state.settings.aiChatVisible
-    if (next) this.closeSidePanel()
+    if (next) {
+      this.closeSidePanel()
+      this.aiChat.ensureLoaded()
+    }
     this.state.settings.aiChatVisible = next
     this.focusAiChatNext = next
     this.relayout()

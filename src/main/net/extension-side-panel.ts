@@ -266,7 +266,9 @@ export class ExtensionSidePanels {
         existing.url = target.url
         existing.panel.navigate(target.url)
       }
-      this.host.onPanelOpened?.(windowId)
+      if (this.resolveVisiblePanel(windowId, this.host.activeTabIdInWindow(windowId))?.open === existing) {
+        this.host.onPanelOpened?.(windowId)
+      }
       this.host.onLayoutChanged(windowId)
       return
     }
@@ -313,7 +315,9 @@ export class ExtensionSidePanels {
     }
     if (scopedTabId !== undefined) this.tabPanels.set(scopedTabId, openRef)
     else this.windowPanels.set(windowId, openRef)
-    this.host.onPanelOpened?.(windowId)
+    if (this.resolveVisiblePanel(windowId, this.host.activeTabIdInWindow(windowId))?.open === openRef) {
+      this.host.onPanelOpened?.(windowId)
+    }
     this.host.onLayoutChanged(windowId)
   }
 

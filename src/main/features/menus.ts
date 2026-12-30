@@ -150,9 +150,11 @@ export function viewSource(browser: Browser, tab: LiveTab): void {
 /** Waits until a reopened window shows: showing moves focus, which would close a just-opened command bar. */
 function commandRunner(menuOwner: Browser): (cmd: CommandId) => () => void {
   return (cmd) => () => {
-    const pageWindow = needsPage(cmd) ? BrowserWindow.getFocusedWindow() : null
+    const focusedWindow = BrowserWindow.getFocusedWindow()
+    const pageWindow = needsPage(cmd) ? focusedWindow : null
     const controllers = menuOwner.everyController()
-    const browser = pageWindow ? controllers.find((controller) => controller.isMainWindow(pageWindow)) : menuOwner
+    const focusedController = focusedWindow ? controllers.find((controller) => controller.isMainWindow(focusedWindow)) : undefined
+    const browser = pageWindow ? focusedController : cmd === 'toggleAiChat' ? (focusedController ?? menuOwner) : menuOwner
     if (!browser) {
       const little = controllers.flatMap((controller) => controller.openLittles()).find(({ win }) => win === pageWindow)
       return little?.whatCommandDoes(cmd)?.()

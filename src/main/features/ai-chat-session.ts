@@ -236,13 +236,18 @@ export async function dispatchAiChatAction(
   thread.lastAction = { ...action, requestedAccess: effectiveAccess }
   const turnToken = ++thread.turnToken
   const priorTurns = thread.messages.slice()
-  const storedMentions = effectiveAccess
-    ? validMentions.map((found) => ({
-        id: found.item.id,
-        title: found.item.title || found.item.url,
-        token: action.mentionLabels?.[found.item.id]
-      }))
-    : Object.entries(action.mentionLabels ?? {}).map(([id, token]) => ({ id, title: token, token }))
+  const storedMentionsById = new Map<ID, { id: ID; title: string; token?: string }>()
+  for (const found of validMentions) {
+    storedMentionsById.set(found.item.id, {
+      id: found.item.id,
+      title: found.item.title || found.item.url,
+      token: action.mentionLabels?.[found.item.id]
+    })
+  }
+  for (const [id, token] of Object.entries(action.mentionLabels ?? {})) {
+    if (!storedMentionsById.has(id)) storedMentionsById.set(id, { id, title: token, token })
+  }
+  const storedMentions = [...storedMentionsById.values()]
   const userMessage: AiChatMessage = {
     id: randomUUID(),
     role: 'user',
@@ -395,7 +400,10 @@ async function ensureAiChatProcess(
             thread.cancelling = false
             return
           }
-          if (thread.busy) finishThreadTurn(host, thread, { status: 'error', error: message })
+          if (thread.busy) {
+            finishThreadTurn(host, thread, { status: 'error', error: message })
+            touchIdleTimer(host, thread)
+          }
         },
         onExit: (message) => {
           if (thread.process !== proc) return

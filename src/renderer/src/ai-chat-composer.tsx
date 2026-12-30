@@ -79,13 +79,14 @@ export function ChatComposer({
   }, [])
 
   const slashQuery = useMemo(() => {
-    const match = /^\/([^\s]*)$/.exec(draft)
+    const before = draft.slice(0, Math.min(caret, draft.length))
+    const match = /^\/([^\s]*)$/.exec(before)
     return match ? match[1].toLowerCase() : undefined
-  }, [draft])
+  }, [draft, caret])
 
   const atMatch = useMemo(() => {
     const before = draft.slice(0, Math.min(caret, draft.length))
-    const match = /(?:^|\s)@([^\s@]*)$/.exec(before)
+    const match = /(?:^|[\s(\[{"'“‘])@([^\s@]*)$/.exec(before)
     if (!match) return undefined
     const atIndex = match.index + (match[0].startsWith('@') ? 0 : 1)
     return { query: match[1].toLowerCase(), start: atIndex, end: before.length }
@@ -132,7 +133,14 @@ export function ChatComposer({
     for (const entry of activeMentions) mentionLabels[entry.id] = entry.token
     setSubmitting(true)
     try {
-      const accepted = await sendOp({ kind: 'send', text, mentions: activeMentions.map((entry) => entry.id), mentionLabels })
+      const accepted = await sendOp({
+        kind: 'send',
+        text,
+        mentions: activeMentions.map((entry) => entry.id),
+        mentionLabels,
+        spaceId: state.spaceId,
+        threadId: state.threadId
+      })
       if (accepted && draftRef.current === submittedDraft) {
         onDraftChangeRef.current(undefined)
         setDraft('')
@@ -145,7 +153,9 @@ export function ChatComposer({
   }
 
   const pickRecipe = (slash: string) => {
-    const next = `${slash} `
+    const tokenEnd = draft.search(/\s/)
+    const rest = tokenEnd < 0 ? '' : draft.slice(tokenEnd).trimStart()
+    const next = rest ? `${slash} ${rest}` : `${slash} `
     pendingCaretRef.current = next.length
     setDraft(next)
   }
@@ -171,10 +181,8 @@ export function ChatComposer({
               key={recipe.id}
               type="button"
               className={`chat-pop-item ${index === popIndex ? 'active' : ''}`}
-              onMouseDown={(event) => {
-                event.preventDefault()
-                pickRecipe(recipe.slash)
-              }}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => pickRecipe(recipe.slash)}
             >
               <span className="chat-pop-lead">
                 <span className="chat-pop-ico">
@@ -195,10 +203,8 @@ export function ChatComposer({
               key={tab.id}
               type="button"
               className={`chat-pop-item ${index === popIndex ? 'active' : ''}`}
-              onMouseDown={(event) => {
-                event.preventDefault()
-                pickTab(tab.id)
-              }}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => pickTab(tab.id)}
             >
               <span className="chat-pop-lead">
                 <span className="chat-pop-ico">
@@ -252,8 +258,18 @@ export function ChatComposer({
             }}
             onInsertRecipe={() => {
               closeMenu()
-              setDraft('/')
-              inputRef.current?.focus()
+              const trimmed = draft.trimStart()
+              const tokenEnd = trimmed.search(/\s/)
+              const next = trimmed.startsWith('/') ? trimmed : trimmed ? `/ ${trimmed}` : '/'
+              const nextCaret = trimmed.startsWith('/') ? (tokenEnd < 0 ? trimmed.length : tokenEnd) : 1
+              if (next === draft) {
+                inputRef.current?.focus()
+                inputRef.current?.setSelectionRange(nextCaret, nextCaret)
+                setCaret(nextCaret)
+              } else {
+                pendingCaretRef.current = nextCaret
+                setDraft(next)
+              }
             }}
           />
         ) : null}

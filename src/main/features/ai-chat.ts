@@ -435,7 +435,13 @@ export class AiChat {
       this.schedulePush(space.id, true)
       return true
     }
-    if (op.kind === 'summarize' || op.kind === 'send') return await handleAiChatPromptOp(this.sessionHost, space, thread, op)
+    if (op.kind === 'send') {
+      if ((op.spaceId !== undefined && op.spaceId !== space.id) || (op.threadId !== undefined && op.threadId !== thread.id)) {
+        return false
+      }
+      return await handleAiChatPromptOp(this.sessionHost, space, thread, op)
+    }
+    if (op.kind === 'summarize') return await handleAiChatPromptOp(this.sessionHost, space, thread, op)
     return false
   }
 

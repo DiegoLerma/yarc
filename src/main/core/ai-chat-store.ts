@@ -216,9 +216,12 @@ export class AiChatStore {
     }
     if (this.unreadable) return
     try {
-      await writeFileAtomicAsync(this.file, this.buildPayload(threads))
-      if (process.platform !== 'win32') chmodSync(this.file, 0o600)
-      this.dirty = false
+      const wrote = await writeFileAtomicAsync(this.file, this.buildPayload(threads))
+      if (wrote) {
+        if (process.platform !== 'win32') chmodSync(this.file, 0o600)
+        this.backedUpCorrupt = false
+        if (!this.saveTimer) this.dirty = false
+      }
     } catch {
       // Best-effort local persistence.
     }

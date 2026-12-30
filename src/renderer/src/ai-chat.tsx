@@ -215,7 +215,7 @@ function AiChatApp() {
                         className="chat-starter"
                         onClick={() => {
                           if (recipe.id === 'summarize') sendOp({ kind: 'summarize' })
-                          else sendOp({ kind: 'send', text: recipe.slash, mentions: [] })
+                          else sendOp({ kind: 'send', text: recipe.slash, mentions: [], spaceId: state.spaceId, threadId: state.threadId })
                         }}
                       >
                         <span className="chat-starter-ico">
