@@ -769,6 +769,11 @@ are what catch them.
      start of the wait is kept in `state.json` (`waitingUpdate`), so a restart that didn't install
      doesn't reset it. While an update is ready, no newer release is downloaded, so a newer one
      never causes a second notice; it arrives with the next check after the restart.
+     *Restart to Update* runs the installer without `/S`: with it nothing showed for the whole install,
+     and a failed one said nothing. `build/installer-window.nsh` turns its window into YARC's ship sailing
+     in from the horizon, and keeps it until the new version's own window shows: that first start took 20 s once, with Windows
+     scanning the files. A second copy of the installer does the drawing, since an NSIS script can't draw during a long step.
+     An install on quit stays silent and doesn't reopen YARC.
      After the install, the first check empties electron-updater's `pending` folder
      (`src/main/update/installed-download.ts`). `installer.exe` and `current.blockmap` next to it stay: the
      next update downloads only what differs from them.
@@ -1054,6 +1059,7 @@ Installed from the Chrome Web Store inside a dev build, on a fresh profile.
 | Bitwarden 2026.11.0 | Installs, worker runs, popup opens | — | Filling a login not checked (no account signed in) |
 | 1Password 8.12.46.29, Windows | Fills logins when signed in to the extension itself, in released YARC (the owner's report, 2026-11-29); desktop app never reached | Native messaging host now starts and answers | Desktop app refuses YARC (below), so no unlocking through it |
 | 1Password on macOS | Fills logins, unlocked through the desktop app, in released YARC before these fixes (the owner's daily use, reported 2026-11-29) | — | — |
+| 1Password 8.12.50.20, Linux (Wayland) | Works when installed in a root-owned system path (`.deb` `/opt/YARC/yarc`, Arch `/opt/yarc/yarc`) with `yarc` in `/etc/1password/custom_allowed_browsers`; unlocks, keeps popup focus and fills logins (tested 2026-12-27) | Linux native messaging paths (`XDG_CONFIG_HOME`, Chromium) and host teardown on unload/quit | AppImage and user-home installs fail 1Password's `BinaryPermissions` check |
 
 How each was seen working:
 - **uBlock Origin Lite:** with YARC's own blocker off for the site, ad requests from the page fail with
@@ -1108,6 +1114,15 @@ working or not: it asks for the worker the moment it loaded the extension, befor
 - Messages from the host were parsed one per `data` event; a big message spans several and two small
   ones can share one. The length prefix counted UTF-16 characters, not bytes.
 - A `sendNativeMessage` host stayed running after it answered; Chrome ends it.
+- On Linux, manifest lookup ignored `XDG_CONFIG_HOME` and skipped `/etc/chromium/native-messaging-hosts`
+  and `$XDG_CONFIG_HOME/chromium/NativeMessagingHosts`.
+- Host names weren't validated against Chrome's `^[a-z0-9_]+(\.[a-z0-9_]+)*$` rule or checked against the
+  manifest's `name`.
+- Missing, disallowed, or exiting hosts left `sendNativeMessage` hanging and omitted `chrome.runtime.lastError`
+  on `port.onDisconnect`; local `port.disconnect()` also fired `onDisconnect` contrary to Chrome.
+- Open native hosts weren't stopped when their extension page navigated, their extension unloaded,
+  their service worker stopped, or the app quit, and receiving from a host after teardown threw on a
+  destroyed sender.
 
 **1Password desktop app:** with the host running, it answers `BrowserVerificationFailed` /
 `BrowserSignatureInvalid`: it checks the calling browser's code signature against browsers it knows.
@@ -1116,8 +1131,12 @@ On Windows it lets users add other browsers only when they are code-signed and i
 with the installed `%LOCALAPPDATA%\Programs\yarc\YARC.exe` (0.1.29) says the selected application isn't signed.
 Windows code signing (Authenticode) would be the way in; YARC has none. On macOS the link works (the
 owner's report; the manifest there is an absolute path and the app is signed with YARC's self-signed
-certificate, section 9). Linux (`custom_allowed_browsers`) is untested. The extension works on its own after
-signing in to it with the account password and Secret Key.
+certificate, section 9). On Linux **[tested 2026-12-27, Wayland, 1Password 8.12.50.20]**, desktop unlock
+and autofill work end to end when YARC is installed in a root-owned, non-user-writable path (such as the
+`.deb` package at `/opt/YARC/yarc` or the Arch package at `/opt/yarc/yarc`) and `yarc` is listed in
+`/etc/1password/custom_allowed_browsers` (owned by `root:root`); AppImages and user-home installs fail
+`1Password-BrowserSupport`'s `BrowserProcessVerification(BinaryPermissions)` check. Without desktop-app
+linking, the extension works on its own after signing in with the account password and Secret Key.
 
 **Playwright hides extension popups:** an Electron app launched through Playwright never emits
 `preferred-size-changed`, even for a bare `BrowserWindow`; the library's `PopupView` waits for it before

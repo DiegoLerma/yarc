@@ -7,6 +7,7 @@ Open-source Arc-browser replacement (Electron 45 / Chromium 156, React 19, TypeS
 - `pnpm install` (postinstall downloads the Electron binary) · `pnpm dev` · `pnpm build`
 - `pnpm typecheck` · `pnpm lint` (stylesheets use the design tokens) · `pnpm test` (unit, `node --test`) · `pnpm test:e2e` (builds, then Playwright drives the real app)
 - Icons: edit `build/icon.svg` (and `icon-small.svg` for 16–32px), then `pnpm exec electron scripts/render-icons.mjs` and commit the PNG/ICO it writes.
+- The Windows installer's picture: edit `build/installer-voyage/harbour.svg`, then `pnpm exec electron scripts/render-installer-voyage.mjs` and commit the PNGs.
 - What's New boards: `pnpm build`, `node scripts/board-preview.mjs <spotlight id> [--save-sizes] [--wait=<ms>]` draws one in the real app and prints where its picture is (`--wait=9300` for the end of a picture's loop).
 - Speed: `pnpm build`, `node scripts/perf.mjs` prints what startup and everyday actions cost on a heavy throwaway profile; run it before and after a change meant to make something faster. The app only measures when started with `YARC_PERF=<file>` (`src/main/core/perf.ts`, docs/development.md "Measuring speed"), never by itself.
 - README clips and screenshots: `pnpm build`, `node scripts/readme-media/record.mjs [name…]` (docs/development.md). The picture a shared link shows: `pnpm exec electron scripts/social-preview.mjs`, then upload `docs/screenshots/social-preview.png` by hand in GitHub's settings.

@@ -231,7 +231,7 @@ export class Bends implements BendHost {
 
   private refresh(...changed: (Bend | undefined)[]): void {
     for (const page of this.pages) {
-      const url = page.mainFrame.url
+      const url = page.getURL()
       const touched = !changed.length || changed.some((bend) => bend && (this.shown.get(page)?.includes(bend.id) || matchesSite(bend.sites, url)))
       if (touched) refreshBends(page)
     }

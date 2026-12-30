@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises'
 import { app, BrowserWindow, dialog, net, shell, type MessageBoxOptions } from 'electron'
 import type { NsisUpdater } from 'electron-updater'
 import type { ReleaseNotes, UpdateStatus, WaitingUpdate } from '../../shared/types'
@@ -11,6 +12,7 @@ import { isSecurityUpdate, shouldAsk, startWaiting } from './update-escalation'
 import { stillSigned, verifyInstaller, type CheckedInstaller } from './update-signature'
 
 const CHECK_EVERY = 60 * 60_000
+const TIME_TO_READ_TOAST = 2_000
 
 export class Updater {
   status: UpdateStatus = { state: 'none' }
@@ -73,7 +75,7 @@ export class Updater {
         this.browser.state.lastSeenVersion = this.status.version
         this.browser.store.save()
       }
-      if (this.nsis) return this.nsis.quitAndInstall(true, true)
+      if (this.nsis) return this.installWindows(this.nsis, this.status.version)
       app.relaunch({ execPath: this.macStaged?.executable })
       return app.quit()
     }
@@ -206,6 +208,14 @@ export class Updater {
       })
     }
     void this.ready(version)
+  }
+
+  /** Not silent: the installer's window (build/installer-window.nsh) is all there is to see until YARC opens again. */
+  private async installWindows(updater: NsisUpdater, version: string): Promise<void> {
+    this.browser.setOverlay({ kind: 'none' })
+    this.browser.toast(`Installing YARC ${version}. It closes now and opens again by itself.`)
+    await setTimeout(TIME_TO_READ_TOAST)
+    updater.quitAndInstall()
   }
 
   private async checkGithub(): Promise<boolean> {
