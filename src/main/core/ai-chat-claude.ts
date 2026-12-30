@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import type { Readable } from 'node:stream'
 import { StringDecoder } from 'node:string_decoder'
 import { BlockStreamRedactor, redactSecretToken, redactStderrTail, redactToolEvent, redactUsage, type AiChatUsage } from '../../shared/ai-chat.ts'
 import type { AiChatAdapterEvents, AiChatProcess, AiChatSpawnOptions } from './ai-chat-runner.ts'
@@ -31,6 +32,52 @@ export function terminateChild(child: ChildProcessWithoutNullStreams, graceMs = 
   }
 }
 
+export function attachLineReader(
+  stream: Readable,
+  onLine: (line: string) => void,
+  hooks?: { isStopped?: () => boolean; onChunkStart?: () => void; onChunkEnd?: () => void }
+): void {
+  const decoder = new StringDecoder('utf8')
+  let parts: string[] = []
+  const stopped = (): boolean => hooks?.isStopped?.() === true
+
+  stream.on('data', (chunk: Buffer) => {
+    const text = decoder.write(chunk)
+    if (!text) return
+    hooks?.onChunkStart?.()
+    try {
+      let start = 0
+      let newline = text.indexOf('\n')
+      while (newline >= 0) {
+        const piece = text.slice(start, newline)
+        const line = (parts.length ? `${parts.join('')}${piece}` : piece).trim()
+        parts = []
+        start = newline + 1
+        if (line) onLine(line)
+        if (stopped()) break
+        newline = text.indexOf('\n', start)
+      }
+      if (stopped()) parts = []
+      else if (start < text.length) parts.push(start === 0 ? text : text.slice(start))
+    } finally {
+      hooks?.onChunkEnd?.()
+    }
+  })
+
+  stream.on('end', () => {
+    const tailText = decoder.end()
+    if (tailText) parts.push(tailText)
+    const tail = parts.join('').trim()
+    parts = []
+    hooks?.onChunkStart?.()
+    try {
+      if (tail && !stopped()) onLine(tail)
+    } finally {
+      hooks?.onChunkEnd?.()
+    }
+  })
+}
+
 export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAdapterEvents): AiChatProcess {
   const inlineMcpConfig = options.mcp ? claudeMcpConfig(options.mcp.url) : undefined
   const childEnv: NodeJS.ProcessEnv = options.mcp ? { ...options.env, YARC_MCP_TOKEN: options.mcp.token } : options.env
@@ -48,9 +95,7 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     throw new Error(redactSecretToken(`Failed to start Claude Code: ${err instanceof Error ? err.message : String(err)}`, options.mcp?.token))
   }
 
-  const stdoutDecoder = new StringDecoder('utf8')
   const stderrDecoder = new StringDecoder('utf8')
-  let lineParts: string[] = []
   let stderrTail = ''
   let stderrTruncated = false
   let closed = false
@@ -319,42 +364,15 @@ export function spawnClaudeProcess(options: AiChatSpawnOptions, events: AiChatAd
     }
   }
 
-  child.stdout.on('data', (chunk: Buffer) => {
-    const text = stdoutDecoder.write(chunk)
-    if (!text) return
-    drainingChunk = true
-    try {
-      let start = 0
-      let newline = text.indexOf('\n')
-      while (newline >= 0) {
-        const piece = text.slice(start, newline)
-        const line = (lineParts.length ? `${lineParts.join('')}${piece}` : piece).trim()
-        lineParts = []
-        start = newline + 1
-        if (line) processLine(line)
-        if (closed) break
-        newline = text.indexOf('\n', start)
-      }
-      if (closed) lineParts = []
-      else if (start < text.length) lineParts.push(start === 0 ? text : text.slice(start))
-    } finally {
+  attachLineReader(child.stdout, processLine, {
+    isStopped: () => closed,
+    onChunkStart: () => {
+      drainingChunk = true
+    },
+    onChunkEnd: () => {
       drainingChunk = false
+      drainQueue()
     }
-    drainQueue()
-  })
-
-  child.stdout.on('end', () => {
-    const tailText = stdoutDecoder.end()
-    if (tailText) lineParts.push(tailText)
-    const tail = lineParts.join('').trim()
-    lineParts = []
-    drainingChunk = true
-    try {
-      if (tail) processLine(tail)
-    } finally {
-      drainingChunk = false
-    }
-    drainQueue()
   })
 
   child.stderr.on('data', (chunk: Buffer) => {

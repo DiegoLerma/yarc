@@ -1,4 +1,4 @@
-import { isSafeAiChatModelId, redactSecretToken, type AiChatEffort, type AiChatUsage } from '../../shared/ai-chat.ts'
+import { isSafeAiChatModelId, redactSecretToken, validateLocalYarcMcpUrl, type AiChatEffort, type AiChatUsage } from '../../shared/ai-chat.ts'
 
 export const CLAUDE_MCP_SERVER_NAME = 'yarc_assistant'
 
@@ -61,32 +61,12 @@ export function claudeBaseArgs(): string[] {
 
 // Pass only an env-var reference in `--mcp-config` so the ephemeral MCP token stays in memory and never touches disk or argv.
 export function claudeMcpConfig(url: string): string {
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    throw new Error('Invalid local MCP server URL.')
-  }
-  const port = Number(parsed.port)
-  if (
-    parsed.protocol !== 'http:' ||
-    parsed.hostname !== '127.0.0.1' ||
-    !Number.isInteger(port) ||
-    port < 1 ||
-    port > 65535 ||
-    parsed.pathname !== '/mcp' ||
-    parsed.username ||
-    parsed.password ||
-    parsed.search ||
-    parsed.hash
-  ) {
-    throw new Error('MCP server URL must be a local YARC endpoint (http://127.0.0.1:<port>/mcp).')
-  }
+  const href = validateLocalYarcMcpUrl(url)
   return JSON.stringify({
     mcpServers: {
       [CLAUDE_MCP_SERVER_NAME]: {
         type: 'http',
-        url: parsed.href,
+        url: href,
         headers: { Authorization: 'Bearer ${YARC_MCP_TOKEN}' }
       }
     }

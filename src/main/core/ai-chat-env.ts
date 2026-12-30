@@ -20,6 +20,7 @@ export function extendedPath(
   if (platform === 'win32') {
     if (localAppData) {
       add(join(localAppData, 'Programs', 'claude'))
+      add(join(localAppData, 'Programs', 'codex'))
       add(join(localAppData, 'Microsoft', 'WinGet', 'Links'))
     }
     add(join(home, '.local', 'bin'))
@@ -108,6 +109,14 @@ const FOUNDRY_ENV_ALLOWLIST = new Set([
   'AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_FEDERATED_TOKEN_FILE', 'AZURE_AUTHORITY_HOST', 'AZURE_CONFIG_DIR'
 ])
 
+const CODEX_ENV_ALLOWLIST = new Set([
+  'CODEX_HOME', 'CODEX_API_KEY', 'CODEX_SQLITE_HOME', 'CODEX_CA_CERTIFICATE',
+  'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_ORG_ID', 'OPENAI_ORGANIZATION', 'OPENAI_PROJECT', 'OPENAI_PROJECT_ID',
+  'AZURE_OPENAI_ENDPOINT'
+])
+
+const AZURE_OPENAI_ENV_ALLOWLIST = new Set(['AZURE_OPENAI_API_KEY', 'AZURE_OPENAI_API_VERSION'])
+
 const LOOPBACK_NO_PROXY = ['127.0.0.1', 'localhost', '::1'] as const
 
 function normalizeEnvEntries(baseEnv: NodeJS.ProcessEnv, platform: NodeJS.Platform): [string, string][] {
@@ -153,11 +162,12 @@ function mergeNoProxy(values: (string | undefined)[]): string {
   return entries.join(',')
 }
 
-// Pre-flight `--help` inspection needs no credentials or proxy settings.
-export function claudeHelpEnv(
+// Pre-flight `--help` and `features list` inspection needs no credentials or proxy settings (Codex keeps `CODEX_HOME` so custom config dirs are honored).
+export function cliHelpEnv(
   baseEnv: NodeJS.ProcessEnv = process.env,
   pathValue?: string,
-  platform = process.platform
+  platform = process.platform,
+  provider?: 'claude' | 'codex'
 ): NodeJS.ProcessEnv {
   const entries = normalizeEnvEntries(baseEnv, platform)
   const lookup = new Map<string, string>(entries.map(([key, value]) => [platform === 'win32' ? key.toUpperCase() : key, value]))
@@ -166,6 +176,11 @@ export function claudeHelpEnv(
   for (const [key, value] of entries) {
     const upper = key.toUpperCase()
     if (upper === 'PATH') continue
+    const allowCodexHome = provider === 'codex' && (platform === 'win32' ? upper === 'CODEX_HOME' : key === 'CODEX_HOME')
+    if (allowCodexHome) {
+      out.CODEX_HOME = value
+      continue
+    }
     if (platform === 'win32') {
       if (OS_ENV_ALLOWLIST.has(upper) || WINDOWS_ENV_ALLOWLIST.has(upper)) out[key] = value
     } else if (OS_ENV_ALLOWLIST.has(key)) {
@@ -217,6 +232,37 @@ export function claudeChildEnv(
   }
 
   // Always bypass proxies for loopback so YARC's local MCP bearer token can never be forwarded to an HTTP proxy.
+  const noProxy = mergeNoProxy(platform === 'win32' ? [lookup.get('NO_PROXY')] : [lookup.get('no_proxy'), lookup.get('NO_PROXY')])
+  out.NO_PROXY = noProxy
+  if (platform !== 'win32') out.no_proxy = noProxy
+  out.PATH = resolvedPath
+  return out
+}
+
+// Codex child processes receive only OS basics, proxy/TLS settings, loopback proxy exclusions, and Codex/OpenAI auth variables.
+export function codexChildEnv(
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  pathValue?: string,
+  platform = process.platform
+): NodeJS.ProcessEnv {
+  const entries = normalizeEnvEntries(baseEnv, platform)
+  const lookup = new Map<string, string>(entries.map(([key, value]) => [platform === 'win32' ? key.toUpperCase() : key, value]))
+  const useAzureOpenAi = !!(lookup.get('AZURE_OPENAI_ENDPOINT') ?? '').trim()
+  const resolvedPath = pathValue ?? extendedPath(lookup.get('PATH') ?? '', homedir(), platform)
+  const out: NodeJS.ProcessEnv = {}
+
+  for (const [key, value] of entries) {
+    const upper = key.toUpperCase()
+    if (upper === 'PATH' || upper === 'NO_PROXY') continue
+    const matchKey = platform === 'win32' ? upper : key
+    const allowedCommon =
+      platform === 'win32'
+        ? OS_ENV_ALLOWLIST.has(upper) || NETWORK_ENV_ALLOWLIST.has(upper) || WINDOWS_ENV_ALLOWLIST.has(upper)
+        : OS_ENV_ALLOWLIST.has(key) || NETWORK_ENV_ALLOWLIST.has(key)
+    const allowedCodex = CODEX_ENV_ALLOWLIST.has(matchKey) || (useAzureOpenAi && AZURE_OPENAI_ENV_ALLOWLIST.has(matchKey))
+    if (allowedCommon || allowedCodex) out[key] = value
+  }
+
   const noProxy = mergeNoProxy(platform === 'win32' ? [lookup.get('NO_PROXY')] : [lookup.get('no_proxy'), lookup.get('NO_PROXY')])
   out.NO_PROXY = noProxy
   if (platform !== 'win32') out.no_proxy = noProxy
