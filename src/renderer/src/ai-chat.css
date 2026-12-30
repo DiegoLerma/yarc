@@ -858,6 +858,10 @@ body,
   color: var(--danger);
 }
 
+.chat-tool-detail.interrupted .chat-step-ico {
+  color: var(--warning);
+}
+
 .chat-step-label {
   font-weight: 500;
   color: var(--text-2);
@@ -908,6 +912,42 @@ body,
   font-size: var(--type-lg);
   font-weight: 600;
   letter-spacing: -0.01em;
+}
+
+.chat-md h5 {
+  margin: var(--spacing-sm) 0 var(--spacing-2xs);
+  font-size: var(--type-md);
+  font-weight: 600;
+}
+
+.chat-table-wrap {
+  margin: var(--spacing-sm) 0;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.chat-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--type-xs);
+}
+
+.chat-table-wrap th,
+.chat-table-wrap td {
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.chat-table-wrap th {
+  font-weight: 600;
+  background: var(--urlfield);
+}
+
+.chat-table-wrap tr:last-child td {
+  border-bottom: none;
 }
 
 .chat-md ul,
@@ -1195,6 +1235,10 @@ body,
 .chat-inline-trigger.model {
   max-width: 148px;
   color: var(--text);
+}
+
+.chat-inline-trigger.warn {
+  color: var(--warning);
 }
 
 .chat-inline-trigger.effort {

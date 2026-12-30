@@ -19,6 +19,14 @@ export interface Spotlight {
 /** Newest first. */
 export const SPOTLIGHTS: Spotlight[] = [
   {
+    id: 'ai-chat',
+    title: 'Chat with AI beside any page',
+    text:
+      'Open the built-in AI chat sidebar to ask questions, compare tabs, or summarize what you are reading with your own local Claude Code or Codex CLI. ' +
+      'Every space starts at Off until you allow Read or Act, and the assistant stays strictly in your browser with no file or terminal access.',
+    actions: [{ label: 'Open AI Chat', command: 'toggleAiChat' }]
+  },
+  {
     id: 'reader',
     title: 'Read an article by itself',
     text:

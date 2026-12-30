@@ -32,7 +32,7 @@ export interface AiChatProviderInfo {
 export interface AiChatToolEvent {
   id: string
   name: string
-  status: 'running' | 'done' | 'error'
+  status: 'running' | 'done' | 'interrupted' | 'error'
   input?: string
   output?: string
 }
@@ -53,13 +53,11 @@ export interface AiChatMessage {
   id: string
   role: 'user' | 'assistant'
   text: string
-  thinking?: string
   createdAt: number
   provider?: AiChatProvider
   pending?: boolean
   interrupted?: boolean
   error?: string
-  tools?: AiChatToolEvent[]
   blocks?: AiChatBlock[]
   usage?: AiChatUsage
   mentions?: { id: ID; title: string; token?: string }[]
@@ -105,10 +103,12 @@ export interface AiChatViewState {
   threads: AiChatThreadSummary[]
   provider: AiChatProvider
   model: string
+  modelUnavailable?: boolean
   effort: AiChatEffort
   providers: AiChatProviderInfo[]
   modelsRefreshing?: boolean
   busy: boolean
+  canRetry?: boolean
   otherBusySpaces: number
   activeTab?: AiChatTabRef
   activeTabNotice?: string
@@ -141,6 +141,8 @@ export type AiChatOp =
   | { kind: 'openUrl'; url: string }
 
 export const AI_CHAT_MAX_SELECTION_CHARS = 16_000
+export const AI_CHAT_MAX_HISTORY_CHARS = 16_000
+export const AI_CHAT_MAX_QUEUED = 10
 export const AI_CHAT_IDLE_MS = 10 * 60_000
 export const AI_CHAT_MAX_THREADS_PER_SPACE = 25
 
@@ -239,6 +241,20 @@ export function expandAiChatPrompt(raw: string, recipes: readonly AiChatRecipe[]
   const matched = recipes.find((recipe) => recipe.slash.toLowerCase() === token)
   if (matched) return rest ? `${matched.prompt}\n\nAdditional user instruction: ${rest}` : matched.prompt
   return `User request: ${trimmed}`
+}
+
+export function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function findMentionTokensInText(text: string, tokens: readonly string[]): Set<string> {
+  const unique = [...new Set(tokens.filter(Boolean))].sort((first, second) => second.length - first.length)
+  const found = new Set<string>()
+  if (!unique.length) return found
+  const pattern = new RegExp(`(^|\\s)@(${unique.map(escapeRegExp).join('|')})(?=$|[\\s.,;:!?)\\]])`, 'g')
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(text)) !== null) found.add(match[2])
+  return found
 }
 
 export function validateLocalYarcMcpUrl(url: string): string {

@@ -132,7 +132,7 @@ YARC can also open a localhost MCP session scoped to one space (`Agent.openSpace
 
 ## Built-in AI chat sidebar
 
-YARC also includes a docked right-hand AI chat sidebar (`Cmd+Shift+A` on macOS, `Alt+A` on Windows/Linux, or the sparkle button) built directly on top of the space-scoped MCP sessions and restricted Claude Code / Codex runners above:
+YARC also includes a docked right-hand AI chat sidebar (`Cmd+Shift+A` on macOS, `Ctrl+Shift+A` on Windows/Linux, or the sparkle button) built directly on top of the space-scoped MCP sessions and restricted Claude Code / Codex runners above:
 
 - **Shared right-hand slot:** shares `Settings.sidePanelWidth` and `dockedSidePanelLayout` with extension side panels (`chrome.sidePanel`), mutually exclusively per window. Opening AI chat closes any visible extension side panel in that window, and opening an extension side panel hides AI chat. Incognito windows never instantiate AI chat.
 - **Space access and approvals:** every Space starts at **Off** (`Space.agentAccess === undefined`). When Off, users can still chat directly or send explicitly right-clicked page selections without opening an MCP server, and no tab URLs or titles leave the Space. Allowing **Read** or **Act** in the panel (via the empty-state buttons or the `⋯` Space access menu) updates `Space.agentAccess`, opens a dedicated ephemeral space-scoped `AgentServer` on demand, and reuses the existing `AgentBar` approval flow for Act actions (new sites after reading, form POSTs, password/payment fields). Turning access back to **Off**, deleting the Space, changing its profile, or pressing global *Stop* tears down the space session and terminates its MCP-connected CLI process immediately.

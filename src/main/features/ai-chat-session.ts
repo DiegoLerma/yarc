@@ -1,28 +1,29 @@
 import { randomUUID } from 'node:crypto'
-import { readableItem, spaceScope } from '../../shared/agent'
+import { readableItem, spaceScope } from '../../shared/agent.ts'
 import {
   AI_CHAT_IDLE_MS,
+  AI_CHAT_MAX_QUEUED,
   DEFAULT_AI_CHAT_RECIPES,
   expandAiChatPrompt,
   type AiChatMessage,
   type AiChatOp,
   type AiChatPendingAction,
-  type AiChatProviderInfo
-} from '../../shared/ai-chat'
-import type { ID, Space } from '../../shared/types'
-import type { Browser } from '../browser'
-import type { AiChatProcess, AiChatRunner } from '../core/ai-chat-runner'
+  type AiChatProviderInfo,
+  type AiChatUsage
+} from '../../shared/ai-chat.ts'
+import type { ID, Space } from '../../shared/types.ts'
+import type { Browser } from '../browser.ts'
+import type { AiChatProcess, AiChatRunner } from '../core/ai-chat-runner.ts'
 import {
   appendTextBlock,
   buildAiChatPrompt,
   buildAiChatSystemPrompt,
+  buildHistoryContext,
   resolveActiveTabContext,
   sanitizeMentionLabels,
   upsertToolBlock,
   type LiveThread
-} from './ai-chat-helpers'
-
-const MAX_QUEUED_ACTIONS = 10
+} from './ai-chat-helpers.ts'
 
 export interface AiChatSessionHost {
   readonly browser: Browser
@@ -77,17 +78,30 @@ function touchIdleTimer(host: AiChatSessionHost, thread: LiveThread): void {
   thread.idleTimer.unref()
 }
 
-export function failThreadTurn(host: AiChatSessionHost, thread: LiveThread, message: string): void {
+export function finishThreadTurn(
+  host: AiChatSessionHost,
+  thread: LiveThread,
+  options: { status: 'done' | 'interrupted' | 'error'; error?: string; usage?: AiChatUsage }
+): void {
   const current = currentAssistantMessage(thread)
   if (current) {
     current.pending = false
-    current.error = message
-  } else {
-    pushErrorMessage(thread, message)
+    if (options.status === 'interrupted') current.interrupted = true
+    if (options.status === 'error' && options.error) current.error = options.error
+    if (options.usage) current.usage = options.usage
+    if (current.blocks) {
+      const terminalStatus = options.status === 'done' ? 'done' : options.status === 'interrupted' ? 'interrupted' : 'error'
+      for (const block of current.blocks) {
+        if (block.kind === 'tool' && block.tool.status === 'running') block.tool.status = terminalStatus
+      }
+    }
+  } else if (options.status === 'error' && options.error) {
+    pushErrorMessage(thread, options.error)
   }
   thread.busy = false
   thread.activeAssistantId = undefined
-  thread.queue.length = 0
+  if (options.status !== 'done') thread.queue.length = 0
+  thread.updatedAt = Date.now()
   host.persistSoon()
   host.schedulePush(thread.spaceId, true)
 }
@@ -96,21 +110,34 @@ export async function handleAiChatPromptOp(
   host: AiChatSessionHost,
   space: Space,
   thread: LiveThread,
-  op: Extract<AiChatOp, { kind: 'summarize' | 'send' }>
-): Promise<void> {
+  op: Extract<AiChatOp, { kind: 'summarize' | 'send' }>,
+  capturedTarget?: { tabId?: ID; isPeekOpen?: boolean }
+): Promise<boolean> {
   const access = space.agentAccess
-  const { activeTab, notice } = resolveActiveTabContext(host.browser.state, space, !!host.browser.cur.peek)
+  const peekOpen = capturedTarget?.isPeekOpen ?? !!host.browser.cur.peek
+  const { activeTab, notice } = resolveActiveTabContext(host.browser.state, space, peekOpen, capturedTarget?.tabId)
   const hasSelection = !!thread.draftSelection
   if (op.kind === 'summarize' && !hasSelection) {
     if (!access) {
-      return void host.browser.toast(`Allow Read in ${space.name} to summarize pages with AI.`)
+      host.browser.toast(`Allow Read in ${space.name} to summarize pages with AI.`)
+      return false
     }
     if (!activeTab) {
-      return void host.browser.toast(notice ?? 'Open a web page to summarize it with AI.')
+      host.browser.toast(notice ?? 'Open a web page to summarize it with AI.')
+      return false
     }
   }
   const cleaned = op.kind === 'send' ? op.text.trim() : hasSelection ? 'Summarize the selected text in clear bullets.' : '/summarize'
-  if (!cleaned) return
+  if (!cleaned) return false
+  const providerInfo = host.getProviders().find((entry) => entry.id === thread.provider)
+  if (!providerInfo?.available) {
+    host.browser.toast(`${providerInfo?.label ?? thread.provider} is not installed on this computer.`)
+    return false
+  }
+  if (thread.busy && thread.queue.length >= AI_CHAT_MAX_QUEUED) {
+    host.browser.toast(`Queue is full (${AI_CHAT_MAX_QUEUED} messages max).`)
+    return false
+  }
   const direct = !access
   const action: AiChatPendingAction = {
     kind: op.kind,
@@ -123,31 +150,38 @@ export async function handleAiChatPromptOp(
   }
   thread.draftSelection = undefined
   if (thread.busy) {
-    if (thread.queue.length < MAX_QUEUED_ACTIONS) thread.queue.push(action)
-    return void host.schedulePush(space.id, true)
+    thread.queue.push(action)
+    host.schedulePush(space.id, true)
+    return true
   }
-  await dispatchAiChatAction(host, space, thread, action, direct)
+  return await dispatchAiChatAction(host, space, thread, action)
 }
 
 export async function dispatchAiChatAction(
   host: AiChatSessionHost,
   space: Space,
   thread: LiveThread,
-  action: AiChatPendingAction,
-  directWithoutMcp: boolean
-): Promise<void> {
-  if (thread.busy) return
+  action: AiChatPendingAction
+): Promise<boolean> {
+  if (thread.busy) return false
   const providerInfo = host.getProviders().find((entry) => entry.id === thread.provider)
   if (!providerInfo?.available) {
     pushErrorMessage(thread, `${providerInfo?.label ?? thread.provider} is not installed on this computer.`)
-    return void host.schedulePush(space.id, true)
+    host.schedulePush(space.id, true)
+    return false
   }
-  const access = space.agentAccess
+  // Never exceed the more restrictive permission between when the action was created and the Space's current access.
+  const direct = !!action.directWithoutMcp || !space.agentAccess
+  const effectiveAccess = direct ? undefined : space.agentAccess
   const expanded = expandAiChatPrompt(action.text, DEFAULT_AI_CHAT_RECIPES)
   const { activeTab, tabs } = resolveActiveTabContext(host.browser.state, space, !!host.browser.cur.peek)
-  const targetTab = action.tabId ? tabs.find((entry) => entry.id === action.tabId) : activeTab
+  const targetTab = effectiveAccess ? (action.tabId ? tabs.find((entry) => entry.id === action.tabId) : activeTab) : undefined
+  if (action.kind === 'summarize' && !action.selection && action.tabId && effectiveAccess && !targetTab) {
+    host.browser.toast('That tab is no longer open to summarize.')
+    return false
+  }
   const scope = spaceScope(space.id)
-  const validMentions = access
+  const validMentions = effectiveAccess
     ? action.mentions
         .map((id) => readableItem(host.browser.state, id, scope))
         .filter((found): found is NonNullable<typeof found> => !!found && found.space.id === space.id)
@@ -155,9 +189,9 @@ export async function dispatchAiChatAction(
 
   if (thread.messages.length === 0) thread.title = action.text.replace(/\s+/g, ' ').slice(0, 48)
   thread.updatedAt = Date.now()
-  thread.lastAction = { ...action, directWithoutMcp }
+  thread.lastAction = { ...action, directWithoutMcp: direct }
   const turnToken = ++thread.turnToken
-  const priorTurns = thread.messages.slice(-6)
+  const priorTurns = thread.messages.slice()
   const userMessage: AiChatMessage = {
     id: randomUUID(),
     role: 'user',
@@ -174,11 +208,9 @@ export async function dispatchAiChatAction(
     id: randomUUID(),
     role: 'assistant',
     text: '',
-    thinking: '',
     createdAt: Date.now(),
     provider: thread.provider,
     pending: true,
-    tools: [],
     blocks: []
   }
   thread.messages.push(userMessage, assistantMessage)
@@ -187,16 +219,10 @@ export async function dispatchAiChatAction(
   host.persistSoon()
   host.schedulePush(space.id, true)
 
-  const wantMcp = !directWithoutMcp && !!access
+  const wantMcp = !!effectiveAccess
   const processKey = processKeyFor(thread, wantMcp)
   const needsHistoryPrefix = !thread.process || thread.processKey !== processKey || thread.cancelling
-  const historyBlock =
-    needsHistoryPrefix && priorTurns.length
-      ? `\n\nBrief summary of previous turns in this thread:\n${priorTurns
-          .map((entry) => `${entry.role === 'user' ? 'User' : 'Assistant'}: ${entry.text.slice(0, 600)}`)
-          .join('\n')}`
-      : ''
-  if (action.selection) host.browser.agent?.markPageRead()
+  const historyContext = needsHistoryPrefix ? buildHistoryContext(priorTurns) : undefined
   const prompt = buildAiChatPrompt(
     space,
     expanded,
@@ -208,17 +234,21 @@ export async function dispatchAiChatAction(
       token: action.mentionLabels?.[entry.item.id]
     })),
     action.selection,
-    historyBlock,
-    wantMcp ? access : undefined
+    historyContext,
+    effectiveAccess
   )
+  const sendsPageContext = !!action.selection || (wantMcp && (!!targetTab || validMentions.length > 0)) || !!historyContext
   try {
     const proc = await ensureAiChatProcess(host, space, thread, wantMcp, turnToken)
-    if (!proc || thread.turnToken !== turnToken || !host.hasThread(thread.id)) return
+    if (!proc || thread.turnToken !== turnToken || !host.hasThread(thread.id)) return true
+    if (sendsPageContext) host.browser.agent?.markPageRead()
     touchIdleTimer(host, thread)
     proc.send(prompt)
+    return true
   } catch (err) {
-    if (thread.turnToken !== turnToken || !host.hasThread(thread.id)) return
-    failThreadTurn(host, thread, err instanceof Error ? err.message : String(err))
+    if (thread.turnToken !== turnToken || !host.hasThread(thread.id)) return true
+    finishThreadTurn(host, thread, { status: 'error', error: err instanceof Error ? err.message : String(err) })
+    return true
   }
 }
 
@@ -304,35 +334,14 @@ async function ensureAiChatProcess(
             return
           }
           if (!thread.busy) return
-          const current = currentAssistantMessage(thread)
-          if (current) {
-            current.pending = false
-            if (status === 'interrupted') current.interrupted = true
-            if (usage) current.usage = usage
-            if (current.tools) {
-              for (const tool of current.tools) if (tool.status === 'running') tool.status = status === 'interrupted' ? 'error' : 'done'
-            }
-            if (current.blocks) {
-              for (const block of current.blocks) {
-                if (block.kind === 'tool' && block.tool.status === 'running') block.tool.status = status === 'interrupted' ? 'error' : 'done'
-              }
-            }
-          }
-          thread.busy = false
-          thread.activeAssistantId = undefined
-          if (status === 'interrupted') thread.queue.length = 0
-          thread.updatedAt = Date.now()
+          const turnStatus = status === 'interrupted' ? 'interrupted' : 'done'
+          finishThreadTurn(host, thread, { status: turnStatus, usage })
           touchIdleTimer(host, thread)
-          host.persistSoon()
-          host.schedulePush(space.id, true)
-          if (status !== 'interrupted') {
+          if (turnStatus === 'done') {
             const nextQueued = thread.queue.shift()
             if (nextQueued) {
               const latestSpace = host.browser.state.spaces.find((candidate) => candidate.id === space.id)
-              if (latestSpace) {
-                const direct = !latestSpace.agentAccess
-                void dispatchAiChatAction(host, latestSpace, thread, nextQueued, direct)
-              }
+              if (latestSpace) void dispatchAiChatAction(host, latestSpace, thread, nextQueued)
             }
           }
         },
@@ -342,7 +351,7 @@ async function ensureAiChatProcess(
             thread.cancelling = false
             return
           }
-          if (thread.busy) failThreadTurn(host, thread, message)
+          if (thread.busy) finishThreadTurn(host, thread, { status: 'error', error: message })
         },
         onExit: (message) => {
           if (thread.process !== proc) return
@@ -353,8 +362,11 @@ async function ensureAiChatProcess(
           thread.cancelling = false
           thread.usesMcp = false
           if (hadMcp) maybeCloseSpaceSession(host, space.id)
-          if (thread.busy && !wasCancelling) failThreadTurn(host, thread, message ?? 'The assistant exited before finishing its response.')
-          else if (message && !wasCancelling) host.schedulePush(space.id, true)
+          if (thread.busy && !wasCancelling) {
+            finishThreadTurn(host, thread, { status: 'error', error: message ?? 'The assistant exited before finishing its response.' })
+          } else if (message && !wasCancelling) {
+            host.schedulePush(space.id, true)
+          }
         }
       }
     )

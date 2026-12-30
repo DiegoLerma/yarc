@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { AiChatBlock, AiChatMessage, AiChatOp, AiChatProvider, AiChatProviderInfo } from '../../shared/ai-chat'
+import { escapeRegExp, type AiChatBlock, type AiChatMessage, type AiChatOp, type AiChatProvider, type AiChatProviderInfo } from '../../shared/ai-chat'
 import type { ID } from '../../shared/types'
 import { Icon } from './icons'
 import {
   describeToolDetail,
-  escapeRegExp,
   formatUsage,
   friendlyToolLabel,
   groupBlocks,
-  resolvedBlocks,
+  parseMarkdownBlocks,
   traceSummaryLabel
 } from './ai-chat-format'
 
@@ -61,74 +60,70 @@ function renderInline(line: string, onOpenUrl: (url: string) => void): ReactNode
 }
 
 function SafeMarkdown({ text, onOpenUrl }: { text: string; onOpenUrl: (url: string) => void }) {
-  const blocks: ReactNode[] = []
-  const lines = text.split('\n')
-  let lineIndex = 0
-  let key = 0
-  while (lineIndex < lines.length) {
-    const line = lines[lineIndex]
-    if (line.startsWith('```')) {
-      const codeLines: string[] = []
-      lineIndex++
-      while (lineIndex < lines.length && !lines[lineIndex].startsWith('```')) {
-        codeLines.push(lines[lineIndex])
-        lineIndex++
-      }
-      lineIndex++
-      blocks.push(
-        <pre key={key++}>
-          <code>{codeLines.join('\n')}</code>
-        </pre>
-      )
-      continue
-    }
-    if (/^#{1,3}\s+/.test(line)) {
-      blocks.push(<h4 key={key++}>{renderInline(line.replace(/^#{1,3}\s+/, ''), onOpenUrl)}</h4>)
-      lineIndex++
-      continue
-    }
-    if (/^\s*[-*•]\s+/.test(line)) {
-      const items: string[] = []
-      while (lineIndex < lines.length && /^\s*[-*•]\s+/.test(lines[lineIndex])) {
-        items.push(lines[lineIndex].replace(/^\s*[-*•]\s+/, ''))
-        lineIndex++
-      }
-      blocks.push(
-        <ul key={key++}>
-          {items.map((item, itemIndex) => (
-            <li key={itemIndex}>{renderInline(item, onOpenUrl)}</li>
-          ))}
-        </ul>
-      )
-      continue
-    }
-    if (/^\s*\d+\.\s+/.test(line)) {
-      const items: string[] = []
-      while (lineIndex < lines.length && /^\s*\d+\.\s+/.test(lines[lineIndex])) {
-        items.push(lines[lineIndex].replace(/^\s*\d+\.\s+/, ''))
-        lineIndex++
-      }
-      blocks.push(
-        <ol key={key++}>
-          {items.map((item, itemIndex) => (
-            <li key={itemIndex}>{renderInline(item, onOpenUrl)}</li>
-          ))}
-        </ol>
-      )
-      continue
-    }
-    if (!line.trim()) {
-      lineIndex++
-      continue
-    }
-    const para: string[] = []
-    while (lineIndex < lines.length && lines[lineIndex].trim() && !lines[lineIndex].startsWith('```') && !/^#{1,3}\s+/.test(lines[lineIndex]) && !/^\s*([-*•]|\d+\.)\s+/.test(lines[lineIndex])) {
-      para.push(lines[lineIndex])
-      lineIndex++
-    }
-    blocks.push(<p key={key++}>{renderInline(para.join(' '), onOpenUrl)}</p>)
-  }
-  return <div className="chat-md">{blocks}</div>
+  const parsed = useMemo(() => parseMarkdownBlocks(text), [text])
+  return (
+    <div className="chat-md">
+      {parsed.map((block, index) => {
+        if (block.kind === 'code') {
+          return (
+            <pre key={index}>
+              <code>{block.code}</code>
+            </pre>
+          )
+        }
+        if (block.kind === 'heading') {
+          return block.level >= 4 ? (
+            <h5 key={index}>{renderInline(block.text, onOpenUrl)}</h5>
+          ) : (
+            <h4 key={index}>{renderInline(block.text, onOpenUrl)}</h4>
+          )
+        }
+        if (block.kind === 'table') {
+          return (
+            <div key={index} className="chat-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    {block.header.map((cell, cellIndex) => (
+                      <th key={cellIndex}>{renderInline(cell, onOpenUrl)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, rowIndex) => (
+                    <tr key={rowIndex}>
+                      {row.map((cell, cellIndex) => (
+                        <td key={cellIndex}>{renderInline(cell, onOpenUrl)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
+        if (block.kind === 'ul') {
+          return (
+            <ul key={index}>
+              {block.items.map((item, itemIndex) => (
+                <li key={itemIndex}>{renderInline(item, onOpenUrl)}</li>
+              ))}
+            </ul>
+          )
+        }
+        if (block.kind === 'ol') {
+          return (
+            <ol key={index} start={block.start !== 1 ? block.start : undefined}>
+              {block.items.map((item, itemIndex) => (
+                <li key={itemIndex}>{renderInline(item, onOpenUrl)}</li>
+              ))}
+            </ol>
+          )
+        }
+        return <p key={index}>{renderInline(block.text, onOpenUrl)}</p>
+      })}
+    </div>
+  )
 }
 
 function useElapsedSeconds(active: boolean, startedAt: number): number {
@@ -211,8 +206,14 @@ function TraceCluster({
             )
           }
           const tool = step.tool
-          const label = friendlyToolLabel(tool.name, tool.status === 'done')
+          const label = friendlyToolLabel(tool.name, tool.status === 'done' || tool.status === 'error')
           const detail = describeToolDetail(tool)
+          const stepTitle =
+            tool.status === 'error'
+              ? `${label.title} failed`
+              : tool.status === 'interrupted'
+                ? `${label.title} stopped`
+                : label.title
           return (
             <div key={step.id} className={`chat-trace-item chat-tool-detail ${tool.status}`}>
               <div className="chat-trace-tool-head">
@@ -225,7 +226,7 @@ function TraceCluster({
                     <Icon name="x" size={11} stroke={2.4} />
                   )}
                 </span>
-                <span className="chat-step-label">{label.title}</span>
+                <span className="chat-step-label">{stepTitle}</span>
                 <span className="chat-step-tag">{label.raw}</span>
               </div>
               {detail ? <div className="chat-trace-detail">{detail}</div> : null}
@@ -249,13 +250,16 @@ export function MessageItem({
   providers: readonly AiChatProviderInfo[]
   canRetry: boolean
   latestTurn: boolean
-  sendOp: (op: AiChatOp) => void
+  sendOp: (op: AiChatOp) => Promise<boolean>
 }) {
   const [copied, setCopied] = useState(false)
   const [userExpanded, setUserExpanded] = useState(false)
   const copiedTimerRef = useRef<number | undefined>(undefined)
   const usage = formatUsage(message, providers)
-  const blocks = useMemo(() => resolvedBlocks(message), [message])
+  const blocks = useMemo<AiChatBlock[]>(
+    () => (message.blocks?.length ? message.blocks : message.text ? [{ id: `${message.id}-text`, kind: 'text', text: message.text }] : []),
+    [message]
+  )
   const segments = useMemo(() => groupBlocks(blocks), [blocks])
   const elapsedSec = useElapsedSeconds(!!message.pending, message.createdAt)
   const isLongUser = message.role === 'user' && (message.text.length > 480 || message.text.split('\n').length > 8)
@@ -263,7 +267,7 @@ export function MessageItem({
   useEffect(() => () => window.clearTimeout(copiedTimerRef.current), [])
 
   const copyAnswer = () => {
-    sendOp({ kind: 'copyText', text: message.text })
+    void sendOp({ kind: 'copyText', text: message.text })
     setCopied(true)
     window.clearTimeout(copiedTimerRef.current)
     copiedTimerRef.current = window.setTimeout(() => setCopied(false), 1600)
@@ -306,7 +310,7 @@ export function MessageItem({
           <div className="chat-timeline">
             {segments.map((segment, segIndex) =>
               segment.kind === 'text' ? (
-                <SafeMarkdown key={segment.id} text={segment.text} onOpenUrl={(url) => sendOp({ kind: 'openUrl', url })} />
+                <SafeMarkdown key={segment.id} text={segment.text} onOpenUrl={(url) => void sendOp({ kind: 'openUrl', url })} />
               ) : (
                 <TraceCluster
                   key={segment.id}
@@ -332,7 +336,7 @@ export function MessageItem({
           <div className="chat-error">
             <span>{message.error}</span>
             {canRetry ? (
-              <button type="button" className="chat-btn" onClick={() => sendOp({ kind: 'retry' })}>
+              <button type="button" className="chat-btn" onClick={() => void sendOp({ kind: 'retry' })}>
                 Retry
               </button>
             ) : null}

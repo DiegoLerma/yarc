@@ -270,7 +270,7 @@ export interface ArcApi {
   onAgentBar(cb: (state: AgentBarState | null) => void): () => void
   agentBar(op: AgentBarOp): Promise<void>
   onAiChat(cb: (state: AiChatViewState | null) => void): () => void
-  aiChat(op: AiChatOp): Promise<void>
+  aiChat(op: AiChatOp): Promise<boolean>
   /** From a row's cancelled dragstart: only main can start a drag of a file on disk. */
   dragDownload(id: string): void
 }

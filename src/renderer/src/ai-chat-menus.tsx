@@ -6,10 +6,10 @@ import {
   type AiChatViewState
 } from '../../shared/ai-chat'
 import { Icon } from './icons'
-import { ACCESS_OPTIONS } from './ai-chat-format'
+import { ACCESS_OPTIONS, compactModelTriggerLabel } from './ai-chat-format'
 import { ProviderIcon } from './ai-chat-messages'
 
-export function HistoryMenu({ state, sendOp, onClose }: { state: AiChatViewState; sendOp: (op: AiChatOp) => void; onClose: () => void }) {
+export function HistoryMenu({ state, sendOp, onClose }: { state: AiChatViewState; sendOp: (op: AiChatOp) => Promise<boolean>; onClose: () => void }) {
   return (
     <div className="chat-menu from-top" data-chat-menu-keep data-testid="ai-chat-history" role="menu" aria-label="Space chat history">
       <div className="chat-menu-head">
@@ -48,7 +48,7 @@ export function HistoryMenu({ state, sendOp, onClose }: { state: AiChatViewState
   )
 }
 
-export function AccessMenu({ state, sendOp }: { state: AiChatViewState; sendOp: (op: AiChatOp) => void }) {
+export function AccessMenu({ state, sendOp }: { state: AiChatViewState; sendOp: (op: AiChatOp) => Promise<boolean> }) {
   const activeOption = ACCESS_OPTIONS.find((option) => option.value === (state.spaceAccess ?? '')) ?? ACCESS_OPTIONS[0]
   return (
     <div className="chat-menu from-context" data-chat-menu-keep data-testid="ai-chat-access-menu" role="menu" aria-label="Space access">
@@ -78,7 +78,7 @@ export function AccessMenu({ state, sendOp }: { state: AiChatViewState; sendOp: 
   )
 }
 
-export function ModelMenu({ state, sendOp, onClose }: { state: AiChatViewState; sendOp: (op: AiChatOp) => void; onClose: () => void }) {
+export function ModelMenu({ state, sendOp, onClose }: { state: AiChatViewState; sendOp: (op: AiChatOp) => Promise<boolean>; onClose: () => void }) {
   return (
     <div className="chat-menu above-composer model" data-chat-menu-keep data-testid="ai-chat-model-menu" role="menu" aria-label="Agent and model">
       <div className="chat-menu-head">
@@ -104,6 +104,17 @@ export function ModelMenu({ state, sendOp, onClose }: { state: AiChatViewState; 
             </span>
             {!provider.available ? <span className="chat-model-group-badge off">Not installed</span> : null}
           </div>
+          {state.provider === provider.id && state.modelUnavailable ? (
+            <button type="button" role="menuitemradio" aria-checked="true" disabled className="chat-menu-item active">
+              <span className="chat-menu-item-text">
+                <span className="chat-menu-item-title">{compactModelTriggerLabel(provider.id, undefined, state.model)}</span>
+                <span className="chat-menu-item-sub">Saved on this chat · no longer in current catalog</span>
+              </span>
+              <span className="chat-menu-check">
+                <Icon name="check" size={14} stroke={2.2} />
+              </span>
+            </button>
+          ) : null}
           {provider.models.map((option) => {
             const selected = state.provider === provider.id && state.model === option.id
             return (
@@ -146,7 +157,7 @@ export function EffortMenu({
 }: {
   efforts: AiChatEffort[]
   currentEffort: AiChatEffort
-  sendOp: (op: AiChatOp) => void
+  sendOp: (op: AiChatOp) => Promise<boolean>
   onClose: () => void
 }) {
   return (

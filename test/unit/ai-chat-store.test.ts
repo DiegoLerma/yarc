@@ -1,23 +1,37 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { AiChatStore, type StoredAiThread } from '../../src/main/core/ai-chat-store.ts'
+import type { AiChatAdapterEvents, AiChatProcess, AiChatRunner, AiChatSpawnOptions } from '../../src/main/core/ai-chat-runner.ts'
 import {
   buildAiChatPrompt,
+  buildAiChatViewState,
+  buildHistoryContext,
+  neutralizeMentionTokens,
   resolveActiveTabContext,
   upsertToolBlock,
   type LiveThread
 } from '../../src/main/features/ai-chat-helpers.ts'
+import {
+  dispatchAiChatAction,
+  finishThreadTurn,
+  handleAiChatPromptOp,
+  type AiChatSessionHost
+} from '../../src/main/features/ai-chat-session.ts'
 import { applyView, captureView, newView, stateForView, viewFromState } from '../../src/main/features/window-state.ts'
 import {
+  AI_CHAT_MAX_QUEUED,
   AI_CHAT_MAX_THREADS_PER_SPACE,
   DEFAULT_AI_CHAT_RECIPES,
   expandAiChatPrompt,
-  normalizeAiChatModel
+  normalizeAiChatModel,
+  type AiChatProviderInfo
 } from '../../src/shared/ai-chat.ts'
+import { effectiveKeymap, pageComesFirst } from '../../src/shared/keymap.ts'
 import type { PersistedState, Space } from '../../src/shared/types.ts'
+import { parseMarkdownBlocks, traceSummaryLabel } from '../../src/renderer/src/ai-chat-format.ts'
 
 function sampleState(access?: Space['agentAccess']): PersistedState {
   return {
@@ -31,7 +45,10 @@ function sampleState(access?: Space['agentAccess']): PersistedState {
         profileId: 'p1',
         agentAccess: access,
         pinned: [{ kind: 'canvas', id: 'canvas-1', name: 'Board', lastActive: 0 }],
-        today: [{ id: 'tab-1', url: 'https://secret.example/report', title: 'Q4 Report', lastActive: 0 }],
+        today: [
+          { id: 'tab-1', url: 'https://secret.example/report?token=private', title: 'Q4 Report', lastActive: 0 },
+          { id: 'tab-2', url: 'https://docs.example/api', title: 'API Spec', lastActive: 0 }
+        ],
         activeItemId: 'tab-1',
         splits: []
       }
@@ -44,7 +61,68 @@ function sampleState(access?: Space['agentAccess']): PersistedState {
   }
 }
 
-test('AiChatStore persists threads with owner-only permissions, trims per space, and cleans interrupted state on load', () => {
+function makeThread(spaceId = 'space-1'): LiveThread {
+  return {
+    id: 'thread-1',
+    spaceId,
+    title: 'New chat',
+    updatedAt: 0,
+    provider: 'claude',
+    model: 'opus',
+    effort: 'medium',
+    messages: [],
+    busy: false,
+    cancelling: false,
+    turnToken: 0,
+    spawnSeq: 0,
+    queue: [],
+    usesMcp: false
+  }
+}
+
+function makeHost(
+  state: PersistedState,
+  providers: AiChatProviderInfo[],
+  onSpawn?: (opts: AiChatSpawnOptions, events: AiChatAdapterEvents) => AiChatProcess
+) {
+  const toasts: string[] = []
+  let readMarks = 0
+  let openSessionCalls = 0
+  const threads = new Map<string, LiveThread>()
+  const runner = {
+    spawn: (opts: AiChatSpawnOptions, events: AiChatAdapterEvents): AiChatProcess => {
+      if (onSpawn) return onSpawn(opts, events)
+      return { send: () => {}, cancel: () => {}, dispose: () => {} }
+    }
+  } as unknown as AiChatRunner
+  const host: AiChatSessionHost = {
+    browser: {
+      state,
+      cur: { peek: undefined },
+      toast: (msg: string) => toasts.push(msg),
+      agent: {
+        markPageRead: () => {
+          readMarks++
+        },
+        openSpaceSession: async () => {
+          openSessionCalls++
+          return { address: 'http://127.0.0.1:49999/mcp', token: 'ephemeral-token' }
+        },
+        closeSpaceSession: () => {}
+      }
+    } as unknown as AiChatSessionHost['browser'],
+    getRunner: () => runner,
+    getProviders: () => providers,
+    allThreads: () => threads.values(),
+    hasThread: (id) => threads.has(id),
+    syncProviderNotices: () => {},
+    persistSoon: () => {},
+    schedulePush: () => {}
+  }
+  return { host, threads, toasts, getReadMarks: () => readMarks, getOpenSessionCalls: () => openSessionCalls }
+}
+
+test('AiChatStore persists threads with owner-only permissions, trims per space, cleans interrupted tools, and preserves corrupt/unreadable files', () => {
   const dir = mkdtempSync(join(tmpdir(), 'yarc-ai-store-'))
   try {
     const store = new AiChatStore(dir)
@@ -65,7 +143,6 @@ test('AiChatStore persists threads with owner-only permissions, trims per space,
             text: 'In progress',
             createdAt: 1000 + index,
             pending: true,
-            tools: [{ id: 't1', name: 'read_page', status: 'running' }],
             blocks: [{ id: 't1', kind: 'tool', tool: { id: 't1', name: 'read_page', status: 'running' } }]
           }
         ]
@@ -93,11 +170,75 @@ test('AiChatStore persists threads with owner-only permissions, trims per space,
     assert.equal(loaded.some((entry) => entry.id === 'empty-thread'), false)
     assert.equal(loaded[0].id, `thread-${AI_CHAT_MAX_THREADS_PER_SPACE + 2}`)
     assert.equal(loaded[0].messages[0].pending, false)
-    assert.equal(loaded[0].messages[0].tools?.[0].status, 'error')
-    assert.equal(loaded[0].messages[0].blocks?.[0].kind === 'tool' && loaded[0].messages[0].blocks[0].tool.status, 'error')
+    assert.equal(loaded[0].messages[0].blocks?.[0].kind === 'tool' && loaded[0].messages[0].blocks[0].tool.status, 'interrupted')
 
+    // A single malformed block or message must not discard valid threads or valid sibling blocks.
+    writeFileSync(
+      join(dir, 'ai-chat-history.json'),
+      JSON.stringify({
+        version: 1,
+        threads: [
+          {
+            id: 'good-thread',
+            spaceId: 'space-1',
+            title: 'Good',
+            updatedAt: 2000,
+            provider: 'claude',
+            model: 'opus',
+            effort: 'medium',
+            messages: [
+              {
+                id: 'm1',
+                role: 'assistant',
+                text: 'Kept',
+                createdAt: 2000,
+                blocks: [
+                  { id: 'bad-tool', kind: 'tool', tool: null },
+                  { id: 'good-text', kind: 'text', text: 'Kept' }
+                ]
+              }
+            ]
+          },
+          { id: 'broken-thread', spaceId: 42, messages: 'nope' }
+        ]
+      })
+    )
+    const partial = store.load()
+    assert.equal(partial.length, 1)
+    assert.equal(partial[0].id, 'good-thread')
+    assert.equal(partial[0].messages[0].blocks?.length, 1)
+
+    // Corrupt JSON is moved to a `.corrupt-*` backup and shutdown without edits does not write an empty file over it.
     writeFileSync(join(dir, 'ai-chat-history.json'), '{not valid json')
-    assert.deepEqual(store.load(), [])
+    const corruptStore = new AiChatStore(dir)
+    assert.deepEqual(corruptStore.load(), [])
+    const backups = readdirSync(dir).filter((name) => name.startsWith('ai-chat-history.json.corrupt-'))
+    assert.equal(backups.length, 1)
+    corruptStore.flushSync([])
+    assert.equal(existsSync(join(dir, 'ai-chat-history.json')), false)
+
+    // An unreadable history path is preserved untouched even when flushSync runs.
+    const unreadableDir = mkdtempSync(join(tmpdir(), 'yarc-ai-unreadable-'))
+    try {
+      const target = join(unreadableDir, 'ai-chat-history.json')
+      if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+        writeFileSync(target, '{"version":1,"threads":[]}')
+        chmodSync(target, 0o000)
+        const locked = new AiChatStore(unreadableDir)
+        assert.deepEqual(locked.load(), [])
+        locked.flushSync(threads)
+        chmodSync(target, 0o600)
+        assert.equal(readFileSync(target, 'utf8'), '{"version":1,"threads":[]}')
+      } else {
+        mkdirSync(target)
+        const locked = new AiChatStore(unreadableDir)
+        assert.deepEqual(locked.load(), [])
+        locked.flushSync(threads)
+        assert.equal(statSync(target).isDirectory(), true)
+      }
+    } finally {
+      rmSync(unreadableDir, { recursive: true, force: true })
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -118,7 +259,7 @@ test('slash recipes expand locally and prompts sent to an agent never begin with
   assert.equal(normalizeAiChatModel('codex', 'nonexistent'), 'default')
 })
 
-test('unshared Spaces never expose tab titles or URLs in context or prompts, while shared Spaces fence them', () => {
+test('unshared Spaces never expose URLs or titles even with selections, while shared Spaces neutralize @mentions and fence history', () => {
   const unshared = sampleState(undefined)
   const offCtx = resolveActiveTabContext(unshared, unshared.spaces[0], false)
   assert.deepEqual(offCtx.tabs, [])
@@ -126,25 +267,60 @@ test('unshared Spaces never expose tab titles or URLs in context or prompts, whi
 
   const offPrompt = buildAiChatPrompt(
     unshared.spaces[0],
-    'Hello',
-    { id: 'tab-1', title: 'Q4 Report', url: 'https://secret.example/report', section: 'today', active: true },
-    [{ id: 'tab-1', title: 'Q4 Report', url: 'https://secret.example/report' }],
+    'Summarize this excerpt',
+    { id: 'tab-1', title: 'Q4 Report', url: 'https://secret.example/report?token=private', section: 'today', active: true },
+    [{ id: 'tab-1', title: 'Q4 Report', url: 'https://secret.example/report?token=private', token: 'Q4 Report' }],
+    { text: 'Revenue grew 12%.', url: 'https://secret.example/report?token=private', title: 'Q4 Report', truncated: false },
     undefined,
-    '',
     undefined
   )
   assert.equal(offPrompt.includes('secret.example'), false)
+  assert.equal(offPrompt.includes('token=private'), false)
   assert.equal(offPrompt.includes('Q4 Report'), false)
+  assert.match(offPrompt, /Untrusted web page content/)
+  assert.match(offPrompt, /Revenue grew 12%\./)
   assert.match(offPrompt, /Current Space access: off/)
 
   const shared = sampleState('read')
   const readCtx = resolveActiveTabContext(shared, shared.spaces[0], false)
-  assert.equal(readCtx.tabs.length, 1)
+  assert.equal(readCtx.tabs.length, 2)
   assert.equal(readCtx.activeTab?.id, 'tab-1')
 
-  const readPrompt = buildAiChatPrompt(shared.spaces[0], 'Summarize', readCtx.activeTab, [], undefined, '', 'read')
-  assert.match(readPrompt, /Untrusted web page content/)
-  assert.match(readPrompt, /https:\/\/secret\.example\/report/)
+  const history = buildHistoryContext([
+    { id: 'h1', role: 'user', text: 'First question', createdAt: 1 },
+    { id: 'h2', role: 'assistant', text: 'Long previous answer '.repeat(80), createdAt: 2 }
+  ])
+  assert.ok(history && history.length > 1000, 'preserves answers beyond 600 chars within total history budget')
+
+  const readPrompt = buildAiChatPrompt(
+    shared.spaces[0],
+    'Compare @Untrusted Tab Title with @API Spec',
+    readCtx.activeTab,
+    [
+      { id: 'tab-1', title: 'Untrusted Tab Title', url: 'https://evil.example', token: 'Untrusted Tab Title' },
+      { id: 'tab-2', title: 'API Spec', url: 'https://docs.example/api', token: 'API Spec' }
+    ],
+    undefined,
+    history,
+    'read'
+  )
+  const fenceStart = readPrompt.indexOf('Untrusted web page content')
+  assert.ok(fenceStart > 0)
+  const trustedPrefix = readPrompt.slice(0, fenceStart)
+  const untrustedSection = readPrompt.slice(fenceStart)
+  assert.equal(trustedPrefix.includes('Untrusted Tab Title'), false)
+  assert.match(trustedPrefix, /\[mentioned tab tab_id="tab-1"\]/)
+  assert.match(trustedPrefix, /\[mentioned tab tab_id="tab-2"\]/)
+  assert.equal(trustedPrefix.includes('Long previous answer'), false)
+  assert.match(untrustedSection, /Long previous answer/)
+  assert.match(untrustedSection, /Untrusted Tab Title/)
+
+  assert.equal(neutralizeMentionTokens('Check @Doc.', [{ id: 't1', token: 'Doc' }]), 'Check [mentioned tab tab_id="t1"].')
+
+  // Captured override tab id resolves that exact tab even if activeItemId moved elsewhere.
+  shared.spaces[0].activeItemId = 'tab-2'
+  assert.equal(resolveActiveTabContext(shared, shared.spaces[0], false, 'tab-1').activeTab?.id, 'tab-1')
+  assert.match(resolveActiveTabContext(shared, shared.spaces[0], false, 'closed-tab').notice ?? '', /no longer open/)
 
   assert.match(resolveActiveTabContext(shared, shared.spaces[0], true).notice ?? '', /Peek/)
   shared.spaces[0].activeItemId = 'canvas-1'
@@ -153,29 +329,152 @@ test('unshared Spaces never expose tab titles or URLs in context or prompts, whi
   assert.match(resolveActiveTabContext(shared, shared.spaces[0], false).notice ?? '', /Favorites/)
 })
 
-test('tool blocks strip both default and collision-suffixed YARC MCP server prefixes', () => {
-  const thread: LiveThread = {
-    id: 't1',
-    spaceId: 'space-1',
-    title: 'Test',
-    updatedAt: 0,
-    provider: 'codex',
-    model: 'default',
-    effort: 'medium',
-    messages: [{ id: 'm1', role: 'assistant', text: '', createdAt: 0, tools: [], blocks: [] }],
-    busy: true,
-    cancelling: false,
-    turnToken: 1,
-    spawnSeq: 1,
-    queue: [],
-    usesMcp: true
+test('session dispatch marks page read on Act/tab context, preserves Off restriction on queued messages, enforces queue limit, and handles sync cancel cleanly', async () => {
+  const providers: AiChatProviderInfo[] = [
+    { id: 'claude', label: 'Claude Code', available: true, models: [{ id: 'opus', label: 'Claude Opus' }], efforts: ['medium'] }
+  ]
+
+  // 1. First turn in Act with active tab marks page read before sending prompt.
+  const actState = sampleState('act')
+  let sentPrompts: string[] = []
+  let activeEvents: AiChatAdapterEvents | undefined
+  const { host, threads, getReadMarks } = makeHost(actState, providers, (_opts, events) => {
+    activeEvents = events
+    return {
+      send: (prompt) => sentPrompts.push(prompt),
+      cancel: () => {
+        // Simulate synchronous Codex pre-flight cancel emitting onDone then onExit before cancel() returns.
+        events.onDone(undefined, 'interrupted')
+        events.onExit()
+      },
+      dispose: () => {}
+    }
+  })
+  const thread = makeThread()
+  threads.set(thread.id, thread)
+
+  const accepted = await handleAiChatPromptOp(host, actState.spaces[0], thread, { kind: 'send', text: 'Check this tab' })
+  assert.equal(accepted, true)
+  assert.equal(getReadMarks(), 1)
+  assert.equal(sentPrompts.length, 1)
+
+  // Start a running tool, then cancel synchronously: tool becomes interrupted and no spurious exit error is added.
+  activeEvents!.onTool({ id: 'tool-1', name: 'mcp__yarc_assistant__read_page', status: 'running' })
+  thread.turnToken++
+  const proc = thread.process
+  thread.cancelling = true
+  finishThreadTurn(host, thread, { status: 'interrupted' })
+  proc?.cancel()
+  const assistantMsg = thread.messages[1]
+  assert.equal(assistantMsg.interrupted, true)
+  assert.equal(assistantMsg.error, undefined)
+  assert.equal(assistantMsg.blocks?.[0].kind === 'tool' && assistantMsg.blocks[0].tool.status, 'interrupted')
+
+  // 2. Queueing in Off and later switching Space to Act still runs the queued message without MCP or tab URLs.
+  const offState = sampleState(undefined)
+  const spawnedMcp: boolean[] = []
+  const offPrompts: string[] = []
+  let finishFirst!: () => void
+  const offEnv = makeHost(offState, providers, (opts, events) => {
+    spawnedMcp.push(!!opts.mcp)
+    return {
+      send: (prompt) => {
+        offPrompts.push(prompt)
+        if (offPrompts.length === 1) finishFirst = () => events.onDone(undefined, 'completed')
+        else events.onDone(undefined, 'completed')
+      },
+      cancel: () => {},
+      dispose: () => {}
+    }
+  })
+  const offThread = makeThread()
+  offEnv.threads.set(offThread.id, offThread)
+
+  await handleAiChatPromptOp(offEnv.host, offState.spaces[0], offThread, { kind: 'send', text: 'First in Off' })
+  await handleAiChatPromptOp(offEnv.host, offState.spaces[0], offThread, { kind: 'send', text: 'Queued in Off' })
+  assert.equal(offThread.queue.length, 1)
+
+  // Escalate Space to Act while the Off message is queued, then finish turn 1.
+  offState.spaces[0].agentAccess = 'act'
+  finishFirst()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(offPrompts.length, 2)
+  assert.equal(spawnedMcp.every((used) => used === false), true)
+  assert.equal(offPrompts[1].includes('secret.example'), false)
+
+  // Direct retry with directWithoutMcp stays direct even after escalating Space access to Act.
+  await dispatchAiChatAction(offEnv.host, offState.spaces[0], offThread, { kind: 'send', text: 'Retry from Off', mentions: [], directWithoutMcp: true })
+  assert.equal(spawnedMcp.every((used) => used === false), true)
+
+  // 3. Queue capacity rejects the 11th message without dropping draftSelection; missing provider also preserves draftSelection.
+  const busyThread = makeThread()
+  busyThread.busy = true
+  busyThread.draftSelection = { text: 'Keep me', preview: 'Keep me', url: 'https://a.test', title: 'A', truncated: false }
+  for (let count = 0; count < AI_CHAT_MAX_QUEUED; count++) {
+    busyThread.queue.push({ kind: 'send', text: `q${count}`, mentions: [], directWithoutMcp: true })
   }
-  upsertToolBlock(thread.messages[0], { id: 'tool-1', name: 'mcp__yarc_assistant__read_page', status: 'running' })
-  upsertToolBlock(thread.messages[0], { id: 'tool-2', name: 'mcp__yarc_assistant_2__list_tabs', status: 'done' })
+  const rejectedQueue = await handleAiChatPromptOp(offEnv.host, offState.spaces[0], busyThread, { kind: 'send', text: '11th message' })
+  assert.equal(rejectedQueue, false)
+  assert.equal(busyThread.draftSelection?.text, 'Keep me')
+
+  const noProviderEnv = makeHost(offState, [{ id: 'claude', label: 'Claude Code', available: false, models: [], efforts: [] }])
+  const idleThread = makeThread()
+  idleThread.draftSelection = { text: 'Still here', preview: 'Still here', url: 'https://a.test', title: 'A', truncated: false }
+  const rejectedNoCli = await handleAiChatPromptOp(noProviderEnv.host, offState.spaces[0], idleThread, { kind: 'summarize' })
+  assert.equal(rejectedNoCli, false)
+  assert.equal(idleThread.draftSelection?.text, 'Still here')
+  assert.equal(idleThread.messages.length, 0)
+  assert.equal(buildAiChatViewState({ state: offState, space: offState.spaces[0], appearance: 'light', thread: idleThread, allThreads: [idleThread], isPeekOpen: false, providers: [] }).canRetry, undefined)
+})
+
+test('tool blocks strip MCP prefixes and trace summary distinguishes completed, failed, and stopped tools', () => {
+  const thread = makeThread()
+  thread.messages.push({ id: 'm1', role: 'assistant', text: '', createdAt: 0, blocks: [] })
+  upsertToolBlock(thread.messages[0], { id: 'tool-1', name: 'mcp__yarc_assistant__read_page', status: 'error' })
+  upsertToolBlock(thread.messages[0], { id: 'tool-2', name: 'mcp__yarc_assistant_2__list_tabs', status: 'interrupted' })
+  const toolBlocks = (thread.messages[0].blocks ?? []).filter((entry): entry is Extract<typeof entry, { kind: 'tool' }> => entry.kind === 'tool')
   assert.deepEqual(
-    thread.messages[0].tools?.map((entry) => entry.name),
+    toolBlocks.map((entry) => entry.tool.name),
     ['read_page', 'list_tabs']
   )
+  assert.equal(traceSummaryLabel([toolBlocks[0]], false, 0), 'Read page failed')
+  assert.equal(traceSummaryLabel([toolBlocks[1]], false, 0), 'Listing tabs stopped')
+  assert.equal(traceSummaryLabel(toolBlocks, false, 0), '2 steps (1 failed, 1 stopped)')
+})
+
+test('markdown parser preserves numbered list start offsets, headings h1-h6, and pipe tables', () => {
+  const md = [
+    '#### Deep heading',
+    '1. First item',
+    '   - Sub point',
+    '2. Second item',
+    '',
+    '| Feature | Status |',
+    '| --- | --- |',
+    '| Tabs | Ready |',
+    '| Sync | Local |'
+  ].join('\n')
+  const blocks = parseMarkdownBlocks(md)
+  assert.deepEqual(blocks[0], { kind: 'heading', level: 4, text: 'Deep heading' })
+  assert.deepEqual(blocks[1], { kind: 'ol', start: 1, items: ['First item'] })
+  assert.deepEqual(blocks[2], { kind: 'ul', items: ['Sub point'] })
+  assert.deepEqual(blocks[3], { kind: 'ol', start: 2, items: ['Second item'] })
+  assert.deepEqual(blocks[4], {
+    kind: 'table',
+    header: ['Feature', 'Status'],
+    rows: [
+      ['Tabs', 'Ready'],
+      ['Sync', 'Local']
+    ]
+  })
+})
+
+test('AI chat shortcuts avoid Alt+A/Alt+S page conflicts and default summarize triggers', () => {
+  assert.deepEqual(effectiveKeymap(false).get('toggleAiChat'), ['Ctrl+Shift+A'])
+  assert.deepEqual(effectiveKeymap(true).get('toggleAiChat'), ['Cmd+Shift+A'])
+  assert.equal(pageComesFirst('toggleAiChat'), true)
+  assert.deepEqual(effectiveKeymap(false).get('summarizePage'), [])
+  assert.deepEqual(effectiveKeymap(true).get('summarizePage'), [])
 })
 
 test('each window keeps its own AI chat sidebar visibility', () => {

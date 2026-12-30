@@ -1,6 +1,6 @@
 import type { AiChatOp, AiChatViewState } from '../../shared/ai-chat'
 import type { ID } from '../../shared/types'
-import type { Browser } from '../browser'
+import type { Browser, WindowSession } from '../browser'
 import type { AiChat } from './ai-chat'
 
 /** Lazy facade over `AiChat` so the chat runtime, store, and CLI runner load only when the panel is used. */
@@ -50,20 +50,27 @@ export class AiChatHost {
     return this.impl.viewState(spaceId, peekOpen)
   }
 
-  async handleOp(spaceId: ID, op: AiChatOp): Promise<void> {
+  async handleOp(window: WindowSession, spaceId: ID, op: AiChatOp): Promise<boolean> {
     const impl = await this.load(true)
-    if (!this.disposed) await impl?.handleOp(spaceId, op)
+    if (this.disposed || !impl || !window.open) return false
+    let result: Promise<boolean> | undefined
+    this.browser.resumeIn(window, () => {
+      result = impl.handleOp(spaceId, op)
+    })
+    return result ? await result : false
   }
 
-  summarizeActive(spaceId: ID): void {
+  summarizeActive(window: WindowSession, spaceId: ID, tabId: ID | undefined, isPeekOpen: boolean): void {
     void this.load(true).then((impl) => {
-      if (!this.disposed) impl?.summarizeActive(spaceId)
+      if (this.disposed || !impl) return
+      this.browser.resumeIn(window, () => impl.summarizeActive(spaceId, tabId, isPeekOpen))
     })
   }
 
-  openWithSelection(spaceId: ID, text: string, url: string, title: string, summarizeNow: boolean): void {
+  openWithSelection(window: WindowSession, spaceId: ID, text: string, url: string, title: string, summarizeNow: boolean): void {
     void this.load(true).then((impl) => {
-      if (!this.disposed) impl?.openWithSelection(spaceId, text, url, title, summarizeNow)
+      if (this.disposed || !impl) return
+      this.browser.resumeIn(window, () => impl.openWithSelection(spaceId, text, url, title, summarizeNow))
     })
   }
 

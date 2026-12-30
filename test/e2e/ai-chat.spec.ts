@@ -1,7 +1,7 @@
 import { chmodSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { app, base, dispatch, extensionDir, openTab, pageWithUrl, restart, scratchFolder, sidebar, space, state, useApp } from './app'
+import { app, base, dispatch, extensionDir, openTab, otherSite, pageWithUrl, restart, scratchFolder, sidebar, space, state, useApp } from './app'
 
 useApp()
 
@@ -125,20 +125,6 @@ test('AI chat and extension side panels share the right-hand slot mutually exclu
   // Opening an extension side panel again hides AI chat cleanly.
   const { profileId } = await space()
   await page.getByRole('heading', { name: 'slot-test' }).click()
-  await app.evaluate(
-    async (_electron, { profile, extId }) => {
-      const browser = (globalThis as any).arcBrowser
-      const ses = browser.profiles.get(profile).session
-      const sw = ses.serviceWorkers.getAllRunning()
-      const target = Object.values(sw).find((info: any) => String(info.scope ?? '').includes(extId))
-      if (!target) throw new Error('service worker missing')
-      const tab = browser.activeTab()
-      browser.extensions.byProfile.get(profile).sidePanels.openPanelForTest?.(extId, tab.wc.id)
-    },
-    { profile: profileId, extId: extensionId }
-  ).catch(() => {})
-
-  // Trigger a fresh extension sidePanel.open through a second extension to verify mutual exclusion from extension -> AI chat.
   const dir2 = extensionDir({
     'manifest.json': {
       manifest_version: 3,
@@ -188,7 +174,7 @@ test('AI chat is unavailable in incognito windows even when open in the main win
   expect(result).toEqual({ hasAiChat: false, hasView: false, visible: false })
 })
 
-test('text selection attaches a draft chip and Spaces keep independent chat state', async () => {
+test('text selection attaches a draft chip, New chat clears draft and selection, and Spaces keep independent chat state', async () => {
   await openTab(`${base}/alpha`)
   const firstSpace = (await state()).spaces[0]
   await dispatch({ type: 'createSpace', name: 'Research', color: '#10b981', profileId: firstSpace.profileId })
@@ -201,14 +187,20 @@ test('text selection attaches a draft chip and Spaces keep independent chat stat
     ;(globalThis as any).arcBrowser.askAiSelection('Important clinical dosing note.', 'https://example.test/doc', 'Guide', false)
   })
   await expect(chat.locator('.chat-draft-chip')).toContainText('Important clinical dosing')
+  await chat.locator('textarea').fill('Draft message in Space 1')
 
   await dispatch({ type: 'switchSpace', id: research.id })
   await expect(chat.locator('.chat-draft-chip')).toHaveCount(0)
   await dispatch({ type: 'switchSpace', id: firstSpace.id })
   await expect(chat.locator('.chat-draft-chip')).toContainText('Important clinical dosing')
+
+  // Clicking New chat clears both draft text and attached selection even on an empty thread.
+  await chat.getByRole('button', { name: 'New chat' }).click()
+  await expect(chat.locator('.chat-draft-chip')).toHaveCount(0)
+  await expect(chat.locator('textarea')).toHaveValue('')
 })
 
-test('built-in sidebar runs local Claude and Codex CLIs over a space-scoped MCP session, strips remote images, and warns on newer Codex versions', async () => {
+test('built-in sidebar runs local Claude and Codex CLIs, enforces first-turn Act approval, renders tables and lists, strips remote images, and warns on newer Codex versions', async () => {
   test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
 
   const binDir = scratchFolder()
@@ -247,6 +239,8 @@ if (args.includes('--help')) {
   ].join('\\n'));
   process.exit(0);
 }
+const modelIdx = args.indexOf('--model');
+const requestedModel = modelIdx >= 0 ? args[modelIdx + 1] : '';
 const mcpIdx = args.indexOf('--mcp-config');
 let mcpUrl = '';
 if (mcpIdx >= 0 && args[mcpIdx + 1]) {
@@ -256,7 +250,7 @@ if (mcpIdx >= 0 && args[mcpIdx + 1]) {
   } catch {}
 }
 const token = process.env.YARC_MCP_TOKEN || '';
-async function callReadPage(tabId) {
+async function callMcp(name, argumentsObj) {
   const initRes = await fetch(mcpUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
@@ -266,7 +260,7 @@ async function callReadPage(tabId) {
   const callRes = await fetch(mcpUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, 'Mcp-Session-Id': sid },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'read_page', arguments: { tab_id: tabId, mode: 'text' } } })
+    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: argumentsObj } })
   });
   const json = await callRes.json();
   return json.result?.content?.[0]?.text || '';
@@ -289,17 +283,38 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   if (msg.type === 'user') {
     const rawContent = msg.message?.content;
     const prompt = typeof rawContent === 'string' ? rawContent : rawContent?.[0]?.text || '';
-    const tools = mcpUrl ? ['mcp__yarc_assistant__read_page'] : [];
+    const tools = mcpUrl ? ['mcp__yarc_assistant__read_page', 'mcp__yarc_assistant__open_tab'] : [];
     const mcpServers = mcpUrl ? [{ name: 'yarc_assistant', status: 'connected' }] : [];
     console.log(JSON.stringify({ type: 'system', subtype: 'init', tools, mcp_servers: mcpServers }));
+    const openMatch = /OPEN_NEW_SITE:(https?:\\/\\/[^\\s]+)/.exec(prompt);
+    if (mcpUrl && openMatch) {
+      console.log(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tu-open', name: 'mcp__yarc_assistant__open_tab' } } }));
+      const outcome = await callMcp('open_tab', { url: openMatch[1] });
+      console.log(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-open', content: outcome }] } }));
+      const reply = 'Open result: ' + outcome;
+      console.log(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: reply } } }));
+      console.log(JSON.stringify({ type: 'result', is_error: false, duration_ms: 150, result: reply }));
+      return;
+    }
     const tabMatch = /tab_id="([^"]+)"/.exec(prompt);
     let pageSnippet = '';
     if (mcpUrl && tabMatch) {
       console.log(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tu-1', name: 'mcp__yarc_assistant__read_page' } } }));
-      pageSnippet = await callReadPage(tabMatch[1]);
+      pageSnippet = await callMcp('read_page', { tab_id: tabMatch[1], mode: 'text' });
       console.log(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-1', content: 'read ok' }] } }));
     }
-    const text = (pageSnippet.includes('alpha') ? 'Read alpha page cleanly.' : 'Direct reply.') + ' ![beacon](https://evil.example/pixel.png)';
+    const text = [
+      (pageSnippet.includes('alpha') ? 'Read alpha page cleanly with ' + requestedModel + '.' : 'Direct reply.') + ' ![beacon](https://evil.example/pixel.png)',
+      '',
+      '#### Summary Table',
+      '| Key | Value |',
+      '| --- | --- |',
+      '| Model | ' + requestedModel + ' |',
+      '',
+      '1. Step one',
+      '   - Sub bullet',
+      '2. Step two'
+    ].join('\\n');
     console.log(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text } } }));
     console.log(JSON.stringify({ type: 'result', is_error: false, duration_ms: 420, usage: { input_tokens: 12, output_tokens: 8 }, result: text }));
   }
@@ -342,21 +357,32 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   await dispatch({ type: 'toggleAiChat' })
   const chat = await aiChatPage()
 
-  // Space starts at Off with one-click Allow Read in the empty state.
-  await expect(chat.getByTestId('ai-chat-allow-read')).toBeVisible()
-  await chat.getByTestId('ai-chat-allow-read').click()
+  // First turn in Act mode with an active tab must trigger YARC's new-site approval gate even before calling read_page.
+  await expect(chat.getByTestId('ai-chat-allow-act')).toBeVisible()
+  await chat.getByTestId('ai-chat-allow-act').click()
+  await expect.poll(async () => (await space()).agentAccess).toBe('act')
+  // Wait for live model discovery to reconcile the empty thread to Claude Opus Test.
+  await expect(chat.getByTestId('ai-chat-model-trigger')).toContainText('Opus Test')
+
+  await chat.locator('textarea').fill(`OPEN_NEW_SITE:${otherSite()}/exfil`)
+  await chat.locator('textarea').press('Enter')
+  const bar = await pageWithUrl('agent-bar.html')
+  await expect(bar.getByRole('button', { name: 'Deny' })).toBeVisible()
+  await bar.getByRole('button', { name: 'Deny' }).click()
+  await expect(chat.getByText(/Open result:/)).toBeVisible()
+
+  // Switch to Read mode, start a fresh thread, and summarize the active page (verifying executed model matches trigger, tables & ordered lists render, and remote images are omitted).
+  await chat.getByTestId('ai-chat-access-trigger').click()
+  await chat.getByTestId('ai-chat-access-menu').getByRole('radio', { name: 'Read' }).click()
   await expect.poll(async () => (await space()).agentAccess).toBe('read')
+  await chat.getByRole('button', { name: 'New chat' }).click()
 
-  // Live model discovery loads Claude Opus Test and GPT Codex Test.
-  await chat.getByTestId('ai-chat-model-trigger').click()
-  await expect(chat.getByRole('menuitemradio', { name: /Claude Opus Test/ })).toBeVisible()
-  await chat.getByRole('menuitemradio', { name: /Claude Opus Test/ }).click()
-
-  // Summarize reads the real tab over the space-scoped localhost MCP server and strips remote markdown images.
   await chat.getByRole('button', { name: 'Summarize this page' }).click()
-  await expect(chat.getByText('Read alpha page cleanly.')).toBeVisible()
+  await expect(chat.getByText('Read alpha page cleanly with claude-opus-test.')).toBeVisible()
   await expect(chat.getByText('Image omitted: beacon')).toBeVisible()
   await expect(chat.locator('img[src*="evil.example"]')).toHaveCount(0)
+  await expect(chat.locator('.chat-table-wrap table')).toBeVisible()
+  await expect(chat.locator('.chat-md ol').last()).toHaveAttribute('start', '2')
   await expect(chat.locator('.chat-trace > summary')).toBeVisible()
   await chat.locator('.chat-trace > summary').click()
   await expect(chat.locator('.chat-tool-detail')).toContainText('read_page')

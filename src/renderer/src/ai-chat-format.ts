@@ -6,9 +6,9 @@ import {
   type AiChatProviderInfo,
   type AiChatToolEvent,
   type AiChatViewState
-} from '../../shared/ai-chat'
-import type { AgentAccess, ID } from '../../shared/types'
-import type { IconName } from './icons'
+} from '../../shared/ai-chat.ts'
+import type { AgentAccess, ID } from '../../shared/types.ts'
+import type { IconName } from './icons.tsx'
 
 const TOOL_LABELS: Record<string, [string, string]> = {
   read_page: ['Reading page', 'Read page'],
@@ -60,6 +60,14 @@ export type RenderSegment =
   | { id: string; kind: 'text'; text: string }
   | { id: string; kind: 'trace'; steps: Extract<AiChatBlock, { kind: 'thinking' | 'tool' }>[] }
 
+export type MarkdownBlock =
+  | { kind: 'code'; code: string }
+  | { kind: 'heading'; level: number; text: string }
+  | { kind: 'table'; header: string[]; rows: string[][] }
+  | { kind: 'ul'; items: string[] }
+  | { kind: 'ol'; start: number; items: string[] }
+  | { kind: 'paragraph'; text: string }
+
 function shortModelLabel(label: string): string {
   return label.replace(/^Claude\s+/i, '')
 }
@@ -68,7 +76,7 @@ function stripToolPrefix(rawName: string): string {
   return rawName.replace(/^mcp__yarc_assistant(?:_\d+)?__/, '')
 }
 
-function friendlyModelName(raw: string | undefined, providers?: readonly AiChatProviderInfo[]): string | undefined {
+export function friendlyModelName(raw: string | undefined, providers?: readonly AiChatProviderInfo[]): string | undefined {
   if (!raw) return undefined
   for (const provider of providers ?? []) {
     const found = provider.models.find((option) => option.id === raw)
@@ -112,19 +120,9 @@ export function formatUsage(message: AiChatMessage, providers?: readonly AiChatP
   return { text: parts.length ? parts.join(' · ') : undefined, detail }
 }
 
-export function resolvedBlocks(message: AiChatMessage): AiChatBlock[] {
-  if (message.blocks?.length) return message.blocks
-  const fallback: AiChatBlock[] = []
-  if (message.thinking) fallback.push({ id: `${message.id}-think`, kind: 'thinking', text: message.thinking })
-  for (const tool of message.tools ?? []) fallback.push({ id: tool.id, kind: 'tool', tool })
-  if (message.text) fallback.push({ id: `${message.id}-text`, kind: 'text', text: message.text })
-  return fallback
-}
-
 export function compactModelTriggerLabel(provider: AiChatProvider, modelLabel: string | undefined, modelId?: string): string {
   if (modelLabel) return shortModelLabel(modelLabel)
-  const formatted = friendlyModelName(modelId)
-  if (formatted) return formatted
+  if (modelId) return friendlyModelName(modelId) ?? modelId
   const fallback = PROVIDER_MODELS[provider][0]?.label
   return fallback ? shortModelLabel(fallback) : provider === 'codex' ? 'Codex' : 'Claude'
 }
@@ -141,6 +139,100 @@ export function groupBlocks(blocks: AiChatBlock[]): RenderSegment[] {
     else segments.push({ id: `trace-${block.id}`, kind: 'trace', steps: [block] })
   }
   return segments
+}
+
+const isPipeTableRow = (line: string): boolean => /^\s*\|.+\|\s*$/.test(line)
+const isPipeTableSep = (line: string): boolean => /^\s*\|[\s:|-]+\|\s*$/.test(line) && line.includes('-')
+const parsePipeRow = (line: string): string[] =>
+  line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => cell.trim())
+
+export function parseMarkdownBlocks(text: string): MarkdownBlock[] {
+  const blocks: MarkdownBlock[] = []
+  const lines = text.split('\n')
+  let lineIndex = 0
+  while (lineIndex < lines.length) {
+    const line = lines[lineIndex]
+    if (line.startsWith('```')) {
+      const codeLines: string[] = []
+      lineIndex++
+      while (lineIndex < lines.length && !lines[lineIndex].startsWith('```')) {
+        codeLines.push(lines[lineIndex])
+        lineIndex++
+      }
+      lineIndex++
+      blocks.push({ kind: 'code', code: codeLines.join('\n') })
+      continue
+    }
+    const headingMatch = /^(#{1,6})\s+(.+)$/.exec(line)
+    if (headingMatch) {
+      blocks.push({ kind: 'heading', level: headingMatch[1].length, text: headingMatch[2] })
+      lineIndex++
+      continue
+    }
+    if (isPipeTableRow(line) && lineIndex + 1 < lines.length && isPipeTableSep(lines[lineIndex + 1])) {
+      const header = parsePipeRow(line)
+      lineIndex += 2
+      const rows: string[][] = []
+      while (lineIndex < lines.length && isPipeTableRow(lines[lineIndex])) {
+        rows.push(parsePipeRow(lines[lineIndex]))
+        lineIndex++
+      }
+      blocks.push({ kind: 'table', header, rows })
+      continue
+    }
+    if (/^\s*\|/.test(line)) {
+      const pipeLines: string[] = []
+      while (lineIndex < lines.length && /^\s*\|/.test(lines[lineIndex])) {
+        pipeLines.push(lines[lineIndex])
+        lineIndex++
+      }
+      blocks.push({ kind: 'code', code: pipeLines.join('\n') })
+      continue
+    }
+    if (/^\s*[-*•]\s+/.test(line)) {
+      const items: string[] = []
+      while (lineIndex < lines.length && /^\s*[-*•]\s+/.test(lines[lineIndex])) {
+        items.push(lines[lineIndex].replace(/^\s*[-*•]\s+/, ''))
+        lineIndex++
+      }
+      blocks.push({ kind: 'ul', items })
+      continue
+    }
+    const olMatch = /^\s*(\d+)\.\s+/.exec(line)
+    if (olMatch) {
+      const start = Math.max(1, Number(olMatch[1]))
+      const items: string[] = []
+      while (lineIndex < lines.length && /^\s*\d+\.\s+/.test(lines[lineIndex])) {
+        items.push(lines[lineIndex].replace(/^\s*\d+\.\s+/, ''))
+        lineIndex++
+      }
+      blocks.push({ kind: 'ol', start, items })
+      continue
+    }
+    if (!line.trim()) {
+      lineIndex++
+      continue
+    }
+    const para: string[] = []
+    while (
+      lineIndex < lines.length &&
+      lines[lineIndex].trim() &&
+      !lines[lineIndex].startsWith('```') &&
+      !/^#{1,6}\s+/.test(lines[lineIndex]) &&
+      !/^\s*\|/.test(lines[lineIndex]) &&
+      !/^\s*([-*•]|\d+\.)\s+/.test(lines[lineIndex])
+    ) {
+      para.push(lines[lineIndex])
+      lineIndex++
+    }
+    blocks.push({ kind: 'paragraph', text: para.join(' ') })
+  }
+  return blocks
 }
 
 export function describeToolDetail(tool: AiChatToolEvent): string | undefined {
@@ -206,11 +298,27 @@ export function traceSummaryLabel(
     return elapsedSec > 0 ? `${base} ${elapsedSec}s` : `${base}…`
   }
   if (tools.length === 1) {
-    const short = stripToolPrefix(tools[0].tool.name)
-    const title = Object.hasOwn(TOOL_LABELS, short) ? TOOL_LABELS[short][1] : short
+    const single = tools[0].tool
+    const short = stripToolPrefix(single.name)
+    const labelPair = Object.hasOwn(TOOL_LABELS, short) ? TOOL_LABELS[short] : undefined
+    const title =
+      single.status === 'error'
+        ? `${labelPair ? labelPair[1] : short} failed`
+        : single.status === 'interrupted'
+          ? `${labelPair ? labelPair[0] : short} stopped`
+          : labelPair
+            ? labelPair[1]
+            : short
     return steps.length > 1 ? `${title} · ${steps.length} steps` : title
   }
-  if (tools.length > 1) return `${tools.length} steps completed`
+  if (tools.length > 1) {
+    const failed = tools.filter((step) => step.tool.status === 'error').length
+    const interrupted = tools.filter((step) => step.tool.status === 'interrupted').length
+    if (failed > 0 && interrupted > 0) return `${tools.length} steps (${failed} failed, ${interrupted} stopped)`
+    if (failed > 0) return `${tools.length} steps (${failed} failed)`
+    if (interrupted > 0) return `${tools.length} steps (${interrupted} stopped)`
+    return `${tools.length} steps completed`
+  }
   const secs = durationMs ? Math.max(1, Math.round(durationMs / 1000)) : undefined
   return secs ? `Thought for ${secs}s` : 'Reasoning'
 }
@@ -230,18 +338,4 @@ export function makeMentionToken(rawTitle: string, existing: DraftMention[], tab
   let suffix = 2
   while (existing.some((entry) => entry.token === `${base} (${suffix})`)) suffix++
   return `${base} (${suffix})`
-}
-
-export function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-export function findMentionTokensInText(text: string, tokens: string[]): Set<string> {
-  const unique = [...new Set(tokens.filter(Boolean))].sort((first, second) => second.length - first.length)
-  const found = new Set<string>()
-  if (!unique.length) return found
-  const pattern = new RegExp(`(^|\\s)@(${unique.map(escapeRegExp).join('|')})(?=$|[\\s.,;:!?)\\]])`, 'g')
-  let match: RegExpExecArray | null
-  while ((match = pattern.exec(text)) !== null) found.add(match[2])
-  return found
 }

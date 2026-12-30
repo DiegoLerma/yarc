@@ -3,7 +3,7 @@
 import { ElectronBlocker } from '@ghostery/adblocker-electron'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createServer as createSecureServer } from 'node:https'
 import type { AddressInfo } from 'node:net'
@@ -328,8 +328,20 @@ function newUserData(): string {
   // Fresh as well, so the list of AI-written sites isn't downloaded. The name is AiHints' list file in browser.ts.
   mkdirSync(join(dir, 'ai-hints'))
   writeFileSync(join(dir, 'ai-hints', 'sites.txt'), '# Reading file ./src/main.json\n*://*.127.0.0.1/written-by-ai/*\n')
+  // Isolate AI chat CLI discovery and credentials so e2e tests never invoke a developer's real Claude or Codex binary.
+  mkdirSync(join(dir, 'cli-home'))
+  mkdirSync(join(dir, 'cli-bin'))
+  if (process.platform !== 'win32') {
+    for (const cli of ['claude', 'codex']) {
+      const shim = join(dir, 'cli-bin', cli)
+      writeFileSync(shim, '#!/bin/sh\nexit 1\n')
+      chmodSync(shim, 0o755)
+    }
+  }
   return dir
 }
+
+const STRIP_CLI_ENV = /^(?:ANTHROPIC_|CLAUDE_CODE_|CLAUDE_CONFIG_DIR$|OPENAI_|CODEX_|AZURE_OPENAI_)/i
 
 // Pages and search suggestions from the internet make results differ from run to run, and Chromium's spell-check dictionary download
 // has crashed the app while saving (SpellcheckHunspellDictionary, Linux CI). Only the test's own server answers.
@@ -340,13 +352,32 @@ async function launch(env: Record<string, string> = {}, profileFolder = userData
   // YARC_EXE runs the suite against a packaged app (e.g. release/win-unpacked/YARC.exe).
   const exe = process.env.YARC_EXE
   const screen = await screenOfThisWorker()
-  const { WAYLAND_DISPLAY: _onlyX, ...parentEnv } = process.env
+  const baseEnv: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined || key === 'WAYLAND_DISPLAY' || STRIP_CLI_ENV.test(key)) continue
+    baseEnv[key] = value
+  }
+  const cliHome = join(profileFolder, 'cli-home')
+  const cliBin = join(profileFolder, 'cli-bin')
+  const isolatedPath =
+    process.platform !== 'win32' && !('PATH' in env) && existsSync(cliBin)
+      ? `${cliBin}:${baseEnv.PATH ?? ''}`
+      : baseEnv.PATH
   const launched = await electron.launch({
     ...(exe ? { executablePath: exe, args: [OFFLINE, ...extraArgs] } : { args: ['out/main/index.js', OFFLINE, ...extraArgs] }),
     // Playwright otherwise adds --no-sandbox on Linux, and service-worker preloads (extension APIs) don't run without the sandbox.
     chromiumSandbox: true,
     timeout: startWithin,
-    env: { ...(screen ? { ...parentEnv, DISPLAY: screen } : process.env), YARC_USER_DATA: profileFolder, YARC_TEST: '1', ...env }
+    env: {
+      ...baseEnv,
+      ...(screen ? { DISPLAY: screen } : {}),
+      ...(isolatedPath !== undefined ? { PATH: isolatedPath } : {}),
+      CLAUDE_CONFIG_DIR: cliHome,
+      CODEX_HOME: cliHome,
+      YARC_USER_DATA: profileFolder,
+      YARC_TEST: '1',
+      ...env
+    }
   })
   runEvaluateOnTheEventLoop(launched)
   launchedApps.push(launched)

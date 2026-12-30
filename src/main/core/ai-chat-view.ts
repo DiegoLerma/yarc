@@ -7,6 +7,8 @@ import { handleUi } from './ui-origin'
 import { uiView } from './ui-view'
 
 const views = new Map<number, AiChatView>()
+const CRASH_WINDOW_MS = 30_000
+const MAX_AUTO_RECOVERIES = 2
 
 export class AiChatView {
   private view: WebContentsView | undefined
@@ -14,14 +16,22 @@ export class AiChatView {
   private lastPayload: string | undefined
   private attached = false
   private ready = false
+  private recentCrashes: number[] = []
   private readonly win: BrowserWindow
-  private readonly onOp: (op: AiChatOp) => void | Promise<void>
+  private readonly onOp: (op: AiChatOp) => boolean | Promise<boolean>
   private readonly onInput: (event: Event, input: Input) => void
+  private readonly onGone?: (stopRecovering: boolean) => void
 
-  constructor(win: BrowserWindow, onOp: (op: AiChatOp) => void | Promise<void>, onInput: (event: Event, input: Input) => void) {
+  constructor(
+    win: BrowserWindow,
+    onOp: (op: AiChatOp) => boolean | Promise<boolean>,
+    onInput: (event: Event, input: Input) => void,
+    onGone?: (stopRecovering: boolean) => void
+  ) {
     this.win = win
     this.onOp = onOp
     this.onInput = onInput
+    this.onGone = onGone
     AiChatView.registerIpc()
   }
 
@@ -47,9 +57,15 @@ export class AiChatView {
     views.set(id, this)
     wc.on('before-input-event', this.onInput)
     wc.on('render-process-gone', () => {
+      const wasAttached = this.attached
       views.delete(id)
       this.resetView(view)
       if (!wc.isDestroyed()) wc.close()
+      if (!wasAttached || this.win.isDestroyed()) return
+      const now = Date.now()
+      this.recentCrashes = this.recentCrashes.filter((stamp) => now - stamp < CRASH_WINDOW_MS)
+      this.recentCrashes.push(now)
+      this.onGone?.(this.recentCrashes.length > MAX_AUTO_RECOVERIES)
     })
     wc.once('destroyed', () => {
       views.delete(id)
@@ -96,12 +112,12 @@ export class AiChatView {
     wc.send(IPC.aiChat, this.state)
   }
 
-  private handle(op: AiChatOp): void | Promise<void> {
-    if (!op || typeof op !== 'object' || typeof op.kind !== 'string') return
+  private handle(op: AiChatOp): boolean | Promise<boolean> {
+    if (!op || typeof op !== 'object' || typeof op.kind !== 'string') return false
     if (op.kind === 'sync') {
       this.ready = true
       this.send(true)
-      return
+      return true
     }
     return this.onOp(op)
   }
@@ -111,6 +127,6 @@ export class AiChatView {
   private static registerIpc(): void {
     if (AiChatView.ipcReady) return
     AiChatView.ipcReady = true
-    handleUi(IPC.aiChatOp, (event, op: AiChatOp) => views.get(event.sender.id)?.handle(op))
+    handleUi(IPC.aiChatOp, (event, op: AiChatOp) => views.get(event.sender.id)?.handle(op) ?? false)
   }
 }

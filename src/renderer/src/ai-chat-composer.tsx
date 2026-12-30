@@ -1,11 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AI_CHAT_EFFORT_LABELS, type AiChatOp, type AiChatViewState } from '../../shared/ai-chat'
+import { AI_CHAT_EFFORT_LABELS, AI_CHAT_MAX_QUEUED, findMentionTokensInText, type AiChatOp, type AiChatViewState } from '../../shared/ai-chat'
 import type { ID } from '../../shared/types'
 import { Icon } from './icons'
 import {
   RECIPE_ICONS,
   compactModelTriggerLabel,
-  findMentionTokensInText,
   makeMentionToken,
   type DraftMention
 } from './ai-chat-format'
@@ -26,15 +25,18 @@ export function ChatComposer({
   openMenu: ComposerMenu | null
   toggleMenu: (menu: ComposerMenu) => void
   closeMenu: () => void
-  sendOp: (op: AiChatOp) => void
+  sendOp: (op: AiChatOp) => Promise<boolean>
   onPopoverOpenChange: (open: boolean) => void
 }) {
   const [draft, setDraft] = useState('')
   const [caret, setCaret] = useState(0)
   const [mentions, setMentions] = useState<DraftMention[]>([])
   const [popIndex, setPopIndex] = useState(0)
+  const [submitting, setSubmitting] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const pendingCaretRef = useRef<number | null>(null)
+  const draftRef = useRef(draft)
+  draftRef.current = draft
 
   useEffect(() => {
     setMentions((current) => current.filter((entry) => state.tabs.some((tab) => tab.id === entry.id)))
@@ -99,14 +101,16 @@ export function ChatComposer({
   const anyProviderAvailable = state.providers.some((entry) => entry.available)
   const currentProviderAvailable = !!currentProvider?.available
   const models = currentProvider?.models ?? []
-  const activeModel = models.find((option) => option.id === state.model) ?? models[0]
+  const activeModel = models.find((option) => option.id === state.model)
   const efforts = activeModel?.efforts?.length ? activeModel.efforts : currentProvider?.efforts ?? ['low', 'medium', 'high']
   const modelTriggerLabel = compactModelTriggerLabel(state.provider, activeModel?.label, state.model)
+  const queueFull = state.busy && state.queuedCount >= AI_CHAT_MAX_QUEUED
   const hasComposerChips = state.queuedCount > 0 || !!state.draftSelection
 
-  const submit = () => {
-    const text = draft.trim()
-    if (!text || !currentProviderAvailable) return
+  const submit = async () => {
+    const submittedDraft = draft
+    const text = submittedDraft.trim()
+    if (!text || !currentProviderAvailable || queueFull || submitting) return
     closeMenu()
     const presentTokens = findMentionTokensInText(
       text,
@@ -115,10 +119,17 @@ export function ChatComposer({
     const activeMentions = mentions.filter((entry) => presentTokens.has(entry.token))
     const mentionLabels: Record<string, string> = {}
     for (const entry of activeMentions) mentionLabels[entry.id] = entry.token
-    sendOp({ kind: 'send', text, mentions: activeMentions.map((entry) => entry.id), mentionLabels })
-    setDraft('')
-    setCaret(0)
-    setMentions([])
+    setSubmitting(true)
+    try {
+      const accepted = await sendOp({ kind: 'send', text, mentions: activeMentions.map((entry) => entry.id), mentionLabels })
+      if (accepted && draftRef.current === submittedDraft) {
+        setDraft('')
+        setCaret(0)
+        setMentions([])
+      }
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const pickRecipe = (slash: string) => {
@@ -291,7 +302,7 @@ export function ChatComposer({
             }
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault()
-              submit()
+              void submit()
             }
           }}
         />
@@ -318,14 +329,18 @@ export function ChatComposer({
               type="button"
               data-chat-menu-keep
               data-testid="ai-chat-model-trigger"
-              className={`chat-inline-trigger model ${openMenu === 'model' ? 'open' : ''}`}
+              className={`chat-inline-trigger model ${openMenu === 'model' ? 'open' : ''} ${state.modelUnavailable ? 'warn' : ''}`}
               aria-label="Agent and model"
               aria-haspopup="menu"
               aria-expanded={openMenu === 'model'}
-              title={`${currentProvider?.label ?? 'Agent'} · ${activeModel?.label ?? modelTriggerLabel}`}
+              title={
+                state.modelUnavailable
+                  ? `${currentProvider?.label ?? 'Agent'} · ${modelTriggerLabel} (not in current catalog)`
+                  : `${currentProvider?.label ?? 'Agent'} · ${activeModel?.label ?? modelTriggerLabel}`
+              }
               disabled={state.busy || !anyProviderAvailable}
               onClick={() => {
-                if (openMenu !== 'model') sendOp({ kind: 'refreshModels' })
+                if (openMenu !== 'model') void sendOp({ kind: 'refreshModels' })
                 toggleMenu('model')
               }}
             >
@@ -353,16 +368,23 @@ export function ChatComposer({
             {state.busy ? (
               <div className="chat-busy-actions">
                 {draft.trim() ? (
-                  <button type="button" className="chat-send-btn" aria-label="Queue" title="Queue next message (Enter)" disabled={!currentProviderAvailable} onClick={submit}>
+                  <button
+                    type="button"
+                    className="chat-send-btn"
+                    aria-label="Queue"
+                    title={queueFull ? `Queue is full (${AI_CHAT_MAX_QUEUED} messages max)` : 'Queue next message (Enter)'}
+                    disabled={!currentProviderAvailable || queueFull || submitting}
+                    onClick={() => void submit()}
+                  >
                     <Icon name="arrowUp" size={14} stroke={2.2} />
                   </button>
                 ) : null}
-                <button type="button" className="chat-stop-btn" aria-label="Stop" title="Stop" onClick={() => sendOp({ kind: 'cancel' })}>
+                <button type="button" className="chat-stop-btn" aria-label="Stop" title="Stop" onClick={() => void sendOp({ kind: 'cancel' })}>
                   <span className="chat-stop-square" aria-hidden="true" />
                 </button>
               </div>
             ) : (
-              <button type="button" className="chat-send-btn" aria-label="Send" title="Send (Enter)" disabled={!draft.trim() || !currentProviderAvailable} onClick={submit}>
+              <button type="button" className="chat-send-btn" aria-label="Send" title="Send (Enter)" disabled={!draft.trim() || !currentProviderAvailable || submitting} onClick={() => void submit()}>
                 <Icon name="arrowUp" size={14} stroke={2.2} />
               </button>
             )}

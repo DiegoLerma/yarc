@@ -220,7 +220,7 @@ export function installAppMenu(browser: Browser): void {
     },
     { label: 'File', submenu: [...g.windows, { type: 'separator' }, ...g.transfer, { type: 'separator' }, ...g.page] },
     { role: 'editMenu' },
-    { label: 'View', submenu: [g.toggleSidebar, { role: 'togglefullscreen' }, g.readPage, g.viewSource, g.devtools] },
+    { label: 'View', submenu: [g.toggleSidebar, g.toggleAiChat, { role: 'togglefullscreen' }, g.readPage, g.viewSource, g.devtools] },
     { label: 'Tab', submenu: g.tab },
     { role: 'windowMenu' }
   ]
@@ -251,6 +251,7 @@ export function buildAppMenu(browser: Browser): Menu {
     { label: 'Import and Export', submenu: g.transfer },
     sep,
     g.fullScreen,
+    g.toggleAiChat,
     { ...g.readPage, label: readerTitle(browser) },
     g.viewSource,
     g.devtools,
@@ -296,6 +297,7 @@ function appMenuGroups(browser: Browser) {
     page: [opensDialog('savePage'), opensDialog('savePagePdf'), opensDialog('print')],
     tab: [opensDialog('renameTab'), item('muteTab'), item('duplicate'), item('togglePin'), { type: 'separator' as const }, item('reopenClosed'), item('closeTab')],
     toggleSidebar: item('toggleSidebar'),
+    toggleAiChat: item('toggleAiChat'),
     fullScreen: item('fullScreen'),
     readPage: item('readPage'),
     viewSource: item('viewSource'),

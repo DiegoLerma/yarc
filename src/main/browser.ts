@@ -124,7 +124,7 @@ const HIDE_ON_LEAVE_DELAY_MS = 300
 const TITLE_BAR_GRACE_PX = 16
 const FRAME_MS = 16
 
-class WindowSession {
+export class WindowSession {
   peek: Peek | undefined
   sidebarReveal = false
   tabDrag: ID | undefined
@@ -432,9 +432,18 @@ export class Browser implements TabHost {
         win,
         (op) => {
           this.use(window)
-          return this.aiChat?.handleOp(this.space.id, op)
+          return this.aiChat?.handleOp(window, this.space.id, op) ?? false
         },
-        onInput
+        onInput,
+        (stopRecovering) => {
+          this.resumeIn(window, () => {
+            if (stopRecovering) {
+              this.state.settings.aiChatVisible = false
+              this.toast('AI chat panel closed after repeated crashes.')
+            }
+            this.relayout()
+          })
+        }
       )
     }
     window.main.prompt = new PromptView(
@@ -2394,18 +2403,24 @@ export class Browser implements TabHost {
 
   summarizePage(): void {
     if (this.incognito || !this.aiChat) return this.toast('AI chat is unavailable in incognito windows')
+    const window = this.cur
+    const spaceId = this.space.id
+    const tabId = this.space.activeItemId
+    const isPeekOpen = !!window.peek
     if (!this.state.settings.aiChatVisible) {
       this.closeSidePanel()
       this.state.settings.aiChatVisible = true
       this.focusAiChatNext = true
       this.relayout()
     }
-    if (!this.cur.layout.aiChat) return this.toast(this.aiChatUnavailableMessage())
-    this.aiChat.summarizeActive(this.space.id)
+    if (!window.layout.aiChat) return this.toast(this.aiChatUnavailableMessage())
+    this.aiChat.summarizeActive(window, spaceId, tabId, isPeekOpen)
   }
 
   askAiSelection(text: string, url: string, title: string, summarizeNow: boolean): void {
     if (this.incognito || !this.aiChat) return this.toast('AI chat is unavailable in incognito windows')
+    const window = this.cur
+    const spaceId = this.space.id
     const wasVisible = this.state.settings.aiChatVisible
     if (!wasVisible) {
       this.closeSidePanel()
@@ -2413,9 +2428,9 @@ export class Browser implements TabHost {
       this.focusAiChatNext = true
       this.relayout()
     }
-    if (!this.cur.layout.aiChat) return this.toast(this.aiChatUnavailableMessage())
-    if (wasVisible && !summarizeNow) this.window.aiChat?.webContents?.focus()
-    this.aiChat.openWithSelection(this.space.id, text, url, title, summarizeNow)
+    if (!window.layout.aiChat) return this.toast(this.aiChatUnavailableMessage())
+    if (wasVisible && !summarizeNow) window.main.aiChat?.webContents?.focus()
+    this.aiChat.openWithSelection(window, spaceId, text, url, title, summarizeNow)
   }
 
   pushAiChatForSpace(spaceId: ID): void {

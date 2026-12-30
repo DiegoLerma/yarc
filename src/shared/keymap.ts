@@ -149,8 +149,8 @@ export const BINDINGS: Binding[] = [
   { id: 'trafficControl', title: 'Settings: Traffic Control', mac: [], other: [] },
   { id: 'historySync', title: 'Settings: Sync', mac: [], other: [] },
   { id: 'agentSettings', title: 'Settings: AI Apps', mac: [], other: [] },
-  { id: 'toggleAiChat', title: 'Toggle AI Chat Sidebar', mac: ['Cmd+Shift+A'], other: ['Alt+A'], palette: true },
-  { id: 'summarizePage', title: 'Summarize Page with AI', mac: ['Cmd+Alt+A'], other: ['Alt+S'], palette: true },
+  { id: 'toggleAiChat', title: 'Toggle AI Chat Sidebar', ...both('Mod+Shift+A'), palette: true },
+  { id: 'summarizePage', title: 'Summarize Page with AI', mac: [], other: [], palette: true },
   { id: 'newSpace', title: 'New Space', mac: [], other: [], palette: true },
   { id: 'editSpace', title: 'Edit Space', mac: [], other: [], palette: true },
   { id: 'newFolder', title: 'New Folder', ...both('Mod+Alt+Shift+N'), palette: true },
@@ -211,7 +211,7 @@ export function effectiveKeymap(mac: boolean, shortcuts: Shortcuts = {}): Map<Co
 }
 
 /** Pages use these keys themselves (Ctrl+U underlines in an editor, F9 sets a breakpoint), so a menu acts on them once the page has left them alone. Keys the user picked act at once. */
-export const PAGE_FIRST: CommandId[] = ['print', 'savePage', 'readPage', 'viewSource']
+export const PAGE_FIRST: CommandId[] = ['print', 'savePage', 'readPage', 'viewSource', 'toggleAiChat']
 export const pageComesFirst = (id: CommandId, shortcuts: Shortcuts = {}): boolean => PAGE_FIRST.includes(id) && !shortcuts[id]
 
 export function usedBy(accel: string, id: CommandId, mac: boolean, shortcuts: Shortcuts = {}): CommandId | undefined {

@@ -563,6 +563,34 @@ function Reader() {
   )
 }
 
+function AiChatSpotlight() {
+  return (
+    <div className="esp-scene">
+      <MiniWindow active={1}>
+        <div className="esp-layout">
+          <div className="esp-page">
+            <i />
+            <i />
+            <i />
+          </div>
+          <div className="ac-panel">
+            <div className="ac-head">
+              <b />
+              <i />
+            </div>
+            <div className="ac-msgs">
+              <span className="ac-user" />
+              <span className="ac-reply" />
+              <span className="ac-reply short" />
+            </div>
+            <div className="ac-input" />
+          </div>
+        </div>
+      </MiniWindow>
+    </div>
+  )
+}
+
 function ExtensionSidePanel() {
   return (
     <div className="esp-scene">
@@ -590,6 +618,7 @@ function ExtensionSidePanel() {
 }
 
 const PICTURES: Record<string, () => ReactNode> = {
+  'ai-chat': AiChatSpotlight,
   reader: Reader,
   gallery: GalleryPicture,
   'gallery-setup': GallerySetup,

@@ -13,7 +13,7 @@ import './ai-chat.css'
 type OpenMenu = 'history' | 'access' | ComposerMenu | null
 
 const api = window.arc
-const sendOp = (op: AiChatOp): void => void api.aiChat(op)
+const sendOp = (op: AiChatOp): Promise<boolean> => api.aiChat(op)
 
 function AiChatApp() {
   const [state, setState] = useState<AiChatViewState | null>(null)
@@ -224,7 +224,7 @@ function AiChatApp() {
               key={message.id}
               message={message}
               providers={state.providers}
-              canRetry={!state.busy && index === state.messages.length - 1}
+              canRetry={!!state.canRetry && index === state.messages.length - 1}
               latestTurn={state.messages.length > 2 && index === state.messages.length - 1 && message.role === 'assistant'}
               sendOp={sendOp}
             />
@@ -233,7 +233,7 @@ function AiChatApp() {
       </div>
 
       <ChatComposer
-        key={state.spaceId}
+        key={state.threadId}
         state={state}
         openMenu={composerMenu}
         toggleMenu={toggleMenu}
