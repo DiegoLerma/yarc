@@ -31,6 +31,7 @@ export interface ExtensionSidePanelHost {
   activeTabIdInWindow(windowId: number): number | undefined
   lastTabActivationAt(windowId: number): number
   openExternalUrl(windowId: number, profileId: ID, url: string): void
+  isPanelSlotTaken?(windowId: number): boolean
   onPanelOpened?(windowId: number): void
   onLayoutChanged(windowId: number): void
   onInput(windowId: number, event: Event, input: Input): void
@@ -170,7 +171,7 @@ export class ExtensionSidePanels {
     const target = this.registry.resolveTarget(extensionId, tabId)
     if (!target.enabled || !target.url) return false
     const current = this.resolveVisiblePanel(resolvedWindowId, tabId)
-    if (current?.open.extensionId === extensionId) {
+    if (current?.open.extensionId === extensionId && !this.host.isPanelSlotTaken?.(resolvedWindowId)) {
       this.noteUserClose(resolvedWindowId, extensionId)
       this.destroyVisibleAndFallback(current.open, resolvedWindowId)
     } else {

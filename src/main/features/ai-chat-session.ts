@@ -116,8 +116,10 @@ export async function handleAiChatPromptOp(
   const access = space.agentAccess
   const peekOpen = capturedTarget?.isPeekOpen ?? !!host.browser.cur.peek
   const { activeTab, notice } = resolveActiveTabContext(host.browser.state, space, peekOpen, capturedTarget?.tabId)
-  const hasSelection = !!thread.draftSelection
-  if (op.kind === 'summarize' && !hasSelection) {
+  const attachSelection = op.kind === 'send' || (op.kind === 'summarize' && !!op.fromSelection)
+  const useSelection = attachSelection && !!thread.draftSelection
+  if (op.kind === 'summarize' && !useSelection) {
+    if (op.fromSelection) return false
     if (!access) {
       host.browser.toast(`Allow Read in ${space.name} to summarize pages with AI.`)
       return false
@@ -127,7 +129,7 @@ export async function handleAiChatPromptOp(
       return false
     }
   }
-  const cleaned = op.kind === 'send' ? op.text.trim() : hasSelection ? 'Summarize the selected text in clear bullets.' : '/summarize'
+  const cleaned = op.kind === 'send' ? op.text.trim() : useSelection ? 'Summarize the selected text in clear bullets.' : '/summarize'
   if (!cleaned) return false
   const providerInfo = host.getProviders().find((entry) => entry.id === thread.provider)
   if (!providerInfo?.available) {
@@ -144,10 +146,10 @@ export async function handleAiChatPromptOp(
     mentions: op.kind === 'send' ? (op.mentions ?? []).filter((id) => typeof id === 'string') : [],
     mentionLabels: op.kind === 'send' ? sanitizeMentionLabels(op.mentionLabels) : undefined,
     tabId: activeTab?.id,
-    selection: thread.draftSelection,
+    selection: useSelection ? thread.draftSelection : undefined,
     requestedAccess: access
   }
-  thread.draftSelection = undefined
+  if (useSelection) thread.draftSelection = undefined
   if (thread.busy) {
     thread.queue.push(action)
     host.schedulePush(space.id, true)

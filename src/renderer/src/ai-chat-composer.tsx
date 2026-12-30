@@ -53,10 +53,6 @@ export function ChatComposer({
     onDraftChangeRef.current(draft || mentions.length ? { text: draft, mentions } : undefined)
   }, [draft, mentions])
 
-  useEffect(() => {
-    setMentions((current) => current.filter((entry) => state.tabs.some((tab) => tab.id === entry.id)))
-  }, [state.spaceId, state.tabs])
-
   useLayoutEffect(() => {
     const inputEl = inputRef.current
     if (!inputEl) return

@@ -74,6 +74,10 @@ export class AiChatHost {
     })
   }
 
+  spaceAccessUpgraded(spaceId: ID): void {
+    if (!this.disposed) this.impl?.spaceAccessUpgraded(spaceId)
+  }
+
   shutdown(): void {
     this.disposed = true
     this.impl?.shutdown()

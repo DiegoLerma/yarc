@@ -128,7 +128,7 @@ export type AiChatOp =
   | { kind: 'refreshModels'; force?: boolean }
   | { kind: 'setEffort'; effort: AiChatEffort }
   | { kind: 'send'; text: string; mentions?: ID[]; mentionLabels?: Record<string, string> }
-  | { kind: 'summarize' }
+  | { kind: 'summarize'; fromSelection?: boolean }
   | { kind: 'retry' }
   | { kind: 'cancel' }
   | { kind: 'newThread' }

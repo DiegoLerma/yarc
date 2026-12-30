@@ -490,6 +490,30 @@ test('session dispatch marks page read on Act/tab context, preserves Off restric
   const historyAfterOff = buildHistoryContext(retryThread.messages)
   assert.equal(historyAfterOff?.includes('PrivateReport') ?? false, false)
 
+  // Summarize Page (fromSelection unset) preserves an unrelated pending draftSelection and summarizes the active page only.
+  const pageSumState = sampleState('read')
+  const pageSumPrompts: string[] = []
+  const pageSumEnv = makeHost(pageSumState, providers, (_opts, events) => ({
+    send: (prompt) => {
+      pageSumPrompts.push(prompt)
+      events.onDone(undefined, 'completed')
+    },
+    cancel: () => {},
+    dispose: () => {}
+  }))
+  const pageSumThread = makeThread()
+  pageSumThread.draftSelection = { text: 'Unrelated draft quote', preview: 'Unrelated draft quote', url: 'https://old.test', title: 'Old', truncated: false }
+  pageSumEnv.threads.set(pageSumThread.id, pageSumThread)
+  await handleAiChatPromptOp(pageSumEnv.host, pageSumState.spaces[0], pageSumThread, { kind: 'summarize' })
+  assert.equal(pageSumThread.draftSelection?.text, 'Unrelated draft quote')
+  assert.equal(pageSumPrompts[0].includes('Unrelated draft quote'), false)
+  assert.match(pageSumPrompts[0], /Summarize the active page/)
+
+  // Summarize Selection (fromSelection: true) consumes the pending draftSelection.
+  await handleAiChatPromptOp(pageSumEnv.host, pageSumState.spaces[0], pageSumThread, { kind: 'summarize', fromSelection: true })
+  assert.equal(pageSumThread.draftSelection, undefined)
+  assert.match(pageSumPrompts[1], /Unrelated draft quote/)
+
   // 3. Queue capacity rejects the 11th message without dropping draftSelection; missing provider also preserves draftSelection.
   const busyThread = makeThread()
   busyThread.busy = true

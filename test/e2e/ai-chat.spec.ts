@@ -290,6 +290,12 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     const tools = mcpUrl ? ['mcp__yarc_assistant__read_page', 'mcp__yarc_assistant__open_tab'] : [];
     const mcpServers = mcpUrl ? [{ name: 'yarc_assistant', status: 'connected' }] : [];
     console.log(JSON.stringify({ type: 'system', subtype: 'init', tools, mcp_servers: mcpServers }));
+    if (prompt.includes('ECHO_PROMPT')) {
+      const reply = 'PROMPT_SEEN:' + prompt;
+      console.log(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: reply } } }));
+      console.log(JSON.stringify({ type: 'result', is_error: false, duration_ms: 80, result: reply }));
+      return;
+    }
     const openMatch = /OPEN_NEW_SITE:(https?:\\/\\/[^\\s]+)/.exec(prompt);
     if (mcpUrl && openMatch) {
       console.log(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tu-open', name: 'mcp__yarc_assistant__open_tab' } } }));
@@ -407,8 +413,24 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   await chat.locator('.chat-trace > summary').click()
   await expect(chat.locator('.chat-tool-detail')).toContainText('read_page')
 
+  // Inserting an @mention in Read, then switching Space to Off before sending, still neutralizes the tab title.
+  await chat.getByRole('button', { name: 'New chat' }).click()
+  await expect(chat.locator('.chat-msg')).toHaveCount(0)
+  await chat.locator('textarea').click()
+  await chat.locator('textarea').pressSequentially('@')
+  await chat.locator('.chat-pop-item').first().dispatchEvent('mousedown')
+  await chat.locator('textarea').pressSequentially('ECHO_PROMPT')
+  await chat.getByTestId('ai-chat-access-trigger').click()
+  await chat.getByTestId('ai-chat-access-menu').getByRole('radio', { name: 'Off' }).click()
+  await expect.poll(async () => (await space()).agentAccess).toBeUndefined()
+  await chat.locator('textarea').press('Enter')
+  await expect(chat.getByText(/PROMPT_SEEN:/)).toBeVisible()
+  await expect(chat.locator('.chat-msg.assistant').last()).toContainText('[mentioned tab]')
+  await expect(chat.locator('.chat-msg.assistant').last()).not.toContainText('Page alpha')
+
   // Switching to Codex 0.181.0 shows the newer-version notice in the UI and completes a turn.
   await chat.getByRole('button', { name: 'New chat' }).click()
+  await expect(chat.locator('.chat-msg')).toHaveCount(0)
   await chat.getByTestId('ai-chat-model-trigger').click()
   await chat.getByRole('menuitemradio', { name: /GPT Codex Test/ }).click()
   await expect(chat.getByTestId('ai-chat-provider-notice')).toContainText('Codex 0.181.0 is newer')

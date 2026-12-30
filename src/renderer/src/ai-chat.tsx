@@ -74,6 +74,10 @@ function AiChatApp() {
   }, [state?.threadId, lastUserMessageId])
 
   useEffect(() => {
+    if (state?.busy && openMenu === 'history') setOpenMenu(null)
+  }, [state?.busy, openMenu])
+
+  useEffect(() => {
     if (!openMenu) return
     const onPointerDown = (event: MouseEvent) => {
       if ((event.target as HTMLElement | null)?.closest('[data-chat-menu-keep]')) return
@@ -164,6 +168,23 @@ function AiChatApp() {
           <span className="chat-notice-text">{state.providerNotice}</span>
           <button type="button" className="chat-notice-close" aria-label="Dismiss notice" onClick={() => setDismissedNotice(state.providerNotice)}>
             <Icon name="x" size={12} />
+          </button>
+        </div>
+      ) : null}
+
+      {!anyProviderAvailable && state.messages.length > 0 ? (
+        <div className="chat-notice">
+          <span className="chat-notice-ico">
+            <Icon name="info" size={15} />
+          </span>
+          <span className="chat-notice-text">No local agent detected. Install Claude Code or Codex to continue.</span>
+          <button
+            type="button"
+            className="chat-btn"
+            disabled={!!state.modelsRefreshing}
+            onClick={() => void handleOp({ kind: 'refreshModels', force: true })}
+          >
+            {state.modelsRefreshing ? 'Checking…' : 'Check again'}
           </button>
         </div>
       ) : null}

@@ -112,6 +112,10 @@ export class AiChat {
     return info?.efforts?.length ? info.efforts : PROVIDER_EFFORTS[provider]
   }
 
+  private isProviderAvailable(provider: AiChatProvider): boolean {
+    return !!this.providers.find((entry) => entry.id === provider)?.available
+  }
+
   private detectProvidersSync(): void {
     const claude = this.runner!.detectProvider('claude')
     const codex = this.runner!.detectProvider('codex')
@@ -121,7 +125,16 @@ export class AiChat {
       ...(codex.binary ? { codex: codex.binary } : {})
     }
     const first = this.providers.find((entry) => entry.available)
-    if (first) this.defaultProvider = first.id
+    if (first) {
+      this.defaultProvider = first.id
+      for (const thread of this.allThreads.values()) {
+        if (thread.busy || thread.messages.length > 0 || this.isProviderAvailable(thread.provider)) continue
+        thread.provider = this.defaultProvider
+        thread.model = normalizeAiChatModel(this.defaultProvider, undefined, this.modelsFor(this.defaultProvider))
+        const allowedEfforts = this.effortsFor(this.defaultProvider, thread.model)
+        thread.effort = allowedEfforts.includes('medium') ? 'medium' : allowedEfforts[0] ?? 'medium'
+      }
+    }
   }
 
   private syncProviderNotices(): void {
@@ -193,8 +206,9 @@ export class AiChat {
   }
 
   private createThread(spaceId: ID, template?: Pick<LiveThread, 'provider' | 'model' | 'effort'>): LiveThread {
-    const provider = template?.provider ?? this.defaultProvider
-    const model = normalizeAiChatModel(provider, template?.model, this.modelsFor(provider))
+    const useTemplate = !!template && this.isProviderAvailable(template.provider)
+    const provider = useTemplate ? template.provider : this.defaultProvider
+    const model = normalizeAiChatModel(provider, useTemplate ? template.model : undefined, this.modelsFor(provider))
     const efforts = this.effortsFor(provider, model)
     const thread: LiveThread = {
       id: randomUUID(),
@@ -203,7 +217,7 @@ export class AiChat {
       updatedAt: Date.now(),
       provider,
       model,
-      effort: template?.effort && efforts.includes(template.effort) ? template.effort : efforts.includes('medium') ? 'medium' : efforts[0] ?? 'medium',
+      effort: useTemplate && efforts.includes(template.effort) ? template.effort : efforts.includes('medium') ? 'medium' : efforts[0] ?? 'medium',
       messages: [],
       busy: false,
       cancelling: false,
@@ -305,7 +319,7 @@ export class AiChat {
     const thread = this.threadFor(spaceId)
     thread.draftSelection = { text, preview, url, title, truncated }
     this.schedulePush(spaceId, true)
-    if (summarizeNow) void this.handleOp(spaceId, { kind: 'summarize' })
+    if (summarizeNow) void this.handleOp(spaceId, { kind: 'summarize', fromSelection: true })
   }
 
   summarizeActive(spaceId: ID, tabId?: ID, isPeekOpen?: boolean): void {
@@ -395,7 +409,7 @@ export class AiChat {
     if (op.kind === 'deleteThread') {
       if (typeof op.threadId !== 'string') return false
       const target = this.allThreads.get(op.threadId)
-      if (!target || target.spaceId !== space.id) return false
+      if (!target || target.spaceId !== space.id || target.busy) return false
       disposeThreadProcess(this.sessionHost, target)
       this.allThreads.delete(target.id)
       if (this.activeThreadBySpace.get(space.id) === target.id) {
@@ -425,13 +439,23 @@ export class AiChat {
     return false
   }
 
+  spaceAccessUpgraded(spaceId: ID): void {
+    if (!this.initialized) return
+    const hasInFlightRead = [...this.allThreads.values()].some(
+      (thread) => thread.spaceId === spaceId && thread.busy && thread.usesMcp && thread.lastAction?.requestedAccess === 'read'
+    )
+    if (hasInFlightRead) this.browser.agent?.closeSpaceSession(spaceId)
+  }
+
   private onSpaceSessionClosed(spaceId: ID): void {
+    const space = this.browser.state.spaces.find((candidate) => candidate.id === spaceId)
+    const error = space?.agentAccess ? 'Space access changed. Send your message again to continue.' : 'Browser access for this Space stopped.'
     for (const thread of this.allThreads.values()) {
       if (thread.spaceId !== spaceId || !thread.usesMcp) continue
       const wasBusy = thread.busy
       // Already closing in Agent, so avoid a redundant closeSpaceSession re-entry.
       disposeThreadProcess(this.sessionHost, thread, true)
-      if (wasBusy) finishThreadTurn(this.sessionHost, thread, { status: 'error', error: 'Browser access for this Space stopped.' })
+      if (wasBusy) finishThreadTurn(this.sessionHost, thread, { status: 'error', error })
     }
   }
 

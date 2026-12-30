@@ -1647,6 +1647,10 @@ export class Browser implements TabHost {
     this.extensions.closeSidePanel(this.cur.main.win.id, this.space.profileId, activeTab && !activeTab.destroyed ? activeTab.wc.id : undefined)
   }
 
+  isAiChatShownInWindow(windowId: number): boolean {
+    return !!this.windowById(windowId)?.layout.aiChat
+  }
+
   sidePanelOpened(windowId: number): void {
     if (this.incognito) return
     const targetWindow = this.windowById(windowId)

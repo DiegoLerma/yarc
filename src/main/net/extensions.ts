@@ -375,6 +375,7 @@ export class Extensions {
       openExternalUrl: (windowId: number, ownerProfileId: ID, url: string): void => {
         browser.openUrlInWindow(windowId, ownerProfileId, url)
       },
+      isPanelSlotTaken: (windowId: number): boolean => browser.isAiChatShownInWindow(windowId),
       onPanelOpened: (windowId: number): void => {
         browser.sidePanelOpened(windowId)
       },
