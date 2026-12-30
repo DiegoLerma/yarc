@@ -64,7 +64,7 @@ test('Codex launches in restricted browser-only mode, validates local MCP URLs a
 
   const threadParams = codexThreadStartParams(
     { cwd: '/tmp/work', model: 'gpt-6.3-astra', instructions: 'Focus on this space.', mcpUrl: 'http://127.0.0.1:47821/mcp' },
-    ['yarc', 'evil.dot', CODEX_MCP_SERVER_NAME]
+    ['yarc', 'evil.dot', '__proto__', CODEX_MCP_SERVER_NAME]
   )
   assert.equal(threadParams.sandbox, 'read-only')
   assert.equal(threadParams.approvalPolicy, 'untrusted')
@@ -72,10 +72,16 @@ test('Codex launches in restricted browser-only mode, validates local MCP URLs a
   assert.equal(threadParams.ephemeral, true)
   assert.equal(threadParams.model, 'gpt-6.3-astra')
   assert.equal(threadParams.developerInstructions, 'Focus on this space.')
-  assert.deepEqual(threadParams.config, {
-    mcp_servers: {
+  const mcpTable = (threadParams.config as { mcp_servers: Record<string, unknown> }).mcp_servers
+  assert.equal(Object.getPrototypeOf(mcpTable), null)
+  assert.equal(Object.hasOwn(mcpTable, '__proto__'), true)
+  assert.ok(JSON.stringify(threadParams.config).includes('"__proto__":{"enabled":false,"required":false}'))
+  assert.deepEqual(
+    { ...mcpTable },
+    {
       yarc: { enabled: false, required: false },
       'evil.dot': { enabled: false, required: false },
+      ['__proto__']: { enabled: false, required: false },
       [CODEX_MCP_SERVER_NAME]: { enabled: false, required: false },
       [`${CODEX_MCP_SERVER_NAME}_1`]: {
         url: 'http://127.0.0.1:47821/mcp',
@@ -83,16 +89,17 @@ test('Codex launches in restricted browser-only mode, validates local MCP URLs a
         enabled: true
       }
     }
-  })
+  )
 
   const withoutMcp = codexThreadStartParams({ cwd: '/tmp/work', model: 'default' }, [CODEX_MCP_SERVER_NAME, 'yarc'])
   assert.equal(withoutMcp.model, undefined)
-  assert.deepEqual(withoutMcp.config, {
-    mcp_servers: {
+  assert.deepEqual(
+    { ...(withoutMcp.config as { mcp_servers: Record<string, unknown> }).mcp_servers },
+    {
       [CODEX_MCP_SERVER_NAME]: { enabled: false, required: false },
       yarc: { enabled: false, required: false }
     }
-  })
+  )
 
   assert.throws(() => codexThreadStartParams({ cwd: '/tmp/work', model: '--bad-flag' }), /invalid/i)
 })

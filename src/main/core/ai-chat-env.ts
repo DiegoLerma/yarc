@@ -177,9 +177,13 @@ export function cliHelpEnv(
     const upper = key.toUpperCase()
     if (upper === 'PATH') continue
     const allowCodexHome = provider === 'codex' && (platform === 'win32' ? upper === 'CODEX_HOME' : key === 'CODEX_HOME')
+    if (allowCodexHome) {
+      out.CODEX_HOME = value
+      continue
+    }
     if (platform === 'win32') {
-      if (OS_ENV_ALLOWLIST.has(upper) || WINDOWS_ENV_ALLOWLIST.has(upper) || allowCodexHome) out[key] = value
-    } else if (OS_ENV_ALLOWLIST.has(key) || allowCodexHome) {
+      if (OS_ENV_ALLOWLIST.has(upper) || WINDOWS_ENV_ALLOWLIST.has(upper)) out[key] = value
+    } else if (OS_ENV_ALLOWLIST.has(key)) {
       out[key] = value
     }
   }

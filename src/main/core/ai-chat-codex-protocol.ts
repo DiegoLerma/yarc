@@ -123,7 +123,8 @@ export function codexThreadStartParams(
     approvalsReviewer: 'user',
     ephemeral: true
   }
-  const mcpServers: Record<string, Record<string, unknown>> = {}
+  // Null-prototype map ensures inherited server names like `__proto__` serialize as own keys instead of mutating the prototype.
+  const mcpServers: Record<string, Record<string, unknown>> = Object.create(null)
   for (const name of inheritedMcpNames) {
     if (!name) continue
     mcpServers[name] = { enabled: false, required: false }

@@ -208,6 +208,11 @@ test('Windows environment filtering matches case-insensitively and merges loopba
   assert.equal(enabledWins.CLAUDE_CODE_USE_BEDROCK, '1')
   assert.equal(enabledWins.claude_code_use_bedrock, undefined)
   assert.equal(enabledWins.AWS_PROFILE, 'first')
+
+  const winCodexHelp = cliHelpEnv({ Codex_Home: 'C:\\Users\\Ada\\.codex', openai_api_key: 'secret' }, 'C:\\bin', 'win32', 'codex')
+  assert.equal(winCodexHelp.CODEX_HOME, 'C:\\Users\\Ada\\.codex')
+  assert.equal(winCodexHelp.Codex_Home, undefined)
+  assert.equal(winCodexHelp.openai_api_key, undefined)
   assert.equal(enabledWins.aws_profile, undefined)
 })
 

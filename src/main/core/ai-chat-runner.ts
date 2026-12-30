@@ -205,7 +205,8 @@ export class AiChatRunner {
 
   private verifyCapabilities(provider: AiChatProvider, binary: string, env: NodeJS.ProcessEnv): Promise<CapabilityCheckResult> {
     if (this.disposed) return Promise.resolve({ error: 'AI runner has shut down.' })
-    const key = `${provider}:${binarySignature(binary)}:${provider === 'codex' ? (env.CODEX_HOME ?? '') : ''}`
+    const codexHome = provider === 'codex' ? (readEnvValue(env, 'CODEX_HOME') ?? '') : ''
+    const key = `${provider}:${binarySignature(binary)}:${codexHome}`
     const cached = this.verifiedCapabilities.get(key)
     if (cached) return cached
     const check = (async (): Promise<CapabilityCheckResult> => {
