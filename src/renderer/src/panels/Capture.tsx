@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { CaptureTo } from '../../../shared/actions'
 import { spaceCanvases } from '../../../shared/tree'
 import type { AppState, ID, Rect } from '../../../shared/types'

@@ -87,7 +87,7 @@ test('moving a tab to a Blank Window keeps it live, hides it from the main sideb
   })
 
   await captureNextMenu('blankMenu')
-  await dispatch({ type: 'itemMenu', id: secondId })
+  await dispatch({ type: 'itemMenu', id: secondId, x: 0, y: 0 })
   expect(await capturedMenuLabels('blankMenu')).toContain('Move to Blank Window')
   await chooseFromCapturedMenu('blankMenu', 'Move to Blank Window')
 
