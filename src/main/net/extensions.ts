@@ -80,7 +80,7 @@ export class Extensions {
       rt.session,
       join(b.profiles.dir(rt.id), 'Extension Rules'),
       (wanted) => listenBeforeSendHeaders(rt.session, wanted ? (details, headers) => rules.requestHeaders(details, headers) : undefined),
-      () => b.adblock.refresh(rt.session),
+      () => b.requests.refresh(rt.session),
       (extensionId, url) => access.reaches(extensionId, url)
     )
     const apis = new ExtensionApis(rt.session, {

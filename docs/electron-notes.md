@@ -364,7 +364,8 @@ switch to it. Electron applies the `userAgent` option before the outgoing page
 can veto navigation. When leaving via the address bar, `extraHeaders` sets the
 first request's UA without changing the old page. The navigation listener sets
 the new page's UA once navigation starts. If the user stops that load or the
-server returns HTTP 204, the old page can remain visible with the new UA.
+server returns HTTP 204, the old page can remain visible with the new UA. Choosing
+Stay on a page with unsaved changes puts the old one back (`core/leave-page.ts`).
 
 Popups and embedded buttons keep their usual identity. A server redirect can
 carry YARC through the callback. A link or script leaving Google can send the

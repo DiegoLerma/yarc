@@ -1,6 +1,6 @@
 // Not enableBlockingInSession(): it registers global IPC handlers per session (a second profile throws).
 import { ElectronBlocker } from '@ghostery/adblocker-electron'
-import { utilityProcess, type HeadersReceivedResponse, type InsertCSSOptions, type IpcMainEvent, type OnBeforeRequestListenerDetails, type OnHeadersReceivedListenerDetails, type Session, type WebContents } from 'electron'
+import { utilityProcess, type CallbackResponse, type HeadersReceivedResponse, type InsertCSSOptions, type IpcMainEvent, type OnBeforeRequestListenerDetails, type OnHeadersReceivedListenerDetails, type Session, type WebContents } from 'electron'
 import { readFile, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -9,29 +9,21 @@ import type { Settings } from '../../shared/types'
 import { PAGE_IPC } from '../../shared/ipc'
 import { hostOf } from '../../shared/url'
 import { handlePage, onPage } from '../core/page-ipc'
-import { perf } from '../core/perf'
-import { netRulesFor } from './declarative-net-request'
 
 const PRELOAD = createRequire(__filename).resolve('@ghostery/adblocker-electron-preload')
 const SCRIPTLETS_PRELOAD = join(__dirname, '../preload/adblock-scriptlets.js')
 const FILTERS_MAX_AGE = 24 * 3600_000
 const FILTERS_CHECK_INTERVAL = 3600_000
 const LONGEST_WAIT_FOR_SAVED_LISTS = 1000
-const FRAME_TYPES = ['mainFrame', 'subFrame'] as const
-
-interface SessionHooks {
-  before: boolean
-  headers: 'none' | 'frames' | 'all'
-  preloads: string[]
-}
 
 export class AdBlock {
   private engine: ElectronBlocker | undefined
-  private waitForSavedLists: Promise<unknown> = Promise.resolve()
-  private sessions = new Map<Session, SessionHooks>()
+  waitForSavedLists: Promise<unknown> = Promise.resolve()
+  private preloads = new Map<Session, string[]>()
   private blocked = new Map<number, { total: number; hosts: Map<string, number> }>()
   private pendingReloads = new Map<WebContents, NodeJS.Timeout>()
   enabled = true
+  onSwitched: () => void = () => {}
   allowlist = new Set<string>()
 
   constructor(
@@ -96,74 +88,26 @@ export class AdBlock {
   }
 
   attach(session: Session): void {
-    if (this.sessions.has(session)) return
-    const state: SessionHooks = {
-      before: false,
-      headers: 'none',
-      preloads: [
-        session.registerPreloadScript({ type: 'frame', filePath: PRELOAD }),
-        session.registerPreloadScript({ type: 'frame', filePath: SCRIPTLETS_PRELOAD })
-      ]
-    }
-    this.sessions.set(session, state)
-    this.refreshSession(session, state)
+    if (this.preloads.has(session)) return
+    this.preloads.set(session, [
+      session.registerPreloadScript({ type: 'frame', filePath: PRELOAD }),
+      session.registerPreloadScript({ type: 'frame', filePath: SCRIPTLETS_PRELOAD })
+    ])
   }
 
   detach(session: Session): void {
-    const state = this.sessions.get(session)
-    if (!state) return
-    this.sessions.delete(session)
-    for (const id of state.preloads) session.unregisterPreloadScript(id)
-    if (state.before) session.webRequest.onBeforeRequest(null)
-    if (state.headers !== 'none') session.webRequest.onHeadersReceived(null)
+    for (const id of this.preloads.get(session) ?? []) session.unregisterPreloadScript(id)
+    this.preloads.delete(session)
   }
 
-  refresh(session: Session): void {
-    const state = this.sessions.get(session)
-    if (state) this.refreshSession(session, state)
+  beforeRequest(details: OnBeforeRequestListenerDetails, callback: (response: CallbackResponse) => void): void {
+    if (!this.engine || !this.activeForRequest(details)) return callback({})
+    this.engine.onBeforeRequest(details, callback)
   }
 
-  private refreshAllSessions(): void {
-    for (const [session, state] of this.sessions) this.refreshSession(session, state)
-  }
-
-  private refreshSession(session: Session, state: SessionHooks): void {
-    const rules = netRulesFor(session)?.ruleState
-    const wantBefore = this.enabled || !!rules?.hasRules
-    // Ghostery's onHeadersReceived only adds CSP directives on frames.
-    const wantHeaders: SessionHooks['headers'] = rules?.hasResponseHeaders ? 'all' : this.enabled ? 'frames' : 'none'
-
-    if (wantBefore !== state.before) {
-      state.before = wantBefore
-      if (!wantBefore) {
-        session.webRequest.onBeforeRequest(null)
-      } else {
-        // Electron keeps one listener per event: extensions' declarativeNetRequest rules go through this one too.
-        session.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, async (details, callback) => {
-          await this.waitForSavedLists
-          const byExtension = netRulesFor(session)?.beforeRequest(details)
-          if (byExtension) return callback(byExtension)
-          if (!this.engine || !this.activeForRequest(details)) return callback({})
-          this.engine.onBeforeRequest(details, callback)
-        })
-      }
-    }
-
-    if (wantHeaders !== state.headers) {
-      state.headers = wantHeaders
-      if (wantHeaders === 'none') {
-        session.webRequest.onHeadersReceived(null)
-      } else {
-        const filter = wantHeaders === 'frames' ? { urls: ['<all_urls>'], types: [...FRAME_TYPES] } : { urls: ['<all_urls>'] }
-        session.webRequest.onHeadersReceived(filter, (details, callback) => {
-          perf?.add('response headers hook', 1)
-          const netRules = netRulesFor(session)
-          const done = netRules ? (response: HeadersReceivedResponse) => callback(netRules.headersReceived(details, response)) : callback
-          if (!this.engine || !this.activeForRequest(details)) return done({})
-          this.engine.onHeadersReceived(details, done)
-        })
-      }
-    }
+  headersReceived(details: OnHeadersReceivedListenerDetails, callback: (response: HeadersReceivedResponse) => void): void {
+    if (!this.engine || !this.activeForRequest(details)) return callback({})
+    this.engine.onHeadersReceived(details, callback)
   }
 
   count(wc: WebContents): number {
@@ -182,7 +126,7 @@ export class AdBlock {
     const wasEnabled = this.enabled
     this.enabled = settings.adblock
     this.allowlist = new Set(settings.adblockAllowlist)
-    if (this.enabled !== wasEnabled) this.refreshAllSessions()
+    if (this.enabled !== wasEnabled) this.onSwitched()
   }
 
   /** Undefined for a page without a host. */

@@ -149,6 +149,10 @@ const offer = document.querySelector('button'); offer.hidden = Notification.perm
 offer.onclick = async () => { offer.hidden = await Notification.requestPermission() === 'granted' }
 </script>`
 
+/** Answers every page of its site itself, as an app that works offline does. */
+const WORKS_OFFLINE = `addEventListener('activate', (event) => event.waitUntil(clients.claim()))
+addEventListener('fetch', (event) => event.request.mode === 'navigate' && event.respondWith(new Response('<title>From the worker</title>', { headers: { 'content-type': 'text/html' } })))`
+
 const INVOICE_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june']
 
 /** Every link opens a tab of its own, as on many sites that make invoices; under `/waits` that tab says so first and then starts the file by itself. */
@@ -280,6 +284,7 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
       const name = req.url.slice(1)
       return res.end(`<!doctype html><title>Page ${name}</title><body style="height:4000px"><h1>${name}</h1><a id="next" href="/tall-next">next</a><div style="margin-top:2400px">bottom</div></body>`)
     }
+    if (req.url === '/works-offline.js') return res.writeHead(200, { 'content-type': 'text/javascript' }).end(WORKS_OFFLINE)
     if (req.url === '/invoices') return res.end(invoicesPage())
     if (req.url === '/invoices-that-start-by-themselves') return res.end(invoicesPage('/waits'))
     const waitingMonth = INVOICE_MONTHS.find((month) => req.url === `/waits/${month}/invoice.pdf`)
