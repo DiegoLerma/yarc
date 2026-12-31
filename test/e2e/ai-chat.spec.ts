@@ -443,6 +443,9 @@ test('asking AI about selected text from the page menu attaches it only in that 
 })
 
 test('composer drafts survive switching Spaces and clear when starting a new chat', async () => {
+  test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
+
+  await restartWithFakeAgents()
   await dispatch({ type: 'toggleAiChat' })
   const chat = await aiChatPage()
   const firstSpace = (await state()).spaces[0]
@@ -609,7 +612,7 @@ test('deleting a Space or clearing browsing history removes its saved chats from
   await expect(chat.locator('.chat-msg')).toHaveCount(0)
 })
 
-test('changing a Space’s profile resets chat access and starts a fresh thread without replaying the old profile’s replies', async () => {
+test('changing a Space’s profile resets chat access and keeps old profile replies isolated even after restart', async () => {
   test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
 
   await restartWithFakeAgents()
@@ -633,9 +636,16 @@ test('changing a Space’s profile resets chat access and starts a fresh thread 
   await expect.poll(async () => (await space()).aiChatAccess).toBeUndefined()
   await expect(chat.locator('.chat-msg')).toHaveCount(0)
 
-  await chat.locator('textarea').fill('ECHO_PROMPT')
-  await chat.locator('textarea').press('Enter')
-  await expect(chat.getByText(/PROMPT_SEEN:/)).toBeVisible()
-  await expect(chat.locator('.chat-msg.assistant').last()).not.toContainText('Profile one secret note')
-  await expect(chat.locator('.chat-msg.assistant').last()).not.toContainText('Read alpha page cleanly')
+  await restartWithFakeAgents()
+  const reopenedChat = await aiChatPage()
+  await expect(reopenedChat.getByTestId('ai-chat-model-trigger')).toContainText('Opus Test')
+  await expect(reopenedChat.locator('.chat-msg')).toHaveCount(0)
+  await reopenedChat.getByTestId('ai-chat-allow-read').click()
+  await expect.poll(async () => (await space()).aiChatAccess).toBe('read')
+
+  await reopenedChat.locator('textarea').fill('ECHO_PROMPT')
+  await reopenedChat.locator('textarea').press('Enter')
+  await expect(reopenedChat.getByText(/PROMPT_SEEN:/)).toBeVisible()
+  await expect(reopenedChat.locator('.chat-msg.assistant').last()).not.toContainText('Profile one secret note')
+  await expect(reopenedChat.locator('.chat-msg.assistant').last()).not.toContainText('Read alpha page cleanly')
 })

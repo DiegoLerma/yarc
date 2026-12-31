@@ -1,5 +1,4 @@
-import { chmodSync } from 'node:fs'
-import { chmod, readdir, rename, rm } from 'node:fs/promises'
+import { readdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import {
   AI_CHAT_MAX_THREADS_PER_SPACE,
@@ -22,6 +21,7 @@ import {
 export interface StoredAiThread {
   id: string
   spaceId: ID
+  profileId?: ID
   title: string
   updatedAt: number
   provider: AiChatProvider
@@ -43,9 +43,11 @@ function enqueueFileOp<T>(file: string, task: () => Promise<T>): Promise<T> {
   const key = resolve(file)
   const prev = fileQueues.get(key) ?? Promise.resolve()
   const run = prev.catch(() => undefined).then(task)
-  const tail = run.finally(() => {
-    if (fileQueues.get(key) === tail) fileQueues.delete(key)
-  })
+  const tail = run
+    .catch(() => undefined)
+    .finally(() => {
+      if (fileQueues.get(key) === tail) fileQueues.delete(key)
+    })
   fileQueues.set(key, tail)
   return run
 }
@@ -137,9 +139,11 @@ async function listCorruptBackups(file: string): Promise<string[]> {
   }
 }
 
-async function pruneBackupsAsync(file: string, keep = 3): Promise<void> {
+async function pruneBackupsAsync(file: string, keep = 3, strict = false): Promise<void> {
   const backups = await listCorruptBackups(file)
-  await Promise.all(backups.slice(keep).map((backup) => rm(backup, { force: true }).catch(() => {})))
+  await Promise.all(
+    backups.slice(keep).map((backup) => (strict ? rm(backup, { force: true }) : rm(backup, { force: true }).catch(() => {})))
+  )
 }
 
 function parseThreads(saved: string): StoredAiThread[] | undefined {
@@ -160,6 +164,7 @@ function parseThreads(saved: string): StoredAiThread[] | undefined {
     threads.push({
       id: entry.id,
       spaceId: entry.spaceId,
+      ...(typeof entry.profileId === 'string' ? { profileId: entry.profileId } : {}),
       title: typeof entry.title === 'string' && entry.title.trim() ? entry.title.slice(0, 120) : 'Chat',
       updatedAt: typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt) ? entry.updatedAt : Date.now(),
       provider: entry.provider === 'codex' ? 'codex' : 'claude',
@@ -172,15 +177,16 @@ function parseThreads(saved: string): StoredAiThread[] | undefined {
 }
 
 function compactThreads(threads: readonly StoredAiThread[]): StoredAiThread[] {
-  const perSpace = new Map<ID, StoredAiThread[]>()
+  const perBucket = new Map<string, StoredAiThread[]>()
   for (const thread of threads) {
     if (!thread.messages.length) continue
-    const bucket = perSpace.get(thread.spaceId) ?? []
+    const bucketKey = `${thread.spaceId}:${thread.profileId ?? ''}`
+    const bucket = perBucket.get(bucketKey) ?? []
     bucket.push(thread)
-    perSpace.set(thread.spaceId, bucket)
+    perBucket.set(bucketKey, bucket)
   }
   const kept: StoredAiThread[] = []
-  for (const bucket of perSpace.values()) {
+  for (const bucket of perBucket.values()) {
     bucket.sort((first, second) => second.updatedAt - first.updatedAt)
     kept.push(...bucket.slice(0, AI_CHAT_MAX_THREADS_PER_SPACE))
   }
@@ -194,9 +200,7 @@ async function writeHistoryThreads(file: string, threads: readonly StoredAiThrea
     return true
   }
   const payload: HistoryFile = { version: 1, threads: kept }
-  const wrote = await writeFileAtomicAsync(file, JSON.stringify(payload))
-  if (wrote && process.platform !== 'win32') await chmod(file, 0o600)
-  return wrote
+  return await writeFileAtomicAsync(file, JSON.stringify(payload))
 }
 
 export function pruneAiChatHistory(
@@ -206,7 +210,7 @@ export function pruneAiChatHistory(
 ): Promise<void> {
   const file = join(userDataDir, 'ai-chat-history.json')
   return enqueueFileOp(file, async () => {
-    if (options?.removeBackups) await pruneBackupsAsync(file, 0)
+    if (options?.removeBackups) await pruneBackupsAsync(file, 0, !!options.strict)
     let saved: string | undefined
     try {
       saved = await readSavedFileAsync(file)
@@ -216,7 +220,18 @@ export function pruneAiChatHistory(
     }
     if (saved === undefined) return
     const parsed = parseThreads(saved)
-    if (!parsed) return
+    if (!parsed) {
+      if (options?.removeBackups) {
+        try {
+          removeSavedFile(file)
+        } catch (err) {
+          if (options.strict) throw err
+        }
+      } else if (options?.strict) {
+        throw new Error('AI chat history file is corrupt.')
+      }
+      return
+    }
     const kept = compactThreads(parsed.filter((thread) => !shouldRemove(thread)))
     if (kept.length === parsed.length) return
     try {
@@ -313,8 +328,11 @@ export class AiChatStore {
       this.saveTimer = undefined
     }
     return enqueueFileOp(this.file, async () => {
-      if (options?.removeBackups) await pruneBackupsAsync(this.file, 0)
-      if (this.unreadable) return
+      if (options?.removeBackups) await pruneBackupsAsync(this.file, 0, !!options.strict)
+      if (this.unreadable) {
+        if (options?.strict) throw new Error('AI chat history file could not be cleared.')
+        return
+      }
       const kept = compactThreads(threads)
       if (kept.length === 0 && this.backedUpCorrupt && !this.dirty && !options?.removeBackups) return
       try {
@@ -343,7 +361,6 @@ export class AiChatStore {
       } else {
         const payload: HistoryFile = { version: 1, threads: kept }
         writeFileAtomic(this.file, JSON.stringify(payload))
-        if (process.platform !== 'win32') chmodSync(this.file, 0o600)
       }
       this.backedUpCorrupt = false
       this.dirty = false

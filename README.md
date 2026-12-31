@@ -327,6 +327,7 @@ One person, in their spare time. YARC is independent and not affiliated with The
 | Sync: the spaces and settings last merged from your other computers | `Sync/sidebar.json` | same |
 | Cookies, site storage, cache | `Partitions/profile-<id>` | same |
 | The token AI apps connect with | `agent-token` | same |
+| AI chat conversations (never synced) | `ai-chat-history.json` | same |
 | Error log | `logs\main.log` | `~/Library/Logs/YARC/main.log` |
 
 </details>

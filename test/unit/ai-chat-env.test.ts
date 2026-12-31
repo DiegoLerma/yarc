@@ -216,7 +216,7 @@ test('Windows environment filtering matches case-insensitively and merges loopba
   assert.equal(enabledWins.aws_profile, undefined)
 })
 
-test('executable lookup ignores relative PATH entries, refuses .cmd wrappers on Windows, and explains the native installer', () => {
+test('executable lookup ignores relative PATH entries, refuses .cmd wrappers on Windows, and explains the native installer', async () => {
   const root = mkdtempSync(join(tmpdir(), 'yarc-bin-lookup-'))
   try {
     const cleanPath = extendedPath('.:./:relative/bin:/usr/bin', root, 'linux')
@@ -235,13 +235,14 @@ test('executable lookup ignores relative PATH entries, refuses .cmd wrappers on 
 
     const runner = new AiChatRunner(join(root, 'user-data'))
     const winEnv = { PATH: winDir, USERPROFILE: root, LOCALAPPDATA: join(root, 'local-app') }
-    const detectedClaude = runner.detectProvider('claude', winEnv, 'win32')
-    assert.equal(detectedClaude.info.available, false)
-    assert.match(detectedClaude.info.detail ?? '', /claude\.exe/i)
+    const detected = await runner.detectProvidersAsync(winEnv, 'win32')
+    const detectedClaude = detected.providers.find((entry) => entry.id === 'claude')!
+    assert.equal(detectedClaude.available, false)
+    assert.match(detectedClaude.detail ?? '', /claude\.exe/i)
 
-    const detectedCodex = runner.detectProvider('codex', winEnv, 'win32')
-    assert.equal(detectedCodex.info.available, false)
-    assert.match(detectedCodex.info.detail ?? '', /codex\.exe/i)
+    const detectedCodex = detected.providers.find((entry) => entry.id === 'codex')!
+    assert.equal(detectedCodex.available, false)
+    assert.match(detectedCodex.detail ?? '', /codex\.exe/i)
 
     const claudeExe = join(winDir, 'claude.exe')
     const codexExe = join(winDir, 'codex.exe')

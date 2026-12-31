@@ -31,6 +31,7 @@ export interface QueuedAiChatAction {
 export interface LiveThread {
   id: string
   spaceId: ID
+  profileId?: ID
   title: string
   updatedAt: number
   provider: AiChatProvider
@@ -124,6 +125,7 @@ export function snapshotThreads(threads: Iterable<LiveThread>, liveSpaceIds?: Re
     result.push({
       id: thread.id,
       spaceId: thread.spaceId,
+      ...(thread.profileId ? { profileId: thread.profileId } : {}),
       title: thread.title,
       updatedAt: thread.updatedAt,
       provider: thread.provider,
@@ -265,10 +267,15 @@ export function buildAiChatStructuralKey(
   return `${base}|${tabs.map((row) => `${row.id}:${row.section}:${row.title}:${row.url}`).join('\n')}`
 }
 
-export function listSpaceThreadSummaries(allThreads: Iterable<LiveThread>, spaceId: ID): AiChatThreadSummary[] {
+export function threadMatchesSpaceProfile(thread: Pick<LiveThread, 'spaceId' | 'profileId'>, spaceId: ID, profileId?: ID): boolean {
+  if (thread.spaceId !== spaceId) return false
+  return !profileId || !thread.profileId || thread.profileId === profileId
+}
+
+export function listSpaceThreadSummaries(allThreads: Iterable<LiveThread>, spaceId: ID, profileId?: ID): AiChatThreadSummary[] {
   const list: AiChatThreadSummary[] = []
   for (const thread of allThreads) {
-    if (thread.spaceId !== spaceId) continue
+    if (!threadMatchesSpaceProfile(thread, spaceId, profileId)) continue
     list.push({ id: thread.id, title: thread.title, updatedAt: thread.updatedAt, provider: thread.provider, messageCount: thread.messages.length })
   }
   list.sort((first, second) => second.updatedAt - first.updatedAt)
@@ -303,7 +310,7 @@ export function buildAiChatViewState(params: {
     accent: space.color,
     accent2: space.color2 ?? space.color,
     threadId: thread.id,
-    threads: listSpaceThreadSummaries(threadList, space.id),
+    threads: listSpaceThreadSummaries(threadList, space.id, space.profileId),
     provider: thread.provider,
     model: thread.model,
     modelUnavailable: currentProvider?.available && !modelInCatalog ? true : undefined,

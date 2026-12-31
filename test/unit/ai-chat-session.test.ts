@@ -130,6 +130,7 @@ function makeHost(
     syncProviderNotices: () => {},
     persistSoon: () => {},
     pushSpace: () => {},
+    pushOtherVisibleSpaces: () => {},
     scheduleDelta: (spaceId, threadId, messageId, chunk) => deltas.push({ kind: 'delta', spaceId, threadId, messageId, chunks: [chunk] }),
     trimSpaceThreads: () => {}
   }
@@ -427,6 +428,11 @@ test('streamed deltas reproduce the exact final message state and tool traces su
   assert.equal(clientView.messages[1].text, thread.messages[1].text)
   assert.equal(clientView.messages[1].text, 'Hello world\n\nSecond paragraph')
   assert.deepEqual(clientView.messages[1].blocks, thread.messages[1].blocks)
+
+  // Linking a Space while an Off turn is streaming routes later deltas to the updated spaceId.
+  thread.spaceId = 'linked-space-2'
+  emitEvents.onDelta(' after link', 'b2')
+  assert.equal(env.deltas[env.deltas.length - 1].spaceId, 'linked-space-2')
 
   upsertToolBlock(thread.messages[1], { id: 'tool-1', name: 'mcp__yarc_assistant__read_page', status: 'error' })
   upsertToolBlock(thread.messages[1], { id: 'tool-2', name: 'mcp__yarc_assistant_2__list_tabs', status: 'interrupted' })

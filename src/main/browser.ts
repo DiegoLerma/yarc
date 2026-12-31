@@ -955,13 +955,15 @@ export class Browser implements TabHost {
       const { content } = window.layout
       window.main.agentBar?.show((this.main ?? this).agent?.barState(), content)
       if (this.aiChat && window.layout.aiChat && window.main.aiChat) {
-        const nextKey = this.aiChat.structuralKey(this.shownSpaceOf(window), !!window.peek)
-        if (nextKey !== undefined && nextKey !== window.aiChatStructureKey) {
-          window.aiChatStructureKey = nextKey
-          const shownSpace = this.shownSpaceOf(window)
-          this.aiChat.flushDeltasForSpace(shownSpace)
-          this.inWin(window, () => window.main.aiChat?.push(this.aiChat!.viewState(shownSpace, !!window.peek)))
-        }
+        this.inWin(window, () => {
+          const shownSpace = this.space.id
+          const nextKey = this.aiChat!.structuralKey(shownSpace, !!window.peek)
+          if (nextKey !== undefined && nextKey !== window.aiChatStructureKey) {
+            window.aiChatStructureKey = nextKey
+            this.aiChat!.flushDeltasForSpace(shownSpace)
+            window.main.aiChat?.push(this.aiChat!.viewState(shownSpace, !!window.peek))
+          }
+        })
       }
       const mode = window.main.overlayMode
       if (mode.kind === 'none' || !window.main.overlay) {

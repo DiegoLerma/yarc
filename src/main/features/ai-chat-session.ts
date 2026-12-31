@@ -35,6 +35,7 @@ export interface AiChatSessionHost {
   syncProviderNotices(): void
   persistSoon(): void
   pushSpace(spaceId: ID): void
+  pushOtherVisibleSpaces(excludeSpaceId: ID): void
   scheduleDelta(spaceId: ID, threadId: string, messageId: string, chunk: AiChatStreamChunk): void
   trimSpaceThreads(spaceId: ID): void
 }
@@ -106,6 +107,7 @@ export function finishThreadTurn(
   } else if (options.status === 'error' && options.error) {
     pushErrorMessage(thread, options.error)
   }
+  const wasBusy = thread.busy
   thread.busy = false
   thread.activeAssistantId = undefined
   if (options.status !== 'done') thread.queue.length = 0
@@ -113,6 +115,7 @@ export function finishThreadTurn(
   host.trimSpaceThreads(thread.spaceId)
   host.persistSoon()
   host.pushSpace(thread.spaceId)
+  if (wasBusy) host.pushOtherVisibleSpaces(thread.spaceId)
 }
 
 function parseExpectedAccess(raw: AgentAccess | '' | undefined, fallback: AgentAccess | undefined): AgentAccess | undefined {
@@ -306,6 +309,7 @@ export async function dispatchAiChatAction(
   thread.activeAssistantId = assistantMessage.id
   host.persistSoon()
   host.pushSpace(space.id)
+  host.pushOtherVisibleSpaces(space.id)
 
   const wantMcp = !!effectiveAccess
   const processKey = processKeyFor(thread, wantMcp)
@@ -398,7 +402,7 @@ async function ensureAiChatProcess(
           if (!current) return
           const resolvedId = appendTextBlock(current, 'text', chunk, blockId ? `s${spawnSeq}-${blockId}` : undefined)
           touchIdleTimer(host, thread)
-          host.scheduleDelta(space.id, thread.id, current.id, { kind: 'text', blockId: resolvedId, text: chunk })
+          host.scheduleDelta(thread.spaceId, thread.id, current.id, { kind: 'text', blockId: resolvedId, text: chunk })
         },
         onThinking: (chunk, blockId) => {
           if (thread.process !== proc || !thread.busy) return
@@ -406,7 +410,7 @@ async function ensureAiChatProcess(
           if (!current) return
           const resolvedId = appendTextBlock(current, 'thinking', chunk, blockId ? `s${spawnSeq}-${blockId}` : undefined)
           touchIdleTimer(host, thread)
-          host.scheduleDelta(space.id, thread.id, current.id, { kind: 'thinking', blockId: resolvedId, text: chunk })
+          host.scheduleDelta(thread.spaceId, thread.id, current.id, { kind: 'thinking', blockId: resolvedId, text: chunk })
         },
         onTool: (tool) => {
           if (thread.process !== proc || !thread.busy) return
@@ -414,7 +418,7 @@ async function ensureAiChatProcess(
           if (!current) return
           upsertToolBlock(current, { ...tool, id: `s${spawnSeq}-${tool.id}` })
           touchIdleTimer(host, thread)
-          host.pushSpace(space.id)
+          host.pushSpace(thread.spaceId)
         },
         onNotice: (message) => {
           if (thread.process !== proc) return
@@ -432,7 +436,7 @@ async function ensureAiChatProcess(
           finishThreadTurn(host, thread, { status: turnStatus, usage })
           touchIdleTimer(host, thread)
           if (turnStatus === 'done' && thread.queue.length > 0) {
-            void drainQueue(host, space.id, thread)
+            void drainQueue(host, thread.spaceId, thread)
           }
         },
         onError: (message) => {
@@ -454,11 +458,11 @@ async function ensureAiChatProcess(
           thread.processKey = undefined
           thread.cancelling = false
           thread.usesMcp = false
-          if (hadMcp) maybeCloseSpaceSession(host, space.id)
+          if (hadMcp) maybeCloseSpaceSession(host, thread.spaceId)
           if (thread.busy && !wasCancelling) {
             finishThreadTurn(host, thread, { status: 'error', error: message ?? 'The assistant exited before finishing its response.' })
           } else if (message && !wasCancelling) {
-            host.pushSpace(space.id)
+            host.pushSpace(thread.spaceId)
           }
         }
       }

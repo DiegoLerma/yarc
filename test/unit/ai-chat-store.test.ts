@@ -11,16 +11,17 @@ import {
 } from '../../src/main/core/ai-chat-store.ts'
 import { AI_CHAT_MAX_THREADS_PER_SPACE } from '../../src/shared/ai-chat.ts'
 
-function tempDir(t: test.TestContext): string {
+function tempDir(ctx: test.TestContext): string {
   const dir = mkdtempSync(join(tmpdir(), 'yarc-ai-chat-store-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  ctx.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
 
-function makeThread(id: string, spaceId: string, updatedAt = 1000): StoredAiThread {
+function makeThread(id: string, spaceId: string, updatedAt = 1000, profileId = 'profile-1'): StoredAiThread {
   return {
     id,
     spaceId,
+    profileId,
     title: `Thread ${id}`,
     updatedAt,
     provider: 'claude',
@@ -30,14 +31,15 @@ function makeThread(id: string, spaceId: string, updatedAt = 1000): StoredAiThre
   }
 }
 
-test('saved chat history persists per Space, caps at 25 threads, marks interrupted tools, and stays owner-only on POSIX', async (t) => {
-  const dir = tempDir(t)
+test('saved chat history persists per Space and profile, caps at 25 threads, marks interrupted tools, and stays owner-only on POSIX', async (ctx) => {
+  const dir = tempDir(ctx)
   const store = new AiChatStore(dir)
   const threads: StoredAiThread[] = []
   for (let index = 0; index < AI_CHAT_MAX_THREADS_PER_SPACE + 5; index++) {
     threads.push({
       id: `t-${index}`,
       spaceId: 'space-a',
+      profileId: 'profile-1',
       title: `Thread ${index}`,
       updatedAt: 1000 + index,
       provider: 'claude',
@@ -58,6 +60,7 @@ test('saved chat history persists per Space, caps at 25 threads, marks interrupt
   threads.push({
     id: 'empty-thread',
     spaceId: 'space-a',
+    profileId: 'profile-1',
     title: 'New chat',
     updatedAt: 999999,
     provider: 'claude',
@@ -72,6 +75,7 @@ test('saved chat history persists per Space, caps at 25 threads, marks interrupt
 
   const loaded = await new AiChatStore(dir).loadAsync()
   assert.equal(loaded.length, AI_CHAT_MAX_THREADS_PER_SPACE)
+  assert.equal(loaded[0].profileId, 'profile-1')
   assert.ok(!loaded.some((entry) => entry.id === 'empty-thread'))
   assert.equal(loaded[0].messages[0].pending, false)
   assert.equal(loaded[0].messages[0].blocks?.[0].kind, 'tool')
@@ -80,8 +84,8 @@ test('saved chat history persists per Space, caps at 25 threads, marks interrupt
   }
 })
 
-test('a corrupt chat history file is backed up rather than silently overwritten until new chats are saved', async (t) => {
-  const dir = tempDir(t)
+test('a corrupt chat history file is backed up on load and removed cleanly on strict Clear Browsing Data', async (ctx) => {
+  const dir = tempDir(ctx)
   const file = join(dir, 'ai-chat-history.json')
   writeFileSync(file, '{not valid json')
 
@@ -94,27 +98,37 @@ test('a corrupt chat history file is backed up rather than silently overwritten 
   store.flushSync([])
   assert.equal(existsSync(file), false)
 
-  await store.flushNow([makeThread('t1', 'space-a')])
-  assert.equal((await new AiChatStore(dir).loadAsync()).length, 1)
-  store.flushSync([])
+  writeFileSync(file, '{still corrupt')
+  await pruneAiChatHistory(dir, () => true, { removeBackups: true, strict: true })
   assert.equal(existsSync(file), false)
+  assert.equal(readdirSync(dir).filter((name) => name.startsWith('ai-chat-history.json.corrupt-')).length, 0)
 })
 
-test('an unreadable chat history file is left untouched rather than overwritten', async (t) => {
-  const dir = tempDir(t)
+test('an unreadable chat history file is preserved on normal saves and surfaces an error on strict clear without unhandled rejections', async (ctx) => {
+  const dir = tempDir(ctx)
   const file = join(dir, 'ai-chat-history.json')
   // A directory at the file path fails readFile with EISDIR without needing root-sensitive chmod flags.
   mkdirSync(file)
   writeFileSync(join(file, 'marker'), 'preserve')
 
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => unhandled.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+  ctx.after(() => process.off('unhandledRejection', onUnhandled))
+
   const store = new AiChatStore(dir)
   assert.deepEqual(await store.loadAsync(), [])
   await store.flushNow([makeThread('t1', 'space-a')])
   assert.equal(readFileSync(join(file, 'marker'), 'utf8'), 'preserve')
+
+  await assert.rejects(() => store.flushNow([], { removeBackups: true, strict: true }), /could not be cleared/i)
+  await assert.rejects(() => pruneAiChatHistory(dir, () => true, { removeBackups: true, strict: true }))
+  await new Promise((resolveWait) => setImmediate(resolveWait))
+  assert.deepEqual(unhandled, [])
 })
 
-test('concurrent pruning on disk serializes cleanly, removes corrupt backups when requested, and drops the file when empty', async (t) => {
-  const dir = tempDir(t)
+test('concurrent pruning on disk serializes cleanly, removes corrupt backups when requested, and drops the file when empty', async (ctx) => {
+  const dir = tempDir(ctx)
   const file = join(dir, 'ai-chat-history.json')
   const backup = join(dir, 'ai-chat-history.json.corrupt-12345')
   writeFileSync(backup, '{corrupt')
@@ -136,8 +150,8 @@ test('concurrent pruning on disk serializes cleanly, removes corrupt backups whe
   assert.equal(existsSync(backup), false)
 })
 
-test('linking a Space during sync moves saved chats to the linked Space id without losing them', async (t) => {
-  const dir = tempDir(t)
+test('linking a Space during sync moves saved chats to the linked Space id without losing them', async (ctx) => {
+  const dir = tempDir(ctx)
   const store = new AiChatStore(dir)
   await store.flushNow([makeThread('local-chat', 'local-space', 200), makeThread('other-chat', 'other-space', 300)])
 

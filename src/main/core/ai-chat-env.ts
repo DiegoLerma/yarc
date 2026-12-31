@@ -3,6 +3,25 @@ import { access, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
 
+function staticExtraPathCandidates(home: string, platform: NodeJS.Platform, localAppData?: string): string[] {
+  if (platform === 'win32') {
+    return [
+      ...(localAppData
+        ? [join(localAppData, 'Programs', 'claude'), join(localAppData, 'Programs', 'codex'), join(localAppData, 'Microsoft', 'WinGet', 'Links')]
+        : []),
+      join(home, '.local', 'bin')
+    ]
+  }
+  return [
+    join(home, '.local', 'bin'),
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    join(home, '.volta', 'bin'),
+    join(home, '.asdf', 'shims'),
+    join(home, '.bun', 'bin')
+  ]
+}
+
 // Desktop launches (macOS Finder, Linux launchers, Windows shortcuts) often inherit a stripped PATH.
 export function extendedPath(
   basePath = process.env.PATH ?? '',
@@ -18,27 +37,13 @@ export function extendedPath(
   const add = (dir: string): void => {
     if (dir && !dirs.includes(dir) && existsSync(dir)) dirs.push(dir)
   }
-  if (platform === 'win32') {
-    if (localAppData) {
-      add(join(localAppData, 'Programs', 'claude'))
-      add(join(localAppData, 'Programs', 'codex'))
-      add(join(localAppData, 'Microsoft', 'WinGet', 'Links'))
-    }
-    add(join(home, '.local', 'bin'))
-  } else {
-    add(join(home, '.local', 'bin'))
-    add('/opt/homebrew/bin')
-    add('/usr/local/bin')
-    add(join(home, '.volta', 'bin'))
-    add(join(home, '.asdf', 'shims'))
-    add(join(home, '.bun', 'bin'))
+  for (const dir of staticExtraPathCandidates(home, platform, localAppData)) add(dir)
+  if (platform !== 'win32') {
     const nvmDir = join(home, '.nvm', 'versions', 'node')
     if (existsSync(nvmDir)) {
       try {
         for (const version of readdirSync(nvmDir).sort().reverse()) add(join(nvmDir, version, 'bin'))
-      } catch {
-        // An unreadable nvm folder must not block the remaining PATH locations.
-      }
+      } catch {}
     }
   }
   return dirs.join(sep)
@@ -55,22 +60,7 @@ export async function extendedPathAsync(
   const dirs = basePath
     .split(sep)
     .filter((entry) => !!entry && entry !== '.' && entry !== './' && isAbs(entry))
-  const candidates: string[] =
-    platform === 'win32'
-      ? [
-          ...(localAppData
-            ? [join(localAppData, 'Programs', 'claude'), join(localAppData, 'Programs', 'codex'), join(localAppData, 'Microsoft', 'WinGet', 'Links')]
-            : []),
-          join(home, '.local', 'bin')
-        ]
-      : [
-          join(home, '.local', 'bin'),
-          '/opt/homebrew/bin',
-          '/usr/local/bin',
-          join(home, '.volta', 'bin'),
-          join(home, '.asdf', 'shims'),
-          join(home, '.bun', 'bin')
-        ]
+  const candidates = staticExtraPathCandidates(home, platform, localAppData)
   if (platform !== 'win32') {
     const nvmDir = join(home, '.nvm', 'versions', 'node')
     try {

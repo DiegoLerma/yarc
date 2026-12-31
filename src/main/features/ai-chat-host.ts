@@ -11,6 +11,7 @@ export class AiChatHost {
   private loadFailed = false
   private disposed = false
   private historyQueue: Promise<unknown> = Promise.resolve()
+  private pendingLinks: Record<ID, ID> = {}
 
   constructor(browser: Browser) {
     this.browser = browser
@@ -33,7 +34,8 @@ export class AiChatHost {
         const { AiChat: AiChatImpl } = await import('./ai-chat')
         if (this.disposed) return undefined
         const instance = new AiChatImpl(this.browser)
-        await instance.init()
+        await instance.init(() => this.pendingLinks)
+        this.pendingLinks = {}
         if (this.disposed) {
           instance.shutdown()
           return undefined
@@ -112,6 +114,7 @@ export class AiChatHost {
   spacesLinked(links: Readonly<Record<ID, ID>>): void {
     if (this.disposed || !Object.keys(links).length) return
     const copy = { ...links }
+    if (!this.impl && this.loading) Object.assign(this.pendingLinks, copy)
     void this.enqueue(async () => {
       if (this.disposed) return
       if (this.impl) return this.impl.spacesLinked(copy)
@@ -125,17 +128,18 @@ export class AiChatHost {
     this.impl?.spaceProfileChanged(spaceId)
   }
 
-  clearSpaces(spaceIds: ReadonlySet<ID>, since: number): Promise<void> {
+  clearSpaces(profileId: ID, spaceIds: ReadonlySet<ID>, since: number): Promise<void> {
     if (this.disposed || !spaceIds.size) return Promise.resolve()
     const copy = new Set(spaceIds)
     return this.enqueue(async () => {
       if (this.disposed) return
-      if (this.impl) return this.impl.clearSpaces(copy, since)
+      if (this.impl) return this.impl.clearSpaces(profileId, copy, since)
       const { pruneAiChatHistory } = await import('../core/ai-chat-store')
-      await pruneAiChatHistory(app.getPath('userData'), (thread) => copy.has(thread.spaceId) && thread.updatedAt >= since, {
-        removeBackups: true,
-        strict: true
-      })
+      await pruneAiChatHistory(
+        app.getPath('userData'),
+        (thread) => (thread.profileId ? thread.profileId === profileId : copy.has(thread.spaceId)) && thread.updatedAt >= since,
+        { removeBackups: true, strict: true }
+      )
     })
   }
 

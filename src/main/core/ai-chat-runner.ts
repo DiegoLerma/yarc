@@ -354,17 +354,6 @@ export class AiChatRunner {
     }
   }
 
-  detectProvider(
-    provider: AiChatProvider,
-    baseEnv: NodeJS.ProcessEnv = process.env,
-    platform = process.platform
-  ): { info: AiChatProviderInfo; binary?: string } {
-    const pathValue = resolveSearchPath(baseEnv, platform)
-    const binary = findBinary(provider, pathValue, platform)
-    this.refreshDiskCache()
-    return { binary, info: this.buildProviderInfo(provider, binary, binary ? displayBinaryPath(binary) : undefined, platform) }
-  }
-
   async detectProvidersAsync(
     baseEnv: NodeJS.ProcessEnv = process.env,
     platform = process.platform
@@ -385,10 +374,6 @@ export class AiChatRunner {
   versionNotice(provider: AiChatProvider, binary?: string): string | undefined {
     if (provider !== 'codex' || !binary) return undefined
     return this.codexVersionNotices.get(binarySignature(binary))
-  }
-
-  detectProviders(baseEnv: NodeJS.ProcessEnv = process.env, platform = process.platform): AiChatProviderInfo[] {
-    return [this.detectProvider('claude', baseEnv, platform).info, this.detectProvider('codex', baseEnv, platform).info]
   }
 
   async probeCatalog(
@@ -459,12 +444,6 @@ export class AiChatRunner {
     const binary = options.binary ?? findBinary(provider, pathValue)
     if (!binary) throw new Error(`${label} is not installed on this computer.`)
 
-    const announceKey = `${provider}:${binary}`
-    if (!this.announcedBinaries.has(announceKey)) {
-      this.announcedBinaries.add(announceKey)
-      events.onNotice?.(`Starting ${label} (${displayBinaryPath(binary)})…`)
-    }
-
     const cwd = mkdtempSync(join(this.workDir, 'run-'))
     const cwdName = basename(cwd)
     this.liveWorkDirs.add(cwdName)
@@ -522,6 +501,14 @@ export class AiChatRunner {
       }
     }
     activeSet.add(proxy)
+    const announceKey = `${provider}:${binary}`
+    if (!this.announcedBinaries.has(announceKey)) {
+      this.announcedBinaries.add(announceKey)
+      const notice = `Starting ${label} (${displayBinaryPath(binary)})…`
+      queueMicrotask(() => {
+        if (!disposed && !this.disposed) events.onNotice?.(notice)
+      })
+    }
     void this.verifyCapabilities(provider, binary, helpEnv)
       .then((check) => {
         if (disposed || this.disposed) return
