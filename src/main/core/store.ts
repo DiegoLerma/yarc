@@ -124,6 +124,7 @@ export class Store {
   private timer: NodeJS.Timeout | undefined
   private writeSequence = 0
   beforeWrite: (() => void) | undefined
+  stateToSave: (() => PersistedState) | undefined
 
   /** Without a file (incognito), it lives in memory only. */
   constructor(file: string | undefined, initial?: PersistedState, favicons?: FaviconCache) {
@@ -162,7 +163,7 @@ export class Store {
 
   private serializeForWrite(): string {
     this.beforeWrite?.()
-    const json = JSON.stringify(this.state)
+    const json = JSON.stringify(this.stateToSave ? this.stateToSave() : this.state)
     perf?.add('state.json bytes', Buffer.byteLength(json))
     return json
   }

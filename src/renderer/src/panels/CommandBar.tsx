@@ -297,7 +297,7 @@ export function CommandBar({ state, mode, close }: { state: AppState; mode: Extr
       <span className="only-spoken" role="status">
         {removedTitle && `${removedTitle} removed`}
       </span>
-      {!query && !site && !state.incognito ? <WorthKnowing used={state.getStartedUsed ?? []} /> : null}
+      {!query && !site && !state.incognito && !state.blankWindow ? <WorthKnowing used={state.getStartedUsed ?? []} /> : null}
     </div>
   )
 }

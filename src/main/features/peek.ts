@@ -1,6 +1,7 @@
 import type { BrowserWindowConstructorOptions, ContextMenuParams, Event, Input, Result } from 'electron'
 import { getDomain } from 'tldts-experimental'
 import { matches } from '../../shared/keymap'
+import type { ID } from '../../shared/types'
 import type { Browser } from '../browser'
 import { buildContextMenu } from './menus'
 import type { ProfileRuntime } from '../core/profiles'
@@ -9,13 +10,16 @@ import { LiveTab, type OpenDisposition, type TabChange, type TabHost } from '../
 export class Peek implements TabHost {
   readonly tab: LiveTab
   finding = false
+  readonly originSpaceId: ID
   private done = false
 
   constructor(
     private browser: Browser,
     profile: ProfileRuntime,
-    url: string
+    url: string,
+    originSpaceId: ID
   ) {
+    this.originSpaceId = originSpaceId
     this.tab = new LiveTab(this, 'peek', profile.id, profile.session, url)
     // Until the first page arrives, the overlay's spinner shows through.
     this.tab.view.setBackgroundColor('#00000000')
@@ -40,6 +44,7 @@ export class Peek implements TabHost {
   storeFavicon = (dataUrl: string) => this.browser.storeFavicon(dataUrl)
   onFoundInPage = (tab: LiveTab, result: Result) => this.browser.onFoundInPage(tab, result)
   onTabZoom = (tab: LiveTab, delta: 1 | -1) => this.browser.onTabZoom(tab, delta)
+  canAdoptOpenedPage = (opener: LiveTab) => this.browser.canAdoptOpenedPage(opener)
   adoptOpenedPage = (opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string) =>
     this.browser.adoptOpenedPage(opener, options, disposition, url)
   shortcuts = () => this.browser.shortcuts()

@@ -1,6 +1,6 @@
 import type { Action } from '../../shared/actions'
 import { cleanLiveSource, liveFolderName } from '../../shared/live-folders'
-import { findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceCanvases, spaceItems } from '../../shared/tree'
+import { findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceCanvases, spaceItems, walkPinned } from '../../shared/tree'
 import type { ID, LiveSource, Space } from '../../shared/types'
 import type { Browser } from '../browser'
 import { newId, SPACE_COLORS } from '../core/store'
@@ -25,6 +25,7 @@ export class Spaces {
     if (space.activeItemId && this.browser.hasItem(space.activeItemId)) this.browser.activate(space.activeItemId)
     else {
       space.activeItemId = undefined
+      this.browser.extensions.reconcileAll()
       this.browser.relayout()
     }
   }
@@ -100,7 +101,9 @@ export class Spaces {
     // A page keeps its profile's session: one whose space moved to another profile reopens there.
     for (const id of itemsBefore) if (!itemsNow.has(id) || profileOfItem(state, id) !== profileBefore.get(id)) browser.dropLive(id)
     browser.tabs.mru = browser.tabs.mru.filter((id) => itemsNow.has(id))
-    if (browser.cur) applyView(state, browser.cur.view)
+    if (browser.cur && !browser.cur.blank) applyView(state, browser.cur.view)
+    browser.reconcileBlankWindows(false)
+    if (browser.cur) applyView(state, browser.cur.view, browser.cur.blank ? new Set(browser.cur.blank.held) : undefined)
     browser.adblock.sync(state.settings)
     browser.aiHints.sync(state.settings.aiHints)
     browser.syncTheme()
@@ -152,7 +155,9 @@ export class Spaces {
       void this.browser.profiles.remove(space.profileId)
       this.browser.historySync?.profilesChanged()
     }
-    if (this.browser.state.activeSpaceId === id) this.switchSpace(this.browser.state.spaces[0].id)
+    const wasActive = this.browser.state.activeSpaceId === id
+    this.browser.reconcileBlankWindows()
+    if (wasActive) this.switchSpace(this.browser.state.spaces[0].id)
     else this.browser.changed()
   }
 
@@ -205,10 +210,15 @@ export class Spaces {
     }
     if (action.profileId && action.profileId !== space.profileId && this.browser.store.profile(action.profileId)) {
       for (const canvas of spaceCanvases(space)) this.browser.canvases.moveFiles(canvas.id, space.profileId, action.profileId)
-      for (const item of spaceItems(this.browser.state, space)) this.browser.dropLive(item.id)
+      for (const node of walkPinned(space.pinned)) if (node.kind === 'tab') this.browser.dropLive(node.id)
+      for (const item of space.today) this.browser.dropLive(item.id)
       space.profileId = action.profileId
       space.splits = []
       this.browser.agent?.closeSpaceSession(space.id)
+      if (space.activeItemId && !findCanvas(this.browser.state, space.activeItemId) && profileOfItem(this.browser.state, space.activeItemId) !== action.profileId) {
+        space.activeItemId = undefined
+      }
+      this.browser.reconcileBlankWindows()
       if (space.id === this.browser.space.id && space.activeItemId) this.browser.activate(space.activeItemId)
       this.browser.relayoutAll()
     } else if (!space.agentAccess && prevAccess) {

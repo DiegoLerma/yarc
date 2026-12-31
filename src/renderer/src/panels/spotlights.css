@@ -2991,6 +2991,99 @@
   background: var(--panel);
 }
 
+.bw-scene {
+  position: relative;
+  width: 280px;
+  height: 158px;
+}
+
+.bw-back {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0.62;
+  transform: scale(0.92);
+  transform-origin: top left;
+}
+
+.bw-front {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 224px;
+  height: 130px;
+  border-radius: 14px;
+  background: var(--space);
+  border: 1px solid color-mix(in oklab, var(--line) 75%, var(--accent));
+  box-shadow: 0 12px 28px rgb(0 0 0 / 0.24);
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.bw-sidebar {
+  width: 58px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bw-return {
+  height: 16px;
+  border-radius: 6px;
+  padding: 0 5px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 16%, var(--panel));
+}
+
+.bw-return span {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--accent) 60%, var(--text));
+}
+
+.bw-sidebar i {
+  height: 14px;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--text) 10%, transparent);
+}
+
+.bw-sidebar i.on {
+  background: var(--panel);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
+}
+
+.bw-page {
+  flex: 1;
+  border-radius: 9px;
+  background: var(--panel);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-sizing: border-box;
+}
+
+.bw-page i {
+  height: 7px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--text) 16%, transparent);
+}
+
+.bw-page i:first-child {
+  width: 58%;
+  background: color-mix(in oklab, var(--accent) 36%, transparent);
+}
+
+.bw-page i:last-child {
+  width: 78%;
+}
+
 .sea-clock-scene {
   --sea-clock-zoom: 0.21;
 

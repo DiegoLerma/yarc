@@ -128,9 +128,11 @@ export function NavButtons({ state }: { state: AppState }) {
       >
         <Icon name={live?.loading ? 'x' : 'reload'} />
       </button>
-      <button className="icon-btn" disabled={!space.activeItemId} onClick={() => dispatch({ type: 'showStart' })} title={withShortcut('Start Page', 'showStart')}>
-        <Icon name="home" />
-      </button>
+      {!state.blankWindow && (
+        <button className="icon-btn" disabled={!space.activeItemId} onClick={() => dispatch({ type: 'showStart' })} title={withShortcut('Start Page', 'showStart')}>
+          <Icon name="home" />
+        </button>
+      )}
     </span>
   )
 }

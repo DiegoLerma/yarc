@@ -19,7 +19,7 @@ export const DROP_CLASS: Record<RowDrop, string> = {
   'split-right': 'drop-split'
 }
 
-export type DropHint = { id: string; pos: RowDrop; beside?: ID } | { section: 'favorites' | 'pinned' | 'today' | `space:${string}` }
+export type DropHint = { id: string; pos: RowDrop; beside?: ID } | { section: 'favorites' | 'pinned' | 'today' | 'today-top' | `space:${string}` }
 
 export type OnDrop = (event: DragEvent, to: DropTarget) => void
 
@@ -65,7 +65,7 @@ export function startDrag(event: DragEvent, id: string, kind: PinnedNode['kind']
 
 export const rowDropPos = (hint: DropHint | undefined, id: ID): RowDrop | undefined => (hint && 'id' in hint && hint.id === id ? hint.pos : undefined)
 
-function dropPosAt(event: DragEvent, middle: 'into' | 'split' | undefined, canSplit: boolean): RowDrop {
+export function dropPosAt(event: DragEvent, middle: 'into' | 'split' | undefined, canSplit: boolean): RowDrop {
   const rect = event.currentTarget.getBoundingClientRect()
   const offsetY = event.clientY - rect.top
   let next: RowDrop = offsetY < rect.height / 2 ? 'before' : 'after'
@@ -75,13 +75,14 @@ function dropPosAt(event: DragEvent, middle: 'into' | 'split' | undefined, canSp
 }
 
 export function useRowDrop(id: ID, pos: RowDrop | undefined, setHint: (hint: DropHint | undefined) => void, middle: 'into' | 'split' | undefined, canSplit = false) {
-  const onDragOver = (event: DragEvent) => {
+  const onDrag = (event: DragEvent) => {
     event.preventDefault()
     event.stopPropagation()
+    event.dataTransfer.dropEffect = 'move'
     const next = dropPosAt(event, middle, canSplit)
     if (pos !== next) setHint({ id, pos: next })
   }
-  return { onDragOver, cls: pos && DROP_CLASS[pos] }
+  return { onDragEnter: onDrag, onDragOver: onDrag, cls: pos && DROP_CLASS[pos] }
 }
 
 export function SplitPreview({ liveById, items, beside, dragged, side }: { liveById: Record<ID, LiveInfo | undefined>; items: TabItem[]; beside: ID; dragged: TabItem; side: 'left' | 'right' }) {
@@ -176,6 +177,7 @@ export const TabRow = memo(function TabRow({
   live,
   active,
   inSplit,
+  detached,
   editing,
   closeHint,
   dropPos,
@@ -193,6 +195,7 @@ export const TabRow = memo(function TabRow({
   live: LiveInfo | undefined
   active: boolean
   inSplit: boolean
+  detached?: boolean
   editing: boolean
   closeHint: string
   dropPos: RowDrop | undefined
@@ -207,7 +210,7 @@ export const TabRow = memo(function TabRow({
   onDrop: OnDrop
 }) {
   const away = section === 'pinned' && isAwayFromSaved(item, live?.address)
-  const { onDragOver, cls } = useRowDrop(item.id, dropPos, setHint, 'split', canSplitDrop)
+  const { onDragEnter, onDragOver, cls } = useRowDrop(item.id, dropPos, setHint, 'split', canSplitDrop)
   const title = liveTabTitle(item, live?.title)
 
   let status: ReactNode = null
@@ -229,34 +232,37 @@ export const TabRow = memo(function TabRow({
 
   return (
     <div
-      className={cx('row', active && 'active', inSplit && 'in-split', !live && 'unloaded', cls)}
+      className={cx('row', active && 'active', inSplit && 'in-split', detached && 'detached', !live && 'unloaded', cls)}
       role="treeitem"
       tabIndex={-1}
       aria-selected={active}
       {...spokenTab(item, live, inSplit)}
-      draggable={!editing}
+      data-drop-index={index}
+      draggable={!editing && !detached}
       onDragStart={(event) => startDrag(event, item.id)}
+      onDragEnter={onDragEnter}
       onDragOver={onDragOver}
       onDrop={(event) => {
-        if ((dropPos === 'split-left' || dropPos === 'split-right') && dragTab) {
+        const finalPos = dropPosAt(event, 'split', canSplitDrop)
+        if ((finalPos === 'split-left' || finalPos === 'split-right') && dragTab) {
           event.preventDefault()
           event.stopPropagation()
           setHint(undefined)
-          dispatch({ type: 'placeInSplit', id: dragTab.id, target: item.id, side: dropPos === 'split-left' ? 'left' : 'right' })
+          dispatch({ type: 'placeInSplit', id: dragTab.id, target: item.id, side: finalPos === 'split-left' ? 'left' : 'right' })
           return
         }
-        onDrop(event, section === 'pinned' ? { section, folderId, index: dropPos === 'after' ? index + 1 : index } : { section, index: dropPos === 'after' ? index + 1 : index })
+        onDrop(event, section === 'pinned' ? { section, folderId, index: finalPos === 'after' ? index + 1 : index } : { section, index: finalPos === 'after' ? index + 1 : index })
       }}
       onClick={(event: MouseEvent) => {
         // A double-click's second click starts a rename; activating again would give the page the keyboard.
         if (event.detail > 1) return
-        if (event.shiftKey && !active) dispatch({ type: 'splitWith', id: item.id })
+        if (event.shiftKey && !active && !detached) dispatch({ type: 'splitWith', id: item.id })
         else dispatch({ type: 'activate', id: item.id })
       }}
-      onAuxClick={(event) => event.button === 1 && dispatch({ type: 'close', id: item.id })}
-      onDoubleClick={() => setEdit({ kind: 'rename', id: item.id })}
+      onAuxClick={(event) => !detached && event.button === 1 && dispatch({ type: 'close', id: item.id })}
+      onDoubleClick={() => !detached && setEdit({ kind: 'rename', id: item.id })}
       onContextMenu={openMenu({ type: 'itemMenu', id: item.id })}
-      title={tabTooltip(item, live)}
+      title={detached ? `${tabTooltip(item, live)} — Open in Blank Window` : tabTooltip(item, live)}
     >
       <span className={cx('favicon-wrap', away && 'away')}>
         <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
@@ -302,17 +308,33 @@ export const TabRow = memo(function TabRow({
       {(dropPos === 'split-left' || dropPos === 'split-right') && dragTab ? (
         <SplitPreview liveById={{ [item.id]: live, [dragTab.id]: dragLive }} items={[item]} beside={item.id} dragged={dragTab} side={dropPos === 'split-left' ? 'left' : 'right'} />
       ) : null}
-      <button
-        className="icon-btn close"
-        tabIndex={-1}
-        title={section === 'today' ? closeHint : 'Close (keep in sidebar)'}
-        onClick={(event) => {
-          event.stopPropagation()
-          dispatch({ type: 'close', id: item.id })
-        }}
-      >
-        <Icon name={section === 'today' ? 'x' : 'minus'} size={14} />
-      </button>
+      {detached ? (
+        <button
+          type="button"
+          className="icon-btn detached-mark"
+          tabIndex={-1}
+          title="Open in Blank Window — click to focus"
+          aria-label={`Focus ${title} in Blank Window`}
+          onClick={(event) => {
+            event.stopPropagation()
+            dispatch({ type: 'activate', id: item.id })
+          }}
+        >
+          <Icon name="external" size={12} />
+        </button>
+      ) : (
+        <button
+          className="icon-btn close"
+          tabIndex={-1}
+          title={section === 'today' && !item.savedUrl ? closeHint : 'Close (keep in sidebar)'}
+          onClick={(event) => {
+            event.stopPropagation()
+            dispatch({ type: 'close', id: item.id })
+          }}
+        >
+          <Icon name={section === 'today' && !item.savedUrl ? 'x' : 'minus'} size={14} />
+        </button>
+      )}
     </div>
   )
 })

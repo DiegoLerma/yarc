@@ -87,6 +87,9 @@ export type Action =
   | { type: 'flipSplit'; id: ID }
   /** Starts with an `id`, ends without one. */
   | { type: 'tabDrag'; id?: ID }
+  | { type: 'moveToBlankWindow'; id: ID }
+  /** Returns a tab (or all tabs) from a Blank Window back to its Space in the main window. */
+  | { type: 'returnFromBlank'; id?: ID; all?: boolean }
   | { type: 'toggleSidebar' }
   /** The UI has drawn what the pages are about to uncover. */
   | { type: 'sidebarDrawn' }

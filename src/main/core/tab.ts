@@ -67,6 +67,7 @@ export interface TabHost {
   /** A page opened a tab: adopt the page Electron made from `options`, or, without them, open `url` in a new tab. */
   /** A page the AI app's input opens; return true if it was opened elsewhere, held. */
   openedByApp?(opener: LiveTab, url: string, postBody?: PostBody): boolean
+  canAdoptOpenedPage?(opener: LiveTab): boolean
   adoptOpenedPage(opener: LiveTab, options: BrowserWindowConstructorOptions | undefined, disposition: OpenDisposition, url: string): WebContents
   showContextMenu(tab: LiveTab, params: ContextMenuParams): void
   /** A link the user clicked is about to replace the page; return true to open it elsewhere instead. */
@@ -746,6 +747,7 @@ export class LiveTab {
       if (disposition === 'new-window' && features && !directStoreUrl) {
         return { action: 'allow', overrideBrowserWindowOptions: popupOptions(this.session) }
       }
+      if (this.host.canAdoptOpenedPage && !this.host.canAdoptOpenedPage(this)) return { action: 'deny' }
       if (directStoreUrl) {
         this.host.adoptOpenedPage(this, undefined, disposition as OpenDisposition, targetUrl)
         return { action: 'deny' }

@@ -37,7 +37,7 @@ export class BendScreens {
       sites: bendSites(bend),
       parts: bendParts(bend),
       spaces: bend.when.spaces.flatMap((id) => main.store.space(id)?.name ?? []),
-      inThisSpace: !bend.when.spaces.length || bend.when.spaces.includes(browser.space.id),
+      inThisSpace: !bend.when.spaces.length || bend.when.spaces.includes(browser.spaceOfActiveTab().id),
       everySite: bend.sites.includes(EVERY_SITE),
       fromArc: !!bend.from?.arc,
       script: this.bends.scriptState(bend),

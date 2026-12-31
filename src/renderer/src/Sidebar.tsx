@@ -17,6 +17,21 @@ import { hasDragSpace, SpaceIcons } from './space-icons'
 const MediaCards = lazyPanel(() => import('./media-cards'), (cardsModule) => cardsModule.MediaCards)
 const PutAwayLine = lazyPanel(() => import('./PutAwayLine'), (line) => line.PutAwayLine)
 
+function acceptMoveDrag(event: DragEvent): void {
+  event.preventDefault()
+  event.dataTransfer.dropEffect = 'move'
+}
+
+function listDropIndex(container: HTMLElement, clientY: number, fallback: number): number {
+  for (const child of container.children) {
+    const rawIndex = child.getAttribute('data-drop-index')
+    if (rawIndex === null) continue
+    const rect = child.getBoundingClientRect()
+    if (clientY < rect.top + rect.height / 2) return Number(rawIndex)
+  }
+  return fallback
+}
+
 export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppState; floating?: boolean }) {
   const space = activeSpace(state)
   const profile = state.profiles.find((owner) => owner.id === space.profileId)
@@ -92,13 +107,15 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
   const dragTab = dragId ? findTab(state, space, dragId) : undefined
   const heardOrSeen = Object.keys(state.live).filter((id) => state.live[id]?.audible || state.live[id]?.sharedWith)
   const shownInClosedFolders = new Set([space.activeItemId, edit?.id, ...heardOrSeen])
-  const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab, shownInClosedFolders }
-  const favorites = profile?.favorites ?? []
+  const detachedIds = new Set(state.detachedTabs ?? [])
+  const ctx: Ctx = { state, space, edit, setEdit, hint, setHint, dragging, dragTab, shownInClosedFolders, detachedIds }
+  const blank = state.blankWindow
+  const favorites = blank ? [] : (profile?.favorites ?? [])
   const right = state.settings.sidebarRight && !floating
   const emptyKey = `${space.id}:${favorites.length}:${space.pinned.length}`
   const tabDragActive = Boolean((dragging && dragTab) || crossTabDrag || dropPending === emptyKey)
-  const showFavDrop = tabDragActive && favorites.length === 0
-  const showPinDrop = tabDragActive && space.pinned.length === 0
+  const showFavDrop = !blank && tabDragActive && favorites.length === 0
+  const showPinDrop = !blank && tabDragActive && space.pinned.length === 0
   const emptyDropMode = showFavDrop && showPinDrop ? 'both' : showFavDrop ? 'favorites' : showPinDrop ? 'pinned' : undefined
 
   useLayoutEffect(() => {
@@ -199,7 +216,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       style={{ width: state.settings.sidebarWidth, [right ? 'right' : 'left']: 0 }}
       onWheel={switchSpaceOnSwipe}
       onContextMenu={(event) => {
-        if (!event.defaultPrevented) openMenu({ type: 'sidebarMenu' })(event)
+        if (!event.defaultPrevented && !blank) openMenu({ type: 'sidebarMenu' })(event)
       }}
       onDragStart={(event) => {
         if (!hasDragItem(event)) return
@@ -240,13 +257,16 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         </>
       )}
 
-      {favorites.length > 0 ? (
+      {!blank && favorites.length > 0 ? (
         <RovingGroup
           role="tablist"
           aria-label="Favorites"
           className="favorites"
+          onDragEnter={(event) => {
+            if (hasDragTab(event)) acceptMoveDrag(event)
+          }}
           onDragOver={(event) => {
-            if (hasDragTab(event)) event.preventDefault()
+            if (hasDragTab(event)) acceptMoveDrag(event)
           }}
           onDrop={(event) => {
             if (hasDragTab(event)) onDrop(event, { section: 'favorites', index: favorites.length })
@@ -258,6 +278,7 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
               item={favorite}
               live={state.live[favorite.id]}
               active={space.activeItemId === favorite.id}
+              detached={detachedIds.has(favorite.id)}
               dropPos={hint && 'id' in hint && hint.id === favorite.id ? hint.pos : undefined}
               index={index}
               setHint={setHint}
@@ -274,39 +295,78 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
         onScroll={tabDragActive ? (event) => setListScrolled(event.currentTarget.scrollTop > 0) : undefined}
         onDragOverCapture={(event) => hasDragSpace(event) && event.stopPropagation()}
       >
-        <div className="space-name" onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}>
-          {space.emoji ? <span>{space.emoji}</span> : null}
-          {space.name}
-        </div>
-
-        <RovingGroup
-          role="tree"
-          aria-label="Pinned Tabs"
-          onDrop={(event) => space.pinned.length > 0 && onDrop(event, { section: 'pinned', index: space.pinned.length })}
-        >
-          <PinnedList nodes={space.pinned} ctx={ctx} onDrop={onDrop} />
-        </RovingGroup>
-
-        <div className="divider">
-          <hr />
-          {space.today.length > 0 ? (
+        {blank ? (
+          <div className="blank-return">
             <button
-              className={cx(state.clearTodayArmed && 'armed')}
-              onKeyDown={(event) => {
-                if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
-              }}
-              onClick={(event) => {
-                if (event.detail > 1) return
-                dispatch({ type: 'clearToday' })
-              }}
-              title={withShortcut(state.clearTodayArmed ? 'Clear remaining unpinned tabs' : 'Clear unpinned tabs not in use', 'clearToday')}
+              className="blank-return-main"
+              title={withShortcut(`Return active tab to ${blank.activeSpaceName}`, 'returnTabToSpace')}
+              onClick={() => dispatch({ type: 'returnFromBlank' })}
             >
-              {state.clearTodayArmed ? '↓ Clear all' : '↓ Clear'}
+              <Icon name="back" size={14} />
+              <span>Return to {blank.activeSpaceName}</span>
             </button>
-          ) : null}
-        </div>
+            {blank.tabCount > 1 ? (
+              <button
+                className="blank-return-all"
+                title={`Return all ${blank.tabCount} tabs to the main window`}
+                onClick={() => dispatch({ type: 'returnFromBlank', all: true })}
+              >
+                All
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <>
+            <div className="space-name" onContextMenu={openMenu({ type: 'spaceMenu', id: space.id })}>
+              {space.emoji ? <span>{space.emoji}</span> : null}
+              {space.name}
+            </div>
 
-        <button ref={newTabRow} className={cx('row newtab', state.newTabOpen && 'active')} onClick={() => dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })}>
+            <RovingGroup
+              role="tree"
+              aria-label="Pinned Tabs"
+              onDrop={(event) => space.pinned.length > 0 && onDrop(event, { section: 'pinned', index: space.pinned.length })}
+            >
+              <PinnedList nodes={space.pinned} ctx={ctx} onDrop={onDrop} />
+            </RovingGroup>
+
+            <div className="divider">
+              <hr />
+              {space.today.length > 0 ? (
+                <button
+                  className={cx(state.clearTodayArmed && 'armed')}
+                  onKeyDown={(event) => {
+                    if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+                  }}
+                  onClick={(event) => {
+                    if (event.detail > 1) return
+                    dispatch({ type: 'clearToday' })
+                  }}
+                  title={withShortcut(state.clearTodayArmed ? 'Clear remaining unpinned tabs' : 'Clear unpinned tabs not in use', 'clearToday')}
+                >
+                  {state.clearTodayArmed ? '↓ Clear all' : '↓ Clear'}
+                </button>
+              ) : null}
+            </div>
+          </>
+        )}
+
+        <button
+          ref={newTabRow}
+          className={cx('row newtab', state.newTabOpen && 'active', hint && 'section' in hint && hint.section === 'today-top' && 'drop-after')}
+          onClick={() => dispatch({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })}
+          onDragEnter={(event) => {
+            acceptMoveDrag(event)
+            event.stopPropagation()
+            setHint({ section: 'today-top' })
+          }}
+          onDragOver={(event) => {
+            acceptMoveDrag(event)
+            event.stopPropagation()
+            setHint({ section: 'today-top' })
+          }}
+          onDrop={(event) => onDrop(event, { section: 'today', index: 0 })}
+        >
           <Icon name="plus" size={15} />
           <span className="title">New Tab</span>
         </button>
@@ -315,11 +375,12 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
           role="tree"
           aria-label="Today"
           style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: '1 0 auto', minHeight: 40 }}
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => onDrop(event, { section: 'today', index: space.today.length })}
+          onDragEnter={acceptMoveDrag}
+          onDragOver={acceptMoveDrag}
+          onDrop={(event) => onDrop(event, { section: 'today', index: listDropIndex(event.currentTarget, event.clientY, space.today.length) })}
         >
           <SidebarList list={space.today} ctx={ctx} section="today" onDrop={onDrop} />
-          {state.putAway.length > 0 && <PutAwayLine key={space.id} tabs={state.putAway} />}
+          {!blank && state.putAway.length > 0 && <PutAwayLine key={space.id} tabs={state.putAway} />}
         </RovingGroup>
 
         {showPinDrop ? (
@@ -344,10 +405,10 @@ export const Sidebar = memo(function Sidebar({ state, floating }: { state: AppSt
       ) : null}
 
       {state.media.cards.length > 0 && <MediaCards state={state} />}
-      <SignInPill sync={state.historySync} />
-      <UpdatePill update={state.update} />
-      {state.whatsNew && (state.update.state === 'none' || state.update.state === 'downloading') ? <WhatsNewPill boards={state.whatsNew.boards} /> : null}
-      <BottomBar ctx={ctx} />
+      {blank ? null : <SignInPill sync={state.historySync} />}
+      {blank ? null : <UpdatePill update={state.update} />}
+      {!blank && state.whatsNew && (state.update.state === 'none' || state.update.state === 'downloading') ? <WhatsNewPill boards={state.whatsNew.boards} /> : null}
+      {blank ? null : <BottomBar ctx={ctx} />}
     </div>
   )
 })

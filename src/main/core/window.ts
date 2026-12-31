@@ -184,8 +184,18 @@ export class MainWindow {
     const next = slots.map((s) => s.view)
     const changed = next.length !== this.shown.length || next.some((view, index) => view !== this.shown[index])
     if (!order && !this.slide?.headsFor(slots)) this.slide?.finish()
-    for (const v of this.shown) if (!next.includes(v)) this.win.contentView.removeChildView(v)
-    for (const view of this.painted) if (!next.includes(view) && !painted.includes(view)) this.win.contentView.removeChildView(view)
+    for (const v of this.shown) {
+      if (!next.includes(v)) {
+        this.stopPointerIn(v)
+        this.win.contentView.removeChildView(v)
+      }
+    }
+    for (const view of this.painted) {
+      if (!next.includes(view) && !painted.includes(view)) {
+        this.stopPointerIn(view)
+        this.win.contentView.removeChildView(view)
+      }
+    }
     for (const view of painted) this.paintOutOfSight(view)
     this.painted = painted
     for (const s of slots) {
@@ -289,11 +299,23 @@ export class MainWindow {
     walk(this.win.contentView.children, () => ({ x: 0, y: 0 }))
   }
 
+  private stopPointerIn(view: View): void {
+    if (view instanceof WebContentsView) {
+      const stop = this.pointerStops.get(view.webContents)
+      if (stop) {
+        stop()
+        this.pointerStops.delete(view.webContents)
+      }
+    }
+    for (const child of view.children) this.stopPointerIn(child)
+  }
+
   detach(view: View): void {
+    this.stopPointerIn(view)
     if (this.shown.includes(view) || this.painted.includes(view)) {
       this.slide?.finish()
       this.win.contentView.removeChildView(view)
-      this.shown = this.shown.filter((v) => v !== view)
+      this.shown = this.shown.filter((child) => child !== view)
       this.painted = this.painted.filter((other) => other !== view)
     }
   }

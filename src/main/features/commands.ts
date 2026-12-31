@@ -37,6 +37,8 @@ import {
 } from './menus'
 import { runPageAction, savePage, toggleReader, zoomPage } from './page-actions'
 import { CLEARING_THE_ARCHIVE, deletingSpace, removingExtension, type Question } from './questions'
+import { isAllowedBlankAction, isAllowedBlankCommand, originSpaceIdForTab } from './blank-state'
+import { handleCrossWindowSidebarDrop, handleCrossWindowSpaceDrop, openTabInBlankWindow, returnAllFromBlank, returnTabFromBlank } from './window-detach'
 
 const isMac = process.platform === 'darwin'
 
@@ -174,6 +176,7 @@ export function handleInput(browser: Browser, event: Event, input: Input): void 
   const { shortcuts } = browser.state.settings
   const cmd = commandForInput(input, isMac, shortcuts)
   if (!cmd || pageComesFirst(cmd, shortcuts)) return
+  if (cmd === 'returnTabToSpace' && !browser.cur?.blank) return
   const panelsOwnSearch = isFindCommand(cmd) && panelCoversPage(browser)
   if (panelsOwnSearch) return
   event.preventDefault()
@@ -192,11 +195,14 @@ export function handleDevtoolsInput(browser: Browser, event: Event, input: Input
 }
 
 export function runCommand(browser: Browser, cmd: CommandId | string): void {
+  const blank = browser.cur?.blank
+  if (blank && !isAllowedBlankCommand(cmd)) return browser.toast('Not in a Blank Window')
   if (cmd === 'closeTab' && browser.panelInFront() && !LEFT_OPEN_BY_CLOSE_TAB.has(browser.window.overlayMode.kind)) return dismissPanel(browser)
   if (CHANGES_THE_TAB_SHOWN.test(cmd) && panelCoversPage(browser)) return
   if (canRun(browser, cmd as CommandId) && markGetStartedUsed(browser.state, cmd)) browser.changed()
   const tab = browser.activeTab()
-  const canvasId = tab ? undefined : browser.space.activeItemId
+  const activeItemId = browser.space.activeItemId
+  const canvasId = tab || blank ? undefined : activeItemId
   if (canvasId && isFindCommand(cmd) && findCanvas(browser.state, canvasId)) return browser.canvases.find(canvasId, CANVAS_FIND_OPS[cmd])
   const findsWithNoPageToSearch = isFindCommand(cmd) && !tab
   if (findsWithNoPageToSearch) return
@@ -204,6 +210,15 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
   const action = Object.hasOwn(COMMAND_ACTIONS, cmd) && COMMAND_ACTIONS[cmd as CommandId]
   if (action) return void dispatch(browser, action)
   const space = browser.space
+  const heldElsewhere = blank ? undefined : browser.heldTabIds()
+  const visibleIds = (): ID[] =>
+    blank
+      ? [...blank.held]
+      : spaceItems(browser.state, space)
+          .filter((item) => !heldElsewhere?.has(item.id) || !!item.savedUrl || browser.state.profiles.some((profile) => profile.favorites.includes(item)))
+          .map((item) => item.id)
+  const localIds = (): ID[] =>
+    blank ? [...blank.held] : spaceItems(browser.state, space).filter((item) => !heldElsewhere?.has(item.id)).map((item) => item.id)
   const num = /^(space|tab)(\d)$/.exec(cmd)
   if (num) {
     const index = Number(num[2]) - 1
@@ -211,9 +226,9 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       const numbered = browser.state.spaces[index]
       if (numbered) browser.spaces.switchSpace(numbered.id)
     } else {
-      const items = spaceItems(browser.state, space)
-      const item = cmd === 'tab9' ? items[items.length - 1] : items[index]
-      if (item) browser.activate(item.id)
+      const ids = visibleIds()
+      const targetId = cmd === 'tab9' ? ids[ids.length - 1] : ids[index]
+      if (targetId) browser.activate(targetId)
     }
     return
   }
@@ -224,27 +239,45 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       return browser.setOverlay({ kind: 'command', target: 'current', editCurrent: true, initial: tab?.address ?? '' })
     case 'newWindow':
       return browser.openNewWindow()
+    case 'openTabInNewWindow':
+      if (browser.incognito) return
+      if (browser.cur.peek) return browser.toast('Open Peek as a tab first')
+      if (browser.cur.fullscreenTab) return browser.toast('Exit full screen first')
+      if (!activeItemId || !findItem(browser.state, activeItemId)) return browser.toast('Open a tab first')
+      return void openTabInBlankWindow(browser, activeItemId)
+    case 'returnTabToSpace':
+      if (browser.cur.peek) return browser.toast('Open Peek as a tab first')
+      if (browser.cur.fullscreenTab) return browser.toast('Exit full screen first')
+      return void returnTabFromBlank(browser)
     case 'newIncognitoWindow':
       return void browser.openIncognito()
     case 'closeTab':
-      if (space.activeItemId) void browser.dispatch({ type: 'close', id: space.activeItemId })
+      if (browser.cur.peek) return browser.closePeek()
+      if (activeItemId) void browser.dispatch({ type: 'close', id: activeItemId })
       return
     case 'togglePin':
       if (browser.cur.peek) browser.expandPeek()
-      if (space.activeItemId) void browser.dispatch({ type: 'togglePin', id: space.activeItemId })
+      if (activeItemId) void browser.dispatch({ type: 'togglePin', id: activeItemId })
       return
     case 'nextTab':
     case 'prevTab': {
-      const items = spaceItems(browser.state, space)
-      if (!items.length) return
-      const index = items.findIndex((item) => item.id === space.activeItemId)
-      const next = items[(index + (cmd === 'nextTab' ? 1 : -1) + items.length) % items.length]
-      return browser.activate(next.id)
+      const ids = localIds()
+      if (!ids.length) return
+      const index = ids.findIndex((id) => id === activeItemId)
+      const next = ids[(index + (cmd === 'nextTab' ? 1 : -1) + ids.length) % ids.length]
+      return browser.activate(next)
     }
     case 'switcherNext':
     case 'switcherPrev': {
       const shown = browser.window.overlayMode
-      const { order, index } = shown.kind === 'switcher' ? shown : { order: recentTabs(browser).slice(0, SWITCHER_CARDS), index: 0 }
+      const order =
+        shown.kind === 'switcher'
+          ? shown.order
+          : (blank
+              ? [...browser.tabs.mru.filter((id) => blank.held.includes(id)), ...blank.held.filter((id) => !browser.tabs.mru.includes(id))]
+              : recentTabs(browser)
+            ).slice(0, SWITCHER_CARDS)
+      const index = shown.kind === 'switcher' ? shown.index : 0
       if (order.length < 2) return
       browser.setOverlay({ kind: 'switcher', order, index: (index + (cmd === 'switcherNext' ? 1 : -1) + order.length) % order.length })
       letSwitcherSeeRelease(browser)
@@ -256,7 +289,10 @@ export function runCommand(browser: Browser, cmd: CommandId | string): void {
       browser.window.sendToOverlay(IPC.find, { step: cmd === 'findNext' ? 1 : -1 })
       return
     case 'duplicate':
-      if (tab) browser.tabs.newTab(tab.wc.getURL(), { openerId: tab.itemId })
+      if (tab) {
+        const spaceId = blank ? originSpaceIdForTab(browser.state, blank, tab.itemId) : undefined
+        browser.tabs.newTab(tab.wc.getURL(), { spaceId, openerId: tab.itemId, inBlank: !!blank })
+      }
       return
     case 'print':
       return tab?.wc.print()
@@ -338,7 +374,8 @@ const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = { deleteF
 const CLEAR_ARMED_TOAST_MS = 4500
 
 function sayClearToday(browser: Browser, step: number | undefined): void {
-  const kept = browser.space.today.length
+  const held = browser.heldTabIds()
+  const kept = browser.space.today.filter((item) => !held.has(item.id)).length
   if (step !== undefined) {
     if (kept === 0) return browser.toast('Today cleared', { key: 'clearToday', press: { kind: 'undo', step } })
     const message = kept === 1 ? 'Kept 1 tab in use · Clear again to close it' : `Kept ${kept} tabs in use · Clear again to close all`
@@ -350,7 +387,8 @@ function sayClearToday(browser: Browser, step: number | undefined): void {
 }
 
 export async function dispatch(browser: Browser, action: Action): Promise<void> {
-  if (!UNDOABLE.has(action.type)) return perform(browser, action)
+  if (browser.cur?.blank && !isAllowedBlankAction(action)) return
+  if (browser.cur?.blank || !UNDOABLE.has(action.type)) return perform(browser, action)
   const before = browser.sidebarUndo.beforeChange()
   await perform(browser, action)
   const step = browser.sidebarUndo.remember(before)
@@ -395,7 +433,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.tabs.resetToSaved(action.id)
     case 'duplicate': {
       const item = findItem(browser.state, action.id)?.item
-      if (item) browser.tabs.newTab(browser.live.get(action.id)?.wc.getURL() || item.url, { openerId: action.id })
+      if (item) {
+        const spaceId = browser.cur?.blank ? originSpaceIdForTab(browser.state, browser.cur.blank, action.id) : undefined
+        browser.tabs.newTab(browser.live.get(action.id)?.wc.getURL() || item.url, { spaceId, openerId: action.id, inBlank: !!browser.cur?.blank })
+      }
       return
     }
     case 'rename': {
@@ -405,8 +446,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.changed()
     }
     case 'move':
+      if (handleCrossWindowSidebarDrop(browser, action.id, action.to)) return
       return browser.tabs.move(action.id, action.to)
     case 'moveToSpace':
+      if (handleCrossWindowSpaceDrop(browser, action.id, action.spaceId)) return
       return browser.tabs.moveToSpace(action.id, action.spaceId)
     case 'clearToday':
       return browser.tabs.clearToday()
@@ -529,6 +572,11 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.splits.placeInSplit(action.id, action.target, action.side)
     case 'tabDrag':
       return browser.setTabDrag(action.id)
+    case 'moveToBlankWindow':
+      return void openTabInBlankWindow(browser, action.id)
+    case 'returnFromBlank':
+      if (action.all) return returnAllFromBlank(browser, browser.cur, { closeWindow: true, openMainIfMissing: true })
+      return void returnTabFromBlank(browser, action.id)
     case 'resizeSplit': {
       const split = space.splits.find((other) => other.id === action.splitId)
       const root = split && resizeGroup(split.root, action.path, action.sizes)
@@ -558,7 +606,18 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'windowButton':
       return pressWindowButton(browser.window.win, action.button)
     case 'overlay':
-      return action.mode.kind === 'none' ? closePanel(browser) : browser.setOverlay(action.mode)
+      if (action.mode.kind === 'none') return closePanel(browser)
+      if (
+        browser.cur.blank &&
+        (action.mode.kind === 'settings' ||
+          action.mode.kind === 'space-editor' ||
+          action.mode.kind === 'live-folder' ||
+          (action.mode.kind === 'library' && action.mode.tab === 'spaces'))
+      ) {
+        browser.ensureWindow()
+        browser.focusWindow()
+      }
+      return browser.setOverlay(action.mode)
     case 'highlightInSwitcher': {
       const switcher = browser.window.overlayMode
       return switcher.kind === 'switcher' ? browser.setOverlay({ ...switcher, index: action.index }) : undefined
@@ -778,6 +837,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       browser.setOverlay({ kind: 'none' }, false)
       const page = browser.activeTab()
       if (mode.kind !== 'capture' || !page || browser.incognito) return
+      if (browser.cur.blank && action.to !== 'copy' && action.to !== 'save') return
       return browser.canvases.capture(page, action.rect, action.to, action.whole)
     }
     case 'clickSpaceIcon':

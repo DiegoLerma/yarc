@@ -1,7 +1,19 @@
 // Several main windows share one sidebar; each shows its own space, tab, splits and sidebar.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyView, captureView, cascade, inAnyView, newView, shownInSpace, stateForView, viewFromState } from '../../src/main/features/window-state.ts'
+import {
+  applyView,
+  captureView,
+  cascade,
+  detachedOriginState,
+  inAnyView,
+  newView,
+  shownInSpace,
+  stateForView,
+  targetSpaceForTab,
+  viewFromState
+} from '../../src/main/features/window-state.ts'
+import { spaceItems } from '../../src/shared/tree.ts'
 import type { PersistedState, Split, TabItem, WindowView } from '../../src/shared/types.ts'
 
 const tab = (id: string): TabItem => ({ id, url: `https://${id}.example`, title: id, lastActive: 0 })
@@ -51,6 +63,37 @@ test('each window keeps its own space, tab, splits and sidebar when you switch b
   assert.equal(work(state).activeItemId, 'jira')
   assert.equal(home(state).activeItemId, undefined)
   assert.equal(state.settings.sidebarVisible, false)
+})
+
+test('a Blank Window view preserves cross-space held selection and splits while restoring the main window view on switch back', () => {
+  const state = sidebar()
+  home(state).activeItemId = 'news'
+  const mainView = viewFromState(state, 'main')
+  const blankView: WindowView = {
+    ...newView('blank', 'home'),
+    selected: { home: 'jira' },
+    splits: { home: [split('sp-cross', 'news', 'jira')] },
+    sidebarVisible: false
+  }
+  const held = new Set(['news', 'jira'])
+
+  applyView(state, blankView, held)
+  assert.equal(state.activeSpaceId, 'home')
+  assert.equal(home(state).activeItemId, 'jira')
+  assert.deepEqual(home(state).splits, [split('sp-cross', 'news', 'jira')])
+  assert.equal(state.settings.sidebarVisible, false)
+
+  // Serializing the main view while the Blank Window is active keeps Blank Window fields out of saved state.
+  const persisted = stateForView(state, mainView)
+  assert.equal(home(persisted).activeItemId, 'news')
+  assert.deepEqual(home(persisted).splits, [])
+  assert.equal(persisted.settings.sidebarVisible, true)
+
+  captureView(state, blankView)
+  applyView(state, mainView)
+  assert.equal(home(state).activeItemId, 'news')
+  assert.deepEqual(home(state).splits, [])
+  assert.equal(state.settings.sidebarVisible, true)
 })
 
 test('a split made in one window is not split in the other', () => {
@@ -164,7 +207,7 @@ test('a new window that would leave the screen starts at its top-left corner', (
   assert.deepEqual(cascade({ x: 0, y: 25, width: 1728, height: 1092 }, screen), { x: 0, y: 25, width: 1728, height: 1092 })
 })
 
-// ---------------------------------------------------------------- auto-archive
+// ---------------------------------------------------------------- auto-archive & clear
 
 test('a Today tab counts as shown when any window selects it or has it in a split', () => {
   const views = [
@@ -196,4 +239,136 @@ test('a stale split or deleted space in another window does not falsely protect 
   ]
   const shown = shownInSpace(state, views, 'home')
   assert.deepEqual([...shown], ['docs'])
+})
+
+// ---------------------------------------------------------------- canvases and detaching tabs
+
+test('a selected canvas stays selected when switching windows or building another window snapshot', () => {
+  const state = sidebar()
+  home(state).pinned.push({ kind: 'canvas', id: 'board-1', name: 'Board', lastActive: 0 })
+  home(state).activeItemId = 'board-1'
+  const first = viewFromState(state, 'first')
+  const second = newView('second', 'work')
+
+  applyView(state, second)
+  const snapshotForFirst = stateForView(state, first)
+  assert.equal(home(snapshotForFirst).activeItemId, 'board-1')
+
+  applyView(state, first)
+  assert.equal(home(state).activeItemId, 'board-1')
+})
+
+test('cascade clamps to the target display left and top edges too', () => {
+  const rightDisplay = { x: 1920, y: 40, width: 1920, height: 1040 }
+  assert.deepEqual(cascade({ x: 0, y: 0, width: 1200, height: 800 }, rightDisplay), { x: 1920, y: 40, width: 1200, height: 800 })
+})
+
+test('a detached tab opens in its own space, and a favorite stays in the origin space when profiles match', () => {
+  const state = sidebar()
+  state.profiles.push({ id: 'p2', name: 'Second', favorites: [tab('fav-second')] })
+  state.profiles[0].favorites.push(tab('fav-first'))
+  state.spaces.push({ id: 'personal', name: 'Personal', color: '#333', profileId: 'p2', pinned: [], today: [], splits: [] })
+  home(state).pinned.push({ kind: 'canvas', id: 'board-1', name: 'Board', lastActive: 0 })
+
+  assert.equal(targetSpaceForTab(state, 'jira', 'home'), 'work')
+  assert.equal(targetSpaceForTab(state, 'mail', 'work'), 'home')
+  assert.equal(targetSpaceForTab(state, 'fav-first', 'work'), 'work')
+  assert.equal(targetSpaceForTab(state, 'fav-second', 'home'), 'personal')
+  assert.equal(targetSpaceForTab(state, 'board-1', 'home'), undefined)
+  assert.equal(targetSpaceForTab(state, 'missing', 'home'), undefined)
+})
+
+test('detaching a plain background tab leaves the origin window alone, while a tab in a hidden split is removed from that split', () => {
+  const state = sidebar()
+  home(state).activeItemId = 'mail'
+
+  const plainBackground = detachedOriginState({
+    space: home(state),
+    tabId: 'news',
+    visibleItems: spaceItems(state, home(state)),
+    liveIds: new Set(['mail', 'news', 'docs']),
+    shownElsewhere: new Set(),
+    mru: ['mail', 'news', 'docs']
+  })
+  assert.equal(plainBackground.changed, false)
+  assert.equal(plainBackground.activeItemId, 'mail')
+  assert.deepEqual(plainBackground.splits, [])
+
+  home(state).splits = [split('s1', 'news', 'docs')]
+  const fromHiddenSplit = detachedOriginState({
+    space: home(state),
+    tabId: 'news',
+    visibleItems: spaceItems(state, home(state)),
+    liveIds: new Set(['mail', 'news', 'docs']),
+    shownElsewhere: new Set(),
+    mru: ['mail', 'news', 'docs']
+  })
+  assert.equal(fromHiddenSplit.changed, true)
+  assert.equal(fromHiddenSplit.activeItemId, 'mail')
+  assert.deepEqual(fromHiddenSplit.splits, [])
+})
+
+test('detaching the active tab picks a recent live tab that is not live in another window, or falls back cleanly', () => {
+  const state = sidebar()
+  home(state).activeItemId = 'news'
+
+  const skipThirdWindow = detachedOriginState({
+    space: home(state),
+    tabId: 'news',
+    visibleItems: spaceItems(state, home(state)),
+    liveIds: new Set(['news', 'docs', 'mail']),
+    shownElsewhere: new Set(['docs']),
+    mru: ['news', 'docs', 'mail']
+  })
+  assert.equal(skipThirdWindow.changed, true)
+  assert.equal(skipThirdWindow.activeItemId, 'mail')
+
+  const noneAvailable = detachedOriginState({
+    space: home(state),
+    tabId: 'news',
+    visibleItems: spaceItems(state, home(state)),
+    liveIds: new Set(['news', 'docs']),
+    shownElsewhere: new Set(['docs']),
+    mru: ['news', 'docs']
+  })
+  assert.equal(noneAvailable.changed, true)
+  assert.equal(noneAvailable.activeItemId, undefined)
+})
+
+test('detaching a tab from an active split dissolves a two-pane split to its partner and shrinks a three-pane split', () => {
+  const state = sidebar()
+  home(state).activeItemId = 'news'
+  home(state).splits = [split('s1', 'news', 'docs')]
+
+  const fromTwo = detachedOriginState({
+    space: home(state),
+    tabId: 'news',
+    visibleItems: spaceItems(state, home(state)),
+    liveIds: new Set(['news', 'docs']),
+    shownElsewhere: new Set(),
+    mru: ['news', 'docs']
+  })
+  assert.equal(fromTwo.changed, true)
+  assert.equal(fromTwo.activeItemId, 'docs')
+  assert.deepEqual(fromTwo.splits, [])
+
+  const threePane: Split = { id: 's3', root: { dir: 'row', children: [{ itemId: 'mail' }, { itemId: 'news' }, { itemId: 'docs' }], sizes: [1 / 3, 1 / 3, 1 / 3] } }
+  home(state).activeItemId = 'mail'
+  home(state).splits = [threePane]
+
+  const fromThreeInactivePane = detachedOriginState({
+    space: home(state),
+    tabId: 'news',
+    visibleItems: spaceItems(state, home(state)),
+    liveIds: new Set(['mail', 'news', 'docs']),
+    shownElsewhere: new Set(),
+    mru: ['mail', 'news', 'docs']
+  })
+  assert.equal(fromThreeInactivePane.changed, true)
+  assert.equal(fromThreeInactivePane.activeItemId, 'mail')
+  assert.equal(fromThreeInactivePane.splits.length, 1)
+  assert.deepEqual(
+    fromThreeInactivePane.splits[0].root.children.map((child) => ('itemId' in child ? child.itemId : '')),
+    ['mail', 'docs']
+  )
 })

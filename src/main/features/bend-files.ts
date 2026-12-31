@@ -106,7 +106,7 @@ export class BendFiles {
     const zapped = bend.zaps.length === 1 ? '1 thing' : `${bend.zaps.length} things`
     const styles = lineCount(bend.css)
     const host = bend.sites[0] === EVERY_SITE ? '' : (bend.sites[0] ?? '').split('/')[0]
-    const visits = host ? browser.profiles.get(browser.space.profileId).history.recent(1, 0, host) : []
+    const visits = host ? browser.profiles.get(browser.spaceOfActiveTab().profileId).history.recent(1, 0, host) : []
     return {
       id: bend.id,
       name: bend.name,
@@ -129,7 +129,7 @@ export class BendFiles {
     if (this.waiting[0]?.bend.id !== id) return browser.emitSoon()
     const { bend } = this.waiting.shift()!
     if (add) {
-      this.bends.put({ ...bend, order: this.bends.nextOrder(), when: { ...bend.when, spaces: spaces === 'this' ? [browser.space.id] : [] } })
+      this.bends.put({ ...bend, order: this.bends.nextOrder(), when: { ...bend.when, spaces: spaces === 'this' ? [browser.spaceOfActiveTab().id] : [] } })
       browser.toast(bend.script ? `Added ${bend.name}. Its script is off until you turn it on.` : `Added ${bend.name}`)
     }
     if (this.waiting.length) return browser.emitSoon()

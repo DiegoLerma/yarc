@@ -42,6 +42,14 @@ export const SPOTLIGHTS: Spotlight[] = [
     actions: [{ label: 'Edit Space', command: 'editSpace' }]
   },
   {
+    id: 'blank-windows',
+    title: 'A window of its own for any tab',
+    text:
+      'Choose Move to Blank Window from a tab’s menu or the command bar to open it in a distraction-free window without Spaces, favorites or pinned tabs. ' +
+      'Drag more tabs in, split them side by side, press ⌘O (Ctrl+O on Windows) to send a tab back, or close the window to put every tab back where it came from.',
+    actions: [{ label: 'Move Tab to Blank Window', command: 'openTabInNewWindow' }]
+  },
+  {
     id: 'sea-clock',
     title: 'The Sea keeps the time',
     text:

@@ -1,8 +1,9 @@
-import { appendPaneIn, flipSplit, gatherSplit, isFullSplit, MAX_PANES, movePane, paneIds, placePaneIn, removeFromSplits, splitOf, type Side } from '../../shared/split'
+import { appendPaneIn, flipSplit, gatherAllSplits, isFullSplit, MAX_PANES, movePane, paneIds, placePaneIn, removeFromSplits, splitOf, type Side } from '../../shared/split'
 import { findItem, spaceItems } from '../../shared/tree'
 import type { ID, Space, Split, SplitAt } from '../../shared/types'
 import type { Browser } from '../browser'
 import { newId } from '../core/store'
+import { gatherAllBlankSplits } from './blank-state'
 
 export class Splits {
   private readonly browser: Browser
@@ -18,28 +19,47 @@ export class Splits {
   }
 
   splitWith(id: ID, at?: SplitAt): void {
-    const space = this.browser.space
-    const active = space.activeItemId
+    const blank = this.browser.cur?.blank
     const found = findItem(this.browser.state, id)
     if (!found) return
+    const space = this.browser.space
+    const active = space.activeItemId
+    if (blank) {
+      if (!blank.held.includes(id)) return
+      if (at && blank.held.includes(at.target) && at.target !== id) return this.placeInSplit(id, at.target, at.side)
+      if (!active || active === id || !blank.held.includes(active)) return this.browser.activate(id)
+      return this.showSplit(space, appendPaneIn(space.splits, active, id, newId()), id)
+    }
+    if (this.browser.blankWindowHolding(id)) return this.browser.toast('Tab is open in a Blank Window')
     if (found.loc.kind !== 'favorite' && found.loc.spaceId !== space.id) this.browser.tabs.moveToSpace(id, space.id)
-    if (at && findItem(this.browser.state, at.target) && at.target !== id) return this.placeInSplit(id, at.target, at.side)
-    if (!active || active === id || !findItem(this.browser.state, active)) return this.browser.activate(id)
+    if (at && findItem(this.browser.state, at.target) && at.target !== id && !this.browser.blankWindowHolding(at.target)) {
+      return this.placeInSplit(id, at.target, at.side)
+    }
+    if (!active || active === id || !findItem(this.browser.state, active) || this.browser.blankWindowHolding(active)) return this.browser.activate(id)
     this.showSplit(space, appendPaneIn(space.splits, active, id, newId()), id)
   }
 
   /** Shows `id` on `side` of `target`, joining or moving within target's split; does nothing when that split is full. */
   placeInSplit(id: ID, target: ID, side: Side): void {
+    if (id === target) return
+    const blank = this.browser.cur?.blank
     const space = this.browser.space
-    const visible = new Set(spaceItems(this.browser.state, space).map((item) => item.id))
-    if (id === target || !visible.has(id) || !visible.has(target)) return
+    if (blank) {
+      if (!blank.held.includes(id) || !blank.held.includes(target)) return
+    } else {
+      if (this.browser.blankWindowHolding(id) || this.browser.blankWindowHolding(target)) return
+      const held = this.browser.heldTabIds()
+      const visible = new Set(spaceItems(this.browser.state, space).map((item) => item.id).filter((itemId) => !held.has(itemId)))
+      if (!visible.has(id) || !visible.has(target)) return
+    }
     const splits = placePaneIn(space.splits, target, id, side, newId())
     if (splits) this.showSplit(space, splits, id)
   }
 
   showSplit(space: Space, splits: Split[], id: ID): void {
     space.splits = splits
-    Object.assign(space, gatherSplit(space, id))
+    if (this.browser.cur?.blank) gatherAllBlankSplits(this.browser.cur.blank, space.splits)
+    else Object.assign(space, gatherAllSplits(space))
     this.browser.activate(id)
     this.browser.tourEvent('split')
   }
@@ -63,6 +83,8 @@ export class Splits {
     const space = this.browser.space
     if (!splitOf(space.splits, id)) return
     space.splits = removeFromSplits(space.splits, id)
+    if (this.browser.cur?.blank) gatherAllBlankSplits(this.browser.cur.blank, space.splits)
+    else if (space.splits.length) Object.assign(space, gatherAllSplits(space))
     this.browser.activate(id)
   }
 

@@ -1,7 +1,7 @@
 import { MAX_ROWS } from '../../shared/command-bar-rows'
 import { GET_STARTED_SECTION, stillToStart } from '../../shared/get-started'
 import { commandTitle } from '../../shared/keymap'
-import { spaceCanvases, spaceItems, tabTitle } from '../../shared/tree'
+import { findItem, spaceCanvases, spaceItems, tabTitle } from '../../shared/tree'
 import type { SearchResult, TabItem } from '../../shared/types'
 import { SEARCH_ENGINES } from '../../shared/url'
 import type { Browser } from '../browser'
@@ -16,10 +16,19 @@ import { addsHttps, isNetworkFolder, NETWORK_FOLDER_REFUSED, toUrl, unlikelyAddr
 export function search(browser: Browser, raw: string): SearchResult[] {
   const query = raw.trim()
   const state = browser.store.state
+  const blank = browser.cur?.blank
   const active = browser.store.activeSpace
 
-  // Only the active space: other spaces usually run other profiles, so a result never pulls you into one.
+  // Only the active space (or Blank Window): other spaces usually run other profiles, so a result never pulls you into one.
   const favorites = new Set(state.profiles.flatMap((profile) => profile.favorites))
+  const heldElsewhere = blank ? undefined : browser.heldTabIds()
+  const pickingSplit = !blank && browser.window.overlayMode.kind === 'command' && browser.window.overlayMode.target === 'split'
+  const tabSource = blank
+    ? blank.held.flatMap((id) => {
+        const item = findItem(state, id)?.item
+        return item ? [item] : []
+      })
+    : spaceItems(state, active).filter((item) => !heldElsewhere?.has(item.id) || (!pickingSplit && (favorites.has(item) || !!item.savedUrl)))
   const tabResult = (item: TabItem): SearchResult => ({
     kind: favorites.has(item) ? 'favorite' : item.savedUrl ? 'pinned' : 'tab',
     id: `tab:${item.id}`,
@@ -30,7 +39,7 @@ export function search(browser: Browser, raw: string): SearchResult[] {
     target: item.id,
     spaceId: active.id
   })
-  if (!query) return [...recentTabsOffScreen(browser).slice(0, MAX_ROWS).map(tabResult), ...getStarted(browser)]
+  if (!query) return [...recentTabsOffScreen(browser).slice(0, MAX_ROWS).map(tabResult), ...(blank ? [] : getStarted(browser))]
 
   const { history } = browser.profiles.get(active.profileId)
   const picks = history.picks.matching(query)
@@ -38,16 +47,18 @@ export function search(browser: Browser, raw: string): SearchResult[] {
   const wasPickedBefore = (row: SearchResult) => picks.some((pick) => wasPicked(pick, row))
   const found = history.search(query)
   const visitCounts = new Map(found.map(({ url, visitCount }) => [url, visitCount]))
-  const tabs = spaceItems(state, active)
+  const tabs = tabSource
     .map((item) => ({ source: 'tab' as const, result: tabResult(item), loaded: browser.live.has(item.id), visitCount: visitCounts.get(item.url) ?? 0 }))
     .filter(({ result }) => !onScreen.has(result.target) || wasPickedBefore(result))
 
   const typed = typedRow(query, SEARCH_ENGINES[state.settings.searchEngine].name)
 
-  const canvases: Candidate[] = spaceCanvases(active).map((canvas) => ({
-    source: 'canvas',
-    result: { kind: 'canvas', id: `canvas:${canvas.id}`, title: canvas.name, subtitle: 'Canvas', target: canvas.id, spaceId: active.id }
-  }))
+  const canvases: Candidate[] = blank
+    ? []
+    : spaceCanvases(active).map((canvas) => ({
+        source: 'canvas',
+        result: { kind: 'canvas', id: `canvas:${canvas.id}`, title: canvas.name, subtitle: 'Canvas', target: canvas.id, spaceId: active.id }
+      }))
 
   const openUrls = new Set(tabs.map((tab) => tab.result.url))
   const spaceIds = new Set(state.spaces.map((space) => space.id))
@@ -55,12 +66,14 @@ export function search(browser: Browser, raw: string): SearchResult[] {
   const pickedUrls = new Set(picks.map((pick) => pick.target))
   const pickedPagesFirst = found.sort((first, second) => Number(pickedUrls.has(second.url)) - Number(pickedUrls.has(first.url)))
   candidates.push(...historyCandidates(pickedPagesFirst, query, openUrls))
-  for (const archived of state.archive) {
-    if ((archived.spaceId !== active.id && spaceIds.has(archived.spaceId)) || (archived.url && openUrls.has(archived.url))) continue
-    candidates.push({
-      source: 'archive',
-      result: { kind: 'archive', id: `arch:${archived.id}`, title: archived.title, subtitle: `Archived · ${archived.url}`, url: archived.url, favicon: archived.favicon, target: archived.id }
-    })
+  if (!blank) {
+    for (const archived of state.archive) {
+      if ((archived.spaceId !== active.id && spaceIds.has(archived.spaceId)) || (archived.url && openUrls.has(archived.url))) continue
+      candidates.push({
+        source: 'archive',
+        result: { kind: 'archive', id: `arch:${archived.id}`, title: archived.title, subtitle: `Archived · ${archived.url}`, url: archived.url, favicon: archived.favicon, target: archived.id }
+      })
+    }
   }
   const rows = withFavicons(browser, arrange(query, typed, candidates, Date.now(), picks)).map((row, index) => {
     const isOrdinarySearch = index === 0 && !row.pickedBefore && row.id === typed.id
