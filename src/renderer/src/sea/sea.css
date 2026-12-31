@@ -1,5 +1,6 @@
 .sea,
 .sea-sky,
+.sea-fireworks,
 .sea-reflection {
   position: absolute;
   inset: 0;
@@ -11,6 +12,7 @@
 }
 
 .sea-sky,
+.sea-fireworks,
 .sea-reflection {
   left: var(--sidebar);
 }
@@ -21,7 +23,7 @@
   --dipper-unit: min(1px, 100cqw / 300, 100cqh / 400);
 }
 
-.sidebar-right :is(.sea-sky, .sea-reflection) {
+.sidebar-right :is(.sea-sky, .sea-fireworks, .sea-reflection) {
   left: 0;
   right: var(--sidebar);
 }

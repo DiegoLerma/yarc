@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { appearanceOf, HORIZON, seaAt, stillSea } from '../../src/shared/sea.ts'
+import { appearanceOf, fireworksAt, HORIZON, seaAt, stillSea } from '../../src/shared/sea.ts'
 import { clockText, dayOf, FIXED_DAY, sunDay } from '../../src/shared/sun.ts'
 import { placeOfZone } from '../../src/shared/zone-places.ts'
 
@@ -102,4 +102,11 @@ test("the still seas show one moon at night, one sun at dawn and sunrise, and no
   assert.deepEqual(stillSea('sunrise').sun, { centerX: 50, centerY: 55, size: 200 })
   assert.equal(stillSea('dawn').constellations, false)
   for (const time of ['night', 'dawn', 'sunrise'] as const) assert.equal(stillSea(time).light, undefined)
+})
+
+test('fireworks light every night of January and the one before it, only once it is dark', () => {
+  const fireworks = (year: number, month: number, date: number, hours: number) => fireworksAt(new Date(year, month - 1, date, hours), { hours, day: FIXED_DAY })
+  assert.ok(fireworks(2026, 12, 31, 21) && fireworks(2027, 1, 1, 0) && fireworks(2027, 1, 1, 22) && fireworks(2027, 1, 31, 22) && fireworks(2027, 2, 1, 2))
+  assert.ok(!fireworks(2026, 12, 31, 2) && !fireworks(2026, 12, 30, 22) && !fireworks(2027, 2, 1, 22))
+  assert.ok(!fireworks(2026, 12, 31, 19) && !fireworks(2027, 1, 1, 12))
 })
