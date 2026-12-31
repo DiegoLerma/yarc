@@ -94,11 +94,12 @@ Download from the **[Releases page](https://github.com/yenebeb/yarc/releases/lat
 | Windows 10 / 11 | `YARC-Setup-<version>-x64.exe` (`-arm64.exe` on ARM) |
 | Linux | `YARC-<version>-x86_64.AppImage`, or `YARC-<version>-amd64.deb` for Debian and Ubuntu |
 
-YARC isn't signed by Apple or Microsoft yet, so the first launch needs one extra click:
+YARC isn't signed by Apple or Microsoft yet ([code signing policy](#code-signing-policy)), so the first launch needs one extra click:
 
 - **macOS:** drag YARC to Applications and open it once. Then go to **System Settings → Privacy & Security** and click **Open Anyway**.
 - **macOS, with Homebrew:** `brew install --cask yenebeb/yarc/yarc` installs the same app; the first launch still needs **Open Anyway**.
 - **Windows:** when SmartScreen says *"Windows protected your PC"*, click **More info → Run anyway**. No admin rights needed.
+- **Windows, with winget:** `winget install YenebebSchwarze.YARC`.
 - **Linux:** `chmod +x` the AppImage and run it. On Ubuntu 24.04+ you may need to allow unprivileged user namespaces for Chromium's sandbox.
 - **Debian, Ubuntu (22.04+), Mint:** add YARC's apt repository once, and it updates with the rest of your system: `sudo curl -fLo /etc/apt/sources.list.d/yarc.sources https://github.com/yenebeb/yarc/releases/latest/download/yarc.sources && sudo apt update && sudo apt install yarc`.
 - **Arch Linux, Omarchy:** install it as a package instead, with a launcher entry (needs `base-devel`): `curl -LO https://github.com/yenebeb/yarc/releases/latest/download/PKGBUILD && makepkg -si`. Run `yarc-update` to get a new version.
@@ -293,7 +294,7 @@ YARC runs on macOS, Windows and Linux, with Arc's sidebar, Spaces and shortcuts 
 You don't need to: YARC reads them straight from Arc's own files. Install YARC, press `⌘T` (`Ctrl+T` on Windows) and run **Import from Arc**.
 
 **Is YARC private?**
-It collects nothing: no telemetry, no account, no servers. It only goes online on its own to check for updates and to refresh its ad-blocking lists. What you type in the command bar goes to the search engine you chose, and no other, for its suggestions.
+It collects nothing: no telemetry, no account, no servers. It only goes online on its own to check for updates, of itself and of the extensions you installed, and to refresh its lists of ads to block and AI-written sites to point out. What you type in the command bar goes to the search engine you chose, and no other, for its suggestions.
 
 **Can I sign in to Google?**
 Yes, including company SSO. Only sites that demand *managed* Google Chrome won't work; use *Open in Chrome* for those.
@@ -329,6 +330,18 @@ One person, in their spare time. YARC is independent and not affiliated with The
 | Error log | `logs\main.log` | `~/Library/Logs/YARC/main.log` |
 
 </details>
+
+## Code signing policy
+
+YARC has applied to SignPath Foundation for a certificate to sign its Windows installers. Until that is granted, they are unsigned.
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **What is signed:** the Windows installers of a release (`YARC-Setup-<version>-x64.exe` and `-arm64.exe`), and only as [the release workflow](.github/workflows/release.yml) built them from this repository on GitHub's own runners. Nothing built anywhere else is signed.
+- **Committers and reviewers:** [@yenebeb](https://github.com/yenebeb). `main` changes only through pull requests, and a contributor's change to anything but documentation merges only after a maintainer has reviewed and signed off that exact commit ([docs/security-review.md](docs/security-review.md)).
+- **Approvers:** [@yenebeb](https://github.com/yenebeb) approves each release before it is signed.
+- **Privacy:** YARC collects nothing and has no servers. By itself it only goes online to keep itself current: new versions from GitHub, its ad-blocking lists, the list of AI-written sites, and updates of the extensions you installed. Everything else happens when you ask for it. The whole [privacy policy](https://yenebeb.github.io/yarc/privacy.html), which also links the policies of the services those requests reach.
+- **Something wrong with a signed file?** Report it as [SECURITY.md](SECURITY.md) says.
 
 ## License
 

@@ -4,19 +4,25 @@ import { join, posix, win32 } from 'node:path'
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_EFFORTS,
+  CODEX_DEFAULT_MODELS,
+  CODEX_EFFORTS,
   type AiChatEffort,
+  type AiChatProvider,
   type AiChatProviderInfo,
   type AiChatToolEvent,
   type AiChatUsage
 } from '../../shared/ai-chat.ts'
 import { spawnClaudeProcess } from './ai-chat-claude.ts'
 import { validateClaudeHelp } from './ai-chat-claude-protocol.ts'
-import { claudeChildEnv, claudeHelpEnv, extendedPath } from './ai-chat-env.ts'
+import { spawnCodexProcess } from './ai-chat-codex.ts'
+import { resolveCodexDisabledFeatures, validateCodexHelp } from './ai-chat-codex-protocol.ts'
+import { claudeChildEnv, cliHelpEnv, codexChildEnv, extendedPath } from './ai-chat-env.ts'
 import {
-  loadClaudeModelCache,
+  loadModelCatalogCache,
   probeClaudeModels,
-  saveClaudeModelCache,
-  type ClaudeModelCatalog,
+  probeCodexModels,
+  saveModelCatalogCache,
+  type ModelCatalogCache,
   type ParsedModelCatalog
 } from './ai-chat-models.ts'
 
@@ -28,6 +34,7 @@ export interface AiChatSpawnOptions {
   effort?: AiChatEffort
   instructions?: string
   mcp?: { url: string; token: string }
+  disabledFeatures?: readonly string[]
 }
 
 export type AiChatTurnStatus = 'completed' | 'interrupted'
@@ -50,8 +57,9 @@ export interface AiChatProcess {
 
 const HELP_TIMEOUT_MS = 8000
 
-function runHelpCommand(
+function runCliCheck(
   binary: string,
+  args: string[],
   env: NodeJS.ProcessEnv,
   timeoutMs = HELP_TIMEOUT_MS
 ): { promise: Promise<{ ok: boolean; output: string }>; cancel: () => void } {
@@ -80,7 +88,7 @@ function runHelpCommand(
   try {
     child = execFile(
       binary,
-      ['--help'],
+      args,
       { env, killSignal: 'SIGKILL', maxBuffer: 512 * 1024, windowsHide: true },
       (err, stdout, stderr) => {
         finish({ ok: !err, output: `${stdout ?? ''}\n${stderr ?? ''}` })
@@ -156,14 +164,19 @@ function displayBinaryPath(binary: string): string {
   }
 }
 
+interface CapabilityCheckResult {
+  error?: string
+  disabledFeatures?: readonly string[]
+}
+
 export class AiChatRunner {
   private readonly workDir: string
   private readonly modelsCacheFile: string
   private readonly active = new Set<AiChatProcess>()
   private readonly activeTasks = new Set<() => void>()
   private readonly announcedBinaries = new Set<string>()
-  private readonly verifiedCapabilities = new Map<string, Promise<string | undefined>>()
-  private modelsCache: ClaudeModelCatalog | undefined
+  private readonly verifiedCapabilities = new Map<string, Promise<CapabilityCheckResult>>()
+  private modelsCache: ModelCatalogCache = {}
   private disposed = false
 
   constructor(userDataDir: string) {
@@ -182,68 +195,120 @@ export class AiChatRunner {
     mkdirSync(this.workDir, { recursive: true, mode: 0o700 })
   }
 
-  private verifyCapabilities(binary: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
-    if (this.disposed) return Promise.resolve('AI runner has shut down.')
-    const key = binarySignature(binary)
+  private runTrackedCheck(binary: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ ok: boolean; output: string }> {
+    const handle = runCliCheck(binary, args, env)
+    this.activeTasks.add(handle.cancel)
+    return handle.promise.finally(() => {
+      this.activeTasks.delete(handle.cancel)
+    })
+  }
+
+  private verifyCapabilities(provider: AiChatProvider, binary: string, env: NodeJS.ProcessEnv): Promise<CapabilityCheckResult> {
+    if (this.disposed) return Promise.resolve({ error: 'AI runner has shut down.' })
+    const codexHome = provider === 'codex' ? (readEnvValue(env, 'CODEX_HOME') ?? '') : ''
+    const key = `${provider}:${binarySignature(binary)}:${codexHome}`
     const cached = this.verifiedCapabilities.get(key)
     if (cached) return cached
-    const check = (async (): Promise<string | undefined> => {
-      const handle = runHelpCommand(binary, env)
-      this.activeTasks.add(handle.cancel)
-      let res: { ok: boolean; output: string }
-      try {
-        res = await handle.promise
-      } finally {
-        this.activeTasks.delete(handle.cancel)
+    const check = (async (): Promise<CapabilityCheckResult> => {
+      if (provider === 'claude') {
+        const res = await this.runTrackedCheck(binary, ['--help'], env)
+        if (!res.ok) {
+          return { error: `Could not verify Claude Code CLI flags (${displayBinaryPath(binary)}). Update Claude Code and try again.` }
+        }
+        const missing = validateClaudeHelp(res.output)
+        if (missing.length) {
+          return {
+            error: `Claude Code (${displayBinaryPath(binary)}) does not support required isolation flags (${missing.join(', ')}). Update Claude Code before running in YARC.`
+          }
+        }
+        return {}
       }
-      if (!res.ok) {
-        return `Could not verify Claude Code CLI flags (${displayBinaryPath(binary)}). Update Claude Code and try again.`
+
+      const helpRes = await this.runTrackedCheck(binary, ['app-server', '--help'], env)
+      if (!helpRes.ok) {
+        return { error: `Could not verify Codex CLI flags (${displayBinaryPath(binary)}). Update Codex and try again.` }
       }
-      const missing = validateClaudeHelp(res.output)
-      if (missing.length) {
-        return `Claude Code (${displayBinaryPath(binary)}) does not support required isolation flags (${missing.join(', ')}). Update Claude Code before running in YARC.`
+      const missingFlags = validateCodexHelp(helpRes.output)
+      if (missingFlags.length) {
+        return {
+          error: `Codex (${displayBinaryPath(binary)}) does not support required isolation flags (${missingFlags.join(', ')}). Update Codex before running in YARC.`
+        }
       }
-      return undefined
-    })().then((error) => {
+      const featuresRes = await this.runTrackedCheck(binary, ['features', 'list'], env)
+      if (!featuresRes.ok) {
+        return { error: `Could not verify Codex isolation features (${displayBinaryPath(binary)}). Update Codex and try again.` }
+      }
+      const resolved = resolveCodexDisabledFeatures(featuresRes.output)
+      if (resolved.missing?.length) {
+        return {
+          error: `Codex (${displayBinaryPath(binary)}) does not support required isolation features (${resolved.missing.join(', ')}). Update Codex before running in YARC.`
+        }
+      }
+      return { disabledFeatures: resolved.disabled }
+    })().then((result) => {
       // Only keep passing checks cached so an in-place upgrade takes effect without restarting YARC.
-      if (error) this.verifiedCapabilities.delete(key)
-      return error
+      if (result.error) this.verifiedCapabilities.delete(key)
+      return result
     })
     this.verifiedCapabilities.set(key, check)
     return check
   }
 
-  detectClaude(baseEnv: NodeJS.ProcessEnv = process.env, platform = process.platform): { info: AiChatProviderInfo; binary?: string } {
-    const pathValue = resolveSearchPath(baseEnv, platform)
-    const binary = findBinary('claude', pathValue, platform)
-    const disk = loadClaudeModelCache(this.modelsCacheFile)
-    if (disk && (!this.modelsCache || disk.fetchedAt >= this.modelsCache.fetchedAt)) {
-      this.modelsCache = disk
-    }
-    const live = this.modelsCache
-    const installHint =
-      platform === 'win32'
-        ? 'Install the native Claude Code executable (`claude.exe`); npm `.cmd` wrappers are not supported.'
-        : 'Install Claude Code (`claude`) to use it in YARC.'
-    return {
-      binary,
-      info: {
-        id: 'claude',
-        label: 'Claude Code',
-        available: !!binary,
-        binaryPath: binary ? displayBinaryPath(binary) : undefined,
-        detail: binary ? undefined : installHint,
-        models: live?.models.length ? live.models : CLAUDE_DEFAULT_MODELS,
-        efforts: live?.efforts?.length ? live.efforts : CLAUDE_EFFORTS
+  private refreshDiskCache(): void {
+    const disk = loadModelCatalogCache(this.modelsCacheFile)
+    for (const provider of ['claude', 'codex'] as const) {
+      const entry = disk[provider]
+      const current = this.modelsCache[provider]
+      if (entry && (!current || entry.fetchedAt >= current.fetchedAt)) {
+        this.modelsCache[provider] = entry
       }
     }
   }
 
-  async probeClaudeCatalog(binaryOverride?: string, baseEnv: NodeJS.ProcessEnv = process.env): Promise<ParsedModelCatalog | undefined> {
+  detectProvider(
+    provider: AiChatProvider,
+    baseEnv: NodeJS.ProcessEnv = process.env,
+    platform = process.platform
+  ): { info: AiChatProviderInfo; binary?: string } {
+    const pathValue = resolveSearchPath(baseEnv, platform)
+    const binary = findBinary(provider, pathValue, platform)
+    this.refreshDiskCache()
+    const live = this.modelsCache[provider]
+    const isClaude = provider === 'claude'
+    const installHint = isClaude
+      ? platform === 'win32'
+        ? 'Install the native Claude Code executable (`claude.exe`); npm `.cmd` wrappers are not supported.'
+        : 'Install Claude Code (`claude`) to use it in YARC.'
+      : platform === 'win32'
+        ? 'Install the native Codex executable (`codex.exe`); npm `.cmd` wrappers are not supported.'
+        : 'Install Codex (`codex`) to use it in YARC.'
+    return {
+      binary,
+      info: {
+        id: provider,
+        label: isClaude ? 'Claude Code' : 'Codex',
+        available: !!binary,
+        binaryPath: binary ? displayBinaryPath(binary) : undefined,
+        detail: binary ? undefined : installHint,
+        models: live?.models.length ? live.models : isClaude ? CLAUDE_DEFAULT_MODELS : CODEX_DEFAULT_MODELS,
+        efforts: live?.efforts?.length ? live.efforts : isClaude ? CLAUDE_EFFORTS : CODEX_EFFORTS
+      }
+    }
+  }
+
+  detectProviders(baseEnv: NodeJS.ProcessEnv = process.env, platform = process.platform): AiChatProviderInfo[] {
+    return [this.detectProvider('claude', baseEnv, platform).info, this.detectProvider('codex', baseEnv, platform).info]
+  }
+
+  async probeCatalog(
+    provider: AiChatProvider,
+    binaryOverride?: string,
+    baseEnv: NodeJS.ProcessEnv = process.env
+  ): Promise<ParsedModelCatalog | undefined> {
     if (this.disposed) return undefined
     this.prepareDirs()
     const pathValue = resolveSearchPath(baseEnv)
-    const binary = binaryOverride ?? findBinary('claude', pathValue)
+    const binary = binaryOverride ?? findBinary(provider, pathValue)
     if (!binary) return undefined
 
     let cancelled = false
@@ -255,16 +320,20 @@ export class AiChatRunner {
     this.activeTasks.add(cancel)
     let cwd: string | undefined
     try {
-      const capabilityError = await this.verifyCapabilities(binary, claudeHelpEnv(baseEnv, pathValue))
-      if (capabilityError || cancelled || this.disposed) return undefined
+      const check = await this.verifyCapabilities(provider, binary, cliHelpEnv(baseEnv, pathValue, process.platform, provider))
+      if (check.error || cancelled || this.disposed) return undefined
       cwd = mkdtempSync(join(this.workDir, 'probe-'))
-      const handle = probeClaudeModels(binary, claudeChildEnv(baseEnv, pathValue), cwd)
+      const handle =
+        provider === 'claude'
+          ? probeClaudeModels(binary, claudeChildEnv(baseEnv, pathValue), cwd)
+          : probeCodexModels(binary, codexChildEnv(baseEnv, pathValue), cwd, check.disabledFeatures)
       cancelHandle = handle.cancel
       const parsed = await handle.promise
       if (cancelled || this.disposed) return undefined
       if (parsed?.models.length) {
-        this.modelsCache = { models: parsed.models, efforts: parsed.efforts, fetchedAt: Date.now() }
-        saveClaudeModelCache(this.modelsCacheFile, this.modelsCache)
+        this.refreshDiskCache()
+        this.modelsCache[provider] = { models: parsed.models, efforts: parsed.efforts, fetchedAt: Date.now() }
+        saveModelCatalogCache(this.modelsCacheFile, this.modelsCache)
       }
       return parsed
     } finally {
@@ -280,33 +349,34 @@ export class AiChatRunner {
   }
 
   spawn(
-    options: { model: string; effort?: AiChatEffort; instructions?: string; mcp?: { url: string; token: string }; binary?: string },
+    options: {
+      provider?: AiChatProvider
+      model: string
+      effort?: AiChatEffort
+      instructions?: string
+      mcp?: { url: string; token: string }
+      binary?: string
+    },
     events: AiChatAdapterEvents,
     baseEnv: NodeJS.ProcessEnv = process.env
   ): AiChatProcess {
     if (this.disposed) throw new Error('AI runner has shut down.')
+    const provider: AiChatProvider = options.provider ?? 'claude'
+    const label = provider === 'claude' ? 'Claude Code' : 'Codex'
     this.prepareDirs()
     const pathValue = resolveSearchPath(baseEnv)
-    const binary = options.binary ?? findBinary('claude', pathValue)
-    if (!binary) throw new Error('Claude Code is not installed on this computer.')
+    const binary = options.binary ?? findBinary(provider, pathValue)
+    if (!binary) throw new Error(`${label} is not installed on this computer.`)
 
-    if (!this.announcedBinaries.has(binary)) {
-      this.announcedBinaries.add(binary)
-      events.onNotice?.(`Starting Claude Code (${displayBinaryPath(binary)})…`)
+    const announceKey = `${provider}:${binary}`
+    if (!this.announcedBinaries.has(announceKey)) {
+      this.announcedBinaries.add(announceKey)
+      events.onNotice?.(`Starting ${label} (${displayBinaryPath(binary)})…`)
     }
 
     const cwd = mkdtempSync(join(this.workDir, 'run-'))
-    const env = claudeChildEnv(baseEnv, pathValue)
-    const helpEnv = claudeHelpEnv(baseEnv, pathValue)
-    const spawnOpts: AiChatSpawnOptions = {
-      binary,
-      cwd,
-      env,
-      model: options.model,
-      effort: options.effort,
-      instructions: options.instructions,
-      mcp: options.mcp
-    }
+    const env = provider === 'claude' ? claudeChildEnv(baseEnv, pathValue) : codexChildEnv(baseEnv, pathValue)
+    const helpEnv = cliHelpEnv(baseEnv, pathValue, process.platform, provider)
     const activeSet = this.active
     let inner: AiChatProcess | undefined
     let disposed = false
@@ -337,6 +407,14 @@ export class AiChatRunner {
         if (disposed) return
         pendingSends.length = 0
         if (inner) return inner.cancel()
+        if (provider === 'codex') {
+          disposed = true
+          activeSet.delete(proxy)
+          cleanupCwd()
+          events.onDone(undefined, 'interrupted')
+          events.onExit()
+          return
+        }
         events.onDone(undefined, 'interrupted')
       },
       dispose(): void {
@@ -356,11 +434,21 @@ export class AiChatRunner {
       }
     }
     activeSet.add(proxy)
-    void this.verifyCapabilities(binary, helpEnv)
-      .then((capabilityError) => {
+    void this.verifyCapabilities(provider, binary, helpEnv)
+      .then((check) => {
         if (disposed || this.disposed) return
-        if (capabilityError) return failStartup(capabilityError)
-        inner = spawnClaudeProcess(spawnOpts, wrappedEvents)
+        if (check.error) return failStartup(check.error)
+        const spawnOpts: AiChatSpawnOptions = {
+          binary,
+          cwd,
+          env,
+          model: options.model,
+          effort: options.effort,
+          instructions: options.instructions,
+          mcp: options.mcp,
+          disabledFeatures: check.disabledFeatures
+        }
+        inner = provider === 'claude' ? spawnClaudeProcess(spawnOpts, wrappedEvents) : spawnCodexProcess(spawnOpts, wrappedEvents)
         for (const queued of pendingSends.splice(0)) {
           if (disposed || this.disposed) break
           inner.send(queued)

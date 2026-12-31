@@ -105,7 +105,7 @@ test('the mouse still drags a tab up the list, and a click on one gives its page
   await row(ui, 'Page older').hover()
   await ui.mouse.down()
   await ui.mouse.move(60, 60, { steps: 3 })
-  await expect(ui.locator('.empty-hint'), 'a drag makes room to pin, which moves the list down').toBeVisible()
+  await expect(ui.locator('.pin-drop'), 'a drag shows the pin drop target').toBeVisible()
   const target = (await row(ui, 'Page newer').boundingBox())!
   await ui.mouse.move(target.x + 40, target.y + 4, { steps: 3 })
   await ui.mouse.up()

@@ -49,6 +49,7 @@ import { addressAfterNavigation, hostOf, originOf, withoutSignIn } from '../shar
 import { appearanceOf, INCOGNITO_HOUR, STILL_HOUR, themeForSpace, type SpaceTheme } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
+import { Requests } from './net/requests'
 import { AiHints } from './features/ai-hints'
 import { BEND_SCREENS, Bends } from './features/bends'
 import { Canvases } from './features/canvas'
@@ -60,6 +61,7 @@ import { sidebarLostKeyboard } from './features/focus-areas'
 import { LittleWindow } from './features/little'
 import { SidebarUndo } from './features/sidebar-undo'
 import { LiveFolders } from './features/live-folders'
+import { askToLeaveWith } from './core/leave-page'
 import { logInfo, logProblem, setLogContext } from './core/log'
 import { perf, stopwatch } from './core/perf'
 import { Media } from './features/media'
@@ -82,7 +84,7 @@ import { AgentBarView } from './core/agent-bar-view'
 import { PromptView } from './core/prompt-view'
 import { QuestionView } from './core/question-view'
 import type { Running } from './features/download-questions'
-import { PROTECTED_FOLDER, type Question } from './features/questions'
+import { leavingPage, PROTECTED_FOLDER, type Question } from './features/questions'
 import { ToastView } from './core/toast-view'
 import { setSwipeStage } from './core/swipe-nav'
 import { incognitoState, newId, Store } from './core/store'
@@ -154,6 +156,7 @@ export class Browser implements TabHost {
   readonly profiles: Profiles
   readonly extensions: Extensions
   readonly adblock: AdBlock
+  readonly requests: Requests
   readonly aiHints: AiHints
   readonly updater: Updater
   /** History sync; only the main controller has it, so incognito windows never sync. */
@@ -232,12 +235,13 @@ export class Browser implements TabHost {
     this.main = main
     this.seaHour = main ? INCOGNITO_HOUR : process.env.YARC_TEST ? Number(process.env.YARC_SEA_HOUR ?? STILL_HOUR) : undefined
     this.extensions = new Extensions(this)
-    this.profiles = new Profiles((runtime) => this.onProfileCreated(runtime), !!main, () => this.syncPrompts(), (page) => this.askForAnotherFolder(page), (page) => [...this.tabsInSight()].some((id) => this.live.get(id)?.wc === page))
+    this.profiles = new Profiles((runtime) => this.onProfileCreated(runtime), !!main, () => this.syncPrompts(), (page) => this.askOver(page, PROTECTED_FOLDER), (page) => [...this.tabsInSight()].some((id) => this.live.get(id)?.wc === page))
     this.sleeping = new Map(this.profiles.tabHistories?.kept)
     if (main) {
       this.favicons = undefined
       this.store = new Store(undefined, incognitoState(main.state.settings))
       this.adblock = main.adblock
+      this.requests = main.requests
       this.aiHints = main.aiHints
       this.updater = main.updater
       this.historySync = undefined
@@ -252,6 +256,7 @@ export class Browser implements TabHost {
     // engine.bin was built from Ghostery's stale copies of the lists.
     void rm(join(userData, 'adblock', 'engine.bin'), { force: true })
     this.adblock = new AdBlock(join(userData, 'adblock', 'lists.bin'), () => this.emitSlowly())
+    this.requests = new Requests(this.adblock)
     this.aiHints = new AiHints(join(userData, 'ai-hints', 'sites.txt'), () => this.emitAll())
     this.updater = new Updater(this)
     this.historySync = new HistorySync({
@@ -668,6 +673,7 @@ export class Browser implements TabHost {
     for (const little of this.openLittles()) little.discard()
     for (const runtime of this.profiles.all()) {
       this.adblock.detach(runtime.session)
+      this.requests.detach(runtime.session)
       void runtime.session.clearData()
     }
     this.profiles.closeAll()
@@ -710,6 +716,8 @@ export class Browser implements TabHost {
     this.downloads.watch(runtime)
     onShareRequest(runtime.session, (request, reply) => this.askWhatToShare(request, reply, runtime.id))
     this.adblock.attach(runtime.session)
+    this.requests.attach(runtime.session)
+    askToLeaveWith(runtime.session, (page) => this.askOver(page, leavingPage(hostOf(page.getURL()))))
     if (!this.incognito) void this.extensions.setup(runtime)
   }
 
@@ -990,16 +998,21 @@ export class Browser implements TabHost {
     return this.everyController().flatMap(({ downloads, incognito }) => downloads.running().map((download) => ({ ...download, incognito })))
   }
 
-  private littleQuestions = new WeakMap<BrowserWindow, QuestionView>()
+  private smallWindowQuestions = new WeakMap<BrowserWindow, QuestionView>()
 
-  private askForAnotherFolder(page: WebContents | null): Promise<boolean> {
+  asksOver(win: BrowserWindow): boolean {
+    return !!this.smallWindowQuestions.get(win)?.waiting
+  }
+
+  /** In the window that shows the page: a main one, a Little Window or a popup. */
+  private askOver(page: WebContents | null, question: Question): Promise<boolean> {
     const win = page && BrowserWindow.fromWebContents(page)
     if (!win) return Promise.resolve(false)
     const window = this.wins.find((candidate) => candidate.main.win === win)
-    if (window) return new Promise((resolve) => this.inWin(window, () => resolve(this.ask(PROTECTED_FOLDER))))
-    const questions = this.littleQuestions.get(win) ?? new QuestionView(win, { waitingChanged: () => {}, failed: () => {} })
-    this.littleQuestions.set(win, questions)
-    return questions.ask({ ...PROTECTED_FOLDER, theme: this.theme })
+    if (window) return new Promise((resolve) => this.inWin(window, () => resolve(this.ask(question))))
+    const questions = this.smallWindowQuestions.get(win) ?? new QuestionView(win, { waitingChanged: () => this.syncPrompts(), failed: () => {} })
+    this.smallWindowQuestions.set(win, questions)
+    return questions.ask({ ...question, theme: this.theme })
   }
 
   /** Asks first when downloads would stop, in the window in front; a yes stops them. */

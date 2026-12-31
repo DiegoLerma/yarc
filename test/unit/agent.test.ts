@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { ALL_SPACES, agentConnectFormat, agentConnectSnippet, agentTabs, approvalNeeded, axLines, axNoticeSecretCandidates, axSecretCandidates, axWaitSecretCandidates, hasSecretIdentifier, isSecretAttributes, nodeHasSecretAttributes, siteOf, findInPage, historyReadable, matchesRoleAndText, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, readableArchive, rowLimit, noteBlocks, pageNotices, pageText, pageTree, readableItem, secretRefsFrom, untrusted, type AxNode } from '../../src/shared/agent.ts'
+import { ALL_SPACES, agentConnectFormat, agentConnectSnippet, agentTabs, approvalNeeded, axLines, siteAddress, axNoticeSecretCandidates, axSecretCandidates, axWaitSecretCandidates, hasSecretIdentifier, isSecretAttributes, nodeHasSecretAttributes, siteOf, findInPage, historyReadable, matchesRoleAndText, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, readableArchive, rowLimit, noteBlocks, pageNotices, pageText, pageTree, readableItem, secretRefsFrom, untrusted, type AxNode } from '../../src/shared/agent.ts'
 import { LIVE_SECRET_PREAMBLE, SECRET_DESCENDANT_SELECTOR } from '../../src/shared/agent-secrets.ts'
 import { isSupportedProtocolVersion, negotiatedProtocolVersion, PROTOCOL_VERSIONS, readOrCreateToken, refusal } from '../../src/main/net/agent-server.ts'
 import type { PersistedState, Space } from '../../src/shared/types.ts'
@@ -445,4 +445,32 @@ test('a saved token is kept when valid and replaced when the file holds unexpect
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('what a frame shows is read under a line for the frame, and a frame that wasn’t read has none', () => {
+  const page: AxNode[] = [
+    { nodeId: '1', role: { value: 'RootWebArea' }, childIds: ['2', '3'] },
+    { nodeId: '2', parentId: '1', role: { value: 'Iframe' }, name: { value: 'Sign-up form' }, backendDOMNodeId: 5, childIds: ['2:1'] },
+    { nodeId: '3', parentId: '1', role: { value: 'Iframe' }, name: { value: 'Hidden from the reader' }, backendDOMNodeId: 6, childIds: [] },
+    { nodeId: '2:1', parentId: '2', role: { value: 'RootWebArea' }, childIds: ['2:2'] },
+    { nodeId: '2:2', parentId: '2:1', role: { value: 'textbox' }, name: { value: 'Email' }, backendDOMNodeId: 2147483655 }
+  ]
+  assert.equal(pageTree(page, 10_000, new Set()), '- frame "Sign-up form"\n  - textbox "Email" [ref=2147483655]')
+  assert.equal(findInPage(page, 'email', new Set()), '- textbox "Email" [ref=2147483655]')
+})
+
+test('a frame the page marks as presentation, as a payment field’s often is, is read like any other', () => {
+  const page: AxNode[] = [
+    { nodeId: '1', role: { value: 'RootWebArea' }, childIds: ['2'] },
+    { nodeId: '2', parentId: '1', role: { value: 'IframePresentational' }, name: { value: 'Pay' }, backendDOMNodeId: 5, childIds: ['2:1'] },
+    { nodeId: '2:1', parentId: '2', role: { value: 'textbox' }, name: { value: 'Coupon' }, backendDOMNodeId: 2147483655 }
+  ]
+  assert.equal(pageTree(page, 10_000, new Set()), '- frame "Pay"\n  - textbox "Coupon" [ref=2147483655]')
+})
+
+test('a document made from a blob goes by the site that made it, and one with no site of its own by none', () => {
+  assert.equal(siteAddress('blob:https://embed.example/3f1c'), 'https://embed.example/3f1c')
+  assert.equal(siteAddress('https://embed.example/form'), 'https://embed.example/form')
+  assert.equal(siteAddress('about:srcdoc'), undefined)
+  assert.equal(siteAddress('blob:null/3f1c'), undefined)
 })

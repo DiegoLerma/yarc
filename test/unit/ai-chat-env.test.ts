@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { claudeChildEnv, claudeHelpEnv, extendedPath } from '../../src/main/core/ai-chat-env.ts'
+import { claudeChildEnv, cliHelpEnv, codexChildEnv, extendedPath } from '../../src/main/core/ai-chat-env.ts'
 import { AiChatRunner, findBinary } from '../../src/main/core/ai-chat-runner.ts'
 
 function sampleEnv(): NodeJS.ProcessEnv {
@@ -85,12 +85,65 @@ test('Claude keeps its own auth, model overrides, and proxy bypass while droppin
     assert.equal(direct[dropped], undefined, dropped)
   }
 
-  const helpOnly = claudeHelpEnv(base, '/usr/bin', 'linux')
+  const helpOnly = cliHelpEnv(base, '/usr/bin', 'linux')
   assert.equal(helpOnly.HOME, '/home/tester')
   assert.equal(helpOnly.PATH, '/usr/bin')
   assert.equal(helpOnly.ANTHROPIC_API_KEY, undefined)
   assert.equal(helpOnly.CLAUDE_CODE_OAUTH_TOKEN, undefined)
+  assert.equal(helpOnly.OPENAI_API_KEY, undefined)
   assert.equal(helpOnly.HTTPS_PROXY, undefined)
+})
+
+test('Codex keeps only OpenAI and Codex auth with loopback proxy bypass and gates Azure OpenAI keys on endpoint', () => {
+  const base = {
+    ...sampleEnv(),
+    CODEX_HOME: '/home/tester/.codex',
+    CODEX_API_KEY: 'codex-key',
+    CODEX_CA_CERTIFICATE: '/etc/ssl/corp-ca.pem',
+    OPENAI_BASE_URL: 'https://api.example/v1',
+    AZURE_OPENAI_API_KEY: 'az-openai-secret',
+    AZURE_OPENAI_API_VERSION: '2025-04-01'
+  }
+  const direct = codexChildEnv(base, '/usr/bin', 'linux')
+  assert.equal(direct.HOME, '/home/tester')
+  assert.equal(direct.CODEX_HOME, '/home/tester/.codex')
+  assert.equal(direct.CODEX_API_KEY, 'codex-key')
+  assert.equal(direct.CODEX_CA_CERTIFICATE, '/etc/ssl/corp-ca.pem')
+  assert.equal(direct.OPENAI_API_KEY, 'sk-openai-secret')
+  assert.equal(direct.OPENAI_BASE_URL, 'https://api.example/v1')
+  assert.equal(direct.NO_PROXY, 'intranet.local,corp.internal,127.0.0.1,localhost,::1')
+  assert.equal(direct.no_proxy, 'intranet.local,corp.internal,127.0.0.1,localhost,::1')
+  const codexHelp = cliHelpEnv(base, '/usr/bin', 'linux', 'codex')
+  assert.equal(codexHelp.CODEX_HOME, '/home/tester/.codex')
+  assert.equal(codexHelp.CODEX_API_KEY, undefined)
+  assert.equal(codexHelp.OPENAI_API_KEY, undefined)
+  assert.equal(codexHelp.HTTPS_PROXY, undefined)
+  assert.equal(cliHelpEnv(base, '/usr/bin', 'linux', 'claude').CODEX_HOME, undefined)
+  for (const dropped of [
+    'ANTHROPIC_API_KEY',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'GITHUB_TOKEN',
+    'ELECTRON_RUN_AS_NODE',
+    'NODE_OPTIONS',
+    'LD_PRELOAD',
+    'DYLD_INSERT_LIBRARIES',
+    'AWS_SECRET_ACCESS_KEY',
+    'GOOGLE_APPLICATION_CREDENTIALS',
+    'AZURE_CLIENT_SECRET',
+    'AZURE_OPENAI_API_KEY',
+    'AZURE_OPENAI_API_VERSION'
+  ]) {
+    assert.equal(direct[dropped], undefined, dropped)
+  }
+
+  const azure = codexChildEnv({ ...base, AZURE_OPENAI_ENDPOINT: 'https://my-resource.openai.azure.com' }, '/usr/bin', 'linux')
+  assert.equal(azure.AZURE_OPENAI_ENDPOINT, 'https://my-resource.openai.azure.com')
+  assert.equal(azure.AZURE_OPENAI_API_KEY, 'az-openai-secret')
+  assert.equal(azure.AZURE_OPENAI_API_VERSION, '2025-04-01')
+
+  const wildcard = codexChildEnv({ ...base, NO_PROXY: '*', no_proxy: '' }, '/usr/bin', 'linux')
+  assert.equal(wildcard.NO_PROXY, '*')
+  assert.equal(wildcard.no_proxy, '*')
 })
 
 test('cloud provider credentials pass through only when their matching provider switch is enabled', () => {
@@ -155,6 +208,11 @@ test('Windows environment filtering matches case-insensitively and merges loopba
   assert.equal(enabledWins.CLAUDE_CODE_USE_BEDROCK, '1')
   assert.equal(enabledWins.claude_code_use_bedrock, undefined)
   assert.equal(enabledWins.AWS_PROFILE, 'first')
+
+  const winCodexHelp = cliHelpEnv({ Codex_Home: 'C:\\Users\\Ada\\.codex', openai_api_key: 'secret' }, 'C:\\bin', 'win32', 'codex')
+  assert.equal(winCodexHelp.CODEX_HOME, 'C:\\Users\\Ada\\.codex')
+  assert.equal(winCodexHelp.Codex_Home, undefined)
+  assert.equal(winCodexHelp.openai_api_key, undefined)
   assert.equal(enabledWins.aws_profile, undefined)
 })
 
@@ -171,16 +229,26 @@ test('executable lookup ignores relative PATH entries, refuses .cmd wrappers on 
     const winDir = join(root, 'win-bin')
     mkdirSync(winDir, { recursive: true })
     writeFileSync(join(winDir, 'claude.cmd'), '@echo off\n')
+    writeFileSync(join(winDir, 'codex.cmd'), '@echo off\n')
     assert.equal(findBinary('claude', winDir, 'win32'), undefined)
+    assert.equal(findBinary('codex', winDir, 'win32'), undefined)
 
     const runner = new AiChatRunner(join(root, 'user-data'))
-    const detected = runner.detectClaude({ PATH: winDir, USERPROFILE: root, LOCALAPPDATA: join(root, 'local-app') }, 'win32')
-    assert.equal(detected.info.available, false)
-    assert.match(detected.info.detail ?? '', /claude\.exe/i)
+    const winEnv = { PATH: winDir, USERPROFILE: root, LOCALAPPDATA: join(root, 'local-app') }
+    const detectedClaude = runner.detectProvider('claude', winEnv, 'win32')
+    assert.equal(detectedClaude.info.available, false)
+    assert.match(detectedClaude.info.detail ?? '', /claude\.exe/i)
 
-    const exe = join(winDir, 'claude.exe')
-    writeFileSync(exe, '')
-    assert.equal(findBinary('claude', winDir, 'win32'), exe)
+    const detectedCodex = runner.detectProvider('codex', winEnv, 'win32')
+    assert.equal(detectedCodex.info.available, false)
+    assert.match(detectedCodex.info.detail ?? '', /codex\.exe/i)
+
+    const claudeExe = join(winDir, 'claude.exe')
+    const codexExe = join(winDir, 'codex.exe')
+    writeFileSync(claudeExe, '')
+    writeFileSync(codexExe, '')
+    assert.equal(findBinary('claude', winDir, 'win32'), claudeExe)
+    assert.equal(findBinary('codex', winDir, 'win32'), codexExe)
     assert.equal(findBinary('claude', 'relative/bin', 'linux'), undefined)
     runner.disposeAll()
   } finally {

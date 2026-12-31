@@ -5,7 +5,14 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { isSafeAiChatModelId } from '../../src/shared/ai-chat.ts'
 import { CLAUDE_REQUIRED_FLAGS } from '../../src/main/core/ai-chat-claude-protocol.ts'
-import { loadClaudeModelCache, parseClaudeInitModels, probeClaudeModels, saveClaudeModelCache } from '../../src/main/core/ai-chat-models.ts'
+import {
+  loadModelCatalogCache,
+  parseClaudeInitModels,
+  parseCodexModelList,
+  probeClaudeModels,
+  probeCodexModels,
+  saveModelCatalogCache
+} from '../../src/main/core/ai-chat-models.ts'
 import { AiChatRunner } from '../../src/main/core/ai-chat-runner.ts'
 
 test('live Claude model lists keep current versions, strip pricing, skip duplicate defaults, and reject unsafe ids', () => {
@@ -85,21 +92,74 @@ test('live Claude model lists keep current versions, strip pricing, skip duplica
   assert.equal(isSafeAiChatModelId('bad model with spaces'), false)
 })
 
-test('cached model lists round-trip on disk and recover from corrupt JSON', () => {
+test('live Codex model lists put the default first, skip hidden or unsafe entries, and keep effort support accurate', () => {
+  const parsed = parseCodexModelList([
+    {
+      id: 'gpt-6.2-sol',
+      model: 'gpt-6.2-sol',
+      displayName: 'GPT-6.2-Sol',
+      description: 'Fast everyday model',
+      hidden: false,
+      isDefault: false,
+      supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }, { reasoningEffort: 'ultra' }]
+    },
+    {
+      id: 'gpt-6.3-astra',
+      model: 'gpt-6.3-astra',
+      displayName: 'GPT-6.3-Astra',
+      description: 'Most capable model',
+      hidden: false,
+      isDefault: true,
+      supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'medium' }, { reasoningEffort: 'max' }]
+    },
+    { id: 'hidden-model', model: 'hidden-model', displayName: 'Hidden', hidden: true },
+    { id: '--unsafe-codex', model: '--unsafe-codex', displayName: 'Unsafe', hidden: false, isDefault: true },
+    { id: 'no-effort', model: 'no-effort', displayName: 'No Effort', supportedReasoningEfforts: [] }
+  ])
+  assert.ok(parsed)
+  assert.deepEqual(parsed.models, [
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', hint: 'Most capable model', efforts: ['low', 'medium', 'max'] },
+    { id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol', hint: 'Fast everyday model', efforts: ['low', 'high'] },
+    { id: 'no-effort', label: 'No Effort', efforts: [] }
+  ])
+  assert.deepEqual(parsed.efforts, ['low', 'medium', 'high', 'max'])
+})
+
+test('cached model lists round-trip per provider on disk and recover from corrupt JSON', () => {
   const root = mkdtempSync(join(tmpdir(), 'yarc-models-cache-'))
   try {
     const file = join(root, 'ai-chat-models-cache.json')
-    assert.equal(loadClaudeModelCache(file), undefined)
-    saveClaudeModelCache(file, {
-      fetchedAt: 123456,
-      models: [{ id: 'opus', label: 'Claude Opus 5.6', hint: 'Flagship', efforts: ['low', 'high'] }],
-      efforts: ['low', 'high']
+    assert.deepEqual(loadModelCatalogCache(file), {})
+    saveModelCatalogCache(file, {
+      claude: {
+        fetchedAt: 123456,
+        models: [{ id: 'opus', label: 'Claude Opus 5.6', hint: 'Flagship', efforts: ['low', 'high'] }],
+        efforts: ['low', 'high']
+      },
+      codex: {
+        fetchedAt: 654321,
+        models: [{ id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', hint: 'Most capable', efforts: ['low', 'max'] }],
+        efforts: ['low', 'max']
+      }
     })
-    const loaded = loadClaudeModelCache(file)
-    assert.equal(loaded?.fetchedAt, 123456)
-    assert.deepEqual(loaded?.models, [{ id: 'opus', label: 'Claude Opus 5.6', hint: 'Flagship', efforts: ['low', 'high'] }])
+    const loaded = loadModelCatalogCache(file)
+    assert.equal(loaded.claude?.fetchedAt, 123456)
+    assert.deepEqual(loaded.claude?.models, [{ id: 'opus', label: 'Claude Opus 5.6', hint: 'Flagship', efforts: ['low', 'high'] }])
+    assert.equal(loaded.codex?.fetchedAt, 654321)
+    assert.deepEqual(loaded.codex?.models, [{ id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', hint: 'Most capable', efforts: ['low', 'max'] }])
+    writeFileSync(
+      file,
+      JSON.stringify({
+        fetchedAt: 999,
+        models: [{ id: 'opus', label: 'Claude Opus 5.6', efforts: ['low', 'high'] }],
+        efforts: ['low', 'high']
+      })
+    )
+    const legacyLoaded = loadModelCatalogCache(file)
+    assert.equal(legacyLoaded.claude?.fetchedAt, 999)
+    assert.deepEqual(legacyLoaded.claude?.models, [{ id: 'opus', label: 'Claude Opus 5.6', efforts: ['low', 'high'] }])
     writeFileSync(file, '{not valid json')
-    assert.equal(loadClaudeModelCache(file), undefined)
+    assert.deepEqual(loadModelCatalogCache(file), {})
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -171,7 +231,7 @@ setInterval(() => {}, 1000);
     )
     chmodSync(slowHelp, 0o755)
     const runner = new AiChatRunner(join(root, 'user-data'))
-    const pendingProbe = runner.probeClaudeCatalog(slowHelp)
+    const pendingProbe = runner.probeCatalog('claude', slowHelp)
     runner.disposeAll()
     assert.equal(await pendingProbe, undefined)
   } finally {
@@ -217,6 +277,159 @@ setInterval(() => {}, 1000);
       try {
         // Use a probe timeout far longer than the test timeout so falling through to timeout fails the test.
         handle = probeClaudeModels(activeProbeStub, process.env, root, 60_000)
+        assert.equal(await handle.promise, undefined)
+        assert.equal(cancelled, true)
+      } finally {
+        watcher.close()
+        handle?.cancel()
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+)
+
+function writeCodexProbeStub(dir: string, name: string, script: string): string {
+  const scriptFile = join(dir, `${name}.cjs`)
+  const file = join(dir, name)
+  writeFileSync(scriptFile, script)
+  writeFileSync(file, `#!/bin/sh\nexec "${process.execPath}" "${scriptFile}" "$@"\n`)
+  chmodSync(file, 0o755)
+  return file
+}
+
+test(
+  'live Codex model discovery uses restricted flags, follows pages, and drains stderr',
+  { skip: process.platform === 'win32' ? 'POSIX shell stub' : false, timeout: 10_000 },
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'yarc-codex-models-probe-'))
+    try {
+      const codexStub = writeCodexProbeStub(
+        root,
+        'fake-codex',
+        `
+const args = process.argv.slice(2);
+if (args[0] !== "app-server" || !args.includes("--stdio")) process.exit(2);
+if (!args.includes('approvals_reviewer="user"') || !args.includes('web_search="disabled"')) process.exit(3);
+if (!args.includes("agents.enabled=false") || !args.includes("notify=[]") || !args.includes("project_root_markers=[]") || !args.includes("skills.include_instructions=false")) process.exit(3);
+const disabled = [];
+for (let i = 0; i < args.length; i++) if (args[i] === "--disable") disabled.push(args[i + 1]);
+for (const req of ["shell_tool", "unified_exec", "hooks"]) if (!disabled.includes(req)) process.exit(4);
+process.stderr.write("W".repeat(512 * 1024));
+const readline = require("node:readline");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") {
+    console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { userAgent: "test" } }));
+  } else if (msg.method === "model/list") {
+    if (!msg.params?.cursor) {
+      console.log(JSON.stringify({
+        jsonrpc: "2.0", id: msg.id,
+        result: {
+          data: [{ id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "GPT-6.2-Sol", hidden: false, isDefault: false, supportedReasoningEfforts: [{ reasoningEffort: "low" }] }],
+          nextCursor: "page-2"
+        }
+      }));
+    } else {
+      console.log(JSON.stringify({
+        jsonrpc: "2.0", id: msg.id,
+        result: {
+          data: [{ id: "gpt-6.3-astra", model: "gpt-6.3-astra", displayName: "GPT-6.3-Astra", hidden: false, isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: "high" }] }],
+          nextCursor: null
+        }
+      }));
+    }
+  }
+});
+`
+      )
+      const res = await probeCodexModels(codexStub, process.env, root, ['shell_tool', 'unified_exec', 'hooks'], 5000).promise
+      assert.deepEqual(
+        res?.models.map((entry) => [entry.id, entry.label]),
+        [
+          ['gpt-6.3-astra', 'GPT-6.3-Astra'],
+          ['gpt-6.2-sol', 'GPT-6.2-Sol']
+        ]
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+)
+
+test(
+  'live Codex model discovery discards partial catalogs when pagination errors, exits early, or omits data',
+  { skip: process.platform === 'win32' ? 'POSIX shell stub' : false, timeout: 10_000 },
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'yarc-codex-models-partial-'))
+    try {
+      const page2Cases: [string, string][] = [
+        ['partial-fail', 'console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: "page 2 failed" } }));'],
+        ['early-exit', 'process.exit(3);'],
+        ['missing-data', 'console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { nextCursor: null } }));']
+      ]
+      for (const [name, page2Action] of page2Cases) {
+        const stub = writeCodexProbeStub(
+          root,
+          name,
+          `
+const readline = require("node:readline");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
+  else if (msg.method === "model/list") {
+    if (!msg.params?.cursor) {
+      console.log(JSON.stringify({
+        jsonrpc: "2.0", id: msg.id,
+        result: { data: [{ id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "GPT-6.2-Sol" }], nextCursor: "page-2" }
+      }));
+    } else {
+      ${page2Action}
+    }
+  }
+});
+`
+        )
+        assert.equal(await probeCodexModels(stub, process.env, root, ['shell_tool', 'unified_exec', 'hooks'], 5000).promise, undefined, name)
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+)
+
+test(
+  'cancelling an active Codex model probe stops it before its timeout',
+  { skip: process.platform === 'win32' ? 'POSIX shell stub' : false, timeout: 10_000 },
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'yarc-codex-models-cancel-'))
+    try {
+      const readyDir = mkdtempSync(join(root, 'codex-cancel-'))
+      const hangStub = writeCodexProbeStub(
+        root,
+        'hang-codex',
+        `
+const fs = require("node:fs");
+const path = require("node:path");
+const readline = require("node:readline");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") fs.writeFileSync(path.join(${JSON.stringify(readyDir)}, "ready"), "1");
+});
+setInterval(() => {}, 1000);
+`
+      )
+      let handle: ReturnType<typeof probeCodexModels> | undefined
+      let cancelled = false
+      const watcher = watch(readyDir, (_event, filename) => {
+        if (filename === 'ready') {
+          watcher.close()
+          cancelled = true
+          handle?.cancel()
+        }
+      })
+      try {
+        handle = probeCodexModels(hangStub, process.env, root, ['shell_tool', 'unified_exec', 'hooks'], 60_000)
         assert.equal(await handle.promise, undefined)
         assert.equal(cancelled, true)
       } finally {

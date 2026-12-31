@@ -24,6 +24,7 @@ import { acceptRefusedCertificate, openedDespiteCertificate, refusedCertificateO
 import { wireChromeWebStoreTab } from './chrome-web-store'
 import { createExternalGestureTracker, isMainFrameExternalNav, openExternalLink } from './external-links'
 import { FAVICON_EXT_TO_MIME, FAVICON_MAX } from './favicon-cache'
+import { letPageAskToStay } from './leave-page'
 import { consumeExternalDebuggerInputEvent, withDebugger } from './page-devtools'
 import { closeReader, holdMedia, leaveFullScreen, leavePictureInPicture, lookForReader, playHeldMedia, sentNothing, stopFrames, typedTextIn } from './page-scripts'
 import { perf } from './perf'
@@ -584,6 +585,7 @@ export class LiveTab {
       if (!err.message.startsWith('Render frame was disposed')) throw err
     })
     wc.on('dom-ready', () => void wc.insertCSS(IGNORE_APP_REGIONS, { cssOrigin: 'user' }).catch(() => {}))
+    letPageAskToStay(wc)
     wireChromeWebStoreTab(wc, this.session, (url) => void this.load(url))
     wc.on('page-title-updated', (_e, title) => this.host.onTabChanged(this, { title }))
     wc.on('page-favicon-updated', (_e, icons) => {

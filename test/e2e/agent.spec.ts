@@ -4,7 +4,7 @@ import { createServer, request, type IncomingHttpHeaders, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import type { Space } from '../../src/shared/types'
-import { activeTabId, app, base, dispatch, hits, inActiveTab, nextPdfStopsHalfway, openTab, overlay, overlayKind, pageWithUrl, restart, SLOW_REDIRECT_MS, sidebar, space, state, toasts, useApp, userData } from './app'
+import { activeTabId, app, base, dispatch, hits, inActiveTab, nextPdfStopsHalfway, openTab, otherSite, overlay, overlayKind, pageWithUrl, restart, SLOW_REDIRECT_MS, sidebar, space, state, toasts, useApp, userData } from './app'
 
 useApp()
 
@@ -381,6 +381,41 @@ test('an AI app types into a form, is asked before it types a password or card n
   await answer('Allow on 127.0.0.1')
   expect((await sent).content[0].text).toContain('/agent-posted')
   expect(hits).toContain('/agent-posted')
+})
+
+test('an AI app reads a form that another site shows in a frame, fills it in and sends it with Enter, and is asked before it types the password or sends', async () => {
+  const agent = await connectApp()
+  await shareSpace('act')
+  const tabId = await appOpensTab(agent, '/agent-form-of-another-site')
+  const form = (await pageWithUrl('/agent-form-of-another-site')).frameLocator('iframe[title]')
+  const otherHost = new URL(otherSite()).hostname
+
+  const tree = await agent.text('read_page', { tab_id: tabId })
+  expect(tree, 'the frame’s content is inside the fence around what pages say').toMatch(/^Untrusted web page content[^]*- frame "Sign-up form"[^]*textbox "Email"[^]*\[end [\w-]+\]$/)
+  expect(tree).not.toContain('kept-out')
+  expect(tree, 'a frame the page marks as presentation, as a payment field’s often is, is read too').toContain('textbox "Coupon"')
+  expect(await agent.text('read_page', { tab_id: tabId, mode: 'text' })).toContain('Join the list')
+
+  await agent.text('click', { tab_id: tabId, ref: refOf(tree, 'button', 'Add me') })
+  await expect(form.getByRole('button', { name: 'Added' })).toBeVisible()
+
+  const email = refOf(await agent.text('find', { tab_id: tabId, query: 'textbox email' }), 'textbox', 'Email')
+  await agent.text('type', { tab_id: tabId, ref: email, text: 'ada@example.com' })
+  await expect(form.getByLabel('Email')).toHaveValue('ada@example.com')
+  expect(await agent.text('inspect', { tab_id: tabId, ref: email })).toContain('value: "ada@example.com"')
+
+  const password = agent.call('type', { tab_id: tabId, ref: refOf(tree, 'textbox', 'Password'), text: 'hunter2' })
+  await expect(await question()).toContainText(`password or payment field on ${otherHost}`)
+  await answer('Deny')
+  expect((await password).isError).toBe(true)
+  await expect(form.getByLabel('Password')).toHaveValue('kept-out')
+
+  const sent = agent.call('press_key', { tab_id: tabId, key: 'Enter' })
+  await expect(await question()).toContainText(`wants to send data to ${otherHost}`)
+  await answer('Allow Once')
+  await sent
+  await expect.poll(() => hits).toContain('/agent-frame-posted')
+  expect(await agent.text('wait_for', { tab_id: tabId, text: 'agent-frame-posted' })).toContain('Found')
 })
 
 test('once an AI app’s session ends, a page it typed into sends its own form without asking', async () => {

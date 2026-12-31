@@ -1,16 +1,18 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { StringDecoder } from 'node:string_decoder'
-import { isSafeAiChatModelId, type AiChatEffort, type AiChatModelOption } from '../../shared/ai-chat.ts'
-import { terminateChild } from './ai-chat-claude.ts'
+import { isSafeAiChatModelId, type AiChatEffort, type AiChatModelOption, type AiChatProvider } from '../../shared/ai-chat.ts'
+import { attachLineReader, terminateChild } from './ai-chat-claude.ts'
 import { claudeBaseArgs } from './ai-chat-claude-protocol.ts'
+import { CODEX_REQUIRED_DISABLE_FEATURES, codexBaseArgs } from './ai-chat-codex-protocol.ts'
 
-export interface ClaudeModelCatalog {
+export interface ProviderModelCatalog {
   models: AiChatModelOption[]
   efforts?: AiChatEffort[]
   fetchedAt: number
 }
+
+export type ModelCatalogCache = Partial<Record<AiChatProvider, ProviderModelCatalog>>
 
 export interface ParsedModelCatalog {
   models: AiChatModelOption[]
@@ -24,6 +26,7 @@ export interface ModelProbeHandle {
 
 const VALID_EFFORTS: readonly AiChatEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000
+const MAX_CODEX_MODEL_PAGES = 5
 
 function isValidEffort(value: unknown): value is AiChatEffort {
   return typeof value === 'string' && (VALID_EFFORTS as readonly string[]).includes(value)
@@ -33,7 +36,8 @@ function normalizeEfforts(values: unknown): AiChatEffort[] | undefined {
   if (!Array.isArray(values)) return undefined
   const seen = new Set<AiChatEffort>()
   for (const raw of values) {
-    if (isValidEffort(raw)) seen.add(raw)
+    const candidate = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).reasoningEffort : raw
+    if (isValidEffort(candidate)) seen.add(candidate)
   }
   if (!seen.size) return undefined
   return VALID_EFFORTS.filter((level) => seen.has(level))
@@ -121,6 +125,46 @@ export function parseClaudeInitModels(rawModels: unknown): ParsedModelCatalog | 
   return { models, efforts: unionEfforts(models) }
 }
 
+export function parseCodexModelList(rawData: unknown): ParsedModelCatalog | undefined {
+  if (!Array.isArray(rawData)) return undefined
+  const validEntries: { entry: Record<string, unknown>; id: string }[] = []
+  for (const item of rawData) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const entry = item as Record<string, unknown>
+    if (entry.hidden === true) continue
+    const rawModel = typeof entry.model === 'string' ? entry.model.trim() : ''
+    const rawId = typeof entry.id === 'string' ? entry.id.trim() : ''
+    const id = rawModel || rawId
+    if (!id || !isSafeAiChatModelId(id)) continue
+    validEntries.push({ entry, id })
+  }
+
+  const ordered = [
+    ...validEntries.filter(({ entry }) => entry.isDefault === true),
+    ...validEntries.filter(({ entry }) => entry.isDefault !== true)
+  ]
+
+  const seenIds = new Set<string>()
+  const models: AiChatModelOption[] = []
+  for (const { entry, id } of ordered) {
+    if (seenIds.has(id)) continue
+    seenIds.add(id)
+    const displayName = typeof entry.displayName === 'string' ? entry.displayName.trim() : ''
+    const description = typeof entry.description === 'string' ? entry.description.trim() : ''
+    const option: AiChatModelOption = { id, label: displayName || id }
+    if (description) option.hint = description.slice(0, 140)
+    if (Array.isArray(entry.supportedReasoningEfforts) && entry.supportedReasoningEfforts.length === 0) {
+      option.efforts = []
+    } else {
+      const efforts = normalizeEfforts(entry.supportedReasoningEfforts)
+      if (efforts) option.efforts = efforts
+    }
+    models.push(option)
+  }
+  if (!models.length) return undefined
+  return { models, efforts: unionEfforts(models) }
+}
+
 function sanitizeCachedOption(raw: unknown): AiChatModelOption | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const obj = raw as Record<string, unknown>
@@ -138,31 +182,51 @@ function sanitizeCachedOption(raw: unknown): AiChatModelOption | undefined {
   return option
 }
 
-export function loadClaudeModelCache(file: string): ClaudeModelCatalog | undefined {
+function sanitizeCachedProvider(raw: unknown): ProviderModelCatalog | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const entry = raw as Record<string, unknown>
+  const models = Array.isArray(entry.models)
+    ? entry.models.map(sanitizeCachedOption).filter((item): item is AiChatModelOption => !!item)
+    : []
+  if (!models.length) return undefined
+  const efforts = normalizeEfforts(entry.efforts) ?? unionEfforts(models)
+  const fetchedAt = typeof entry.fetchedAt === 'number' && Number.isFinite(entry.fetchedAt) ? entry.fetchedAt : 0
+  return efforts ? { models, efforts, fetchedAt } : { models, fetchedAt }
+}
+
+export function loadModelCatalogCache(file: string): ModelCatalogCache {
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
-    const entry = parsed as Record<string, unknown>
-    const models = Array.isArray(entry.models)
-      ? entry.models.map(sanitizeCachedOption).filter((item): item is AiChatModelOption => !!item)
-      : []
-    if (!models.length) return undefined
-    const efforts = normalizeEfforts(entry.efforts) ?? unionEfforts(models)
-    const fetchedAt = typeof entry.fetchedAt === 'number' && Number.isFinite(entry.fetchedAt) ? entry.fetchedAt : 0
-    return efforts ? { models, efforts, fetchedAt } : { models, fetchedAt }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const record = parsed as Record<string, unknown>
+    const out: ModelCatalogCache = {}
+    for (const provider of ['claude', 'codex'] as const) {
+      const catalog = sanitizeCachedProvider(record[provider])
+      if (catalog) out[provider] = catalog
+    }
+    // Preserve Claude-only caches written before multi-provider support until the next save.
+    if (!out.claude && Array.isArray(record.models)) {
+      const legacy = sanitizeCachedProvider(record)
+      if (legacy) out.claude = legacy
+    }
+    return out
   } catch {
-    return undefined
+    return {}
   }
 }
 
-export function saveClaudeModelCache(file: string, catalog: ClaudeModelCatalog): void {
+export function saveModelCatalogCache(file: string, cache: ModelCatalogCache): void {
+  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`
   try {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-    const tmp = `${file}.tmp-${process.pid}-${Date.now()}`
-    writeFileSync(tmp, JSON.stringify(catalog, null, 2), { mode: 0o600 })
+    writeFileSync(tmp, JSON.stringify(cache, null, 2), { mode: 0o600 })
     renameSync(tmp, file)
   } catch {
-    // Non-fatal: the next startup probes fresh models again.
+    try {
+      rmSync(tmp, { force: true })
+    } catch {
+      // Best-effort cleanup of partial temp file.
+    }
   }
 }
 
@@ -184,8 +248,6 @@ export function probeClaudeModels(
   child.stderr.resume()
 
   let settled = false
-  let lineParts: string[] = []
-  const decoder = new StringDecoder('utf8')
   let resolvePromise!: (value: ParsedModelCatalog | undefined) => void
   const promise = new Promise<ParsedModelCatalog | undefined>((resolve) => {
     resolvePromise = resolve
@@ -219,30 +281,7 @@ export function probeClaudeModels(
     finish(parseClaudeInitModels(inner?.models))
   }
 
-  child.stdout.on('data', (chunk: Buffer) => {
-    const text = decoder.write(chunk)
-    if (!text) return
-    let start = 0
-    let newline = text.indexOf('\n')
-    while (newline >= 0) {
-      const piece = text.slice(start, newline)
-      const line = (lineParts.length ? `${lineParts.join('')}${piece}` : piece).trim()
-      lineParts = []
-      start = newline + 1
-      if (line) processLine(line)
-      if (settled) break
-      newline = text.indexOf('\n', start)
-    }
-    if (settled) lineParts = []
-    else if (start < text.length) lineParts.push(start === 0 ? text : text.slice(start))
-  })
-  child.stdout.on('end', () => {
-    const tailText = decoder.end()
-    if (tailText) lineParts.push(tailText)
-    const tail = lineParts.join('').trim()
-    lineParts = []
-    if (tail) processLine(tail)
-  })
+  attachLineReader(child.stdout, processLine, { isStopped: () => settled })
   child.stdin.on('error', () => finish(undefined))
   child.on('error', () => finish(undefined))
   child.on('close', () => finish(undefined))
@@ -252,6 +291,102 @@ export function probeClaudeModels(
   } catch {
     finish(undefined)
   }
+
+  return { promise, cancel: () => finish(undefined) }
+}
+
+// Queries Codex app-server's `model/list` under the restricted browser-only flags without opening a thread or running user hooks.
+export function probeCodexModels(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  disabledFeatures: readonly string[] = CODEX_REQUIRED_DISABLE_FEATURES,
+  timeoutMs = DEFAULT_PROBE_TIMEOUT_MS
+): ModelProbeHandle {
+  const args = codexBaseArgs(disabledFeatures)
+  let child: ChildProcessWithoutNullStreams
+  try {
+    child = spawn(binary, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  } catch {
+    return { promise: Promise.resolve(undefined), cancel: () => {} }
+  }
+  // Drain stderr so verbose CLI diagnostics cannot fill the pipe and stall initialization.
+  child.stderr.resume()
+
+  let settled = false
+  let nextReqId = 2
+  let activeListId = 0
+  let pages = 0
+  const collected: unknown[] = []
+  let resolvePromise!: (value: ParsedModelCatalog | undefined) => void
+  const promise = new Promise<ParsedModelCatalog | undefined>((resolve) => {
+    resolvePromise = resolve
+  })
+
+  const finish = (result: ParsedModelCatalog | undefined): void => {
+    if (settled) return
+    settled = true
+    clearTimeout(timer)
+    terminateChild(child, 1000)
+    resolvePromise(result)
+  }
+
+  const writeRpc = (payload: object): void => {
+    if (settled || child.stdin.destroyed || !child.stdin.writable) return
+    try {
+      child.stdin.write(`${JSON.stringify(payload)}\n`)
+    } catch {
+      finish(undefined)
+    }
+  }
+
+  const requestPage = (cursor?: string): void => {
+    pages++
+    activeListId = nextReqId++
+    writeRpc({ jsonrpc: '2.0', id: activeListId, method: 'model/list', params: cursor ? { cursor } : {} })
+  }
+
+  const timer = setTimeout(() => finish(undefined), timeoutMs)
+  timer.unref()
+
+  const processLine = (line: string): void => {
+    if (settled) return
+    let msg: Record<string, unknown>
+    try {
+      const parsed = JSON.parse(line) as unknown
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
+      msg = parsed as Record<string, unknown>
+    } catch {
+      return
+    }
+    if (msg.id === 1 && !msg.method) {
+      if (msg.error) return finish(undefined)
+      writeRpc({ jsonrpc: '2.0', method: 'initialized' })
+      requestPage()
+      return
+    }
+    if (activeListId && msg.id === activeListId && !msg.method) {
+      // Never replace a complete cached catalog with a truncated or partially failed pagination run.
+      if (msg.error) return finish(undefined)
+      const result = msg.result && typeof msg.result === 'object' ? (msg.result as Record<string, unknown>) : undefined
+      if (!Array.isArray(result?.data)) return finish(undefined)
+      collected.push(...result.data)
+      const nextCursor = typeof result?.nextCursor === 'string' && result.nextCursor ? result.nextCursor : undefined
+      if (nextCursor) {
+        if (pages < MAX_CODEX_MODEL_PAGES) requestPage(nextCursor)
+        else finish(undefined)
+      } else {
+        finish(parseCodexModelList(collected))
+      }
+    }
+  }
+
+  attachLineReader(child.stdout, processLine, { isStopped: () => settled })
+  child.stdin.on('error', () => finish(undefined))
+  child.on('error', () => finish(undefined))
+  child.on('close', () => finish(undefined))
+
+  writeRpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'yarc', version: '1.0.0' }, capabilities: null } })
 
   return { promise, cancel: () => finish(undefined) }
 }

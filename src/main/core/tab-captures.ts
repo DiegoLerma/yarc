@@ -1,13 +1,12 @@
 import type { Debugger, WebContents } from 'electron'
 import { logError } from './log'
 import { withDebugger } from './page-devtools'
+import { frameSessions } from './page-frames'
 
 type Send = (method: string, params?: object) => Promise<any>
 
 interface FrameFound {
   context: { id: number; auxData: { isDefault: boolean } }
-  targetInfo: { type: string }
-  sessionId: string
 }
 
 // Tracks a site never touched aren't JavaScript objects yet: they are only found in their stream, and that perhaps only in its player.
@@ -27,25 +26,25 @@ export const captureSource = ({ mainFrame }: WebContents): string => `web-conten
 
 /** Ends what a page and its frames capture of `source`, and lets them know as a browser's own Stop does. */
 export function stopCaptures(wc: WebContents, source: string): Promise<void> {
-  return withDebugger(wc, () => stopInProcess(wc.debugger, source)).catch((err) => logError('sharing: stop', err))
+  return withDebugger(wc, async () => {
+    // The sessions are page-frames' own: following the frames from here too would end the ones a guard on the page's requests relies on.
+    const otherProcesses = (await frameSessions(wc)).map((frame) => stopInProcess(wc.debugger, source, frame.sessionId))
+    await Promise.all([stopInProcess(wc.debugger, source), Promise.allSettled(otherProcesses)])
+  }).catch((err) => logError('sharing: stop', err))
 }
 
 /** `session`: another site's frame runs in a process of its own, which DevTools' protocol reaches through a session of its own. */
 async function stopInProcess(devtools: Debugger, source: string, session?: string): Promise<void> {
   const send: Send = (method, params = {}) => devtools.sendCommand(method, params, session)
-  const followFrames = (autoAttach: boolean) => send('Target.setAutoAttach', { autoAttach, waitForDebuggerOnStart: false, flatten: true })
   const frames: number[] = []
-  const otherProcesses: string[] = []
   const listen = (_event: unknown, method: string, found: FrameFound, from: string) => {
-    if ((from || undefined) !== session) return
-    if (method === 'Runtime.executionContextCreated' && found.context.auxData.isDefault) frames.push(found.context.id)
-    if (method === 'Target.attachedToTarget' && found.targetInfo.type === 'iframe') otherProcesses.push(found.sessionId)
+    if ((from || undefined) === session && method === 'Runtime.executionContextCreated' && found.context.auxData.isDefault) frames.push(found.context.id)
   }
   devtools.on('message', listen)
-  await Promise.all([send('Runtime.enable'), followFrames(true)])
+  await send('Runtime.enable')
   devtools.off('message', listen)
-  await Promise.allSettled([...frames.map((frame) => endTracks(send, frame, source)), ...otherProcesses.map((process) => stopInProcess(devtools, source, process))])
-  await Promise.all([send('Runtime.disable'), followFrames(false)])
+  await Promise.allSettled(frames.map((frame) => endTracks(send, frame, source)))
+  await send('Runtime.disable')
 }
 
 async function endTracks(send: Send, frame: number, source: string): Promise<void> {

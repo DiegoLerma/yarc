@@ -2,7 +2,7 @@ import type { LoadURLOptions, PostBody, WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { actableItem, AGENT_KEYS, type AgentScope, type AxNode, AGENT_TOUCH_MS, agentSpaces, agentTabs, axLines, axNoticeSecretCandidates, axSecretCandidates, axWaitSecretCandidates, findInPage, historyReadable, isWebUrl, matchesRoleAndText, rowLimit, pageNotices, pageText, pageTree, readableItem, untrusted } from '../../shared/agent'
 import type { ID } from '../../shared/types'
-import { clickAt, dragBetween, isSecretField, pressKey, scrollBy, typeInto } from '../core/page-control'
+import { clickAt, dragBetween, pressKey, scrollBy, secretFieldUrl, typeInto } from '../core/page-control'
 import { accessibilityTree, elementChain, elementState, secretFieldRefs, selectorsFor, viewportShot, type ElementState, type InspectedNode } from '../core/page-devtools'
 import { objectSchema, type AgentContent, type AgentTool } from '../net/agent-server'
 import type { Browser } from '../browser'
@@ -21,7 +21,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   { name: 'list_tabs', description: 'Tabs in those spaces (pinned, with their folder, and Today): id, url, title, whether loaded and selected.', inputSchema: objectSchema({ space_id: { type: 'string', description: 'Only this space.' } }) },
   {
     name: 'read_page',
-    description: "A tab's page as a compact accessibility tree (controls include ref, value, and states like checked/selected/disabled/invalid), or its visible text.",
+    description: "A tab's page as a compact accessibility tree (controls include ref, value, and states like checked/selected/disabled/invalid), or its visible text. What the page embeds from elsewhere comes under a `frame` line, with refs like any other.",
     inputSchema: objectSchema(
       {
         ...tabId,
@@ -250,10 +250,9 @@ export class AgentTools {
       await dragBetween(page, end('from'), end('to'))
     } else {
       const target = args.ref !== undefined ? Number(args.ref) : { x: Number(args.x), y: Number(args.y) }
-      if (name === 'type' && (await isSecretField(page, Number(args.ref)))) {
-        if (!(await caller.approvals.allow({ url: page.getURL(), method: 'GET', navigation: false, secretField: true }, caller.client)))
-          throw new Error('The user didn’t allow typing there.')
-      }
+      const secretIn = name === 'type' ? await secretFieldUrl(page, Number(args.ref)) : undefined
+      if (secretIn !== undefined && !(await caller.approvals.allow({ url: secretIn, method: 'GET', navigation: false, secretField: true }, caller.client)))
+        throw new Error('The user didn’t allow typing there.')
       this.stillGuarded(id, page, live, caller)
       caller.approvals.inputSent(page)
       if (name === 'type') caller.approvals.typedInto(page)
@@ -354,10 +353,13 @@ export class AgentTools {
     if (state.checked !== undefined) stateLines.push(`  checked: ${state.checked}`)
     if (state.disabled) stateLines.push('  disabled: true')
     if (state.placeholder) stateLines.push(`  placeholder: ${JSON.stringify(state.placeholder)}`)
+    const selectorLines = state.framed
+      ? ['  none: the element is in a frame inside the page, and a Bend changes only the page itself']
+      : selectors.map((candidate) => `  ${candidate.selector} (${candidate.count})`)
     const lines = [
       ...(stateLines.length ? ['Element state:', ...stateLines, ''] : []),
       'Selectors for the element (elements on the page each matches):',
-      ...(selectors.length ? selectors.map((candidate) => `  ${candidate.selector} (${candidate.count})`) : ['  none found']),
+      ...(selectorLines.length ? selectorLines : ['  none found']),
       '',
       'The element and its ancestors, innermost first:',
       ...chain.map((node, depth) => `  ${depth}. ${named(node)}  background: ${node.background || 'none'}  color: ${node.color}`)

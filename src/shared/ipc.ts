@@ -154,6 +154,7 @@ export interface AskedQuestion {
   message: string
   detail: string
   button: string
+  cancel?: string
   harmless?: boolean
   theme: SpaceTheme
 }
