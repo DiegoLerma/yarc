@@ -147,12 +147,16 @@ const hoursOnTheClock = (date: Date) => date.getHours() + date.getMinutes() / 60
 
 const HALF_A_DAY_MS = 43_200_000
 
-/** In the dark, from New Year's Eve to the last night of January. */
-export function fireworksAt(now: Date, { hours, day }: SunClock): boolean {
+export type FireworksPace = 'festive' | 'calm'
+
+/** In the dark, from New Year's Eve to the last night of January, calmer after the first three nights. */
+export function fireworksAt(now: Date, { hours, day }: SunClock): FireworksPace | undefined {
   const { sunIsUp, crossed } = skyPosition(hours, day)
   const evening = new Date(now.getTime() - HALF_A_DAY_MS)
-  const newYear = evening.getMonth() === 0 || (evening.getMonth() === 11 && evening.getDate() === 31)
-  return newYear && !sunIsUp && Math.min(crossed, 1 - crossed) > 0.08
+  const newYearsEve = evening.getMonth() === 11 && evening.getDate() === 31
+  const dark = !sunIsUp && Math.min(crossed, 1 - crossed) > 0.08
+  if (!dark || !(newYearsEve || evening.getMonth() === 0)) return undefined
+  return newYearsEve || evening.getDate() <= 2 ? 'festive' : 'calm'
 }
 
 /** `fixedHour` stands in for the clock, for a sea that looks the same on every run. */

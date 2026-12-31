@@ -1,4 +1,7 @@
+import type { FireworksPace } from '../../../shared/sea'
+
 export const TURN_SECONDS = 9
+const CALM_TURNS = 7
 const RISE_SECONDS = 1.3
 const DRAG = 2.2
 
@@ -95,6 +98,8 @@ export function rocketOf(turn: number): Rocket {
   const side = turn % 2 ? random(0.6, 0.86) : random(0.14, 0.42)
   return { ...shape, at: { x: side, y: random(0.15, 0.27) }, lean: random(-0.05, 0.05), start: random(0, 1.5), flying }
 }
+
+export const goesUp = (turn: number, pace: FireworksPace) => pace === 'festive' || turn % CALM_TURNS === 0
 
 export const burstSecond = (rocket: Rocket) => rocket.start + RISE_SECONDS
 export const lastSecond = (rocket: Rocket) => burstSecond(rocket) + (rocket.bursts - 1) * 0.32 + rocket.life

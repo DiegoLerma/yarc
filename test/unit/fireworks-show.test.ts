@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { burstSecond, lastSecond, rocketOf, sparkAt, TURN_SECONDS } from '../../src/renderer/src/sea/fireworks-show.ts'
+import { burstSecond, goesUp, lastSecond, rocketOf, sparkAt, TURN_SECONDS } from '../../src/renderer/src/sea/fireworks-show.ts'
 
 const rockets = Array.from({ length: 200 }, (_unused, turn) => rocketOf(turn))
 
 test('one firework is out before the next goes up, with a dark sky between them', () => {
   assert.ok(rockets.every((rocket) => lastSecond(rocket) < TURN_SECONDS - 1))
+})
+
+test('on calm nights about one firework a minute goes up, each in another shape than the last', () => {
+  const calm = rockets.filter((_rocket, turn) => goesUp(turn, 'calm'))
+  assert.equal(Math.round((rockets.length * TURN_SECONDS) / calm.length / 60), 1)
+  assert.ok(calm.every((rocket, index) => !index || rocket.life !== calm[index - 1].life))
+  assert.ok(rockets.every((_rocket, turn) => goesUp(turn, 'festive')))
 })
 
 test('every window draws the same firework, and the next one looks different', () => {

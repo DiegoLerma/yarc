@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react'
-import { drawRocket, lastSecond, rocketOf, TURN_SECONDS } from './fireworks-show'
+import type { FireworksPace } from '../../../shared/sea'
+import { drawRocket, goesUp, lastSecond, rocketOf, TURN_SECONDS } from './fireworks-show'
 import './fireworks.css'
 
 const TURN_MS = TURN_SECONDS * 1000
 
-export function Fireworks({ horizon, onWater = false }: { horizon: number; onWater?: boolean }) {
+export function Fireworks({ pace, horizon, onWater = false }: { pace: FireworksPace; horizon: number; onWater?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
@@ -26,7 +27,8 @@ export function Fireworks({ horizon, onWater = false }: { horizon: number; onWat
       // Setting its size also clears a canvas.
       canvas.width = width * devicePixelRatio
       canvas.height = height * devicePixelRatio
-      if (reducedMotion.matches || second > lastSecond(rocket)) {
+      const dark = reducedMotion.matches || !goesUp(turn, pace) || second > lastSecond(rocket)
+      if (dark) {
         wait = setTimeout(draw, TURN_MS - (now % TURN_MS))
         return
       }
@@ -39,6 +41,6 @@ export function Fireworks({ horizon, onWater = false }: { horizon: number; onWat
       cancelAnimationFrame(frame)
       clearTimeout(wait)
     }
-  }, [horizon, onWater])
+  }, [pace, horizon, onWater])
   return <canvas ref={ref} className="fireworks" />
 }

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { commandBarPlace } from '../../../shared/command-bar-place'
-import { BIG_DIPPER, LITTLE_DIPPER, type SunClock } from '../../../shared/sea'
+import { BIG_DIPPER, LITTLE_DIPPER, type FireworksPace, type SunClock } from '../../../shared/sea'
 import type { Rect } from '../../../shared/types'
 import { lazyPanel } from '../lazy-panel'
 import { useWindowSize } from '../window-size'
@@ -12,7 +12,7 @@ const Fireworks = lazyPanel(() => import('./Fireworks'), (show) => show.Firework
 interface Props {
   clock: SunClock
   localDay: number
-  fireworks?: boolean
+  fireworks?: FireworksPace
   moving: boolean
   home?: Rect
   sidebar: number
@@ -122,10 +122,10 @@ export default function Harbour({ clock, localDay, fireworks, moving, home, side
         {!home && <Plate view={view} layer="bay" />}
         {home && <div className="harbour-details" data-moving={play || undefined}>
           <Sky view={view} content={home} />
-          {fireworks && play && <Fireworks horizon={view.horizon / HEIGHT} />}
+          {fireworks && play && <Fireworks pace={fireworks} horizon={view.horizon / HEIGHT} />}
           <Plate view={view} layer="bay" />
           <img className="harbour-ripples" alt="" src={art('ripples')} />
-          {fireworks && play && <Fireworks horizon={view.horizon / HEIGHT} onWater />}
+          {fireworks && play && <Fireworks pace={fireworks} horizon={view.horizon / HEIGHT} onWater />}
           {view.solar > 0 && <img alt="" className="harbour-path" src={art('path-sunset')}
             style={{ ...pathStyle, left: horizontal(view.lightX), opacity: view.solar * (1 - 0.65 * view.lift) }} />}
           {view.moon > 0 && <img alt="" className="harbour-path" src={art('path-night')}

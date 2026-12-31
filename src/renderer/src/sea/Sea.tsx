@@ -3,7 +3,7 @@ import type { Rect, Space } from '../../../shared/types'
 import { cx } from '../api'
 import { lazyPanel } from '../lazy-panel'
 import type { useSeaNow } from './useSeaNow'
-import { BIG_DIPPER, HORIZON, LITTLE_DIPPER, NORTH_STAR, SEA_DRAWN_HEIGHT, STAR_STAGGER_SECONDS, STARS, WAVES, wavePath, wavePhase, type Disc, type SeaView } from '../../../shared/sea'
+import { BIG_DIPPER, HORIZON, LITTLE_DIPPER, NORTH_STAR, SEA_DRAWN_HEIGHT, STAR_STAGGER_SECONDS, STARS, WAVES, wavePath, wavePhase, type Disc, type FireworksPace, type SeaView } from '../../../shared/sea'
 import { endFade, showScene, type Scene } from './scene-stack'
 import { seaPalette } from './sea-palette'
 import './sea.css'
@@ -56,7 +56,7 @@ const fadeDepth = [0.24, 0.41, 0.57, 1]
 
 interface SeaProps {
   view: SeaView
-  fireworks?: boolean
+  fireworks?: FireworksPace
   moving: boolean
   water?: string
   sky?: string
@@ -88,7 +88,7 @@ export function Sea({ view, fireworks, moving, water, sky, sidebar = 0 }: SeaPro
         {view.constellations ? <Constellations /> : null}
         {view.moon ? <SeaDisc name="sea-moon" disc={view.moon} hidden={light?.source === 'sun'} /> : null}
         {view.sun ? <SeaDisc name="sea-sun" disc={view.sun} hidden={light?.source === 'moon'} /> : null}
-        {fireworks && moving && <Fireworks horizon={HORIZON / 100} />}
+        {fireworks && moving && <Fireworks pace={fireworks} horizon={HORIZON / 100} />}
       </div>
       {WAVES.map((wave, index) => {
         const gradient = `${id}-wave-${index}`
@@ -117,7 +117,7 @@ export function Sea({ view, fireworks, moving, water, sky, sidebar = 0 }: SeaPro
           </svg>
         )
       })}
-      {fireworks && moving && <div className="sea-fireworks"><Fireworks horizon={HORIZON / 100} onWater /></div>}
+      {fireworks && moving && <div className="sea-fireworks"><Fireworks pace={fireworks} horizon={HORIZON / 100} onWater /></div>}
       {source && (
         <div className="sea-reflection">
           <div className="sea-glow" style={{ left: percent(source.centerX) }}>
