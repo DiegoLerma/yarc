@@ -99,7 +99,7 @@ YARC isn't signed by Apple or Microsoft yet ([code signing policy](#code-signing
 - **macOS:** drag YARC to Applications and open it once. Then go to **System Settings → Privacy & Security** and click **Open Anyway**.
 - **macOS, with Homebrew:** `brew install --cask yenebeb/yarc/yarc` installs the same app; the first launch still needs **Open Anyway**.
 - **Windows:** when SmartScreen says *"Windows protected your PC"*, click **More info → Run anyway**. No admin rights needed.
-- **Windows, with winget:** `winget install YenebebSchwarze.YARC`. It can be up to a week behind; YARC updates itself after the first start.
+- **Windows, with winget:** `winget install YenebebSchwarze.YARC`.
 - **Linux:** `chmod +x` the AppImage and run it. On Ubuntu 24.04+ you may need to allow unprivileged user namespaces for Chromium's sandbox.
 - **Debian, Ubuntu (22.04+), Mint:** add YARC's apt repository once, and it updates with the rest of your system: `sudo curl -fLo /etc/apt/sources.list.d/yarc.sources https://github.com/yenebeb/yarc/releases/latest/download/yarc.sources && sudo apt update && sudo apt install yarc`.
 - **Arch Linux, Omarchy:** install it as a package instead, with a launcher entry (needs `base-devel`): `curl -LO https://github.com/yenebeb/yarc/releases/latest/download/PKGBUILD && makepkg -si`. Run `yarc-update` to get a new version.

@@ -1379,6 +1379,10 @@ files may sit inside a signed installer, which is what this is.
 - Installed copies don't check Authenticode (`app-update.yml` has no `publisherName`), so signed
   and unsigned releases can follow each other.
 
+The repository only runs actions on its list (Settings > Actions > General), so
+`signpath/github-action-submit-signing-request@*` is on it. Without that entry `release.yml`
+doesn't start at all, switched off or not: that stopped releases for a few hours on 2026-12-31.
+
 **Turning it on**, once SignPath has accepted the project:
 
 1. In SignPath: add the *GitHub.com* trusted build system to the project, and install the

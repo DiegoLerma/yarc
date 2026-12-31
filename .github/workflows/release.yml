@@ -63,7 +63,6 @@ jobs:
     outputs:
       version: ${{ steps.next.outputs.version }}
       sha: ${{ steps.next.outputs.sha }}
-      winget: ${{ steps.next.outputs.winget }}
       changelog: ${{ steps.changelog.outputs.changelog }}
     steps:
       # Keeps its credentials to push the tag; this job runs no dependency code.
@@ -161,11 +160,6 @@ jobs:
 
           NOTES
           gh release create "v$version" --draft --verify-tag --title "YARC v$version" --generate-notes --notes-file "$RUNNER_TEMP/notes.md"
-          # winget gets a week's first release and every urgent one, not each day's: a volunteer approves every entry there.
-          published=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .published_at || true)
-          if [ "$now" = true ] || [ -z "$published" ] || [ "$(date -u -d "$published" +%G-%V)" != "$(date -u +%G-%V)" ]; then
-            echo "winget=true" >> "$GITHUB_OUTPUT"
-          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # What's New in the app: each PR's "What's New" lines (or its title, for older PRs) per release
       # tag, including the one just made, so an update that skips versions still lists them all. One
@@ -600,35 +594,3 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: gh release edit "v${{ needs.version.outputs.version }}" --draft=false --latest
-
-  # winget, Windows' package manager, lists YARC as YenebebSchwarze.YARC. Microsoft's tool opens a
-  # pull request on microsoft/winget-pkgs for the new version, which their checks and a moderator
-  # then accept, usually within a day. Only for a week's first release and for urgent ones (the
-  # version job decides): YARC updates itself after its first start, so winget only has to be recent.
-  # After the release is published, so a failure here costs users nothing.
-  # The token (secret WINGET_TOKEN in the environment "winget", deployment branch main) has to be a
-  # classic one with public_repo, which can write to every public repository of its account. So it
-  # belongs to a separate GitHub account that has no rights on this repository, never a maintainer's.
-  # Without the secret this job does nothing.
-  winget:
-    needs: [version, publish]
-    if: github.event_name != 'pull_request' && needs.version.outputs.winget == 'true'
-    runs-on: windows-latest # Microsoft's tool only runs on Windows
-    timeout-minutes: 15
-    environment: winget
-    permissions: {}
-    steps:
-      - name: Propose the new version to winget
-        shell: pwsh
-        env:
-          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          if (-not $env:WINGET_CREATE_GITHUB_TOKEN) {
-            Write-Host "::notice::No WINGET_TOKEN secret: winget keeps the version it has."
-            exit 0
-          }
-          $download = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:VERSION"
-          curl.exe -fJLO https://aka.ms/wingetcreate/latest
-          .\wingetcreate.exe update YenebebSchwarze.YARC --version $env:VERSION --urls "$download/YARC-Setup-$env:VERSION-x64.exe|x64" "$download/YARC-Setup-$env:VERSION-arm64.exe|arm64" --submit --no-open
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
