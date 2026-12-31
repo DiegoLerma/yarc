@@ -23,6 +23,10 @@ name: release
 # the Ed25519 update key: a later step of the same job could be handed code by an earlier one
 # ($GITHUB_ENV, BASH_ENV, rewritten scripts). The key is used in its own job (sign) that installs
 # nothing, and only the upload job can write to the release.
+#
+# With the repository variable SIGNPATH_ORGANIZATION_ID set, the Windows installers also get Windows'
+# own signature from SignPath Foundation, and the release waits for a maintainer to approve that
+# there (docs/electron-notes.md, "Windows code signing"). Delete the variable to release unsigned.
 on:
   push:
     branches: [main]
@@ -152,7 +156,7 @@ jobs:
           | **Linux** | [YARC-$version-x86_64.AppImage]($download/YARC-$version-x86_64.AppImage), or [YARC-$version-amd64.deb]($download/YARC-$version-amd64.deb) for Debian and Ubuntu |
 
           Which Mac? Apple menu > About This Mac: *Chip* means Apple silicon, *Processor* means Intel.
-          YARC isn't signed by Apple or Microsoft yet: on macOS open it once, then System Settings > Privacy & Security > Open Anyway; on Windows click More info > Run anyway.
+          YARC isn't signed by Apple or Microsoft yet ([code signing policy](https://github.com/$GITHUB_REPOSITORY#code-signing-policy)): on macOS open it once, then System Settings > Privacy & Security > Open Anyway; on Windows click More info > Run anyway.
           The other files are for automatic updates and package managers ([apt, Arch](https://github.com/$GITHUB_REPOSITORY#install)): you don't need them.
 
           NOTES
@@ -338,7 +342,8 @@ jobs:
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-${{ runner.os }}
+          # Windows installers that are still to be signed reach the release as dist-Windows from windows-update-files.
+          name: ${{ runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != '' && 'unsigned-Windows' || format('dist-{0}', runner.os) }}
           path: dist/
           if-no-files-found: error
           retention-days: 3
@@ -385,6 +390,101 @@ jobs:
       head: ${{ needs.version.outputs.sha }}
       base: ${{ needs.security-verify.outputs.base }}
 
+  # Windows' own signature (Authenticode) on the installers, so SmartScreen and antivirus programs see
+  # a publisher instead of an unknown file. SignPath Foundation holds the certificate and signs what
+  # this run built, once a maintainer approves the request in SignPath: the job waits five hours for
+  # that and then fails, which leaves the draft for the next release. After the security jobs, so
+  # nobody is asked to approve what they would stop. No dependencies: the token signs nothing else.
+  sign-windows:
+    needs: [version, build, security-review]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 320
+    environment: release-signing
+    permissions:
+      contents: read
+      actions: read # this run's artifacts
+    steps:
+      - id: unsigned
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        name: Find the unsigned installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=unsigned-Windows" --jq '.artifacts | sort_by(.created_at) | last | .id')
+          if [ -z "$id" ] || [ "$id" = "null" ]; then
+            echo "::error::This run has no unsigned-Windows artifact."
+            exit 1
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: yarc
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.unsigned.outputs.id }}
+          wait-for-completion-timeout-in-seconds: 18000
+          output-artifact-directory: signed
+          parameters: |
+            version: ${{ toJSON(needs.version.outputs.version) }}
+      - if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: authenticode-Windows
+          path: signed/YARC-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  # A signature changes an installer, so latest.yml and the blockmaps are written again for the signed
+  # ones (scripts/windows-update-files.mts). electron-builder makes the blockmaps, so this job runs
+  # dependency code and gets no secret.
+  windows-update-files:
+    needs: [version, sign-windows]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ needs.version.outputs.version }}
+          persist-credentials: false
+      - if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-Windows
+          path: unsigned
+      - if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: authenticode-Windows
+          path: dist
+      - if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        name: Describe the signed installers
+        run: |
+          cp unsigned/latest.yml dist/
+          node --experimental-strip-types scripts/windows-update-files.mts dist
+      - if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-Windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
   # Signs what installed copies check before they update (src/main/update/update-signature.ts): the macOS
   # update zips (mac-update.ts) and the Windows installers (updater.ts). No dependencies, no
   # build: the repository's own script and Node's crypto. In the release-signing environment, so
@@ -392,7 +492,7 @@ jobs:
   # repository secret that every job can read. The environment has no required reviewer: the
   # release's authorization is the merge, and the security jobs this one needs.
   sign:
-    needs: [version, build, security-review]
+    needs: [version, build, security-review, windows-update-files]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -415,6 +515,7 @@ jobs:
       - name: Sign the macOS update zips and the Windows installers
         env:
           MAC_UPDATE_SIGNING_KEY: ${{ secrets.MAC_UPDATE_SIGNING_KEY }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           shopt -s nullglob
           files=(dist/*-mac.zip dist/YARC-Setup-*.exe)
@@ -422,6 +523,13 @@ jobs:
             echo "::error::Nothing to sign in dist/"
             exit 1
           fi
+          # Jobs run again after SIGNPATH_ORGANIZATION_ID changed find the Windows files under another name, or not at all.
+          for file in "dist/YARC-Setup-$VERSION-x64.exe" "dist/YARC-Setup-$VERSION-arm64.exe" dist/latest.yml; do
+            if [ ! -f "$file" ]; then
+              echo "::error::$file is missing: nothing is signed or published."
+              exit 1
+            fi
+          done
           node --experimental-strip-types scripts/sign-update.mts "${files[@]}"
       # No release without it: apt looks for InRelease in the latest release, so one without it
       # would cut off everyone who added the repository.
