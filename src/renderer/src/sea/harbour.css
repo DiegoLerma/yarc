@@ -1,7 +1,6 @@
 .harbour,
 .harbour-layer,
-.harbour-details,
-.harbour::after {
+.harbour-details {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -141,13 +140,4 @@
   0% { translate: var(--flight-start); opacity: 0; }
   15%, 85% { opacity: 0.85; }
   100% { translate: var(--flight-end); opacity: 0; }
-}
-
-.harbour::after {
-  content: '';
-  background: linear-gradient(color-mix(in srgb, var(--sea-frost) 56%, transparent), transparent 10%);
-}
-
-.scenes[data-background='harbour'] ~ .toolbar {
-  --text-2: var(--text);
 }

@@ -24,6 +24,7 @@ export const DEFAULT_SETTINGS: Settings = {
   devtoolsBottom: false,
   sidePanelWidth: SIDE_PANEL_WIDTH.default,
   sidebarRight: false,
+  solidLandscapeFrame: false,
   addressInSidebar: false,
   titleBarLocked: false,
   archiveAfterHours: 12,

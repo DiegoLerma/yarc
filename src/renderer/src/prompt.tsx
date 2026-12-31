@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { createRoot } from 'react-dom/client'
 import { promptText, SEVERAL_DOWNLOADS, siteName, type AskingExtension, type PermissionPrompt } from '../../shared/permissions'
-import { arc } from './api'
+import { arc, useAppearance } from './api'
 import { Icon } from './icons'
 import './styles.css'
 import './prompt.css'
@@ -18,6 +18,7 @@ function hasMoreBelow(list: HTMLElement | null): boolean {
 
 function App() {
   const [prompt, setPrompt] = useState<PermissionPrompt | null>(null)
+  useAppearance(prompt?.appearance)
   // Allow starts disabled, so a click meant for the page can't land on it.
   const [armed, setArmed] = useState(false)
   const [onScreen, setOnScreen] = useState<string>()

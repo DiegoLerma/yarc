@@ -149,6 +149,7 @@ export interface Settings {
   devtoolsBottom: boolean
   sidePanelWidth: number
   sidebarRight: boolean
+  solidLandscapeFrame: boolean
   /** Windows, Linux: the address and the nav buttons sit atop the sidebar as on the Mac, with no strip across the top; YARC draws the window's buttons, shown when the pointer reaches the top-right corner. */
   addressInSidebar: boolean
   /** With `addressInSidebar`: the title bar stays shown and the page starts below it, instead of dropping down when the pointer reaches the top. */

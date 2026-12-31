@@ -83,6 +83,7 @@ function App() {
   useEffect(() => {
     const off = arc.onToast((message) =>
       setToasts((current) => {
+        if (!('text' in message)) return current.map((toast) => ({ ...toast, theme: message.theme }))
         const showing = current.findIndex((toast) => (message.key ? toast.key === message.key : toast.text === message.text))
         if (showing < 0) return [...current, { ...message, id: nextId++, revision: 1 }]
         // The same key or the same words again tell of something newer: its text and what pressing it does are the ones that count.

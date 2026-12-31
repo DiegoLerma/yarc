@@ -20,6 +20,7 @@ export interface PermissionPrompt {
   origin: string
   permission: string
   mediaTypes?: ('video' | 'audio')[]
+  appearance?: 'light' | 'dark'
   extension?: AskingExtension
   file?: FileQuestion
   pageMustTryAgain?: boolean
