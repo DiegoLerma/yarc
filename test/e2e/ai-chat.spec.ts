@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request, type IncomingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -21,6 +21,7 @@ import {
   sidebar,
   space,
   state,
+  toasts,
   useApp,
   userData
 } from './app'
@@ -431,6 +432,17 @@ test('asking AI about selected text from the page menu attaches it only in that 
   await chat.getByRole('button', { name: 'New chat' }).click()
   await expect(chat.locator('.chat-draft-chip')).toHaveCount(0)
 
+  // Switching Spaces while the context menu is still open must ignore the stale selection item.
+  await page.evaluate(() => getSelection()!.selectAllChildren(document.querySelector('p')!))
+  await captureNextMenu('staleSpaceSelectionMenu')
+  await page.locator('p').click({ button: 'right' })
+  const staleAskLabel = (await capturedMenuLabels('staleSpaceSelectionMenu')).find((label) => label.startsWith('Ask AI about'))
+  expect(staleAskLabel).toBeTruthy()
+  await dispatch({ type: 'switchSpace', id: research.id })
+  await expect(chat.getByTestId('ai-chat-access-trigger')).toHaveAttribute('title', /in Research:/)
+  await chooseFromCapturedMenu('staleSpaceSelectionMenu', staleAskLabel!)
+  await expect(chat.locator('.chat-draft-chip')).toHaveCount(0)
+
   await dispatch({ type: 'switchSpace', id: separateProfileSpace.id })
   await app.evaluate((_electron, url) => (globalThis as any).arcBrowser.openLittle(url), `${base}/little-selection`)
   const littlePage = await pageWithUrl('/little-selection')
@@ -440,6 +452,42 @@ test('asking AI about selected text from the page menu attaches it only in that 
   await littlePage.locator('p').click({ button: 'right' })
   const littleLabels = await capturedMenuLabels('littleSelectionMenu')
   expect(littleLabels.some((label) => label.startsWith('Ask AI about') || label.includes('Summarize Selection with AI'))).toBe(false)
+})
+
+test('changing a Space’s profile while Summarize Selection is loading cancels the send cleanly', async () => {
+  test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
+
+  await restartWithFakeAgents()
+  await openTab(`${base}/alpha`)
+  const firstSpace = (await state()).spaces[0]
+  await dispatch({ type: 'createSpace', name: 'Second Profile', color: '#3b82f6', profileId: 'new' })
+  const secondProfileId = (await state()).spaces.find((entry) => entry.name === 'Second Profile')!.profileId
+  await dispatch({ type: 'switchSpace', id: firstSpace.id })
+
+  const page = await pageWithUrl('/alpha')
+  await page.evaluate(() => getSelection()!.selectAllChildren(document.querySelector('p')!))
+  await captureNextMenu('profileRaceSelectionMenu')
+  await page.locator('p').click({ button: 'right' })
+  const labels = await capturedMenuLabels('profileRaceSelectionMenu')
+  expect(labels).toContain('Summarize Selection with AI')
+
+  // Trigger the menu action (which starts loading AI chat asynchronously) and switch the Space's profile synchronously.
+  await app.evaluate(
+    (_electron, { spaceId, nextProfileId }) => {
+      const browser = (globalThis as any).arcBrowser
+      const captured = (globalThis as any).profileRaceSelectionMenu
+      const item = captured.items.find((entry: { label?: string }) => entry.label === 'Summarize Selection with AI')
+      item.click()
+      browser.spaces.updateSpace({ type: 'updateSpace', id: spaceId, profileId: nextProfileId })
+    },
+    { spaceId: firstSpace.id, nextProfileId: secondProfileId }
+  )
+
+  const chat = await aiChatPage()
+  await expect(chat.getByTestId('ai-chat-model-trigger')).toContainText('Opus Test')
+  await expect(chat.locator('.chat-msg')).toHaveCount(0)
+  await expect(chat.locator('.chat-draft-chip')).toHaveCount(0)
+  expect(existsSync(join(userData, 'ai-chat-history.json'))).toBe(false)
 })
 
 test('composer drafts survive switching Spaces and clear when starting a new chat', async () => {
@@ -452,11 +500,14 @@ test('composer drafts survive switching Spaces and clear when starting a new cha
   await dispatch({ type: 'createSpace', name: 'DraftSpace', color: '#10b981', profileId: firstSpace.profileId })
   const secondSpace = (await state()).spaces.find((entry) => entry.name === 'DraftSpace')!
   await dispatch({ type: 'switchSpace', id: firstSpace.id })
+  await expect(chat.getByTestId('ai-chat-access-trigger')).toHaveAttribute('title', new RegExp(`in ${firstSpace.name}:`))
 
   await chat.locator('textarea').fill('Unsent draft in first space')
   await dispatch({ type: 'switchSpace', id: secondSpace.id })
+  await expect(chat.getByTestId('ai-chat-access-trigger')).toHaveAttribute('title', /in DraftSpace:/)
   await expect(chat.locator('textarea')).toHaveValue('')
   await dispatch({ type: 'switchSpace', id: firstSpace.id })
+  await expect(chat.getByTestId('ai-chat-access-trigger')).toHaveAttribute('title', new RegExp(`in ${firstSpace.name}:`))
   await expect(chat.locator('textarea')).toHaveValue('Unsent draft in first space')
   await chat.getByRole('button', { name: 'New chat' }).click()
   await expect(chat.locator('textarea')).toHaveValue('')
@@ -610,14 +661,45 @@ test('deleting a Space or clearing browsing history removes its saved chats from
 
   await expect.poll(() => existsSync(historyFile)).toBe(false)
   await expect(chat.locator('.chat-msg')).toHaveCount(0)
+
+  // An unreadable chat history file still lets Clear Browsing Data clear cookies and archived tabs while reporting partial failure.
+  const tabToArchive = await openTab(`${base}/archive-me`)
+  await dispatch({ type: 'close', id: tabToArchive })
+  await openTab(`${base}/alpha`)
+  const alphaPage = await pageWithUrl('/alpha')
+  await alphaPage.evaluate(() => {
+    document.cookie = 'mustclear=1; max-age=9999'
+  })
+  mkdirSync(historyFile)
+  try {
+    await dispatch({ type: 'command', id: 'clearData' })
+    const partialSheet = (await overlay()).getByRole('dialog', { name: 'Clear Browsing Data' })
+    await expect(partialSheet).toBeVisible()
+    await partialSheet.getByRole('radio', { name: 'All time' }).click()
+    for (const kind of ['Archived tabs', 'Cookies and site data']) await partialSheet.getByRole('checkbox', { name: kind }).check()
+    await partialSheet.getByRole('button', { name: 'Clear Data' }).click()
+
+    await expect((await toasts()).locator('.toast', { hasText: 'Couldn’t clear everything. Try again.' })).toBeVisible()
+    expect(await app.evaluate(() => (globalThis as any).arcBrowser.state.archive.length)).toBe(0)
+    expect(
+      await app.evaluate(
+        async () => (await (globalThis as any).arcBrowser.profiles.get((globalThis as any).arcBrowser.space.profileId).session.cookies.get({})).length
+      )
+    ).toBe(0)
+  } finally {
+    rmSync(historyFile, { recursive: true, force: true })
+  }
 })
 
-test('changing a Space’s profile resets chat access and keeps old profile replies isolated even after restart', async () => {
+test('changing a Space’s profile resets chat access, isolates old replies after restart, and deletes them when the old profile is deleted', async () => {
   test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
 
   await restartWithFakeAgents()
   await openTab(`${base}/alpha`)
   const homeSpace = (await state()).spaces[0]
+  const originalProfileId = homeSpace.profileId
+  await dispatch({ type: 'createSpace', name: 'Last Of Original', color: '#10b981', profileId: originalProfileId })
+  const lastOfOriginal = (await state()).spaces.find((entry) => entry.name === 'Last Of Original')!
   await dispatch({ type: 'createSpace', name: 'Other Profile', color: '#3b82f6', profileId: 'new' })
   const otherProfileId = (await state()).spaces.find((entry) => entry.name === 'Other Profile')!.profileId
   await dispatch({ type: 'switchSpace', id: homeSpace.id })
@@ -648,4 +730,15 @@ test('changing a Space’s profile resets chat access and keeps old profile repl
   await expect(reopenedChat.getByText(/PROMPT_SEEN:/)).toBeVisible()
   await expect(reopenedChat.locator('.chat-msg.assistant').last()).not.toContainText('Profile one secret note')
   await expect(reopenedChat.locator('.chat-msg.assistant').last()).not.toContainText('Read alpha page cleanly')
+
+  // Deleting the last Space belonging to originalProfileId removes originalProfileId and purges its orphaned chats on disk.
+  const historyFile = join(userData, 'ai-chat-history.json')
+  const savedProfiles = (): string[] => {
+    if (!existsSync(historyFile)) return []
+    const parsed = JSON.parse(readFileSync(historyFile, 'utf8')) as { threads?: { profileId: string }[] }
+    return (parsed.threads ?? []).map((thread) => thread.profileId)
+  }
+  await expect.poll(savedProfiles).toContain(originalProfileId)
+  await dispatch({ type: 'deleteSpace', id: lastOfOriginal.id })
+  await expect.poll(savedProfiles).not.toContain(originalProfileId)
 })

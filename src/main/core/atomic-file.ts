@@ -107,17 +107,21 @@ export async function readSavedFileAsync(file: string): Promise<string | undefin
 }
 
 /** An abrupt exit during an async save leaves `<file>.<pid>.<n>.tmp` behind. */
-export async function pruneAbandonedTempsAsync(file: string): Promise<void> {
+export async function pruneAbandonedTempsAsync(file: string, strict = false): Promise<void> {
   const dir = dirname(file)
   const prefix = `${basename(file)}.`
+  let names: string[]
   try {
-    const names = await readdir(dir)
-    await Promise.all(
-      names.filter((name) => name.startsWith(prefix) && name.endsWith('.tmp')).map((name) => rm(join(dir, name), { force: true }).catch(() => {}))
-    )
-  } catch {
-    // Missing folder on first launch.
+    names = await readdir(dir)
+  } catch (err) {
+    if (!strict || ['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '')) return
+    throw err
   }
+  await Promise.all(
+    names
+      .filter((name) => name.startsWith(prefix) && name.endsWith('.tmp'))
+      .map((name) => (strict ? rm(join(dir, name), { force: true }) : rm(join(dir, name), { force: true }).catch(() => {})))
+  )
 }
 
 /** An abrupt exit during an async save leaves `<file>.<pid>.<n>.tmp` behind. */

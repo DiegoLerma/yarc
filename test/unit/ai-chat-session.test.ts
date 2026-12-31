@@ -58,10 +58,11 @@ function sampleState(aiChatAccess?: Space['aiChatAccess'], agentAccess?: Space['
   }
 }
 
-function makeThread(spaceId = 'space-1'): LiveThread {
+function makeThread(spaceId = 'space-1', profileId = 'profile-1'): LiveThread {
   return {
     id: 'thread-1',
     spaceId,
+    profileId,
     title: 'New chat',
     updatedAt: 0,
     provider: 'claude',

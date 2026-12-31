@@ -2,6 +2,7 @@ import { app } from 'electron'
 import type { AiChatOp, AiChatViewState } from '../../shared/ai-chat'
 import type { ID } from '../../shared/types'
 import type { Browser, WindowSession } from '../browser'
+import type { AiChatSpaceLink } from '../core/ai-chat-store'
 import type { AiChat } from './ai-chat'
 
 export class AiChatHost {
@@ -11,7 +12,7 @@ export class AiChatHost {
   private loadFailed = false
   private disposed = false
   private historyQueue: Promise<unknown> = Promise.resolve()
-  private pendingLinks: Record<ID, ID> = {}
+  private pendingLinks: Record<ID, AiChatSpaceLink> = {}
 
   constructor(browser: Browser) {
     this.browser = browser
@@ -86,16 +87,28 @@ export class AiChatHost {
     return result ? await result : false
   }
 
-  summarizeActive(window: WindowSession, spaceId: ID, tabId: ID | undefined, isPeekOpen: boolean): void {
+  summarizeActive(window: WindowSession, spaceId: ID, profileId: ID, tabId: ID | undefined, isPeekOpen: boolean): void {
     void this.load(true).then((impl) => {
-      if (this.disposed || !impl) return
+      if (this.disposed || !impl || !window.open) return
+      const space = this.browser.store.space(spaceId)
+      if (!space || space.profileId !== profileId || this.browser.shownSpaceOf(window) !== spaceId) return
       this.browser.resumeIn(window, () => impl.summarizeActive(spaceId, tabId, isPeekOpen, window))
     })
   }
 
-  openWithSelection(window: WindowSession, spaceId: ID, text: string, url: string, title: string, summarizeNow: boolean): void {
+  openWithSelection(
+    window: WindowSession,
+    spaceId: ID,
+    profileId: ID,
+    text: string,
+    url: string,
+    title: string,
+    summarizeNow: boolean
+  ): void {
     void this.load(true).then((impl) => {
-      if (this.disposed || !impl) return
+      if (this.disposed || !impl || !window.open) return
+      const space = this.browser.store.space(spaceId)
+      if (!space || space.profileId !== profileId || this.browser.shownSpaceOf(window) !== spaceId) return
       this.browser.resumeIn(window, () => impl.openWithSelection(spaceId, text, url, title, summarizeNow, window))
     })
   }
@@ -111,9 +124,21 @@ export class AiChatHost {
     })
   }
 
-  spacesLinked(links: Readonly<Record<ID, ID>>): void {
+  profilesDeleted(profileIds: ReadonlySet<ID>): void {
+    if (this.disposed || !profileIds.size) return
+    const copy = new Set(profileIds)
+    void this.enqueue(async () => {
+      if (this.disposed) return
+      if (this.impl) return this.impl.profilesDeleted(copy)
+      const { pruneAiChatHistory } = await import('../core/ai-chat-store')
+      await pruneAiChatHistory(app.getPath('userData'), (thread) => copy.has(thread.profileId))
+    })
+  }
+
+  spacesLinked(links: Readonly<Record<ID, AiChatSpaceLink>>): void {
     if (this.disposed || !Object.keys(links).length) return
-    const copy = { ...links }
+    const copy: Record<ID, AiChatSpaceLink> = {}
+    for (const [fromId, link] of Object.entries(links)) copy[fromId] = { ...link }
     if (!this.impl && this.loading) Object.assign(this.pendingLinks, copy)
     void this.enqueue(async () => {
       if (this.disposed) return
@@ -128,16 +153,15 @@ export class AiChatHost {
     this.impl?.spaceProfileChanged(spaceId)
   }
 
-  clearSpaces(profileId: ID, spaceIds: ReadonlySet<ID>, since: number): Promise<void> {
-    if (this.disposed || !spaceIds.size) return Promise.resolve()
-    const copy = new Set(spaceIds)
+  clearProfile(profileId: ID, since: number): Promise<void> {
+    if (this.disposed) return Promise.resolve()
     return this.enqueue(async () => {
       if (this.disposed) return
-      if (this.impl) return this.impl.clearSpaces(profileId, copy, since)
+      if (this.impl) return this.impl.clearProfile(profileId, since)
       const { pruneAiChatHistory } = await import('../core/ai-chat-store')
       await pruneAiChatHistory(
         app.getPath('userData'),
-        (thread) => (thread.profileId ? thread.profileId === profileId : copy.has(thread.spaceId)) && thread.updatedAt >= since,
+        (thread) => thread.profileId === profileId && thread.updatedAt >= since,
         { removeBackups: true, strict: true }
       )
     })

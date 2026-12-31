@@ -31,7 +31,7 @@ export interface QueuedAiChatAction {
 export interface LiveThread {
   id: string
   spaceId: ID
-  profileId?: ID
+  profileId: ID
   title: string
   updatedAt: number
   provider: AiChatProvider
@@ -118,14 +118,20 @@ export function buildHistoryContext(
   return kept.reverse().join('\n\n')
 }
 
-export function snapshotThreads(threads: Iterable<LiveThread>, liveSpaceIds?: ReadonlySet<ID>, clearPending = false): StoredAiThread[] {
+export function snapshotThreads(
+  threads: Iterable<LiveThread>,
+  liveSpaceIds?: ReadonlySet<ID>,
+  liveProfileIds?: ReadonlySet<ID>,
+  clearPending = false
+): StoredAiThread[] {
   const result: StoredAiThread[] = []
   for (const thread of threads) {
     if (liveSpaceIds && !liveSpaceIds.has(thread.spaceId)) continue
+    if (liveProfileIds && !liveProfileIds.has(thread.profileId)) continue
     result.push({
       id: thread.id,
       spaceId: thread.spaceId,
-      ...(thread.profileId ? { profileId: thread.profileId } : {}),
+      profileId: thread.profileId,
       title: thread.title,
       updatedAt: thread.updatedAt,
       provider: thread.provider,
@@ -267,12 +273,11 @@ export function buildAiChatStructuralKey(
   return `${base}|${tabs.map((row) => `${row.id}:${row.section}:${row.title}:${row.url}`).join('\n')}`
 }
 
-export function threadMatchesSpaceProfile(thread: Pick<LiveThread, 'spaceId' | 'profileId'>, spaceId: ID, profileId?: ID): boolean {
-  if (thread.spaceId !== spaceId) return false
-  return !profileId || !thread.profileId || thread.profileId === profileId
+export function threadMatchesSpaceProfile(thread: Pick<LiveThread, 'spaceId' | 'profileId'>, spaceId: ID, profileId: ID): boolean {
+  return thread.spaceId === spaceId && thread.profileId === profileId
 }
 
-export function listSpaceThreadSummaries(allThreads: Iterable<LiveThread>, spaceId: ID, profileId?: ID): AiChatThreadSummary[] {
+export function listSpaceThreadSummaries(allThreads: Iterable<LiveThread>, spaceId: ID, profileId: ID): AiChatThreadSummary[] {
   const list: AiChatThreadSummary[] = []
   for (const thread of allThreads) {
     if (!threadMatchesSpaceProfile(thread, spaceId, profileId)) continue

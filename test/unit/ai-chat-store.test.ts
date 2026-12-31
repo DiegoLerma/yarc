@@ -127,11 +127,15 @@ test('an unreadable chat history file is preserved on normal saves and surfaces 
   assert.deepEqual(unhandled, [])
 })
 
-test('concurrent pruning on disk serializes cleanly, removes corrupt backups when requested, and drops the file when empty', async (ctx) => {
+test('concurrent pruning on disk serializes cleanly, removes corrupt backups and abandoned temps when requested, and drops the file when empty', async (ctx) => {
   const dir = tempDir(ctx)
   const file = join(dir, 'ai-chat-history.json')
   const backup = join(dir, 'ai-chat-history.json.corrupt-12345')
+  const syncTemp = join(dir, 'ai-chat-history.json.tmp')
+  const asyncTemp = join(dir, 'ai-chat-history.json.123.3.tmp')
   writeFileSync(backup, '{corrupt')
+  writeFileSync(syncTemp, '{"version":1,"threads":[]}')
+  writeFileSync(asyncTemp, '{"version":1,"threads":[]}')
   const store = new AiChatStore(dir)
   await store.flushNow([makeThread('a1', 'space-a', 100), makeThread('b1', 'space-b', 200), makeThread('c1', 'space-c', 500)])
 
@@ -145,23 +149,38 @@ test('concurrent pruning on disk serializes cleanly, removes corrupt backups whe
     ['c1']
   )
 
+  writeFileSync(syncTemp, 'stale-sync')
+  writeFileSync(asyncTemp, 'stale-async')
   await pruneAiChatHistory(dir, (thread) => thread.updatedAt >= 300, { removeBackups: true, strict: true })
   assert.equal(existsSync(file), false)
   assert.equal(existsSync(backup), false)
+  assert.equal(existsSync(syncTemp), false)
+  assert.equal(existsSync(asyncTemp), false)
+
+  // A directory at a temp path fails strict cleanup instead of silently succeeding.
+  mkdirSync(asyncTemp)
+  await assert.rejects(() => pruneAiChatHistory(dir, () => true, { removeBackups: true, strict: true }))
 })
 
-test('linking a Space during sync moves saved chats to the linked Space id without losing them', async (ctx) => {
+test('linking a Space during sync moves saved chats to the linked Space and profile while keeping other profiles isolated', async (ctx) => {
   const dir = tempDir(ctx)
   const store = new AiChatStore(dir)
-  await store.flushNow([makeThread('local-chat', 'local-space', 200), makeThread('other-chat', 'other-space', 300)])
+  await store.flushNow([
+    makeThread('local-chat', 'local-space', 200, 'local-profile'),
+    makeThread('isolated-chat', 'local-space', 250, 'previous-profile'),
+    makeThread('other-chat', 'other-space', 300, 'local-profile')
+  ])
 
-  await remapAiChatHistorySpaces(dir, { 'local-space': 'synced-space' })
+  await remapAiChatHistorySpaces(dir, {
+    'local-space': { toSpaceId: 'synced-space', fromProfileId: 'local-profile', toProfileId: 'synced-profile' }
+  })
   const loaded = await new AiChatStore(dir).loadAsync()
   assert.deepEqual(
-    loaded.map((entry) => [entry.id, entry.spaceId]),
+    loaded.map((entry) => [entry.id, entry.spaceId, entry.profileId]),
     [
-      ['local-chat', 'synced-space'],
-      ['other-chat', 'other-space']
+      ['local-chat', 'synced-space', 'synced-profile'],
+      ['isolated-chat', 'synced-space', 'previous-profile'],
+      ['other-chat', 'other-space', 'local-profile']
     ]
   )
 })

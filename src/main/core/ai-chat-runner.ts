@@ -383,9 +383,10 @@ export class AiChatRunner {
   ): Promise<ParsedModelCatalog | undefined> {
     if (this.disposed) return undefined
     this.prepareDirs()
-    const pathValue = resolveSearchPath(baseEnv)
-    const binary = binaryOverride ?? findBinary(provider, pathValue)
-    if (!binary) return undefined
+    const pathValue = await resolveSearchPathAsync(baseEnv)
+    if (this.disposed) return undefined
+    const binary = binaryOverride ?? (await findBinaryAsync(provider, pathValue))
+    if (!binary || this.disposed) return undefined
 
     let cancelled = false
     let cancelHandle: (() => void) | undefined

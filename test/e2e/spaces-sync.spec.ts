@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHeader } from '../../src/main/sync/crypto.ts'
 import { newSyncId, SyncEngine, writeHeader } from '../../src/main/sync/engine.ts'
@@ -86,7 +86,39 @@ test('the first sync with spaces on both computers asks which are the same, then
   const [canvasId] = await canvasesHere()
   const canvasFolder = async () => join(userData, 'Profiles', (await space()).profileId, 'Canvases', canvasId)
   await expect.poll(async () => existsSync(await canvasFolder())).toBe(true)
-  const deskProfile = (await space()).profileId
+  const deskSpace = await space()
+  const deskProfile = deskSpace.profileId
+  const chatHistoryFile = join(userData, 'ai-chat-history.json')
+  writeFileSync(
+    chatHistoryFile,
+    JSON.stringify({
+      version: 1,
+      threads: [
+        {
+          id: 'desk-thread',
+          spaceId: deskSpace.id,
+          profileId: deskProfile,
+          title: 'Desk notes',
+          updatedAt: Date.now(),
+          provider: 'claude',
+          model: 'claude-sonnet-4-6',
+          effort: 'medium',
+          messages: [{ id: 'm1', role: 'user', text: 'Keep Desk chat after linking', createdAt: Date.now() }]
+        },
+        {
+          id: 'isolated-thread',
+          spaceId: deskSpace.id,
+          profileId: 'foreign-profile',
+          title: 'Isolated secret',
+          updatedAt: Date.now() - 1000,
+          provider: 'claude',
+          model: 'claude-sonnet-4-6',
+          effort: 'medium',
+          messages: [{ id: 'm2', role: 'user', text: 'Must remain hidden', createdAt: Date.now() - 1000 }]
+        }
+      ]
+    })
+  )
   const laptop = await laptopSyncing((device) => laptopSpace(device, 'laptop-office', 'Office', `${base}/from-office`))
   await joinFolder(laptop.root)
   await expect
@@ -108,7 +140,24 @@ test('the first sync with spaces on both computers asks which are the same, then
   expect(await spaceNames()).not.toContain('Desk')
   await expect.poll(pinnedUrls).toEqual([`${base}/from-office`, `${base}/desk-pin`])
   expect(await canvasesHere(), 'a canvas in a linked space stays').toEqual([canvasId])
-  expect((await space()).profileId, 'the linked space took the synced space’s profile').not.toBe(deskProfile)
+  const linkedSpace = await space()
+  expect(linkedSpace.profileId, 'the linked space took the synced space’s profile').not.toBe(deskProfile)
   expect(existsSync(await canvasFolder()), 'and the canvas’s files moved with it').toBe(true)
+  await expect
+    .poll(() => {
+      const saved = JSON.parse(readFileSync(chatHistoryFile, 'utf8')) as { threads: { id: string; spaceId: string; profileId: string }[] }
+      return saved.threads.map((thread) => [thread.id, thread.spaceId, thread.profileId])
+    })
+    .toEqual([
+      ['desk-thread', linkedSpace.id, linkedSpace.profileId],
+      ['isolated-thread', linkedSpace.id, 'foreign-profile']
+    ])
+  await dispatch({ type: 'toggleAiChat' })
+  await expect
+    .poll(() => app.windows().find((page) => page.url().includes('ai-chat.html')) ?? null)
+    .not.toBeNull()
+  const chat = app.windows().find((page) => page.url().includes('ai-chat.html'))!
+  await expect(chat.getByText('Keep Desk chat after linking')).toBeVisible()
+  await expect(chat.getByText('Must remain hidden')).toHaveCount(0)
   await expect(settings.locator('.set-status.ok', { hasText: 'Spaces and history are syncing' })).toBeVisible()
 })

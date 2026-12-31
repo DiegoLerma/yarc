@@ -2451,6 +2451,7 @@ export class Browser implements TabHost {
     if (this.incognito || !this.aiChat) return this.toast('AI chat is unavailable in incognito windows')
     const window = this.cur
     const spaceId = this.space.id
+    const profileId = this.space.profileId
     const tabId = this.space.activeItemId
     const isPeekOpen = !!window.peek
     if (!this.state.settings.aiChatVisible) {
@@ -2460,24 +2461,37 @@ export class Browser implements TabHost {
       this.relayout()
     }
     if (!window.layout.aiChat) return this.toast(this.aiChatUnavailableMessage())
-    this.aiChat.summarizeActive(window, spaceId, tabId, isPeekOpen)
+    this.aiChat.summarizeActive(window, spaceId, profileId, tabId, isPeekOpen)
   }
 
-  askAiSelection(text: string, url: string, title: string, summarizeNow: boolean, expectedProfileId?: ID): void {
+  askAiSelection(
+    text: string,
+    url: string,
+    title: string,
+    summarizeNow: boolean,
+    target?: { window?: WindowSession; spaceId?: ID; profileId?: ID }
+  ): void {
     if (this.incognito || !this.aiChat) return this.toast('AI chat is unavailable in incognito windows')
-    if (expectedProfileId && this.space.profileId !== expectedProfileId) return
-    const window = this.cur
-    const spaceId = this.space.id
-    const wasVisible = this.state.settings.aiChatVisible
-    if (!wasVisible) {
-      this.closeSidePanel()
-      this.state.settings.aiChatVisible = true
-      this.focusAiChatNext = true
-      this.relayout()
-    }
-    if (!window.layout.aiChat) return this.toast(this.aiChatUnavailableMessage())
-    if (wasVisible && !summarizeNow) window.main.aiChat?.webContents?.focus()
-    this.aiChat.openWithSelection(window, spaceId, text, url, title, summarizeNow)
+    const window = target?.window ?? this.cur
+    if (!window.open) return
+    const spaceId = target?.spaceId ?? this.shownSpaceOf(window)
+    if (this.shownSpaceOf(window) !== spaceId) return
+    const space = this.store.space(spaceId)
+    if (!space) return
+    const profileId = target?.profileId ?? space.profileId
+    if (space.profileId !== profileId) return
+    this.inWin(window, () => {
+      const wasVisible = this.state.settings.aiChatVisible
+      if (!wasVisible) {
+        this.closeSidePanel()
+        this.state.settings.aiChatVisible = true
+        this.focusAiChatNext = true
+        this.relayout()
+      }
+      if (!window.layout.aiChat) return this.toast(this.aiChatUnavailableMessage())
+      if (wasVisible && !summarizeNow) window.main.aiChat?.webContents?.focus()
+      this.aiChat!.openWithSelection(window, spaceId, profileId, text, url, title, summarizeNow)
+    })
   }
 
   pushAiChatForSpace(spaceId: ID): void {

@@ -4,6 +4,7 @@ import { findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceCan
 import type { ID, LiveSource, Space } from '../../shared/types'
 import { nativeTheme } from 'electron'
 import type { Browser } from '../browser'
+import type { AiChatSpaceLink } from '../core/ai-chat-store'
 import { newId, SPACE_COLORS } from '../core/store'
 import { applyView } from './window-state'
 import { applySidebar, deletedProfileKeys, type SidebarMap } from '../sync/sidebar-map'
@@ -84,7 +85,13 @@ export class Spaces {
     this.moveLinkedCanvasFiles(links)
     foldLinkedSpaces(state, links)
     const removedSpaces = spacesBefore.filter((space) => !state.spaces.includes(space))
-    if (Object.keys(links).length) browser.aiChat?.spacesLinked(links)
+    const spaceLinks: Record<ID, AiChatSpaceLink> = {}
+    for (const [hereId, syncedId] of Object.entries(links)) {
+      const target = state.spaces.find((space) => space.id === syncedId)
+      if (!target || hereId === syncedId) continue
+      spaceLinks[hereId] = { toSpaceId: syncedId, fromProfileId: spaceProfileBefore.get(hereId), toProfileId: target.profileId }
+    }
+    if (Object.keys(spaceLinks).length) browser.aiChat?.spacesLinked(spaceLinks)
     const deletedSpaceIds = new Set<ID>()
     for (const space of removedSpaces) {
       browser.agent?.closeSpaceSession(space.id)
@@ -107,6 +114,7 @@ export class Spaces {
       void browser.profiles.remove(profile.id)
     }
     state.profiles = state.profiles.filter((profile) => !gone.includes(profile))
+    if (gone.length) browser.aiChat?.profilesDeleted(new Set(gone.map((profile) => profile.id)))
     const itemsNow = this.itemIds()
     // A page keeps its profile's session: one whose space moved to another profile reopens there.
     for (const id of itemsBefore) if (!itemsNow.has(id) || profileOfItem(state, id) !== profileBefore.get(id)) browser.dropLive(id)
@@ -160,6 +168,7 @@ export class Spaces {
       for (const favorite of profile?.favorites ?? []) this.browser.dropLive(favorite.id)
       this.browser.downloads.leaveProfile(space.profileId)
       this.browser.state.profiles = this.browser.state.profiles.filter((other) => other.id !== space.profileId)
+      this.browser.aiChat?.profilesDeleted(new Set([space.profileId]))
       this.browser.closedPages?.endAll()
       void this.browser.profiles.remove(space.profileId)
       this.browser.historySync?.profilesChanged()
