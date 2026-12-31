@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fleet, harbourAt, HEIGHT, POLARIS, skyHeight, sunScale, WIDTH } from '../../src/renderer/src/sea/harbour-clock.ts'
-import { appearanceOf } from '../../src/shared/sea.ts'
 import { commandBarPlace } from '../../src/shared/command-bar-place.ts'
 import { FIXED_DAY } from '../../src/shared/sun.ts'
 
@@ -112,7 +111,6 @@ test('Harbour follows the sunrise and sunset of the space, even on the shortest 
       }
       assert.ok(view.brightness >= 0 && view.brightness <= 1)
       if (!view.sunIsUp) assert.equal(view.lightX, view.moonX)
-      assert.equal(appearanceOf({ background: 'harbour' }, !view.sunIsUp), view.sunIsUp ? 'light' : 'dark')
       assert.ok(view.plates.length <= 2 && view.plates[0].opacity === 1)
       assert.ok(view.plates.every(({ opacity }) => opacity > 0 && opacity <= 1))
       for (const boat of fleet(view)) {

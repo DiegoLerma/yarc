@@ -46,8 +46,7 @@ import { layoutPanes, PANE_BAR, paneIds, splitOf, SPLIT_GAP, todayInsertIndex } 
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
 import { addressAfterNavigation, hostOf, originOf, withoutSignIn } from '../shared/url'
-import { galleryDay } from '../shared/gallery'
-import { appearanceOf, INCOGNITO_HOUR, seaNow, STILL_HOUR, themeForSpace, type SpaceTheme } from '../shared/sea'
+import { appearanceOf, INCOGNITO_HOUR, STILL_HOUR, themeForSpace, type SpaceTheme } from '../shared/sea'
 import type { ImportSummary } from '../shared/onboarding'
 import { AdBlock } from './net/adblock'
 import { Requests } from './net/requests'
@@ -293,7 +292,7 @@ export class Browser implements TabHost {
     this.adblock.sync(this.state.settings)
     void this.adblock.load()
     this.aiHints.sync(this.state.settings.aiHints)
-    nativeTheme.themeSource = this.store.state.settings.theme
+    this.syncTheme()
     setUiReduceMotion(this.store.state.settings.reduceMotion)
     setAppIcon(this.store.state.settings.appIcon)
     this.ownBends = new Bends(this)
@@ -780,16 +779,8 @@ export class Browser implements TabHost {
     return Date.now() < this.sidebarArrivesUntil ? 'arriving' : undefined
   }
 
-  private seaIsDark(): boolean {
-    return seaNow(this.state.settings.seaFollowsSun, this.seaHour).dark
-  }
-
   get theme(): SpaceTheme {
-    return themeForSpace(this.space, this.seaIsDark())
-  }
-
-  private appearance(): Space['appearance'] {
-    return appearanceOf(this.space, this.seaIsDark())
+    return themeForSpace(this.space, this.state.settings.theme)
   }
 
   private followTheSea(): void {
@@ -803,18 +794,8 @@ export class Browser implements TabHost {
     powerMonitor.on('resume', () => updatePower(powerMonitor.isOnBatteryPower()))
     this.onBattery = powerMonitor.isOnBatteryPower()
 
-    let wasDark = this.seaIsDark()
-    let lastDay = galleryDay()
-    setInterval(() => {
-      // Electron does not report both power events on every platform.
-      updatePower(powerMonitor.isOnBatteryPower())
-      const dark = this.seaIsDark()
-      const day = galleryDay()
-      if (dark === wasDark && lastDay === day) return
-      wasDark = dark
-      lastDay = day
-      for (const window of this.wins) this.inWin(window, () => window.main.setAppearance(this.appearance()))
-    }, SEA_CHECK_EVERY).unref()
+    // Electron does not report both power events on every platform.
+    setInterval(() => updatePower(powerMonitor.isOnBatteryPower()), SEA_CHECK_EVERY).unref()
   }
 
   private seaShows(window: WindowSession, mode = window.main.overlayMode): boolean {
@@ -964,6 +945,23 @@ export class Browser implements TabHost {
     return [...Browser.all]
   }
 
+  syncTheme(): void {
+    if (!this.incognito) nativeTheme.themeSource = this.state.settings.theme
+    this.syncWindowThemes()
+  }
+
+  syncWindowThemes(spaceId?: ID): void {
+    for (const window of this.wins) {
+      if (!window.open) continue
+      const space = window === this.cur ? this.space : this.store.space(spaceOf(this.state, window.view))
+      if (!space || (spaceId !== undefined && space.id !== spaceId)) continue
+      const theme = themeForSpace(space, this.state.settings.theme)
+      window.main.setAppearance(theme.appearance)
+      window.main.questions?.setTheme(theme)
+      window.main.toasts?.setTheme(theme)
+    }
+  }
+
   syncAppearance({ reduceMotion, appIcon }: Partial<AppState['settings']>): void {
     if (reduceMotion !== undefined) setUiReduceMotion(reduceMotion)
     if (appIcon !== undefined) setAppIcon(appIcon)
@@ -1014,7 +1012,7 @@ export class Browser implements TabHost {
     if (window) return new Promise((resolve) => this.inWin(window, () => resolve(this.ask(question))))
     const questions = this.smallWindowQuestions.get(win) ?? new QuestionView(win, { waitingChanged: () => this.syncPrompts(), failed: () => {} })
     this.smallWindowQuestions.set(win, questions)
-    return questions.ask({ ...question, theme: themeForSpace(this.space, this.seaIsDark()) })
+    return questions.ask({ ...question, theme: this.theme })
   }
 
   /** Asks first when downloads would stop, in the window in front; a yes stops them. */
@@ -1389,7 +1387,7 @@ export class Browser implements TabHost {
     const fullscreen = this.cur.fullscreenTab
     const laidOut = stopwatch('layout')
     let content = mainWindow.contentRect(settings.sidebarVisible, settings.sidebarWidth, settings.sidebarRight, !!fullscreen, settings.titleBarLocked)
-    mainWindow.setAppearance(this.appearance())
+    mainWindow.setAppearance(appearanceOf(this.space, settings.theme))
     const views: AppState['layout']['views'] = []
     let splitId: ID | undefined
     const devtools: NonNullable<AppState['layout']['devtools']> = []

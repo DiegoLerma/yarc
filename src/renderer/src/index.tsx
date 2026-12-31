@@ -57,13 +57,13 @@ function App() {
   const sea = useSeaNow(state?.settings.seaFollowsSun ?? false, state?.seaHour)
   usePhotoCleanup(state?.galleryPhotos)
   useSpaceMotion(state)
-  useSpaceTheme(space && themeForSpace(space, sea.dark, sea.galleryDay))
+  useSpaceTheme(state && space && themeForSpace(space, state.settings.theme, sea.galleryDay), state?.settings.solidLandscapeFrame)
   const title = state && space ? windowTitle(state, space) : document.title
   useEffect(() => void (document.title = title), [title])
   if (!state || !space) return null
   const s = state.settings
   const hidden = !s.sidebarVisible && !state.pagesMoving
-  const sidebarColumn = hidden ? 0 : s.sidebarWidth
+  const sidebarColumn = hidden || s.solidLandscapeFrame ? 0 : s.sidebarWidth
   const fullscreenPage =
     state.layout.views.length === 1 &&
     state.layout.content.x === 0 &&
@@ -72,14 +72,14 @@ function App() {
 
   return (
     <div className={cx(isMac ? 'mac' : 'win', toolbar && 'with-toolbar', showsLockedTitleBar(state) && 'with-title-bar', hidden && 'sidebar-hidden', state.pagesMoving, s.sidebarRight && 'sidebar-right', state.fullscreen && 'fullscreen')} style={{ height: '100%', '--sidebar-column': `${sidebarColumn}px` } as CSSProperties}>
-      <SceneFade id={sceneId(space)} background={space.background}>
+      <SceneFade id={sceneId(space)} background={space.background} rect={s.solidLandscapeFrame ? state.layout.content : undefined}>
         {space.background === 'gallery' ? (
           <GalleryImage choice={space.gallery} day={sea.galleryDay} />
         ) : (
           <SpaceLandscape space={space} sea={sea} moving={state.seaMoving} home={state.layout.views.length === 0 ? state.layout.content : undefined} sidebar={sidebarColumn} />
         )}
       </SceneFade>
-      <div className={cx('page-frost', state.layout.views.length > 0 && 'on')} />
+      {!s.solidLandscapeFrame && <div className={cx('page-frost', state.layout.views.length > 0 && 'on')} />}
       {!hidden && !fullscreenPage ? <Sidebar state={state} /> : null}
       {toolbar && !fullscreenPage ? <Toolbar state={state} /> : null}
       {hidden ? (

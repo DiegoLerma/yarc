@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, Menu, type ContextMenuParams, type MenuI
 import { IPC, type EditRequest } from '../../shared/ipc'
 import { paneIds, splitMenuModel } from '../../shared/split'
 import { findCanvas, findFolder, findItem, foldersTakingTabs, isAwayFromSaved, spaceCanvases } from '../../shared/tree'
-import { THEMES } from '../../shared/settings'
+import { themeChoices } from '../../shared/settings'
 import { SEARCH_ENGINES, searchUrl } from '../../shared/url'
 import { bindingLabel, commandTitle, effectiveKeymap, PAGE_FIRST, pageComesFirst, type CommandId } from '../../shared/keymap'
 import type { Browser } from '../browser'
@@ -465,7 +465,7 @@ export function buildSidebarMenu(browser: Browser): Menu {
     { type: 'separator' },
     {
       label: 'Appearance',
-      submenu: THEMES.map(({ value, label }) => ({ label, type: 'radio', checked: settings.theme === value, click: () => patch({ theme: value }) }))
+      submenu: themeChoices(browser.incognito).map(({ value, label }) => ({ label, type: 'radio', checked: settings.theme === value, click: () => patch({ theme: value }) }))
     },
     { type: 'separator' },
     { label: 'Sidebar on the Left', type: 'radio', checked: !settings.sidebarRight, click: () => patch({ sidebarRight: false }) },

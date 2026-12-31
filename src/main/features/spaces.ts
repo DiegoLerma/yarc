@@ -2,7 +2,6 @@ import type { Action } from '../../shared/actions'
 import { cleanLiveSource, liveFolderName } from '../../shared/live-folders'
 import { findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceCanvases, spaceItems } from '../../shared/tree'
 import type { ID, LiveSource, Space } from '../../shared/types'
-import { nativeTheme } from 'electron'
 import type { Browser } from '../browser'
 import { newId, SPACE_COLORS } from '../core/store'
 import { applyView } from './window-state'
@@ -104,7 +103,7 @@ export class Spaces {
     if (browser.cur) applyView(state, browser.cur.view)
     browser.adblock.sync(state.settings)
     browser.aiHints.sync(state.settings.aiHints)
-    nativeTheme.themeSource = state.settings.theme
+    browser.syncTheme()
     browser.syncAppearance(state.settings)
     browser.relayout()
   }
@@ -200,6 +199,9 @@ export class Spaces {
     if (action.background !== undefined) {
       space.background = action.background || undefined
       space.gallery = space.background === 'gallery' ? action.gallery ?? space.gallery : undefined
+    }
+    if (action.background !== undefined || action.appearance !== undefined || action.color !== undefined || action.color2 !== undefined) {
+      this.browser.syncWindowThemes(space.id)
     }
     if (action.profileId && action.profileId !== space.profileId && this.browser.store.profile(action.profileId)) {
       for (const canvas of spaceCanvases(space)) this.browser.canvases.moveFiles(canvas.id, space.profileId, action.profileId)

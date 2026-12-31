@@ -57,6 +57,12 @@ const ROWS = {
     shownWhen: ({ incognito }) => !incognito
   },
   theme: { section: 'general', title: 'Theme', alsoCalled: 'dark light mode night appearance' },
+  solidLandscapeFrame: {
+    section: 'general',
+    title: 'Solid frame for landscapes',
+    hint: 'Give the sidebar and toolbar an opaque gradient. The landscape fits inside the frame.',
+    alsoCalled: 'frosted glass transparency harbour sea gallery background'
+  },
   appIcon: { section: 'general', title: 'App icon', hint: 'Day cycle follows the sun and moon in your local time.', alsoCalled: 'logo dock taskbar' },
   appIconPreview: { section: 'general', title: 'Day cycle preview', shownWhen: ({ settings }) => settings.appIcon === 'dynamic' },
   sidebarWidth: { section: 'general', title: 'Sidebar width', alsoCalled: 'size wide narrow' },

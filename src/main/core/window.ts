@@ -150,6 +150,7 @@ export class MainWindow {
 
   setAppearance(appearance: 'light' | 'dark' | undefined): void {
     this.appearance = appearance
+    this.prompt?.setAppearance(appearance)
     this.syncCaption()
   }
 
