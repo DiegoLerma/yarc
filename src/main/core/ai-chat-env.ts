@@ -1,4 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs'
+import { access, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
 
@@ -40,6 +41,55 @@ export function extendedPath(
       }
     }
   }
+  return dirs.join(sep)
+}
+
+export async function extendedPathAsync(
+  basePath = process.env.PATH ?? '',
+  home = homedir(),
+  platform = process.platform,
+  localAppData = process.env.LOCALAPPDATA
+): Promise<string> {
+  const sep = platform === 'win32' ? ';' : ':'
+  const isAbs = platform === 'win32' ? win32.isAbsolute : posix.isAbsolute
+  const dirs = basePath
+    .split(sep)
+    .filter((entry) => !!entry && entry !== '.' && entry !== './' && isAbs(entry))
+  const candidates: string[] =
+    platform === 'win32'
+      ? [
+          ...(localAppData
+            ? [join(localAppData, 'Programs', 'claude'), join(localAppData, 'Programs', 'codex'), join(localAppData, 'Microsoft', 'WinGet', 'Links')]
+            : []),
+          join(home, '.local', 'bin')
+        ]
+      : [
+          join(home, '.local', 'bin'),
+          '/opt/homebrew/bin',
+          '/usr/local/bin',
+          join(home, '.volta', 'bin'),
+          join(home, '.asdf', 'shims'),
+          join(home, '.bun', 'bin')
+        ]
+  if (platform !== 'win32') {
+    const nvmDir = join(home, '.nvm', 'versions', 'node')
+    try {
+      const versions = (await readdir(nvmDir)).sort().reverse()
+      for (const version of versions) candidates.push(join(nvmDir, version, 'bin'))
+    } catch {}
+  }
+  const checks = await Promise.all(
+    candidates.map(async (dir) => {
+      if (!dir || dirs.includes(dir)) return undefined
+      try {
+        await access(dir)
+        return dir
+      } catch {
+        return undefined
+      }
+    })
+  )
+  for (const dir of checks) if (dir && !dirs.includes(dir)) dirs.push(dir)
   return dirs.join(sep)
 }
 

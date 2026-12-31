@@ -79,6 +79,21 @@ async function connectClient(port: number, token: string, clientName = 'Test Cli
 const openSpaceSession = (spaceId: string): Promise<{ address: string; token: string }> =>
   app.evaluate((_electron, id) => (globalThis as any).arcBrowser.agent.openSpaceSession(id), spaceId)
 
+const setAiChatAccess = (spaceId: string, access: '' | 'read' | 'act'): Promise<void> =>
+  app.evaluate(
+    (_electron, { id, level }) => {
+      const browser = (globalThis as any).arcBrowser
+      const target = browser.store.space(id)
+      if (!target) return
+      const prev = target.aiChatAccess
+      target.aiChatAccess = level === 'read' || level === 'act' ? level : undefined
+      if (!target.aiChatAccess && prev) browser.agent?.closeSpaceSession(id)
+      else if (prev === 'act' && target.aiChatAccess === 'read') browser.agent?.resetSpaceApprovals(id)
+      browser.changed()
+    },
+    { id: spaceId, level: access }
+  )
+
 const portOf = (address: string): number => Number(new URL(address).port)
 const agentBar = () => pageWithUrl('agent-bar.html')
 const refOf = (tree: string, role: string, name: string): number => Number(new RegExp(`${role} "${name}"[^\\n]*\\[ref=(\\d+)\\]`).exec(tree)![1])
@@ -104,7 +119,7 @@ test('a space session refuses the saved external token while external AI apps ar
   await expect(openSpaceSession(home.id)).rejects.toThrow(/not shared/i)
   await expect(openSpaceSession('missing-space-id')).rejects.toThrow(/not shared/i)
 
-  await dispatch({ type: 'updateSpace', id: home.id, agentAccess: 'read' })
+  await setAiChatAccess(home.id, 'read')
   const access = await openSpaceSession(home.id)
   const sessionPort = portOf(access.address)
   expect(sessionPort).not.toBe(externalPort)
@@ -121,10 +136,10 @@ test('a space session refuses the saved external token while external AI apps ar
   const shownClients = await app.evaluate(() => (globalThis as any).arcBrowser.agent.barState()?.clients ?? [])
   expect(shownClients).toEqual(['YARC Assistant'])
 
-  await dispatch({ type: 'updateSpace', id: home.id, agentAccess: '' })
+  await setAiChatAccess(home.id, '')
   await expect.poll(async () => session.status({ jsonrpc: '2.0', id: 9, method: 'ping' })).toBe(0)
 
-  await dispatch({ type: 'updateSpace', id: home.id, agentAccess: 'read' })
+  await setAiChatAccess(home.id, 'read')
   const raced = await app.evaluate(async (_electron, id) => {
     const agent = (globalThis as any).arcBrowser.agent
     const first = agent.openSpaceSession(id)
@@ -152,8 +167,8 @@ test('a space session sees only its own space, blocks shared-profile history and
   const closedB = await openTab('/closed-b')
   await dispatch({ type: 'close', id: closedB })
 
-  await dispatch({ type: 'updateSpace', id: spaceA.id, agentAccess: 'act' })
-  await dispatch({ type: 'updateSpace', id: spaceB.id, agentAccess: 'act' })
+  await setAiChatAccess(spaceA.id, 'act')
+  await setAiChatAccess(spaceB.id, 'act')
 
   await app.evaluate(
     (_electron, ids) => {
@@ -209,8 +224,8 @@ test('reading in one space requires asking in another and after revoke, while si
   const tabA = await openTab('/secret-a')
   await dispatch({ type: 'createSpace', name: 'Other', color: '#336699', profileId: spaceA.profileId })
   const spaceB = await space()
-  await dispatch({ type: 'updateSpace', id: spaceA.id, agentAccess: 'act' })
-  await dispatch({ type: 'updateSpace', id: spaceB.id, agentAccess: 'act' })
+  await setAiChatAccess(spaceA.id, 'act')
+  await setAiChatAccess(spaceB.id, 'act')
 
   const accessA = await openSpaceSession(spaceA.id)
   const sessionA = await connectClient(portOf(accessA.address), accessA.token)
@@ -234,9 +249,9 @@ test('reading in one space requires asking in another and after revoke, while si
   expect((await fromA).isError).toBe(true)
 
   // Revoking and recreating Space B drops its site grant while keeping hasRead across the run.
-  await dispatch({ type: 'updateSpace', id: spaceB.id, agentAccess: '' })
+  await setAiChatAccess(spaceB.id, '')
   await expect.poll(async () => sessionB.status({ jsonrpc: '2.0', id: 7, method: 'ping' })).toBe(0)
-  await dispatch({ type: 'updateSpace', id: spaceB.id, agentAccess: 'act' })
+  await setAiChatAccess(spaceB.id, 'act')
   const accessB2 = await openSpaceSession(spaceB.id)
   const sessionB2 = await connectClient(portOf(accessB2.address), accessB2.token)
 
@@ -248,7 +263,7 @@ test('reading in one space requires asking in another and after revoke, while si
 test('a pending approval is denied immediately when a space downgrades Act to Read or is revoked', async () => {
   const home = await space()
   const tabId = await openTab('/pending-approval')
-  await dispatch({ type: 'updateSpace', id: home.id, agentAccess: 'act' })
+  await setAiChatAccess(home.id, 'act')
 
   const access = await openSpaceSession(home.id)
   const session = await connectClient(portOf(access.address), access.token)
@@ -258,18 +273,18 @@ test('a pending approval is denied immediately when a space downgrades Act to Re
   const pendingDowngrade = session.call('open_tab', { url: `${otherSite()}/denied-on-downgrade` })
   const asking = (await agentBar()).getByRole('alertdialog')
   await expect(asking).toBeVisible()
-  await dispatch({ type: 'updateSpace', id: home.id, agentAccess: 'read' })
+  await setAiChatAccess(home.id, 'read')
   await expect(asking).toBeHidden()
   expect((await pendingDowngrade).isError).toBe(true)
   expect((await session.call('read_page', { tab_id: tabId })).isError).not.toBe(true)
 
   // Setting the space to Nothing denies a waiting question and closes the session.
-  await dispatch({ type: 'updateSpace', id: home.id, agentAccess: 'act' })
+  await setAiChatAccess(home.id, 'act')
   const pendingRevoke = session
     .call('open_tab', { url: `${otherSite()}/denied-on-revoke` })
     .then((reply) => ({ isError: !!reply.isError }), () => ({ isError: true }))
   await expect(asking).toBeVisible()
-  await dispatch({ type: 'updateSpace', id: home.id, agentAccess: '' })
+  await setAiChatAccess(home.id, '')
   await expect(asking).toBeHidden()
   expect((await pendingRevoke).isError).toBe(true)
   expect((await space()).today.some((tab) => tab.url.includes('/denied-on-'))).toBe(false)
@@ -283,6 +298,8 @@ test('typed tabs stay locked across debugger detach, external resets keep space 
   await dispatch({ type: 'switchSpace', id: spaceA.id })
   await dispatch({ type: 'updateSpace', id: spaceA.id, agentAccess: 'act' })
   await dispatch({ type: 'updateSpace', id: spaceB.id, agentAccess: 'act' })
+  await setAiChatAccess(spaceA.id, 'act')
+  await setAiChatAccess(spaceB.id, 'act')
 
   const externalPort = await freePort()
   await dispatch({ type: 'settings', patch: { agentControl: true, agentPort: externalPort } })
@@ -365,6 +382,8 @@ test('Tell notes go only to external apps, deleting a space closes only its sess
   await dispatch({ type: 'switchSpace', id: spaceA.id })
   await dispatch({ type: 'updateSpace', id: spaceA.id, agentAccess: 'act' })
   await dispatch({ type: 'updateSpace', id: spaceB.id, agentAccess: 'act' })
+  await setAiChatAccess(spaceA.id, 'act')
+  await setAiChatAccess(spaceB.id, 'act')
 
   const externalPort = await freePort()
   await dispatch({ type: 'settings', patch: { agentControl: true, agentPort: externalPort } })

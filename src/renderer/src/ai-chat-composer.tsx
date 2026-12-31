@@ -139,7 +139,8 @@ export function ChatComposer({
         mentions: activeMentions.map((entry) => entry.id),
         mentionLabels,
         spaceId: state.spaceId,
-        threadId: state.threadId
+        threadId: state.threadId,
+        expectedAccess: state.spaceAccess ?? ''
       })
       if (accepted && draftRef.current === submittedDraft) {
         onDraftChangeRef.current(undefined)
@@ -220,7 +221,7 @@ export function ChatComposer({
 
       <div className="chat-input-box">
         {openMenu === 'model' ? <ModelMenu state={state} sendOp={sendOp} onClose={closeMenu} /> : null}
-        {openMenu === 'effort' ? <EffortMenu efforts={efforts} currentEffort={state.effort} sendOp={sendOp} onClose={closeMenu} /> : null}
+        {openMenu === 'effort' ? <EffortMenu spaceId={state.spaceId} efforts={efforts} currentEffort={state.effort} sendOp={sendOp} onClose={closeMenu} /> : null}
 
         {hasComposerChips ? (
           <div className="chat-draft-chips">
@@ -228,7 +229,7 @@ export function ChatComposer({
               <span className="chat-draft-chip">
                 <Icon name="clock" size={11} />
                 <span className="chat-draft-chip-label">{`Queued (${state.queuedCount}): ${state.queuedPreview ?? ''}`}</span>
-                <button type="button" className="chat-draft-chip-close" aria-label="Clear queue" onClick={() => sendOp({ kind: 'clearQueue' })}>
+                <button type="button" className="chat-draft-chip-close" aria-label="Clear queue" onClick={() => sendOp({ kind: 'clearQueue', spaceId: state.spaceId })}>
                   <Icon name="x" size={11} />
                 </button>
               </span>
@@ -237,7 +238,7 @@ export function ChatComposer({
               <span className="chat-draft-chip" title={state.draftSelection.preview}>
                 <Icon name="note" size={11} />
                 <span className="chat-draft-chip-label">{`“${state.draftSelection.preview.slice(0, 28)}…”`}</span>
-                <button type="button" className="chat-draft-chip-close" aria-label="Remove selection" onClick={() => sendOp({ kind: 'clearSelection' })}>
+                <button type="button" className="chat-draft-chip-close" aria-label="Remove selection" onClick={() => sendOp({ kind: 'clearSelection', spaceId: state.spaceId })}>
                   <Icon name="x" size={11} />
                 </button>
               </span>
@@ -408,7 +409,7 @@ export function ChatComposer({
                     <Icon name="arrowUp" size={14} stroke={2.2} />
                   </button>
                 ) : null}
-                <button type="button" className="chat-stop-btn" aria-label="Stop" title="Stop" onClick={() => void sendOp({ kind: 'cancel' })}>
+                <button type="button" className="chat-stop-btn" aria-label="Stop" title="Stop" onClick={() => void sendOp({ kind: 'cancel', spaceId: state.spaceId, threadId: state.threadId })}>
                   <span className="chat-stop-square" aria-hidden="true" />
                 </button>
               </div>

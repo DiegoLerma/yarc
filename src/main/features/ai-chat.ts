@@ -22,6 +22,7 @@ import type { Browser, WindowSession } from '../browser'
 import { AiChatRunner } from '../core/ai-chat-runner'
 import { AiChatStore } from '../core/ai-chat-store'
 import {
+  buildAiChatStructuralKey,
   buildAiChatViewState,
   listSpaceThreadSummaries,
   snapshotThreads,
@@ -51,9 +52,7 @@ export class AiChat {
   private lastModelProbeAt = 0
   private modelProbeToken = 0
   private defaultProvider: AiChatProvider = 'claude'
-  private flushTimer: ReturnType<typeof setTimeout> | undefined
   private deltaTimer: ReturnType<typeof setTimeout> | undefined
-  private readonly dirtySpaces = new Set<ID>()
   private readonly pendingDeltas = new Map<ID, AiChatDelta>()
   private readonly stopListeningSpaceClose: (() => void) | undefined
   private readonly sessionHost: AiChatSessionHost
@@ -68,12 +67,12 @@ export class AiChat {
       hasThread: (threadId) => this.allThreads.has(threadId),
       syncProviderNotices: () => this.syncProviderNotices(),
       persistSoon: () => this.persistSoon(),
-      schedulePush: (spaceId, immediate) => this.schedulePush(spaceId, immediate),
+      pushSpace: (spaceId) => this.pushSpace(spaceId),
       scheduleDelta: (spaceId, threadId, messageId, chunk) => this.scheduleDelta(spaceId, threadId, messageId, chunk),
       trimSpaceThreads: (spaceId) => this.trimSpaceThreads(spaceId)
     }
-    this.stopListeningSpaceClose = browser.agent?.onSpaceSessionClosed((spaceId, reason, source) => {
-      if (source === 'chat') this.onSpaceSessionClosed(spaceId, reason)
+    this.stopListeningSpaceClose = browser.agent?.onSpaceSessionClosed((spaceId, reason) => {
+      this.onSpaceSessionClosed(spaceId, reason)
     })
   }
 
@@ -83,7 +82,8 @@ export class AiChat {
     const userData = app.getPath('userData')
     this.runner = new AiChatRunner(userData)
     this.store = new AiChatStore(userData)
-    const savedThreads = await this.store.loadAsync()
+    const [savedThreads, detected] = await Promise.all([this.store.loadAsync(), this.runner.detectProvidersAsync()])
+    this.applyDetectedProviders(detected.providers, detected.binaries)
     const liveSpaceIds = new Set(this.browser.state.spaces.map((space) => space.id))
     let prunedDeleted = false
     for (const saved of savedThreads) {
@@ -115,9 +115,6 @@ export class AiChat {
     }
     for (const spaceId of liveSpaceIds) this.trimSpaceThreads(spaceId)
     if (prunedDeleted) this.persistSoon()
-    // Keep PATH scanning and CLI probing off the initial layout pass.
-    await new Promise<void>((resolve) => setImmediate(resolve))
-    this.detectProvidersSync()
     void this.probeModels(false)
   }
 
@@ -136,24 +133,18 @@ export class AiChat {
     return !!this.providers.find((entry) => entry.id === provider)?.available
   }
 
-  private detectProvidersSync(): void {
-    const claude = this.runner!.detectProvider('claude')
-    const codex = this.runner!.detectProvider('codex')
-    this.providers = [claude.info, codex.info]
-    this.binaries = {
-      ...(claude.binary ? { claude: claude.binary } : {}),
-      ...(codex.binary ? { codex: codex.binary } : {})
-    }
+  private applyDetectedProviders(providers: AiChatProviderInfo[], binaries: Partial<Record<AiChatProvider, string>>): void {
+    this.providers = providers
+    this.binaries = binaries
     const first = this.providers.find((entry) => entry.available)
-    if (first) {
-      this.defaultProvider = first.id
-      for (const thread of this.allThreads.values()) {
-        if (thread.busy || thread.messages.length > 0 || this.isProviderAvailable(thread.provider)) continue
-        thread.provider = this.defaultProvider
-        thread.model = normalizeAiChatModel(this.defaultProvider, undefined, this.modelsFor(this.defaultProvider))
-        const allowedEfforts = this.effortsFor(this.defaultProvider, thread.model)
-        thread.effort = allowedEfforts.includes('medium') ? 'medium' : allowedEfforts[0] ?? 'medium'
-      }
+    if (!first) return
+    this.defaultProvider = first.id
+    for (const thread of this.allThreads.values()) {
+      if (thread.busy || thread.messages.length > 0 || this.isProviderAvailable(thread.provider)) continue
+      thread.provider = this.defaultProvider
+      thread.model = normalizeAiChatModel(this.defaultProvider, undefined, this.modelsFor(this.defaultProvider))
+      const allowedEfforts = this.effortsFor(this.defaultProvider, thread.model)
+      thread.effort = allowedEfforts.includes('medium') ? 'medium' : allowedEfforts[0] ?? 'medium'
     }
   }
 
@@ -187,7 +178,8 @@ export class AiChat {
     if (!this.runner || this.modelsRefreshing) return
     if (!force && this.lastModelProbeAt && Date.now() - this.lastModelProbeAt < MODEL_PROBE_TTL_MS) return
     if (force) {
-      this.detectProvidersSync()
+      const detected = await this.runner.detectProvidersAsync()
+      this.applyDetectedProviders(detected.providers, detected.binaries)
       this.pushVisiblePanelSpaces()
     }
     const targets = (['claude', 'codex'] as const)
@@ -256,7 +248,14 @@ export class AiChat {
     const activeId = this.activeThreadBySpace.get(spaceId)
     const populated: LiveThread[] = []
     for (const candidate of this.allThreads.values()) {
-      if (candidate.spaceId !== spaceId || candidate.messages.length === 0) continue
+      if (candidate.spaceId !== spaceId) continue
+      if (candidate.messages.length === 0) {
+        if (candidate.id !== activeId && !candidate.busy) {
+          disposeThreadProcess(this.sessionHost, candidate)
+          this.allThreads.delete(candidate.id)
+        }
+        continue
+      }
       populated.push(candidate)
     }
     if (populated.length <= AI_CHAT_MAX_THREADS_PER_SPACE) return
@@ -285,9 +284,9 @@ export class AiChat {
       const shownSpace = this.browser.shownSpaceOf(windowSession)
       if (pushed.has(shownSpace)) continue
       pushed.add(shownSpace)
-      this.schedulePush(shownSpace, true)
+      this.pushSpace(shownSpace)
     }
-    if (!pushed.has(this.browser.state.activeSpaceId)) this.schedulePush(this.browser.state.activeSpaceId, true)
+    if (!pushed.has(this.browser.state.activeSpaceId)) this.pushSpace(this.browser.state.activeSpaceId)
   }
 
   private cancelThread(thread: LiveThread): void {
@@ -298,17 +297,21 @@ export class AiChat {
     // Finish turn state before cancelling so a synchronous onDone/onExit cannot overwrite the interruption with an exit error.
     finishThreadTurn(this.sessionHost, thread, { status: 'interrupted' })
     if (hadMcp) {
-      this.browser.agent?.resetSpaceApprovals(thread.spaceId, 'chat')
+      this.browser.agent?.resetSpaceApprovals(thread.spaceId)
       disposeThreadProcess(this.sessionHost, thread, true)
-      this.browser.agent?.closeSpaceSession(thread.spaceId, 'chat', 'stopped')
+      this.browser.agent?.closeSpaceSession(thread.spaceId, 'stopped')
       return
     }
     proc?.cancel()
   }
 
+  structuralKey(spaceId: ID, isPeekOpen = false): string {
+    const space = this.browser.state.spaces.find((candidate) => candidate.id === spaceId) ?? this.browser.space
+    const spaceTheme = this.browser.themeFor(space)
+    return buildAiChatStructuralKey(this.browser.state, space, spaceTheme.appearance, spaceTheme.scene, isPeekOpen)
+  }
+
   viewState(spaceId: ID, isPeekOpen = false): AiChatViewState {
-    // Discard buffered streaming deltas once a full snapshot carries those characters.
-    this.pendingDeltas.delete(spaceId)
     const space = this.browser.state.spaces.find((candidate) => candidate.id === spaceId) ?? this.browser.space
     const thread = this.threadFor(space.id)
     const spaceTheme = this.browser.themeFor(space)
@@ -325,6 +328,13 @@ export class AiChat {
     })
   }
 
+  flushDeltasForSpace(spaceId: ID): void {
+    const delta = this.pendingDeltas.get(spaceId)
+    if (!delta) return
+    this.pendingDeltas.delete(spaceId)
+    this.browser.pushAiChatDelta(delta)
+  }
+
   private scheduleDelta(spaceId: ID, threadId: string, messageId: string, chunk: AiChatStreamChunk): void {
     const existing = this.pendingDeltas.get(spaceId)
     if (existing && existing.threadId === threadId && existing.messageId === messageId) {
@@ -337,38 +347,15 @@ export class AiChat {
     if (this.deltaTimer) return
     this.deltaTimer = setTimeout(() => {
       this.deltaTimer = undefined
-      this.flushDeltas()
+      const pending = [...this.pendingDeltas.values()]
+      this.pendingDeltas.clear()
+      for (const delta of pending) this.browser.pushAiChatDelta(delta)
     }, STREAM_FLUSH_MS)
   }
 
-  private flushDeltas(): void {
-    const pending = [...this.pendingDeltas.values()]
-    this.pendingDeltas.clear()
-    for (const delta of pending) this.browser.pushAiChatDelta(delta)
-  }
-
-  private schedulePush(spaceId: ID, immediate = false): void {
+  private pushSpace(spaceId: ID): void {
     this.pendingDeltas.delete(spaceId)
-    this.dirtySpaces.add(spaceId)
-    if (immediate) {
-      if (this.flushTimer) {
-        clearTimeout(this.flushTimer)
-        this.flushTimer = undefined
-      }
-      this.flushDirty()
-      return
-    }
-    if (this.flushTimer) return
-    this.flushTimer = setTimeout(() => {
-      this.flushTimer = undefined
-      this.flushDirty()
-    }, STREAM_FLUSH_MS)
-  }
-
-  private flushDirty(): void {
-    const spaces = [...this.dirtySpaces]
-    this.dirtySpaces.clear()
-    for (const spaceId of spaces) this.browser.pushAiChatForSpace(spaceId)
+    this.browser.pushAiChatForSpace(spaceId)
   }
 
   openWithSelection(spaceId: ID, rawText: string, url: string, title: string, summarizeNow: boolean, window?: WindowSession): void {
@@ -380,24 +367,20 @@ export class AiChat {
     const thread = this.threadFor(spaceId)
     if (window) thread.lastWindow = window
     thread.draftSelection = { text, preview, url, title, truncated }
-    this.schedulePush(spaceId, true)
-    if (summarizeNow) void this.handleOp(spaceId, { kind: 'summarize', fromSelection: true }, window)
+    this.pushSpace(spaceId)
+    if (summarizeNow) void this.handleOp(spaceId, { kind: 'summarize', fromSelection: true, spaceId }, window)
   }
 
   summarizeActive(spaceId: ID, tabId?: ID, isPeekOpen?: boolean, window?: WindowSession): void {
     const space = this.browser.state.spaces.find((candidate) => candidate.id === spaceId)
     if (!space) return
     const thread = this.threadFor(space.id)
-    void handleAiChatPromptOp(this.sessionHost, space, thread, { kind: 'summarize' }, { tabId, isPeekOpen, window })
+    void handleAiChatPromptOp(this.sessionHost, space, thread, { kind: 'summarize', spaceId }, { tabId, isPeekOpen, window })
   }
 
   async handleOp(spaceId: ID, op: AiChatOp, window?: WindowSession): Promise<boolean> {
     const space = this.browser.state.spaces.find((candidate) => candidate.id === spaceId)
     if (!space) return false
-    if ('spaceId' in op && op.spaceId !== undefined && op.spaceId !== space.id) return false
-    const thread = this.threadFor(space.id)
-    if (window) thread.lastWindow = window
-
     if (op.kind === 'close') {
       this.browser.toggleAiChat(false)
       return true
@@ -417,6 +400,11 @@ export class AiChat {
       void this.probeModels(!!op.force)
       return true
     }
+    if (op.kind === 'sync') return false
+    if (op.spaceId !== space.id) return false
+    const thread = this.threadFor(space.id)
+    if (window) thread.lastWindow = window
+
     if (op.kind === 'setModel') {
       if (thread.busy || typeof op.model !== 'string') return false
       const targetProvider: AiChatProvider = op.provider === 'claude' || op.provider === 'codex' ? op.provider : thread.provider
@@ -428,7 +416,7 @@ export class AiChat {
       const allowedEfforts = this.effortsFor(targetProvider, op.model)
       if (!allowedEfforts.includes(thread.effort)) thread.effort = allowedEfforts.includes('medium') ? 'medium' : allowedEfforts[0] ?? 'medium'
       this.persistSoon()
-      this.schedulePush(space.id, true)
+      this.pushSpace(space.id)
       return true
     }
     if (op.kind === 'setEffort') {
@@ -437,17 +425,17 @@ export class AiChat {
       disposeThreadProcess(this.sessionHost, thread)
       thread.effort = op.effort
       this.persistSoon()
-      this.schedulePush(space.id, true)
+      this.pushSpace(space.id)
       return true
     }
     if (op.kind === 'clearSelection') {
       thread.draftSelection = undefined
-      this.schedulePush(space.id, true)
+      this.pushSpace(space.id)
       return true
     }
     if (op.kind === 'clearQueue') {
       thread.queue.length = 0
-      this.schedulePush(space.id, true)
+      this.pushSpace(space.id)
       return true
     }
     if (op.kind === 'newThread') {
@@ -457,15 +445,19 @@ export class AiChat {
         this.allThreads.delete(thread.id)
       }
       this.createThread(space.id, thread)
-      this.schedulePush(space.id, true)
+      this.pushSpace(space.id)
       return true
     }
     if (op.kind === 'selectThread') {
       if (thread.busy || typeof op.threadId !== 'string') return false
       const target = this.allThreads.get(op.threadId)
       if (!target || target.spaceId !== space.id) return false
+      if (thread.id !== target.id && thread.messages.length === 0) {
+        disposeThreadProcess(this.sessionHost, thread)
+        this.allThreads.delete(thread.id)
+      }
       this.activeThreadBySpace.set(space.id, target.id)
-      this.schedulePush(space.id, true)
+      this.pushSpace(space.id)
       return true
     }
     if (op.kind === 'deleteThread') {
@@ -480,30 +472,33 @@ export class AiChat {
         else this.createThread(space.id, target)
       }
       this.persistSoon()
-      this.schedulePush(space.id, true)
+      this.pushSpace(space.id)
       return true
     }
     if (op.kind === 'cancel') {
+      if (op.threadId !== undefined && op.threadId !== thread.id) return false
       this.cancelThread(thread)
       return true
     }
     if (op.kind === 'retry') {
-      if (thread.busy || !thread.lastAction) return false
-      return await dispatchAiChatAction(this.sessionHost, space, thread, thread.lastAction, true)
+      if (op.threadId !== undefined && op.threadId !== thread.id) return false
+      const last = thread.messages[thread.messages.length - 1]
+      if (thread.busy || !thread.lastAction || !last || last.role !== 'assistant' || (!last.error && !last.interrupted)) return false
+      return await dispatchAiChatAction(this.sessionHost, space, thread, thread.lastAction, true, window)
     }
     if (op.kind === 'grantSpace') {
       if (op.access !== '' && op.access !== 'read' && op.access !== 'act') return false
       const prevAccess = space.aiChatAccess
       space.aiChatAccess = op.access === 'read' || op.access === 'act' ? op.access : undefined
       if (!space.aiChatAccess && prevAccess) {
-        this.browser.agent?.closeSpaceSession(space.id, 'chat')
+        this.browser.agent?.closeSpaceSession(space.id)
       } else if (prevAccess === 'act' && space.aiChatAccess === 'read') {
-        this.browser.agent?.resetSpaceApprovals(space.id, 'chat')
+        this.browser.agent?.resetSpaceApprovals(space.id)
       } else if (prevAccess === 'read' && space.aiChatAccess === 'act') {
         this.spaceAccessUpgraded(space.id)
       }
       this.browser.changed()
-      this.schedulePush(space.id, true)
+      this.pushSpace(space.id)
       return true
     }
     if (op.kind === 'send') {
@@ -514,44 +509,96 @@ export class AiChat {
     return false
   }
 
-  spaceDeleted(spaceId: ID): void {
-    this.pendingDeltas.delete(spaceId)
-    this.activeThreadBySpace.delete(spaceId)
-    let removed = false
+  async spacesDeleted(spaceIds: ReadonlySet<ID>): Promise<void> {
+    let removedSaved = false
+    for (const spaceId of spaceIds) {
+      this.pendingDeltas.delete(spaceId)
+      this.activeThreadBySpace.delete(spaceId)
+    }
     for (const thread of [...this.allThreads.values()]) {
-      if (thread.spaceId !== spaceId) continue
+      if (!spaceIds.has(thread.spaceId)) continue
+      thread.turnToken++
       disposeThreadProcess(this.sessionHost, thread, true)
       this.allThreads.delete(thread.id)
-      removed = true
+      if (thread.messages.length > 0) removedSaved = true
     }
-    if (removed) {
+    if (removedSaved) {
       const liveSpaces = new Set(this.browser.state.spaces.map((space) => space.id))
-      liveSpaces.delete(spaceId)
-      void this.store?.flushNow(snapshotThreads(this.allThreads.values(), liveSpaces))
+      for (const spaceId of spaceIds) liveSpaces.delete(spaceId)
+      await this.store?.flushNow(snapshotThreads(this.allThreads.values(), liveSpaces))
     }
   }
 
+  async spacesLinked(links: Readonly<Record<ID, ID>>): Promise<void> {
+    let movedSaved = false
+    const touched = new Set<ID>()
+    for (const [fromId, toId] of Object.entries(links)) {
+      if (!toId || fromId === toId) continue
+      this.pendingDeltas.delete(fromId)
+      const movedActive = this.activeThreadBySpace.get(fromId)
+      if (movedActive) {
+        this.activeThreadBySpace.delete(fromId)
+        if (!this.activeThreadBySpace.has(toId)) this.activeThreadBySpace.set(toId, movedActive)
+      }
+      for (const thread of this.allThreads.values()) {
+        if (thread.spaceId !== fromId) continue
+        thread.spaceId = toId
+        touched.add(toId)
+        if (thread.messages.length > 0) movedSaved = true
+      }
+    }
+    for (const spaceId of touched) {
+      this.trimSpaceThreads(spaceId)
+      this.pushSpace(spaceId)
+    }
+    if (movedSaved) {
+      const liveSpaces = new Set(this.browser.state.spaces.map((space) => space.id))
+      await this.store?.flushNow(snapshotThreads(this.allThreads.values(), liveSpaces))
+    }
+  }
+
+  spaceProfileChanged(spaceId: ID): void {
+    this.pendingDeltas.delete(spaceId)
+    let activeThread: LiveThread | undefined
+    for (const thread of this.allThreads.values()) {
+      if (thread.spaceId !== spaceId) continue
+      thread.turnToken++
+      const wasBusy = thread.busy
+      disposeThreadProcess(this.sessionHost, thread, true)
+      thread.draftSelection = undefined
+      thread.lastAction = undefined
+      thread.queue.length = 0
+      if (wasBusy) finishThreadTurn(this.sessionHost, thread, { status: 'interrupted' })
+      if (this.activeThreadBySpace.get(spaceId) === thread.id) activeThread = thread
+    }
+    // Start a fresh empty thread so conversations from the previous profile are not silently replayed into the new one.
+    if (activeThread && activeThread.messages.length > 0) this.createThread(spaceId, activeThread)
+    this.pushSpace(spaceId)
+  }
+
   async clearSpaces(spaceIds: ReadonlySet<ID>, since: number): Promise<void> {
-    let removed = false
+    let removedSaved = false
     const touchedSpaces = new Set<ID>()
     for (const thread of [...this.allThreads.values()]) {
       if (!spaceIds.has(thread.spaceId) || thread.updatedAt < since) continue
+      thread.turnToken++
       disposeThreadProcess(this.sessionHost, thread)
       this.allThreads.delete(thread.id)
       if (this.activeThreadBySpace.get(thread.spaceId) === thread.id) this.activeThreadBySpace.delete(thread.spaceId)
       this.pendingDeltas.delete(thread.spaceId)
       touchedSpaces.add(thread.spaceId)
-      removed = true
+      if (thread.messages.length > 0) removedSaved = true
     }
     for (const spaceId of touchedSpaces) {
       const next = listSpaceThreadSummaries(this.allThreads.values(), spaceId)[0]
       if (next) this.activeThreadBySpace.set(spaceId, next.id)
-      this.schedulePush(spaceId, true)
+      this.pushSpace(spaceId)
     }
-    if (removed) {
-      const liveSpaces = new Set(this.browser.state.spaces.map((space) => space.id))
-      await this.store?.flushNow(snapshotThreads(this.allThreads.values(), liveSpaces))
-    }
+    const liveSpaces = new Set(this.browser.state.spaces.map((space) => space.id))
+    await this.store?.flushNow(snapshotThreads(this.allThreads.values(), liveSpaces), {
+      removeBackups: true,
+      strict: removedSaved
+    })
   }
 
   spaceAccessUpgraded(spaceId: ID): void {
@@ -559,7 +606,7 @@ export class AiChat {
     const hasInFlightRead = [...this.allThreads.values()].some(
       (thread) => thread.spaceId === spaceId && thread.busy && thread.usesMcp && thread.lastAction?.requestedAccess === 'read'
     )
-    if (hasInFlightRead) this.browser.agent?.closeSpaceSession(spaceId, 'chat')
+    if (hasInFlightRead) this.browser.agent?.closeSpaceSession(spaceId)
   }
 
   private onSpaceSessionClosed(spaceId: ID, reason: 'stopped' | 'closed'): void {
@@ -567,6 +614,7 @@ export class AiChat {
     const error = space?.aiChatAccess ? 'Space access changed. Send your message again to continue.' : 'Browser access for this Space stopped.'
     for (const thread of this.allThreads.values()) {
       if (thread.spaceId !== spaceId || !thread.usesMcp) continue
+      thread.turnToken++
       const wasBusy = thread.busy
       disposeThreadProcess(this.sessionHost, thread, true)
       if (wasBusy) {
@@ -579,10 +627,12 @@ export class AiChat {
   shutdown(): void {
     this.stopListeningSpaceClose?.()
     this.modelProbeToken++
-    if (this.flushTimer) clearTimeout(this.flushTimer)
     if (this.deltaTimer) clearTimeout(this.deltaTimer)
     if (!this.initialized) return
-    for (const thread of this.allThreads.values()) disposeThreadProcess(this.sessionHost, thread, true)
+    for (const thread of this.allThreads.values()) {
+      thread.turnToken++
+      disposeThreadProcess(this.sessionHost, thread, true)
+    }
     const liveSpaces = new Set(this.browser.state.spaces.map((space) => space.id))
     this.store?.flushSync(snapshotThreads(this.allThreads.values(), liveSpaces, true))
     this.runner?.disposeAll()

@@ -140,6 +140,7 @@ export class WindowSession {
   layout: AppState['layout'] = { windowWidth: 0, content: { x: 0, y: 0, width: 0, height: 0 }, views: [] }
   uiTarget = new StateTarget()
   overlayTarget = new StateTarget()
+  aiChatStructureKey: string | undefined
   readonly search: PageSearch
 
   constructor(
@@ -453,7 +454,11 @@ export class Browser implements TabHost {
         () => {
           if (!window.open || !this.aiChat) return
           const shownSpace = this.shownSpaceOf(window)
-          this.inWin(window, () => window.main.aiChat?.push(this.aiChat!.viewState(shownSpace, !!window.peek), true))
+          this.aiChat.flushDeltasForSpace(shownSpace)
+          this.inWin(window, () => {
+            window.aiChatStructureKey = this.aiChat!.structuralKey(shownSpace, !!window.peek)
+            window.main.aiChat?.push(this.aiChat!.viewState(shownSpace, !!window.peek), true)
+          })
         }
       )
     }
@@ -950,7 +955,13 @@ export class Browser implements TabHost {
       const { content } = window.layout
       window.main.agentBar?.show((this.main ?? this).agent?.barState(), content)
       if (this.aiChat && window.layout.aiChat && window.main.aiChat) {
-        this.inWin(window, () => window.main.aiChat?.push(this.aiChat!.viewState(this.space.id, !!window.peek)))
+        const nextKey = this.aiChat.structuralKey(this.shownSpaceOf(window), !!window.peek)
+        if (nextKey !== undefined && nextKey !== window.aiChatStructureKey) {
+          window.aiChatStructureKey = nextKey
+          const shownSpace = this.shownSpaceOf(window)
+          this.aiChat.flushDeltasForSpace(shownSpace)
+          this.inWin(window, () => window.main.aiChat?.push(this.aiChat!.viewState(shownSpace, !!window.peek)))
+        }
       }
       const mode = window.main.overlayMode
       if (mode.kind === 'none' || !window.main.overlay) {
@@ -1578,11 +1589,17 @@ export class Browser implements TabHost {
     }
     this.syncTrafficLights()
     if (aiChatRect && this.aiChat && mainWindow.aiChat) {
-      const nextState = mainWindow.aiChat.isAttached ? undefined : this.aiChat.viewState(this.space.id, !!this.cur.peek)
+      let nextState: ReturnType<AiChatHost['viewState']>
+      if (!mainWindow.aiChat.isAttached) {
+        this.aiChat.flushDeltasForSpace(this.space.id)
+        this.cur.aiChatStructureKey = this.aiChat.structuralKey(this.space.id, !!this.cur.peek)
+        nextState = this.aiChat.viewState(this.space.id, !!this.cur.peek)
+      }
       mainWindow.aiChat.show(aiChatRect, nextState, this.focusAiChatNext)
       mainWindow.syncAiChatLayer()
       this.focusAiChatNext = false
     } else {
+      this.cur.aiChatStructureKey = undefined
       mainWindow.aiChat?.hide()
       this.focusAiChatNext = false
     }
@@ -2466,7 +2483,10 @@ export class Browser implements TabHost {
     for (const window of this.wins) {
       if (!window.open || !window.main.aiChat || !window.layout.aiChat) continue
       if (this.shownSpaceOf(window) !== spaceId) continue
-      this.inWin(window, () => window.main.aiChat?.push(this.aiChat!.viewState(spaceId, !!window.peek)))
+      this.inWin(window, () => {
+        window.aiChatStructureKey = this.aiChat!.structuralKey(spaceId, !!window.peek)
+        window.main.aiChat?.push(this.aiChat!.viewState(spaceId, !!window.peek))
+      })
     }
   }
 

@@ -5,20 +5,21 @@ import { refusal } from '../../src/main/net/agent-server.ts'
 import type { PersistedState, Space } from '../../src/shared/types.ts'
 
 const tab = (id: string) => ({ kind: 'tab' as const, id, url: `https://example.com/${id}`, title: id, lastActive: 0 })
-const space = (id: string, profileId: string, agentAccess?: Space['agentAccess']) =>
-  ({ id, name: id, color: '#000', profileId, agentAccess, pinned: [], today: [tab(`${id}-today`)], splits: [] }) as Space
+const space = (id: string, profileId: string, access?: { agentAccess?: Space['agentAccess']; aiChatAccess?: Space['aiChatAccess'] }) =>
+  ({ id, name: id, color: '#000', profileId, ...access, pinned: [], today: [tab(`${id}-today`)], splits: [] }) as Space
 
-test('a space-scoped session reaches only its own shared space, archive, and single-space profile history', () => {
+test('a space-scoped session reaches only its own chat-shared space and stays separate from external app access', () => {
   const twoInOneProfile = {
     profiles: [
       { id: 'p1', name: 'Default', favorites: [tab('fav')] },
       { id: 'p2', name: 'Work', favorites: [] }
     ],
     spaces: [
-      space('alpha', 'p1', 'act'),
-      space('beta', 'p1', 'act'),
+      space('alpha', 'p1', { aiChatAccess: 'act' }),
+      space('beta', 'p1', { agentAccess: 'act', aiChatAccess: 'act' }),
+      space('external-only', 'p1', { agentAccess: 'act' }),
       space('none', 'p1'),
-      space('solo', 'p2', 'act')
+      space('solo', 'p2', { aiChatAccess: 'act' })
     ],
     archive: [
       { id: 'a1', url: 'https://example.com/a', title: 'A', spaceId: 'alpha', archivedAt: 0 },
@@ -28,17 +29,19 @@ test('a space-scoped session reaches only its own shared space, archive, and sin
 
   assert.deepEqual(
     agentSpaces(twoInOneProfile, ALL_SPACES).map((entry) => entry.id),
-    ['alpha', 'beta', 'solo']
+    ['beta', 'external-only']
   )
   assert.deepEqual(
     agentSpaces(twoInOneProfile, spaceScope('alpha')).map((entry) => entry.id),
     ['alpha']
   )
+  assert.deepEqual(agentSpaces(twoInOneProfile, spaceScope('external-only')), [])
   assert.deepEqual(agentSpaces(twoInOneProfile, spaceScope('none')), [])
   assert.deepEqual(agentSpaces(twoInOneProfile, spaceScope('missing')), [])
 
   assert.equal(readableItem(twoInOneProfile, 'alpha-today', spaceScope('alpha'))?.space.id, 'alpha')
   assert.equal(actableItem(twoInOneProfile, 'alpha-today', spaceScope('alpha'))?.space.id, 'alpha')
+  assert.equal(readableItem(twoInOneProfile, 'alpha-today', ALL_SPACES), undefined)
   assert.equal(readableItem(twoInOneProfile, 'beta-today', spaceScope('alpha')), undefined)
   assert.equal(actableItem(twoInOneProfile, 'beta-today', spaceScope('alpha')), undefined)
   assert.equal(readableItem(twoInOneProfile, 'fav', spaceScope('alpha')), undefined)

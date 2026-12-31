@@ -141,19 +141,19 @@ export type AiChatUpdate = { kind: 'state'; state: AiChatViewState } | AiChatDel
 export type AiChatOp =
   | { kind: 'sync' }
   | { kind: 'close' }
-  | { kind: 'setModel'; model: string; provider?: AiChatProvider; spaceId?: ID }
+  | { kind: 'setModel'; model: string; provider?: AiChatProvider; spaceId: ID }
   | { kind: 'refreshModels'; force?: boolean }
-  | { kind: 'setEffort'; effort: AiChatEffort; spaceId?: ID }
-  | { kind: 'send'; text: string; mentions?: ID[]; mentionLabels?: Record<string, string>; spaceId?: ID; threadId?: string }
-  | { kind: 'summarize'; fromSelection?: boolean; spaceId?: ID }
-  | { kind: 'retry'; spaceId?: ID }
-  | { kind: 'cancel'; spaceId?: ID }
-  | { kind: 'newThread'; spaceId?: ID }
-  | { kind: 'selectThread'; threadId: string; spaceId?: ID }
-  | { kind: 'deleteThread'; threadId: string; spaceId?: ID }
-  | { kind: 'clearSelection'; spaceId?: ID }
-  | { kind: 'clearQueue'; spaceId?: ID }
-  | { kind: 'grantSpace'; access: AgentAccess | ''; spaceId?: ID }
+  | { kind: 'setEffort'; effort: AiChatEffort; spaceId: ID }
+  | { kind: 'send'; text: string; mentions?: ID[]; mentionLabels?: Record<string, string>; spaceId: ID; threadId?: string; expectedAccess?: AgentAccess | '' }
+  | { kind: 'summarize'; fromSelection?: boolean; spaceId: ID; expectedAccess?: AgentAccess | '' }
+  | { kind: 'retry'; spaceId: ID; threadId?: string }
+  | { kind: 'cancel'; spaceId: ID; threadId?: string }
+  | { kind: 'newThread'; spaceId: ID }
+  | { kind: 'selectThread'; threadId: string; spaceId: ID }
+  | { kind: 'deleteThread'; threadId: string; spaceId: ID }
+  | { kind: 'clearSelection'; spaceId: ID }
+  | { kind: 'clearQueue'; spaceId: ID }
+  | { kind: 'grantSpace'; access: AgentAccess | ''; spaceId: ID }
   | { kind: 'copyText'; text: string }
   | { kind: 'openUrl'; url: string }
 
@@ -307,6 +307,37 @@ export function splitMentionTokens(text: string, tokens: readonly string[]): Men
   return segments
 }
 
+export function appendAiChatBlockChunk(
+  blocks: AiChatBlock[],
+  kind: 'text' | 'thinking',
+  chunk: string,
+  blockId?: string,
+  createId?: () => string
+): string {
+  let block: Extract<AiChatBlock, { kind: 'text' | 'thinking' }> | undefined
+  if (blockId) {
+    const existing = blocks.find((entry) => entry.kind === kind && entry.id === blockId)
+    if (existing && existing.kind === kind) block = existing
+  } else {
+    const last = blocks[blocks.length - 1]
+    if (last && last.kind === kind) block = last
+  }
+  if (block) {
+    block.text += chunk
+    return block.id
+  }
+  const id = blockId ?? createId?.() ?? `${kind}-${blocks.length}`
+  blocks.push({ id, kind, text: chunk })
+  return id
+}
+
+export function joinAiChatTextBlocks(blocks: readonly AiChatBlock[]): string {
+  return blocks
+    .filter((entry): entry is Extract<AiChatBlock, { kind: 'text' }> => entry.kind === 'text')
+    .map((entry) => entry.text)
+    .join('\n\n')
+}
+
 export function applyAiChatDelta(prev: AiChatViewState | null, delta: AiChatDelta): AiChatViewState | null {
   if (!prev || prev.spaceId !== delta.spaceId || prev.threadId !== delta.threadId || !delta.chunks.length) return prev
   const targetIndex = prev.messages.findIndex((entry) => entry.id === delta.messageId)
@@ -315,19 +346,10 @@ export function applyAiChatDelta(prev: AiChatViewState | null, delta: AiChatDelt
   const blocks: AiChatBlock[] = (original.blocks ?? []).map((entry) => (entry.kind === 'tool' ? entry : { ...entry }))
   let textChanged = false
   for (const chunk of delta.chunks) {
-    const existing = blocks.find(
-      (entry): entry is Extract<AiChatBlock, { kind: 'text' | 'thinking' }> => entry.kind === chunk.kind && entry.id === chunk.blockId
-    )
-    if (existing) existing.text += chunk.text
-    else blocks.push({ id: chunk.blockId, kind: chunk.kind, text: chunk.text })
+    appendAiChatBlockChunk(blocks, chunk.kind, chunk.text, chunk.blockId)
     if (chunk.kind === 'text') textChanged = true
   }
-  const text = textChanged
-    ? blocks
-        .filter((entry): entry is Extract<AiChatBlock, { kind: 'text' }> => entry.kind === 'text')
-        .map((entry) => entry.text)
-        .join('\n\n')
-    : original.text
+  const text = textChanged ? joinAiChatTextBlocks(blocks) : original.text
   const messages = prev.messages.slice()
   messages[targetIndex] = { ...original, blocks, text }
   return { ...prev, messages }

@@ -1,6 +1,6 @@
 import { execFile, type ChildProcess } from 'node:child_process'
 import { accessSync, constants, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
-import { readdir, rm } from 'node:fs/promises'
+import { access, readdir, realpath, rm, stat } from 'node:fs/promises'
 import { basename, join, posix, win32 } from 'node:path'
 import {
   CLAUDE_DEFAULT_MODELS,
@@ -23,9 +23,10 @@ import {
   resolveCodexDisabledFeatures,
   validateCodexHelp
 } from './ai-chat-codex-protocol.ts'
-import { claudeChildEnv, cliHelpEnv, codexChildEnv, extendedPath } from './ai-chat-env.ts'
+import { claudeChildEnv, cliHelpEnv, codexChildEnv, extendedPath, extendedPathAsync } from './ai-chat-env.ts'
 import {
   loadModelCatalogCache,
+  loadModelCatalogCacheAsync,
   probeClaudeModels,
   probeCodexModels,
   saveModelCatalogCache,
@@ -88,9 +89,7 @@ function runCliCheck(
     try {
       // Escalate straight to SIGKILL so a binary ignoring SIGTERM cannot hang pre-flight verification.
       if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-    } catch {
-      // Already exited.
-    }
+    } catch {}
   }
   try {
     child = execFile(
@@ -138,6 +137,44 @@ function resolveSearchPath(baseEnv: NodeJS.ProcessEnv, platform = process.platfo
   const home = platform === 'win32' ? readEnvValue(baseEnv, 'USERPROFILE', platform) ?? readEnvValue(baseEnv, 'HOME', platform) : readEnvValue(baseEnv, 'HOME', platform)
   const localAppData = readEnvValue(baseEnv, 'LOCALAPPDATA', platform)
   return extendedPath(rawPath, home, platform, localAppData)
+}
+
+function resolveSearchPathAsync(baseEnv: NodeJS.ProcessEnv, platform = process.platform): Promise<string> {
+  const rawPath = readEnvValue(baseEnv, 'PATH', platform) ?? ''
+  const home = platform === 'win32' ? readEnvValue(baseEnv, 'USERPROFILE', platform) ?? readEnvValue(baseEnv, 'HOME', platform) : readEnvValue(baseEnv, 'HOME', platform)
+  const localAppData = readEnvValue(baseEnv, 'LOCALAPPDATA', platform)
+  return extendedPathAsync(rawPath, home, platform, localAppData)
+}
+
+async function isExecutableAsync(file: string, platform = process.platform): Promise<boolean> {
+  try {
+    if (!(await stat(file)).isFile()) return false
+    if (platform === 'win32') return true
+    await access(file, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function findBinaryAsync(name: string, pathValue: string, platform = process.platform): Promise<string | undefined> {
+  const sep = platform === 'win32' ? ';' : ':'
+  const isAbs = platform === 'win32' ? win32.isAbsolute : posix.isAbsolute
+  const candidate = platform === 'win32' ? `${name}.exe` : name
+  for (const dir of pathValue.split(sep).filter((entry) => !!entry && entry !== '.' && entry !== './' && isAbs(entry))) {
+    const full = join(dir, candidate)
+    if (await isExecutableAsync(full, platform)) return full
+  }
+  return undefined
+}
+
+async function displayBinaryPathAsync(binary: string): Promise<string> {
+  try {
+    const resolved = await realpath(binary)
+    return resolved !== binary ? `${binary} -> ${resolved}` : binary
+  } catch {
+    return binary
+  }
 }
 
 export function findBinary(name: string, pathValue: string, platform = process.platform): string | undefined {
@@ -204,9 +241,7 @@ export class AiChatRunner {
           .filter((name) => !this.liveWorkDirs.has(name))
           .map((name) => rm(join(this.workDir, name), { recursive: true, force: true }).catch(() => {}))
       )
-    } catch {
-      // Directory may not exist yet on first launch.
-    }
+    } catch {}
   }
 
   private prepareDirs(): void {
@@ -278,14 +313,44 @@ export class AiChatRunner {
     return check
   }
 
-  private refreshDiskCache(): void {
-    const disk = loadModelCatalogCache(this.modelsCacheFile)
+  private mergeDiskCache(disk: ModelCatalogCache): void {
     for (const provider of ['claude', 'codex'] as const) {
       const entry = disk[provider]
       const current = this.modelsCache[provider]
       if (entry && (!current || entry.fetchedAt >= current.fetchedAt)) {
         this.modelsCache[provider] = entry
       }
+    }
+  }
+
+  private refreshDiskCache(): void {
+    this.mergeDiskCache(loadModelCatalogCache(this.modelsCacheFile))
+  }
+
+  private buildProviderInfo(
+    provider: AiChatProvider,
+    binary: string | undefined,
+    binaryPath: string | undefined,
+    platform: NodeJS.Platform
+  ): AiChatProviderInfo {
+    const live = this.modelsCache[provider]
+    const isClaude = provider === 'claude'
+    const installHint = isClaude
+      ? platform === 'win32'
+        ? 'Install the native Claude Code executable (`claude.exe`); npm `.cmd` wrappers are not supported.'
+        : 'Install Claude Code (`claude`) to use it in YARC.'
+      : platform === 'win32'
+        ? 'Install the native Codex executable (`codex.exe`); npm `.cmd` wrappers are not supported.'
+        : 'Install Codex (`codex`) to use it in YARC.'
+    return {
+      id: provider,
+      label: isClaude ? 'Claude Code' : 'Codex',
+      available: !!binary,
+      binaryPath,
+      detail: binary ? undefined : installHint,
+      versionNotice: provider === 'codex' && binary ? this.codexVersionNotices.get(binarySignature(binary)) : undefined,
+      models: live?.models.length ? live.models : isClaude ? CLAUDE_DEFAULT_MODELS : CODEX_DEFAULT_MODELS,
+      efforts: live?.efforts?.length ? live.efforts : isClaude ? CLAUDE_EFFORTS : CODEX_EFFORTS
     }
   }
 
@@ -297,27 +362,23 @@ export class AiChatRunner {
     const pathValue = resolveSearchPath(baseEnv, platform)
     const binary = findBinary(provider, pathValue, platform)
     this.refreshDiskCache()
-    const live = this.modelsCache[provider]
-    const isClaude = provider === 'claude'
-    const installHint = isClaude
-      ? platform === 'win32'
-        ? 'Install the native Claude Code executable (`claude.exe`); npm `.cmd` wrappers are not supported.'
-        : 'Install Claude Code (`claude`) to use it in YARC.'
-      : platform === 'win32'
-        ? 'Install the native Codex executable (`codex.exe`); npm `.cmd` wrappers are not supported.'
-        : 'Install Codex (`codex`) to use it in YARC.'
+    return { binary, info: this.buildProviderInfo(provider, binary, binary ? displayBinaryPath(binary) : undefined, platform) }
+  }
+
+  async detectProvidersAsync(
+    baseEnv: NodeJS.ProcessEnv = process.env,
+    platform = process.platform
+  ): Promise<{ providers: AiChatProviderInfo[]; binaries: Partial<Record<AiChatProvider, string>> }> {
+    const [pathValue, disk] = await Promise.all([resolveSearchPathAsync(baseEnv, platform), loadModelCatalogCacheAsync(this.modelsCacheFile)])
+    this.mergeDiskCache(disk)
+    const [claudeBin, codexBin] = await Promise.all([findBinaryAsync('claude', pathValue, platform), findBinaryAsync('codex', pathValue, platform)])
+    const [claudePath, codexPath] = await Promise.all([
+      claudeBin ? displayBinaryPathAsync(claudeBin) : undefined,
+      codexBin ? displayBinaryPathAsync(codexBin) : undefined
+    ])
     return {
-      binary,
-      info: {
-        id: provider,
-        label: isClaude ? 'Claude Code' : 'Codex',
-        available: !!binary,
-        binaryPath: binary ? displayBinaryPath(binary) : undefined,
-        detail: binary ? undefined : installHint,
-        versionNotice: provider === 'codex' && binary ? this.codexVersionNotices.get(binarySignature(binary)) : undefined,
-        models: live?.models.length ? live.models : isClaude ? CLAUDE_DEFAULT_MODELS : CODEX_DEFAULT_MODELS,
-        efforts: live?.efforts?.length ? live.efforts : isClaude ? CLAUDE_EFFORTS : CODEX_EFFORTS
-      }
+      providers: [this.buildProviderInfo('claude', claudeBin, claudePath, platform), this.buildProviderInfo('codex', codexBin, codexPath, platform)],
+      binaries: { ...(claudeBin ? { claude: claudeBin } : {}), ...(codexBin ? { codex: codexBin } : {}) }
     }
   }
 
@@ -373,9 +434,7 @@ export class AiChatRunner {
         this.liveWorkDirs.delete(basename(cwd))
         try {
           rmSync(cwd, { recursive: true, force: true })
-        } catch {
-          // Ephemeral probe folder may already be gone on shutdown.
-        }
+        } catch {}
       }
     }
   }
@@ -419,9 +478,7 @@ export class AiChatRunner {
       this.liveWorkDirs.delete(cwdName)
       try {
         rmSync(cwd, { recursive: true, force: true })
-      } catch {
-        // Ephemeral working folder may already be gone on shutdown.
-      }
+      } catch {}
     }
     const failStartup = (message: string): void => {
       if (disposed) return
@@ -504,8 +561,6 @@ export class AiChatRunner {
     this.active.clear()
     try {
       rmSync(this.workDir, { recursive: true, force: true })
-    } catch {
-      // Best-effort cleanup on shutdown.
-    }
+    } catch {}
   }
 }

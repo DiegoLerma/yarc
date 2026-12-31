@@ -1,7 +1,7 @@
 import { app, clipboard, Notification, type PostBody, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { AGENT_ACTIVE_MS, AGENT_INSTRUCTIONS, ALL_SPACES, agentConnectFormat, agentConnectSnippet, noteBlocks, readableItem, spaceScope, type AgentApproval, type AgentBarOp, type AgentBarState, type AgentConnectFormat, type AgentNote, type AgentPick, type AgentScope, type SpaceSessionSource } from '../../shared/agent'
+import { AGENT_ACTIVE_MS, AGENT_INSTRUCTIONS, ALL_SPACES, agentConnectFormat, agentConnectSnippet, noteBlocks, readableItem, spaceScope, type AgentApproval, type AgentBarOp, type AgentBarState, type AgentConnectFormat, type AgentNote, type AgentPick, type AgentScope } from '../../shared/agent'
 import { findItem } from '../../shared/tree'
 import type { AgentConnect, ID } from '../../shared/types'
 import { elementAt } from '../core/page-devtools'
@@ -18,9 +18,7 @@ export interface SpaceSessionAccess {
 }
 
 interface SpaceSession {
-  key: string
   spaceId: ID
-  source: SpaceSessionSource
   scope: AgentScope
   server: AgentServer
   approvals: AgentApprovals
@@ -30,10 +28,8 @@ interface SpaceSession {
 
 interface WaitingCall {
   resolve: () => void
-  sessionKey?: string
+  spaceId?: ID
 }
-
-const spaceSessionKey = (spaceId: ID, source: SpaceSessionSource = 'agent'): string => `${source}:${spaceId}`
 
 export class Agent {
   private server: AgentServer | undefined
@@ -44,8 +40,8 @@ export class Agent {
   private token: string | undefined
   private readonly guardState: AgentGuardState = { pageOwners: new WeakMap<WebContents, AgentApprovals>(), hasRead: false }
   private readonly approvals = new AgentApprovals(() => this.approvalsChanged(), this.guardState)
-  private readonly spaceSessions = new Map<string, SpaceSession>()
-  private readonly spaceClosedListeners = new Set<(spaceId: ID, reason: 'stopped' | 'closed', source: SpaceSessionSource) => void>()
+  private readonly spaceSessions = new Map<ID, SpaceSession>()
+  private readonly spaceClosedListeners = new Set<(spaceId: ID, reason: 'stopped' | 'closed') => void>()
   private disposed = false
   private alerted: { approvalId: string; bounce?: number } | undefined
   private readonly toolbox: AgentTools
@@ -73,9 +69,9 @@ export class Agent {
     this.callIfAway()
   }
 
-  private wakeWaiting(sessionKey?: string): void {
+  private wakeWaiting(spaceId?: ID): void {
     for (let index = this.waiting.length - 1; index >= 0; index--) {
-      if (this.waiting[index].sessionKey !== sessionKey) continue
+      if (this.waiting[index].spaceId !== spaceId) continue
       const [entry] = this.waiting.splice(index, 1)
       entry.resolve()
     }
@@ -133,17 +129,15 @@ export class Agent {
   }
 
   /** Starts or reuses a dedicated localhost MCP server for one shared space, never above that space's own access level. */
-  openSpaceSession(spaceId: ID, source: SpaceSessionSource = 'agent'): Promise<SpaceSessionAccess> {
+  openSpaceSession(spaceId: ID): Promise<SpaceSessionAccess> {
     if (this.disposed) return Promise.reject(new Error('YARC is shutting down.'))
     const space = this.browser.state.spaces.find((candidate) => candidate.id === spaceId)
-    const access = source === 'chat' ? space?.aiChatAccess : space?.agentAccess
-    if (!access) return Promise.reject(new Error('This space is not shared with AI yet. Allow Read or Act for this space first.'))
-    const key = spaceSessionKey(spaceId, source)
-    const existing = this.spaceSessions.get(key)
+    if (!space?.aiChatAccess) return Promise.reject(new Error('This space is not shared with AI yet. Allow Read or Act for this space first.'))
+    const existing = this.spaceSessions.get(spaceId)
     if (existing) return existing.ready
     const token = randomBytes(32).toString('base64url')
     const approvals = new AgentApprovals(() => this.approvalsChanged(), this.guardState)
-    const scope = spaceScope(spaceId, source)
+    const scope = spaceScope(spaceId)
     let serving = 0
     const host: AgentToolHost = {
       tools: () => this.tools(),
@@ -154,7 +148,7 @@ export class Agent {
     const server = new AgentServer(host, 0, token, AGENT_INSTRUCTIONS, SPACE_SESSION_CLIENT)
     const ready = server.listen().then(
       () => {
-        if (this.disposed || this.spaceSessions.get(key) !== session) {
+        if (this.disposed || this.spaceSessions.get(spaceId) !== session) {
           server.close()
           approvals.dispose()
           throw new Error('This space is no longer shared with AI.')
@@ -163,17 +157,15 @@ export class Agent {
         return { address: `http://127.0.0.1:${server.boundPort}/mcp`, token }
       },
       (err) => {
-        if (this.spaceSessions.get(key) !== session) throw new Error('This space is no longer shared with AI.')
-        this.spaceSessions.delete(key)
+        if (this.spaceSessions.get(spaceId) !== session) throw new Error('This space is no longer shared with AI.')
+        this.spaceSessions.delete(spaceId)
         server.close()
         approvals.dispose()
         throw err
       }
     )
     const session: SpaceSession = {
-      key,
       spaceId,
-      source,
       scope,
       server,
       approvals,
@@ -182,11 +174,11 @@ export class Agent {
       },
       ready
     }
-    this.spaceSessions.set(key, session)
+    this.spaceSessions.set(spaceId, session)
     return ready
   }
 
-  onSpaceSessionClosed(listener: (spaceId: ID, reason: 'stopped' | 'closed', source: SpaceSessionSource) => void): () => void {
+  onSpaceSessionClosed(listener: (spaceId: ID, reason: 'stopped' | 'closed') => void): () => void {
     this.spaceClosedListeners.add(listener)
     return () => this.spaceClosedListeners.delete(listener)
   }
@@ -196,36 +188,31 @@ export class Agent {
     this.approvals.read()
   }
 
-  closeSpaceSession(spaceId: ID, source?: SpaceSessionSource, reason: 'stopped' | 'closed' = 'closed'): void {
-    const targets = source
-      ? [this.spaceSessions.get(spaceSessionKey(spaceId, source))].filter((entry): entry is SpaceSession => !!entry)
-      : [...this.spaceSessions.values()].filter((entry) => entry.spaceId === spaceId)
-    if (!targets.length) return
-    for (const session of targets) {
-      this.spaceSessions.delete(session.key)
-      session.stopServing()
-      session.server.close()
-      session.approvals.dispose()
-      this.wakeWaiting(session.key)
-      for (const listener of [...this.spaceClosedListeners]) listener(session.spaceId, reason, session.source)
-    }
+  closeSpaceSession(spaceId: ID, reason: 'stopped' | 'closed' = 'closed'): void {
+    const session = this.spaceSessions.get(spaceId)
+    if (!session) return
+    this.spaceSessions.delete(spaceId)
+    session.stopServing()
+    session.server.close()
+    session.approvals.dispose()
+    this.wakeWaiting(spaceId)
+    for (const listener of [...this.spaceClosedListeners]) listener(spaceId, reason)
     if (this.disposed) return
     if (!this.browser.state.settings.agentControl && !this.spaceSessions.size) this.setPaused(false)
     else this.browser.emitAll()
   }
 
-  resetSpaceApprovals(spaceId: ID, source?: SpaceSessionSource): void {
-    for (const session of this.spaceSessions.values()) {
-      if (session.spaceId === spaceId && (!source || session.source === source)) session.approvals.reset()
-    }
+  resetSpaceApprovals(spaceId: ID): void {
+    const session = this.spaceSessions.get(spaceId)
+    if (!session) return
+    session.approvals.reset()
+    this.wakeWaiting(spaceId)
   }
 
   releaseSpaceTab(spaceId: ID, tabId: ID): void {
     const wc = this.browser.live.get(tabId)?.wc
     if (!wc || wc.isDestroyed()) return
-    for (const session of this.spaceSessions.values()) {
-      if (session.spaceId === spaceId) session.approvals.releasePage(wc)
-    }
+    this.spaceSessions.get(spaceId)?.approvals.releasePage(wc)
   }
 
   stop(): void {
@@ -234,7 +221,7 @@ export class Agent {
     this.browser.state.settings.agentControl = false
     this.closeServer()
     this.approvals.reset()
-    for (const session of [...this.spaceSessions.values()]) this.closeSpaceSession(session.spaceId, session.source, 'stopped')
+    for (const spaceId of [...this.spaceSessions.keys()]) this.closeSpaceSession(spaceId, 'stopped')
     this.setPaused(false)
     void this.sync()
     this.browser.changed()
@@ -248,7 +235,7 @@ export class Agent {
     this.server = undefined
     this.wakeWaiting(undefined)
     this.approvals.dispose()
-    for (const session of [...this.spaceSessions.values()]) this.closeSpaceSession(session.spaceId, session.source)
+    for (const spaceId of [...this.spaceSessions.keys()]) this.closeSpaceSession(spaceId)
   }
 
   private activeClientsOf(server: AgentServer | undefined): string[] {
@@ -387,12 +374,14 @@ export class Agent {
   ): Promise<AgentContent[]> {
     const waited = this.paused
     const servedBy = currentServing()
-    const waitingKey = caller.scope.kind === 'space' ? spaceSessionKey(caller.scope.spaceId, caller.scope.source) : undefined
-    while (this.paused && servedBy === currentServing()) {
-      await new Promise<void>((resolve) => this.waiting.push({ resolve, sessionKey: waitingKey }))
+    const approvalEpoch = caller.approvals.epoch
+    const waitingSpace = caller.scope.kind === 'space' ? caller.scope.spaceId : undefined
+    while (this.paused && servedBy === currentServing() && caller.approvals.epoch === approvalEpoch) {
+      await new Promise<void>((resolve) => this.waiting.push({ resolve, spaceId: waitingSpace }))
     }
-    if (servedBy !== currentServing() || !clientWaiting()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
-    const content = await this.toolbox.run(name, args, caller, () => servedBy === currentServing() && clientWaiting())
+    const stillValid = () => servedBy === currentServing() && caller.approvals.epoch === approvalEpoch && clientWaiting()
+    if (!stillValid()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
+    const content = await this.toolbox.run(name, args, caller, stillValid)
     if (caller.scope.kind === 'space' || !this.notes.length || !clientWaiting()) return content
     // A space may have stopped being shared since the note was written: its page details stay behind.
     const notes = this.notes.splice(0).map((note) => (note.itemId && !readableItem(this.browser.state, note.itemId, ALL_SPACES) ? { text: note.text, itemId: '', url: '' } : note))

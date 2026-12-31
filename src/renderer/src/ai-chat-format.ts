@@ -47,8 +47,8 @@ export const RECIPE_ICONS: Record<string, IconName> = {
 
 export const ACCESS_OPTIONS: { value: AgentAccess | ''; label: string; tone: 'none' | 'read' | 'act'; detail: string }[] = [
   { value: '', label: 'Off', tone: 'none', detail: 'Direct chat only. No browser tabs are shared.' },
-  { value: 'read', label: 'Read', tone: 'read', detail: 'AI chat can read tabs and Bends in this Space.' },
-  { value: 'act', label: 'Act', tone: 'act', detail: 'AI chat can click, type, and navigate; asks before sending data or opening new sites.' }
+  { value: 'read', label: 'Read', tone: 'read', detail: 'AI chat can read tabs, Bends, closed archive, and single-space profile history here.' },
+  { value: 'act', label: 'Act', tone: 'act', detail: 'AI chat can click, type, and navigate here; asks before sending data or opening new sites.' }
 ]
 
 export interface DraftMention {

@@ -1,15 +1,13 @@
 import { findItem, spaceItems, walkPinned } from './tree.ts'
 import type { AgentAccess, ArchivedTab, ID, PersistedState, Space, TabItem } from './types.ts'
 
-export type SpaceSessionSource = 'agent' | 'chat'
-export type AgentScope = { kind: 'all' } | { kind: 'space'; spaceId: ID; source?: SpaceSessionSource }
+export type AgentScope = { kind: 'all' } | { kind: 'space'; spaceId: ID }
 
 export const ALL_SPACES: AgentScope = { kind: 'all' }
-export const spaceScope = (spaceId: ID, source?: SpaceSessionSource): AgentScope =>
-  source ? { kind: 'space', spaceId, source } : { kind: 'space', spaceId }
+export const spaceScope = (spaceId: ID): AgentScope => ({ kind: 'space', spaceId })
 
-export const spaceAccessFor = (space: Space, scope: AgentScope): AgentAccess | undefined =>
-  scope.kind === 'space' && scope.source === 'chat' ? space.aiChatAccess : space.agentAccess
+export const spaceAccessFor = (space: Pick<Space, 'agentAccess' | 'aiChatAccess'>, scope: AgentScope): AgentAccess | undefined =>
+  scope.kind === 'space' ? space.aiChatAccess : space.agentAccess
 
 export const agentSpaces = (state: PersistedState, scope: AgentScope): Space[] =>
   state.spaces.filter((space) => !!spaceAccessFor(space, scope) && (scope.kind === 'all' || space.id === scope.spaceId))

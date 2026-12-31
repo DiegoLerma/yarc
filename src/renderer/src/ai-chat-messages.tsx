@@ -230,12 +230,16 @@ function TraceCluster({
 }
 
 export function MessageItem({
+  spaceId,
+  threadId,
   message,
   providers,
   canRetry,
   latestTurn,
   sendOp
 }: {
+  spaceId: string
+  threadId: string
   message: AiChatMessage
   providers: readonly AiChatProviderInfo[]
   canRetry: boolean
@@ -326,7 +330,7 @@ export function MessageItem({
           <div className="chat-error">
             <span>{message.error}</span>
             {canRetry ? (
-              <button type="button" className="chat-btn" onClick={() => void sendOp({ kind: 'retry' })}>
+              <button type="button" className="chat-btn" onClick={() => void sendOp({ kind: 'retry', spaceId, threadId })}>
                 Retry
               </button>
             ) : null}

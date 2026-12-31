@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { isSafeAiChatModelId, type AiChatEffort, type AiChatModelOption, type AiChatProvider } from '../../shared/ai-chat.ts'
 import { attachLineReader, terminateChild } from './ai-chat-claude.ts'
@@ -194,22 +195,34 @@ function sanitizeCachedProvider(raw: unknown): ProviderModelCatalog | undefined 
   return efforts ? { models, efforts, fetchedAt } : { models, fetchedAt }
 }
 
+function parseModelCatalogCache(raw: string): ModelCatalogCache {
+  const parsed = JSON.parse(raw) as unknown
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+  const record = parsed as Record<string, unknown>
+  const out: ModelCatalogCache = {}
+  for (const provider of ['claude', 'codex'] as const) {
+    const catalog = sanitizeCachedProvider(record[provider])
+    if (catalog) out[provider] = catalog
+  }
+  // Preserve Claude-only caches written before multi-provider support until the next save.
+  if (!out.claude && Array.isArray(record.models)) {
+    const legacy = sanitizeCachedProvider(record)
+    if (legacy) out.claude = legacy
+  }
+  return out
+}
+
 export function loadModelCatalogCache(file: string): ModelCatalogCache {
   try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    const record = parsed as Record<string, unknown>
-    const out: ModelCatalogCache = {}
-    for (const provider of ['claude', 'codex'] as const) {
-      const catalog = sanitizeCachedProvider(record[provider])
-      if (catalog) out[provider] = catalog
-    }
-    // Preserve Claude-only caches written before multi-provider support until the next save.
-    if (!out.claude && Array.isArray(record.models)) {
-      const legacy = sanitizeCachedProvider(record)
-      if (legacy) out.claude = legacy
-    }
-    return out
+    return parseModelCatalogCache(readFileSync(file, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+export async function loadModelCatalogCacheAsync(file: string): Promise<ModelCatalogCache> {
+  try {
+    return parseModelCatalogCache(await readFile(file, 'utf8'))
   } catch {
     return {}
   }

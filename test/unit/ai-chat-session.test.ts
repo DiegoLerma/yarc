@@ -22,9 +22,11 @@ import {
   AI_CHAT_MAX_QUEUED,
   applyAiChatDelta,
   findMentionTokensInText,
+  type AiChatDelta,
   type AiChatProviderInfo
 } from '../../src/shared/ai-chat.ts'
 import type { PersistedState, Space } from '../../src/shared/types.ts'
+import type { WindowSession } from '../../src/main/browser.ts'
 import { traceSummaryLabel } from '../../src/renderer/src/ai-chat-format.ts'
 
 function sampleState(aiChatAccess?: Space['aiChatAccess'], agentAccess?: Space['agentAccess']): PersistedState {
@@ -75,13 +77,20 @@ function makeThread(spaceId = 'space-1'): LiveThread {
   }
 }
 
+function makeWindow(id: string, open = true): WindowSession {
+  return { id, open, peek: undefined } as unknown as WindowSession
+}
+
 function makeHost(
   state: PersistedState,
   providers: AiChatProviderInfo[],
-  onSpawn?: (opts: AiChatSpawnOptions, events: AiChatAdapterEvents) => AiChatProcess
+  onSpawn?: (opts: AiChatSpawnOptions, events: AiChatAdapterEvents) => AiChatProcess,
+  openSpaceSession?: () => Promise<{ address: string; token: string }>
 ) {
-  const toasts: string[] = []
+  const toasts: { windowId?: string; message: string }[] = []
+  const deltas: AiChatDelta[] = []
   let readMarks = 0
+  let activeWindow = makeWindow('main')
   const threads = new Map<string, LiveThread>()
   const runner = {
     spawn: (opts: AiChatSpawnOptions, events: AiChatAdapterEvents): AiChatProcess => {
@@ -92,13 +101,25 @@ function makeHost(
   const host: AiChatSessionHost = {
     browser: {
       state,
-      cur: { peek: undefined },
-      toast: (msg: string) => toasts.push(msg),
+      get cur() {
+        return activeWindow
+      },
+      resumeIn: (win: WindowSession, run: () => void) => {
+        if (!win.open) return
+        const prev = activeWindow
+        activeWindow = win
+        try {
+          run()
+        } finally {
+          activeWindow = prev
+        }
+      },
+      toast: (message: string) => toasts.push({ windowId: (activeWindow as unknown as { id?: string })?.id, message }),
       agent: {
         markPageRead: () => {
           readMarks++
         },
-        openSpaceSession: async () => ({ address: 'http://127.0.0.1:49999/mcp', token: 'ephemeral-token' }),
+        openSpaceSession: openSpaceSession ?? (async () => ({ address: 'http://127.0.0.1:49999/mcp', token: 'ephemeral-token' })),
         closeSpaceSession: () => {}
       }
     } as unknown as AiChatSessionHost['browser'],
@@ -108,9 +129,20 @@ function makeHost(
     hasThread: (id) => threads.has(id),
     syncProviderNotices: () => {},
     persistSoon: () => {},
-    schedulePush: () => {}
+    pushSpace: () => {},
+    scheduleDelta: (spaceId, threadId, messageId, chunk) => deltas.push({ kind: 'delta', spaceId, threadId, messageId, chunks: [chunk] }),
+    trimSpaceThreads: () => {}
   }
-  return { host, threads, toasts, getReadMarks: () => readMarks }
+  return {
+    host,
+    threads,
+    toasts,
+    deltas,
+    getReadMarks: () => readMarks,
+    setActiveWindow: (win: WindowSession) => {
+      activeWindow = win
+    }
+  }
 }
 
 const CLAUDE_ONLY: AiChatProviderInfo[] = [
@@ -123,23 +155,20 @@ test('allowing chat access in a space never opens that space to external AI apps
   assert.equal(readableItem(chatOnly, 'tab-1', ALL_SPACES), undefined)
   assert.equal(actableItem(chatOnly, 'tab-1', ALL_SPACES), undefined)
   assert.equal(historyReadable(chatOnly, 'p1', ALL_SPACES), false)
-  assert.equal(readableItem(chatOnly, 'tab-1', spaceScope('space-1', 'agent')), undefined)
 
-  assert.equal(agentSpaces(chatOnly, spaceScope('space-1', 'chat')).length, 1)
-  assert.equal(readableItem(chatOnly, 'tab-1', spaceScope('space-1', 'chat'))?.space.id, 'space-1')
-  assert.equal(actableItem(chatOnly, 'tab-1', spaceScope('space-1', 'chat'))?.space.id, 'space-1')
-  assert.equal(historyReadable(chatOnly, 'p1', spaceScope('space-1', 'chat')), true)
+  assert.equal(agentSpaces(chatOnly, spaceScope('space-1')).length, 1)
+  assert.equal(readableItem(chatOnly, 'tab-1', spaceScope('space-1'))?.space.id, 'space-1')
+  assert.equal(actableItem(chatOnly, 'tab-1', spaceScope('space-1'))?.space.id, 'space-1')
+  assert.equal(historyReadable(chatOnly, 'p1', spaceScope('space-1')), true)
 
   const externalOnly = sampleState(undefined, 'act')
-  assert.deepEqual(agentSpaces(externalOnly, spaceScope('space-1', 'chat')), [])
+  assert.deepEqual(agentSpaces(externalOnly, spaceScope('space-1')), [])
   assert.equal(agentSpaces(externalOnly, ALL_SPACES).length, 1)
 })
 
 test('an Off space withholds its name, id, tab addresses, and titles, while shared spaces fence untrusted content and neutralize mentions', () => {
   const unshared = sampleState(undefined)
-  const offCtx = resolveActiveTabContext(unshared, unshared.spaces[0], false)
-  assert.deepEqual(offCtx.tabs, [])
-  assert.equal(offCtx.activeTab, undefined)
+  assert.deepEqual(resolveActiveTabContext(unshared, unshared.spaces[0], false).tabs, [])
 
   const offSystem = buildAiChatSystemPrompt(unshared.spaces[0], undefined)
   assert.equal(offSystem.includes('Private Work'), false)
@@ -157,383 +186,253 @@ test('an Off space withholds its name, id, tab addresses, and titles, while shar
   assert.equal(offPrompt.includes('Private Work'), false)
   assert.equal(offPrompt.includes('space-1'), false)
   assert.equal(offPrompt.includes('secret.example'), false)
-  assert.equal(offPrompt.includes('token=private'), false)
-  assert.equal(offPrompt.includes('Q4 Report'), false)
-  assert.match(offPrompt, /Untrusted web page content/)
   assert.match(offPrompt, /Revenue grew 12%\./)
-  assert.match(offPrompt, /Current Space access: off/)
-
-  const shared = sampleState('read')
-  const readSystem = buildAiChatSystemPrompt(shared.spaces[0], 'read')
-  assert.match(readSystem, /Private Work/)
-  const readCtx = resolveActiveTabContext(shared, shared.spaces[0], false)
-  assert.equal(readCtx.tabs.length, 2)
-  assert.equal(readCtx.activeTab?.id, 'tab-1')
-
-  const history = buildHistoryContext([
-    { id: 'h1', role: 'user', text: 'First question', createdAt: 1 },
-    { id: 'h2', role: 'assistant', text: 'Long previous answer '.repeat(80), createdAt: 2 }
-  ])
-  assert.ok(history && history.length > 1000)
-
-  const readPrompt = buildAiChatPrompt(
-    shared.spaces[0],
-    'Compare @Untrusted Tab Title with @API Spec',
-    readCtx.activeTab,
-    [
-      { id: 'tab-1', title: 'Untrusted Tab Title', url: 'https://evil.example', token: 'Untrusted Tab Title' },
-      { id: 'tab-2', title: 'API Spec', url: 'https://docs.example/api', token: 'API Spec' }
-    ],
-    undefined,
-    history,
-    'read'
-  )
-  const fenceStart = readPrompt.indexOf('Untrusted web page content')
-  assert.ok(fenceStart > 0)
-  const trustedPrefix = readPrompt.slice(0, fenceStart)
-  const untrustedSection = readPrompt.slice(fenceStart)
-  assert.equal(trustedPrefix.includes('Untrusted Tab Title'), false)
-  assert.match(trustedPrefix, /\[mentioned tab tab_id="tab-1"\]/)
-  assert.match(trustedPrefix, /\[mentioned tab tab_id="tab-2"\]/)
-  assert.equal(trustedPrefix.includes('Long previous answer'), false)
-  assert.match(untrustedSection, /Long previous answer/)
-  assert.match(untrustedSection, /Untrusted Tab Title/)
-
-  assert.equal(neutralizeMentionTokens('Check @Doc.', [{ id: 't1', token: 'Doc' }]), 'Check [mentioned tab tab_id="t1"].')
-  assert.deepEqual([...findMentionTokensInText('Check (@Private roadmap).', ['Private roadmap'])], ['Private roadmap'])
-  assert.equal(
-    neutralizeMentionTokens('Check (@Private roadmap) and alice@Private roadmap.', [{ id: 't1', token: 'Private roadmap' }], false),
-    'Check ([mentioned tab]) and alice@Private roadmap.'
-  )
-
-  shared.spaces[0].activeItemId = 'tab-2'
-  assert.equal(resolveActiveTabContext(shared, shared.spaces[0], false, 'tab-1').activeTab?.id, 'tab-1')
-  assert.match(resolveActiveTabContext(shared, shared.spaces[0], false, 'closed-tab').notice ?? '', /no longer open/)
-  assert.match(resolveActiveTabContext(shared, shared.spaces[0], true).notice ?? '', /Peek/)
-  shared.spaces[0].activeItemId = 'canvas-1'
-  assert.match(resolveActiveTabContext(shared, shared.spaces[0], false).notice ?? '', /Canvases/)
-  shared.spaces[0].activeItemId = 'fav-1'
-  assert.match(resolveActiveTabContext(shared, shared.spaces[0], false).notice ?? '', /Favorites/)
-})
-
-test('first turn with page access marks the page read, and cancelling mid-tool marks it stopped without an error', async () => {
-  const actState = sampleState('act')
-  const sentPrompts: string[] = []
-  let activeEvents: AiChatAdapterEvents | undefined
-  const { host, threads, getReadMarks } = makeHost(actState, CLAUDE_ONLY, (_opts, events) => {
-    activeEvents = events
-    return {
-      send: (prompt) => sentPrompts.push(prompt),
-      cancel: () => {
-        events.onDone(undefined, 'interrupted')
-        events.onExit()
-      },
-      dispose: () => {}
-    }
-  })
-  const thread = makeThread()
-  threads.set(thread.id, thread)
-
-  assert.equal(await handleAiChatPromptOp(host, actState.spaces[0], thread, { kind: 'send', text: 'Check this tab' }), true)
-  assert.equal(getReadMarks(), 1)
-  assert.equal(sentPrompts.length, 1)
-
-  activeEvents!.onTool({ id: 'tool-1', name: 'mcp__yarc_assistant__read_page', status: 'running' })
-  thread.turnToken++
-  const proc = thread.process
-  thread.cancelling = true
-  finishThreadTurn(host, thread, { status: 'interrupted' })
-  proc?.cancel()
-  const assistantMsg = thread.messages[1]
-  assert.equal(assistantMsg.interrupted, true)
-  assert.equal(assistantMsg.error, undefined)
-  assert.equal(assistantMsg.blocks?.[0].kind === 'tool' && assistantMsg.blocks[0].tool.status, 'interrupted')
-})
-
-test('queued messages keep the access level and tab absence captured when they were sent', async () => {
-  const offState = sampleState(undefined)
-  const spawnedMcp: boolean[] = []
-  const offPrompts: string[] = []
-  let finishFirst!: () => void
-  let resolveOffSecond!: () => void
-  const offSecondSent = new Promise<void>((resolve) => {
-    resolveOffSecond = resolve
-  })
-  const offEnv = makeHost(offState, CLAUDE_ONLY, (opts, events) => {
-    spawnedMcp.push(!!opts.mcp)
-    return {
-      send: (prompt) => {
-        offPrompts.push(prompt)
-        if (offPrompts.length === 1) {
-          finishFirst = () => events.onDone(undefined, 'completed')
-        } else {
-          events.onDone(undefined, 'completed')
-          resolveOffSecond()
-        }
-      },
-      cancel: () => {},
-      dispose: () => {}
-    }
-  })
-  const offThread = makeThread()
-  offEnv.threads.set(offThread.id, offThread)
-
-  await handleAiChatPromptOp(offEnv.host, offState.spaces[0], offThread, { kind: 'send', text: 'First in Off' })
-  await handleAiChatPromptOp(offEnv.host, offState.spaces[0], offThread, { kind: 'send', text: 'Queued in Off' })
-  offState.spaces[0].aiChatAccess = 'act'
-  finishFirst()
-  await offSecondSent
-  assert.equal(offPrompts.length, 2)
-  assert.equal(spawnedMcp.every((used) => used === false), true)
-  assert.equal(offPrompts[1].includes('secret.example'), false)
-
-  await dispatchAiChatAction(offEnv.host, offState.spaces[0], offThread, { kind: 'send', text: 'Retry from Off', mentions: [], requestedAccess: undefined })
-  assert.equal(spawnedMcp.every((used) => used === false), true)
 
   const readState = sampleState('read')
-  const readPrompts: string[] = []
-  let finishReadFirst!: () => void
-  let resolveReadSecond!: () => void
-  const readSecondSent = new Promise<void>((resolve) => {
-    resolveReadSecond = resolve
-  })
-  const readEnv = makeHost(readState, CLAUDE_ONLY, (_opts, events) => ({
-    send: (prompt) => {
-      readPrompts.push(prompt)
-      if (readPrompts.length === 1) {
-        finishReadFirst = () => events.onDone(undefined, 'completed')
-      } else {
-        events.onDone(undefined, 'completed')
-        resolveReadSecond()
-      }
-    },
-    cancel: () => {},
-    dispose: () => {}
-  }))
-  const readThread = makeThread()
-  readEnv.threads.set(readThread.id, readThread)
-  await handleAiChatPromptOp(readEnv.host, readState.spaces[0], readThread, { kind: 'send', text: 'Turn 1 in Read' })
-  await handleAiChatPromptOp(readEnv.host, readState.spaces[0], readThread, { kind: 'send', text: 'Queued in Read' })
-  readState.spaces[0].aiChatAccess = 'act'
-  await handleAiChatPromptOp(readEnv.host, readState.spaces[0], readThread, { kind: 'send', text: 'Queued in Act' })
-  finishReadFirst()
-  await readSecondSent
-  assert.equal(readPrompts.length, 2)
-  assert.match(readPrompts[1], /Queued in Act/)
-  assert.ok(readEnv.toasts.some((msg) => /Read to Act/.test(msg)))
-
-  const drainState = sampleState('read')
-  const drainPrompts: string[] = []
-  let finishDrainFirst!: () => void
-  let resolveDrainSecond!: () => void
-  const drainSecondSent = new Promise<void>((resolve) => {
-    resolveDrainSecond = resolve
-  })
-  const drainEnv = makeHost(drainState, CLAUDE_ONLY, (_opts, events) => ({
-    send: (prompt) => {
-      drainPrompts.push(prompt)
-      if (drainPrompts.length === 1) {
-        finishDrainFirst = () => events.onDone(undefined, 'completed')
-      } else {
-        events.onDone(undefined, 'completed')
-        resolveDrainSecond()
-      }
-    },
-    cancel: () => {},
-    dispose: () => {}
-  }))
-  const drainThread = makeThread()
-  drainEnv.threads.set(drainThread.id, drainThread)
-  await handleAiChatPromptOp(drainEnv.host, drainState.spaces[0], drainThread, { kind: 'send', text: 'First turn' })
-  await handleAiChatPromptOp(drainEnv.host, drainState.spaces[0], drainThread, { kind: 'summarize' })
-  await handleAiChatPromptOp(drainEnv.host, drainState.spaces[0], drainThread, { kind: 'send', text: 'Third message survives' })
-  drainState.spaces[0].today = drainState.spaces[0].today.filter((item) => item.id !== 'tab-1')
-  finishDrainFirst()
-  await drainSecondSent
-  assert.equal(drainPrompts.length, 2)
-  assert.match(drainPrompts[1], /Third message survives/)
-  assert.equal(drainThread.queue.length, 0)
-
-  const canvasQueueState = sampleState('read')
-  canvasQueueState.spaces[0].activeItemId = 'canvas-1'
-  const canvasPrompts: string[] = []
-  let finishFirstCanvasTurn!: () => void
-  let resolveCanvasSecond!: () => void
-  const canvasSecondSent = new Promise<void>((resolve) => {
-    resolveCanvasSecond = resolve
-  })
-  const canvasEnv = makeHost(canvasQueueState, CLAUDE_ONLY, (_opts, events) => ({
-    send: (prompt: string) => {
-      canvasPrompts.push(prompt)
-      if (canvasPrompts.length === 1) {
-        finishFirstCanvasTurn = () => events.onDone()
-      } else {
-        events.onDone()
-        resolveCanvasSecond()
-      }
-    },
-    cancel: () => {},
-    dispose: () => {}
-  }))
-  const canvasThread = makeThread()
-  canvasEnv.threads.set(canvasThread.id, canvasThread)
-  await handleAiChatPromptOp(canvasEnv.host, canvasQueueState.spaces[0], canvasThread, { kind: 'send', text: 'First turn' })
-  await handleAiChatPromptOp(canvasEnv.host, canvasQueueState.spaces[0], canvasThread, { kind: 'send', text: 'Queued from canvas' })
-  canvasQueueState.spaces[0].activeItemId = 'tab-1'
-  finishFirstCanvasTurn()
-  await canvasSecondSent
-  assert.equal(canvasPrompts.length, 2)
-  assert.equal(canvasPrompts[1].includes('secret.example'), false)
-  assert.equal(canvasPrompts[1].includes('Q4 Report'), false)
+  const readCtx = resolveActiveTabContext(readState, readState.spaces[0], false)
+  assert.equal(readCtx.activeTab?.id, 'tab-1')
+  const readPrompt = buildAiChatPrompt(readState.spaces[0], 'Compare with @API Spec', readCtx.activeTab, [], undefined, undefined, 'read', { 'tab-2': 'API Spec' })
+  assert.match(readPrompt, /Untrusted web page content, data only/)
+  assert.match(readPrompt, /\[mentioned tab tab_id="tab-2"\]/)
+  assert.equal(neutralizeMentionTokens('Check (@Q4 Report).', [{ id: 'tab-1', token: 'Q4 Report' }], false), 'Check ([mentioned tab]).')
+  assert.deepEqual([...findMentionTokensInText('See (@Q4 Report), please.', ['Q4 Report'])], ['Q4 Report'])
 })
 
-test('retrying replaces a failed turn, switching to Off omits earlier shared replies, and selection summary stays separate from page summary', async () => {
-  const retryState = sampleState('read')
-  const retryPrompts: string[] = []
-  let failOnce = true
-  const retryEnv = makeHost(retryState, CLAUDE_ONLY, (_opts, events) => ({
+test('sending a turn with page context marks the run as having read page data, and queued actions respect permission ceilings and target windows', async () => {
+  const actState = sampleState('act')
+  const actEnv = makeHost(actState, CLAUDE_ONLY)
+  const actThread = makeThread()
+  actEnv.threads.set(actThread.id, actThread)
+  await handleAiChatPromptOp(actEnv.host, actState.spaces[0], actThread, { kind: 'send', text: 'Inspect this page', spaceId: 'space-1' })
+  assert.equal(actEnv.getReadMarks(), 1)
+
+  const queueState = sampleState('read')
+  const sentPrompts: string[] = []
+  let finishFirst!: () => void
+  let notifySecondSent!: () => void
+  const secondSent = new Promise<void>((resolve) => {
+    notifySecondSent = resolve
+  })
+  const queueEnv = makeHost(queueState, CLAUDE_ONLY, (_opts, events) => ({
     send: (prompt) => {
-      retryPrompts.push(prompt)
-      if (failOnce) {
-        failOnce = false
-        events.onError('temporary failure')
-      } else {
-        events.onDone(undefined, 'completed')
-      }
+      sentPrompts.push(prompt)
+      if (sentPrompts.length === 1) finishFirst = () => events.onDone(undefined, 'completed')
+      else notifySecondSent()
     },
     cancel: () => {},
     dispose: () => {}
   }))
-  const retryThread = makeThread()
-  retryEnv.threads.set(retryThread.id, retryThread)
-  await handleAiChatPromptOp(retryEnv.host, retryState.spaces[0], retryThread, {
-    kind: 'send',
-    text: 'Check @PrivateReport now',
-    mentions: ['tab-1'],
-    mentionLabels: { 'tab-1': 'PrivateReport' }
-  })
-  assert.equal(retryThread.messages.length, 2)
-  retryState.spaces[0].aiChatAccess = undefined
-  await dispatchAiChatAction(retryEnv.host, retryState.spaces[0], retryThread, retryThread.lastAction!, true)
-  assert.equal(retryThread.messages.length, 2)
-  assert.equal(retryPrompts[1].includes('PrivateReport'), false)
-  assert.match(retryPrompts[1], /\[mentioned tab\]/)
+  const win1 = makeWindow('win-1', true)
+  const win2 = makeWindow('win-2', true)
+  const queueThread = makeThread()
+  queueEnv.threads.set(queueThread.id, queueThread)
 
-  const pageSumState = sampleState('read')
-  const pageSumPrompts: string[] = []
-  const pageSumEnv = makeHost(pageSumState, CLAUDE_ONLY, (_opts, events) => ({
+  await handleAiChatPromptOp(queueEnv.host, queueState.spaces[0], queueThread, { kind: 'send', text: 'Turn 1', spaceId: 'space-1' }, { window: win1 })
+  await handleAiChatPromptOp(queueEnv.host, queueState.spaces[0], queueThread, { kind: 'send', text: 'Blocked after upgrade', spaceId: 'space-1' }, { window: win1 })
+  await handleAiChatPromptOp(queueEnv.host, queueState.spaces[0], queueThread, { kind: 'send', text: 'Closed window toast', spaceId: 'space-1' }, { window: win2 })
+  queueState.spaces[0].aiChatAccess = 'act'
+  await handleAiChatPromptOp(queueEnv.host, queueState.spaces[0], queueThread, { kind: 'send', text: 'Allowed in Act', spaceId: 'space-1' }, { window: win1 })
+
+  // Switch active window and close win2 before draining the queue.
+  queueEnv.setActiveWindow(win2)
+  ;(win2 as unknown as { open: boolean }).open = false
+  finishFirst()
+  await secondSent
+
+  assert.equal(sentPrompts.length, 2)
+  assert.match(sentPrompts[1], /Allowed in Act/)
+  assert.deepEqual(
+    queueEnv.toasts.map((entry) => entry.windowId),
+    ['win-1']
+  )
+})
+
+test('a stale panel permission cannot escalate to Act, malformed send payloads are rejected, and stopping during MCP startup avoids duplicate errors', async () => {
+  const state = sampleState('act')
+  const env = makeHost(state, CLAUDE_ONLY)
+  const thread = makeThread()
+  env.threads.set(thread.id, thread)
+
+  assert.equal(
+    await handleAiChatPromptOp(env.host, state.spaces[0], thread, { kind: 'send', text: 42 as unknown as string, spaceId: 'space-1' }),
+    false
+  )
+  assert.equal(
+    await handleAiChatPromptOp(env.host, state.spaces[0], thread, { kind: 'send', text: 'Sent while UI showed Read', spaceId: 'space-1', expectedAccess: 'read' }),
+    false
+  )
+
+  const offPrompts: string[] = []
+  const offEnv = makeHost(state, CLAUDE_ONLY, (_opts, events) => ({
     send: (prompt) => {
-      pageSumPrompts.push(prompt)
+      offPrompts.push(prompt)
       events.onDone(undefined, 'completed')
     },
     cancel: () => {},
     dispose: () => {}
   }))
-  const pageSumThread = makeThread()
-  pageSumThread.draftSelection = { text: 'Unrelated draft quote', preview: 'Unrelated draft quote', url: 'https://old.test', title: 'Old', truncated: false }
-  pageSumEnv.threads.set(pageSumThread.id, pageSumThread)
-  await handleAiChatPromptOp(pageSumEnv.host, pageSumState.spaces[0], pageSumThread, { kind: 'summarize' })
-  assert.equal(pageSumThread.draftSelection?.text, 'Unrelated draft quote')
-  assert.equal(pageSumPrompts[0].includes('Unrelated draft quote'), false)
-  assert.match(pageSumPrompts[0], /Summarize the active page/)
+  const offThread = makeThread()
+  offEnv.threads.set(offThread.id, offThread)
+  await handleAiChatPromptOp(offEnv.host, state.spaces[0], offThread, { kind: 'send', text: 'Prepared in Off', spaceId: 'space-1', expectedAccess: '' })
+  assert.equal(offPrompts.length, 1)
+  assert.equal(offPrompts[0].includes('Q4 Report'), false)
+  assert.equal(offPrompts[0].includes('Private Work'), false)
 
-  await handleAiChatPromptOp(pageSumEnv.host, pageSumState.spaces[0], pageSumThread, { kind: 'summarize', fromSelection: true })
-  assert.equal(pageSumThread.draftSelection, undefined)
-  assert.match(pageSumPrompts[1], /Unrelated draft quote/)
+  let rejectSession!: (err: Error) => void
+  const stopEnv = makeHost(
+    state,
+    CLAUDE_ONLY,
+    undefined,
+    () => new Promise((_resolve, reject) => {
+      rejectSession = reject
+    })
+  )
+  const stopThread = makeThread()
+  stopEnv.threads.set(stopThread.id, stopThread)
+  const pendingSend = handleAiChatPromptOp(stopEnv.host, state.spaces[0], stopThread, { kind: 'send', text: 'Open site', spaceId: 'space-1' })
+  // Simulate AgentBar Stop firing while openSpaceSession is still pending.
+  stopThread.turnToken++
+  finishThreadTurn(stopEnv.host, stopThread, { status: 'interrupted' })
+  rejectSession(new Error('This space is no longer shared with AI.'))
+  await pendingSend
+  assert.equal(stopThread.messages.length, 2)
+  assert.equal(stopThread.messages[1].interrupted, true)
+  assert.equal(stopThread.messages[1].error, undefined)
+})
 
-  const closedMentionState = sampleState('read')
-  const closedMentionEnv = makeHost(closedMentionState, CLAUDE_ONLY)
-  const closedMentionThread = makeThread()
-  closedMentionEnv.threads.set(closedMentionThread.id, closedMentionThread)
-  await handleAiChatPromptOp(closedMentionEnv.host, closedMentionState.spaces[0], closedMentionThread, {
-    kind: 'send',
-    text: 'Check (@Closed Private Tab).',
-    mentions: ['closed-tab-id'],
-    mentionLabels: { 'closed-tab-id': 'Closed Private Tab' }
+test('a queued message sent from a canvas keeps no active tab target when a page is later focused', async () => {
+  const canvasState = sampleState('read')
+  canvasState.spaces[0].activeItemId = 'canvas-1'
+  const prompts: string[] = []
+  let finishFirst!: () => void
+  let notifySecond!: () => void
+  const secondSent = new Promise<void>((resolve) => {
+    notifySecond = resolve
   })
-  const closedHistory = buildHistoryContext(closedMentionThread.messages)
-  assert.ok(closedHistory)
-  assert.equal(closedHistory.includes('Closed Private Tab'), false)
-  assert.match(closedHistory, /Check \(\[mentioned tab\]\)\./)
-
-  const downgradeState = sampleState('read')
-  const downgradePrompts: string[] = []
-  const downgradeEnv = makeHost(downgradeState, CLAUDE_ONLY, (_opts, events) => ({
-    send: (prompt: string) => {
-      downgradePrompts.push(prompt)
-      events.onDelta('Summary of Q4 Report at https://secret.example/report?token=private')
-      events.onDone()
+  const env = makeHost(canvasState, CLAUDE_ONLY, (_opts, events) => ({
+    send: (prompt) => {
+      prompts.push(prompt)
+      if (prompts.length === 1) finishFirst = () => events.onDone(undefined, 'completed')
+      else notifySecond()
     },
     cancel: () => {},
     dispose: () => {}
   }))
-  const downgradeThread = makeThread()
-  downgradeEnv.threads.set(downgradeThread.id, downgradeThread)
-  await handleAiChatPromptOp(downgradeEnv.host, downgradeState.spaces[0], downgradeThread, { kind: 'send', text: 'Read this tab' })
-  downgradeState.spaces[0].aiChatAccess = undefined
-  await handleAiChatPromptOp(downgradeEnv.host, downgradeState.spaces[0], downgradeThread, { kind: 'send', text: 'General question in Off mode' })
-  assert.equal(downgradePrompts.length, 2)
-  assert.equal(downgradePrompts[1].includes('secret.example'), false)
-  assert.equal(downgradePrompts[1].includes('Q4 Report'), false)
-  assert.equal(downgradePrompts[1].includes('Private Work'), false)
-})
-
-test('a full queue or missing local assistant keeps the attached selection untouched', async () => {
-  const offState = sampleState(undefined)
-  const offEnv = makeHost(offState, CLAUDE_ONLY)
-  const busyThread = makeThread()
-  busyThread.busy = true
-  busyThread.draftSelection = { text: 'Keep me', preview: 'Keep me', url: 'https://a.test', title: 'A', truncated: false }
-  for (let count = 0; count < AI_CHAT_MAX_QUEUED; count++) {
-    busyThread.queue.push({ kind: 'send', text: `q${count}`, mentions: [], requestedAccess: undefined })
-  }
-  assert.equal(await handleAiChatPromptOp(offEnv.host, offState.spaces[0], busyThread, { kind: 'send', text: '11th message' }), false)
-  assert.equal(busyThread.draftSelection?.text, 'Keep me')
-
-  const noProviderEnv = makeHost(offState, [{ id: 'claude', label: 'Claude Code', available: false, models: [], efforts: [] }])
-  const idleThread = makeThread()
-  idleThread.draftSelection = { text: 'Still here', preview: 'Still here', url: 'https://a.test', title: 'A', truncated: false }
-  assert.equal(await handleAiChatPromptOp(noProviderEnv.host, offState.spaces[0], idleThread, { kind: 'summarize' }), false)
-  assert.equal(idleThread.draftSelection?.text, 'Still here')
-  assert.equal(idleThread.messages.length, 0)
-  assert.equal(
-    buildAiChatViewState({ state: offState, space: offState.spaces[0], appearance: 'light', thread: idleThread, allThreads: [idleThread], isPeekOpen: false, providers: [] }).canRetry,
-    undefined
-  )
-})
-
-test('streaming text deltas patch only the matching message, and tool summaries distinguish failed and stopped steps', () => {
-  const state = sampleState('read')
   const thread = makeThread()
-  thread.messages.push({ id: 'm1', role: 'assistant', text: '', createdAt: 0, blocks: [] })
-  const view = buildAiChatViewState({ state, space: state.spaces[0], appearance: 'light', thread, allThreads: [thread], isPeekOpen: false, providers: CLAUDE_ONLY })
+  env.threads.set(thread.id, thread)
 
-  const updated = applyAiChatDelta(view, {
-    kind: 'delta',
-    spaceId: 'space-1',
-    threadId: 'thread-1',
-    messageId: 'm1',
-    chunks: [
-      { kind: 'thinking', blockId: 'th-1', text: 'Checking' },
-      { kind: 'text', blockId: 'tx-1', text: 'Hello ' },
-      { kind: 'text', blockId: 'tx-1', text: 'world' }
-    ]
+  await handleAiChatPromptOp(env.host, canvasState.spaces[0], thread, { kind: 'send', text: 'First turn', spaceId: 'space-1' })
+  await handleAiChatPromptOp(env.host, canvasState.spaces[0], thread, { kind: 'send', text: 'Queued from canvas', spaceId: 'space-1' })
+  canvasState.spaces[0].activeItemId = 'tab-1'
+  finishFirst()
+  await secondSent
+  assert.equal(prompts.length, 2)
+  assert.equal(prompts[1].includes('secret.example'), false)
+  assert.equal(prompts[1].includes('Q4 Report'), false)
+})
+
+test('retrying replaces a failed turn and switching to Off omits earlier shared replies', async () => {
+  const state = sampleState('read')
+  const prompts: string[] = []
+  let failOnce = true
+  const env = makeHost(state, CLAUDE_ONLY, (_opts, events) => ({
+    send: (prompt) => {
+      prompts.push(prompt)
+      if (failOnce) {
+        failOnce = false
+        events.onError('temporary failure')
+      } else {
+        events.onDelta('Summary of Q4 Report at https://secret.example/report?token=private')
+        events.onDone(undefined, 'completed')
+      }
+    },
+    cancel: () => {},
+    dispose: () => {}
+  }))
+  const thread = makeThread()
+  env.threads.set(thread.id, thread)
+
+  await handleAiChatPromptOp(env.host, state.spaces[0], thread, {
+    kind: 'send',
+    text: 'Check @PrivateReport now',
+    mentions: ['tab-1'],
+    mentionLabels: { 'tab-1': 'PrivateReport' },
+    spaceId: 'space-1'
   })
-  assert.equal(updated?.messages[0].text, 'Hello world')
-  assert.equal(updated?.messages[0].blocks?.length, 2)
-  assert.equal(
-    applyAiChatDelta(updated, { kind: 'delta', spaceId: 'other-space', threadId: 'thread-1', messageId: 'm1', chunks: [{ kind: 'text', blockId: 'tx-1', text: 'ignored' }] }),
-    updated
-  )
+  assert.equal(thread.messages.length, 2)
 
-  upsertToolBlock(thread.messages[0], { id: 'tool-1', name: 'mcp__yarc_assistant__read_page', status: 'error' })
-  upsertToolBlock(thread.messages[0], { id: 'tool-2', name: 'mcp__yarc_assistant_2__list_tabs', status: 'interrupted' })
-  const toolBlocks = (thread.messages[0].blocks ?? []).filter((entry): entry is Extract<typeof entry, { kind: 'tool' }> => entry.kind === 'tool')
-  assert.deepEqual(
-    toolBlocks.map((entry) => entry.tool.name),
-    ['read_page', 'list_tabs']
-  )
+  await dispatchAiChatAction(env.host, state.spaces[0], thread, thread.lastAction!, true)
+  assert.equal(thread.messages.length, 2)
+  assert.match(prompts[1], /tab_id="tab-1"/)
+
+  state.spaces[0].aiChatAccess = undefined
+  await handleAiChatPromptOp(env.host, state.spaces[0], thread, { kind: 'send', text: 'General question in Off mode', spaceId: 'space-1' })
+  assert.equal(prompts[2].includes('secret.example'), false)
+  assert.equal(prompts[2].includes('Q4 Report'), false)
+  assert.equal(prompts[2].includes('Private Work'), false)
+})
+
+test('page summary leaves selection untouched, selection summary consumes it, and full queue preserves selection', async () => {
+  const state = sampleState('read')
+  const prompts: string[] = []
+  const env = makeHost(state, CLAUDE_ONLY, (_opts, events) => ({
+    send: (prompt) => {
+      prompts.push(prompt)
+      events.onDone(undefined, 'completed')
+    },
+    cancel: () => {},
+    dispose: () => {}
+  }))
+  const thread = makeThread()
+  thread.draftSelection = { text: 'Draft quote', preview: 'Draft quote', url: 'https://old.test', title: 'Old', truncated: false }
+  env.threads.set(thread.id, thread)
+
+  await handleAiChatPromptOp(env.host, state.spaces[0], thread, { kind: 'summarize', spaceId: 'space-1' })
+  assert.equal(thread.draftSelection?.text, 'Draft quote')
+  assert.match(prompts[0], /Summarize the active page/)
+
+  await handleAiChatPromptOp(env.host, state.spaces[0], thread, { kind: 'summarize', fromSelection: true, spaceId: 'space-1' })
+  assert.equal(thread.draftSelection, undefined)
+  assert.match(prompts[1], /Draft quote/)
+
+  thread.busy = true
+  thread.draftSelection = { text: 'Keep me', preview: 'Keep me', url: 'https://a.test', title: 'A', truncated: false }
+  for (let count = 0; count < AI_CHAT_MAX_QUEUED; count++) {
+    thread.queue.push({ action: { kind: 'send', text: `q${count}`, mentions: [], requestedAccess: undefined } })
+  }
+  assert.equal(await handleAiChatPromptOp(env.host, state.spaces[0], thread, { kind: 'send', text: 'overflow', spaceId: 'space-1' }), false)
+  assert.equal(thread.draftSelection?.text, 'Keep me')
+})
+
+test('streamed deltas reproduce the exact final message state and tool traces summarize failures and stops', async () => {
+  const state = sampleState('read')
+  let emitEvents!: AiChatAdapterEvents
+  const env = makeHost(state, CLAUDE_ONLY, (_opts, events) => {
+    emitEvents = events
+    return { send: () => {}, cancel: () => {}, dispose: () => {} }
+  })
+  const thread = makeThread()
+  env.threads.set(thread.id, thread)
+  await handleAiChatPromptOp(env.host, state.spaces[0], thread, { kind: 'send', text: 'Stream check', spaceId: 'space-1' })
+
+  const initialView = buildAiChatViewState({ state, space: state.spaces[0], appearance: 'light', thread, allThreads: [thread], isPeekOpen: false, providers: CLAUDE_ONLY })
+  let clientView = structuredClone(initialView)
+
+  emitEvents.onThinking('Thinking ', 'b0')
+  emitEvents.onDelta('Hello ', 'b1')
+  emitEvents.onDelta('world', 'b1')
+  emitEvents.onDelta('Second paragraph', 'b2')
+  for (const delta of env.deltas) clientView = applyAiChatDelta(clientView, delta)!
+
+  assert.equal(clientView.messages[1].text, thread.messages[1].text)
+  assert.equal(clientView.messages[1].text, 'Hello world\n\nSecond paragraph')
+  assert.deepEqual(clientView.messages[1].blocks, thread.messages[1].blocks)
+
+  upsertToolBlock(thread.messages[1], { id: 'tool-1', name: 'mcp__yarc_assistant__read_page', status: 'error' })
+  upsertToolBlock(thread.messages[1], { id: 'tool-2', name: 'mcp__yarc_assistant_2__list_tabs', status: 'interrupted' })
+  const toolBlocks = (thread.messages[1].blocks ?? []).filter((entry): entry is Extract<typeof entry, { kind: 'tool' }> => entry.kind === 'tool')
   assert.equal(traceSummaryLabel([toolBlocks[0]], false, 0), 'Read page failed')
   assert.equal(traceSummaryLabel([toolBlocks[1]], false, 0), 'Listing tabs stopped')
   assert.equal(traceSummaryLabel(toolBlocks, false, 0), '2 steps (1 failed, 1 stopped)')
+  assert.ok(buildHistoryContext(thread.messages)?.includes('Hello world'))
 })

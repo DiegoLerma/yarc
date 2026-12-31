@@ -10,9 +10,16 @@ export class AiChatHost {
   private loading: Promise<AiChat | undefined> | undefined
   private loadFailed = false
   private disposed = false
+  private historyQueue: Promise<unknown> = Promise.resolve()
 
   constructor(browser: Browser) {
     this.browser = browser
+  }
+
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.historyQueue.catch(() => undefined).then(task)
+    this.historyQueue = run.catch(() => undefined)
+    return run
   }
 
   private load(retry = false): Promise<AiChat | undefined> {
@@ -21,30 +28,38 @@ export class AiChatHost {
     if (this.loadFailed && !retry) return Promise.resolve(undefined)
     if (retry) this.loadFailed = false
     if (!this.loading) {
-      this.loading = import('./ai-chat')
-        .then(async ({ AiChat: AiChatImpl }) => {
-          if (this.disposed) return undefined
-          const instance = new AiChatImpl(this.browser)
-          await instance.init()
-          if (this.disposed) {
-            instance.shutdown()
-            return undefined
-          }
-          this.impl = instance
-          for (const windowSession of this.browser.wins) {
-            if (!windowSession.open || !windowSession.layout.aiChat) continue
-            this.browser.pushAiChatForSpace(this.browser.shownSpaceOf(windowSession))
-          }
-          return instance
-        })
-        .catch((err) => {
-          this.loading = undefined
-          this.loadFailed = true
-          console.warn('[ai-chat] failed to load panel:', err)
+      this.loading = this.enqueue(async () => {
+        if (this.disposed) return undefined
+        const { AiChat: AiChatImpl } = await import('./ai-chat')
+        if (this.disposed) return undefined
+        const instance = new AiChatImpl(this.browser)
+        await instance.init()
+        if (this.disposed) {
+          instance.shutdown()
           return undefined
-        })
+        }
+        this.impl = instance
+        for (const windowSession of this.browser.wins) {
+          if (!windowSession.open || !windowSession.layout.aiChat) continue
+          this.browser.pushAiChatForSpace(this.browser.shownSpaceOf(windowSession))
+        }
+        return instance
+      }).catch((err) => {
+        this.loading = undefined
+        this.loadFailed = true
+        console.warn('[ai-chat] failed to load panel:', err)
+        return undefined
+      })
     }
     return this.loading
+  }
+
+  structuralKey(spaceId: ID, peekOpen: boolean): string | undefined {
+    return this.impl?.structuralKey(spaceId, peekOpen)
+  }
+
+  flushDeltasForSpace(spaceId: ID): void {
+    this.impl?.flushDeltasForSpace(spaceId)
   }
 
   viewState(spaceId: ID, peekOpen: boolean): AiChatViewState | undefined {
@@ -83,27 +98,45 @@ export class AiChatHost {
     })
   }
 
-  spaceDeleted(spaceId: ID): void {
-    if (this.disposed) return
-    if (this.impl) return this.impl.spaceDeleted(spaceId)
-    if (this.loading) {
-      void this.loading.then((impl) => impl?.spaceDeleted(spaceId))
-      return
-    }
-    void import('../core/ai-chat-store').then(({ pruneAiChatHistory }) =>
-      pruneAiChatHistory(app.getPath('userData'), (thread) => thread.spaceId === spaceId)
-    )
+  spacesDeleted(spaceIds: ReadonlySet<ID>): void {
+    if (this.disposed || !spaceIds.size) return
+    const copy = new Set(spaceIds)
+    void this.enqueue(async () => {
+      if (this.disposed) return
+      if (this.impl) return this.impl.spacesDeleted(copy)
+      const { pruneAiChatHistory } = await import('../core/ai-chat-store')
+      await pruneAiChatHistory(app.getPath('userData'), (thread) => copy.has(thread.spaceId))
+    })
   }
 
-  async clearSpaces(spaceIds: ReadonlySet<ID>, since: number): Promise<void> {
-    if (this.disposed || !spaceIds.size) return
-    if (this.impl) return this.impl.clearSpaces(spaceIds, since)
-    if (this.loading) {
-      const impl = await this.loading
-      if (impl) return impl.clearSpaces(spaceIds, since)
-    }
-    const { pruneAiChatHistory } = await import('../core/ai-chat-store')
-    await pruneAiChatHistory(app.getPath('userData'), (thread) => spaceIds.has(thread.spaceId) && thread.updatedAt >= since)
+  spacesLinked(links: Readonly<Record<ID, ID>>): void {
+    if (this.disposed || !Object.keys(links).length) return
+    const copy = { ...links }
+    void this.enqueue(async () => {
+      if (this.disposed) return
+      if (this.impl) return this.impl.spacesLinked(copy)
+      const { remapAiChatHistorySpaces } = await import('../core/ai-chat-store')
+      await remapAiChatHistorySpaces(app.getPath('userData'), copy)
+    })
+  }
+
+  spaceProfileChanged(spaceId: ID): void {
+    if (this.disposed) return
+    this.impl?.spaceProfileChanged(spaceId)
+  }
+
+  clearSpaces(spaceIds: ReadonlySet<ID>, since: number): Promise<void> {
+    if (this.disposed || !spaceIds.size) return Promise.resolve()
+    const copy = new Set(spaceIds)
+    return this.enqueue(async () => {
+      if (this.disposed) return
+      if (this.impl) return this.impl.clearSpaces(copy, since)
+      const { pruneAiChatHistory } = await import('../core/ai-chat-store')
+      await pruneAiChatHistory(app.getPath('userData'), (thread) => copy.has(thread.spaceId) && thread.updatedAt >= since, {
+        removeBackups: true,
+        strict: true
+      })
+    })
   }
 
   shutdown(): void {

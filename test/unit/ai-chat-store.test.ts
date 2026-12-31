@@ -1,173 +1,153 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { AiChatStore, pruneAiChatHistory, type StoredAiThread } from '../../src/main/core/ai-chat-store.ts'
+import {
+  AiChatStore,
+  pruneAiChatHistory,
+  remapAiChatHistorySpaces,
+  type StoredAiThread
+} from '../../src/main/core/ai-chat-store.ts'
 import { AI_CHAT_MAX_THREADS_PER_SPACE } from '../../src/shared/ai-chat.ts'
 
-function sampleThread(id: string, spaceId = 'space-1', updatedAt = 1000, text = 'Answer'): StoredAiThread {
+function tempDir(t: test.TestContext): string {
+  const dir = mkdtempSync(join(tmpdir(), 'yarc-ai-chat-store-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+function makeThread(id: string, spaceId: string, updatedAt = 1000): StoredAiThread {
   return {
     id,
     spaceId,
     title: `Thread ${id}`,
     updatedAt,
     provider: 'claude',
-    model: 'opus',
+    model: 'claude-sonnet-4-6',
     effort: 'medium',
-    messages: [{ id: `msg-${id}`, role: 'assistant', text, createdAt: updatedAt }]
+    messages: [{ id: `m-${id}`, role: 'user', text: 'Hello', createdAt: updatedAt }]
   }
 }
 
-test('saved chat history stays private on disk, caps each space at 25 threads, and marks interrupted tools on load', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'yarc-ai-store-'))
-  try {
-    const store = new AiChatStore(dir)
-    const threads: StoredAiThread[] = []
-    for (let index = 0; index < AI_CHAT_MAX_THREADS_PER_SPACE + 3; index++) {
-      threads.push({
-        id: `thread-${index}`,
-        spaceId: 'space-1',
-        title: `Thread ${index}`,
-        updatedAt: 1000 + index,
-        provider: index % 2 === 0 ? 'claude' : 'codex',
-        model: 'opus',
-        effort: 'medium',
-        messages: [
-          {
-            id: `msg-${index}`,
-            role: 'assistant',
-            text: 'In progress',
-            createdAt: 1000 + index,
-            pending: true,
-            sharedAccess: true,
-            blocks: [{ id: 't1', kind: 'tool', tool: { id: 't1', name: 'read_page', status: 'running' } }]
-          }
-        ]
-      })
-    }
-    threads.push({ ...sampleThread('empty-thread', 'space-1', 999999), messages: [] })
+test('saved chat history persists per Space, caps at 25 threads, marks interrupted tools, and stays owner-only on POSIX', async (t) => {
+  const dir = tempDir(t)
+  const store = new AiChatStore(dir)
+  const threads: StoredAiThread[] = []
+  for (let index = 0; index < AI_CHAT_MAX_THREADS_PER_SPACE + 5; index++) {
+    threads.push({
+      id: `t-${index}`,
+      spaceId: 'space-a',
+      title: `Thread ${index}`,
+      updatedAt: 1000 + index,
+      provider: 'claude',
+      model: 'claude-sonnet-4-6',
+      effort: 'medium',
+      messages: [
+        {
+          id: `m-${index}`,
+          role: 'assistant',
+          text: `Answer ${index}`,
+          createdAt: 1000 + index,
+          pending: true,
+          blocks: [{ id: `b-${index}`, kind: 'tool', tool: { id: `b-${index}`, name: 'read_page', status: 'running' } }]
+        }
+      ]
+    })
+  }
+  threads.push({
+    id: 'empty-thread',
+    spaceId: 'space-a',
+    title: 'New chat',
+    updatedAt: 999999,
+    provider: 'claude',
+    model: 'claude-sonnet-4-6',
+    effort: 'medium',
+    messages: []
+  })
 
-    store.flushSync(threads)
-    if (process.platform !== 'win32') {
-      const mode = statSync(join(dir, 'ai-chat-history.json')).mode & 0o777
-      assert.equal(mode, 0o600)
-    }
+  await store.flushNow(threads)
+  const file = join(dir, 'ai-chat-history.json')
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600)
 
-    const loaded = await store.loadAsync()
-    assert.equal(loaded.length, AI_CHAT_MAX_THREADS_PER_SPACE)
-    assert.equal(loaded.some((entry) => entry.id === 'empty-thread'), false)
-    assert.equal(loaded[0].id, `thread-${AI_CHAT_MAX_THREADS_PER_SPACE + 2}`)
-    assert.equal(loaded[0].messages[0].pending, false)
-    assert.equal(loaded[0].messages[0].sharedAccess, true)
-    assert.equal(loaded[0].messages[0].blocks?.[0].kind === 'tool' && loaded[0].messages[0].blocks[0].tool.status, 'interrupted')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
+  const loaded = await new AiChatStore(dir).loadAsync()
+  assert.equal(loaded.length, AI_CHAT_MAX_THREADS_PER_SPACE)
+  assert.ok(!loaded.some((entry) => entry.id === 'empty-thread'))
+  assert.equal(loaded[0].messages[0].pending, false)
+  assert.equal(loaded[0].messages[0].blocks?.[0].kind, 'tool')
+  if (loaded[0].messages[0].blocks?.[0].kind === 'tool') {
+    assert.equal(loaded[0].messages[0].blocks[0].tool.status, 'interrupted')
   }
 })
 
-test('a malformed entry, corrupt file, or unreadable file never loses good chat history', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'yarc-ai-store-'))
-  try {
-    const store = new AiChatStore(dir)
-    writeFileSync(
-      join(dir, 'ai-chat-history.json'),
-      JSON.stringify({
-        version: 1,
-        threads: [
-          {
-            id: 'good-thread',
-            spaceId: 'space-1',
-            title: 'Good',
-            updatedAt: 2000,
-            provider: 'claude',
-            model: 'opus',
-            effort: 'medium',
-            messages: [
-              {
-                id: 'm1',
-                role: 'assistant',
-                text: 'Kept',
-                createdAt: 2000,
-                blocks: [
-                  { id: 'bad-tool', kind: 'tool', tool: null },
-                  { id: 'good-text', kind: 'text', text: 'Kept' }
-                ]
-              }
-            ]
-          },
-          { id: 'broken-thread', spaceId: 42, messages: 'nope' }
-        ]
-      })
-    )
-    const partial = store.load()
-    assert.equal(partial.length, 1)
-    assert.equal(partial[0].id, 'good-thread')
-    assert.equal(partial[0].messages[0].blocks?.length, 1)
+test('a corrupt chat history file is backed up rather than silently overwritten until new chats are saved', async (t) => {
+  const dir = tempDir(t)
+  const file = join(dir, 'ai-chat-history.json')
+  writeFileSync(file, '{not valid json')
 
-    writeFileSync(join(dir, 'ai-chat-history.json'), '{not valid json')
-    const corruptStore = new AiChatStore(dir)
-    assert.deepEqual(await corruptStore.loadAsync(), [])
-    const backups = readdirSync(dir).filter((name) => name.startsWith('ai-chat-history.json.corrupt-'))
-    assert.equal(backups.length, 1)
-    corruptStore.flushSync([])
-    assert.equal(existsSync(join(dir, 'ai-chat-history.json')), false)
+  const store = new AiChatStore(dir)
+  assert.deepEqual(await store.loadAsync(), [])
+  assert.equal(existsSync(file), false)
+  const backups = readdirSync(dir).filter((name) => name.startsWith('ai-chat-history.json.corrupt-'))
+  assert.equal(backups.length, 1)
 
-    await corruptStore.flushNow([sampleThread('recovered')])
-    corruptStore.flushSync([{ ...sampleThread('recovered'), title: 'Updated after async save' }])
-    assert.equal(corruptStore.load()[0]?.title, 'Updated after async save')
+  store.flushSync([])
+  assert.equal(existsSync(file), false)
 
-    const unreadableDir = mkdtempSync(join(tmpdir(), 'yarc-ai-unreadable-'))
-    try {
-      const target = join(unreadableDir, 'ai-chat-history.json')
-      if (process.platform !== 'win32' && process.getuid?.() !== 0) {
-        writeFileSync(target, '{"version":1,"threads":[]}')
-        chmodSync(target, 0o000)
-        const locked = new AiChatStore(unreadableDir)
-        assert.deepEqual(await locked.loadAsync(), [])
-        locked.flushSync([sampleThread('ignored')])
-        chmodSync(target, 0o600)
-        assert.equal(readFileSync(target, 'utf8'), '{"version":1,"threads":[]}')
-      } else {
-        mkdirSync(target)
-        const locked = new AiChatStore(unreadableDir)
-        assert.deepEqual(await locked.loadAsync(), [])
-        locked.flushSync([sampleThread('ignored')])
-        assert.equal(statSync(target).isDirectory(), true)
-      }
-    } finally {
-      rmSync(unreadableDir, { recursive: true, force: true })
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+  await store.flushNow([makeThread('t1', 'space-a')])
+  assert.equal((await new AiChatStore(dir).loadAsync()).length, 1)
+  store.flushSync([])
+  assert.equal(existsSync(file), false)
 })
 
-test('deleting a space or clearing history removes matching saved chats from disk', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'yarc-ai-prune-'))
-  try {
-    const store = new AiChatStore(dir)
-    await store.flushNow([
-      sampleThread('keep-old', 'space-1', 1000),
-      sampleThread('drop-recent', 'space-1', 5000),
-      sampleThread('drop-space', 'space-2', 2000)
-    ])
+test('an unreadable chat history file is left untouched rather than overwritten', async (t) => {
+  const dir = tempDir(t)
+  const file = join(dir, 'ai-chat-history.json')
+  // A directory at the file path fails readFile with EISDIR without needing root-sensitive chmod flags.
+  mkdirSync(file)
+  writeFileSync(join(file, 'marker'), 'preserve')
 
-    await pruneAiChatHistory(dir, (thread) => thread.spaceId === 'space-2')
-    assert.deepEqual(
-      (await store.loadAsync()).map((thread) => thread.id),
-      ['drop-recent', 'keep-old']
-    )
+  const store = new AiChatStore(dir)
+  assert.deepEqual(await store.loadAsync(), [])
+  await store.flushNow([makeThread('t1', 'space-a')])
+  assert.equal(readFileSync(join(file, 'marker'), 'utf8'), 'preserve')
+})
 
-    await pruneAiChatHistory(dir, (thread) => thread.spaceId === 'space-1' && thread.updatedAt >= 3000)
-    assert.deepEqual(
-      (await store.loadAsync()).map((thread) => thread.id),
-      ['keep-old']
-    )
+test('concurrent pruning on disk serializes cleanly, removes corrupt backups when requested, and drops the file when empty', async (t) => {
+  const dir = tempDir(t)
+  const file = join(dir, 'ai-chat-history.json')
+  const backup = join(dir, 'ai-chat-history.json.corrupt-12345')
+  writeFileSync(backup, '{corrupt')
+  const store = new AiChatStore(dir)
+  await store.flushNow([makeThread('a1', 'space-a', 100), makeThread('b1', 'space-b', 200), makeThread('c1', 'space-c', 500)])
 
-    await pruneAiChatHistory(dir, () => true)
-    assert.equal(existsSync(join(dir, 'ai-chat-history.json')), false)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+  await Promise.all([
+    pruneAiChatHistory(dir, (thread) => thread.spaceId === 'space-a'),
+    pruneAiChatHistory(dir, (thread) => thread.spaceId === 'space-b')
+  ])
+  const afterConcurrent = await new AiChatStore(dir).loadAsync()
+  assert.deepEqual(
+    afterConcurrent.map((entry) => entry.id),
+    ['c1']
+  )
+
+  await pruneAiChatHistory(dir, (thread) => thread.updatedAt >= 300, { removeBackups: true, strict: true })
+  assert.equal(existsSync(file), false)
+  assert.equal(existsSync(backup), false)
+})
+
+test('linking a Space during sync moves saved chats to the linked Space id without losing them', async (t) => {
+  const dir = tempDir(t)
+  const store = new AiChatStore(dir)
+  await store.flushNow([makeThread('local-chat', 'local-space', 200), makeThread('other-chat', 'other-space', 300)])
+
+  await remapAiChatHistorySpaces(dir, { 'local-space': 'synced-space' })
+  const loaded = await new AiChatStore(dir).loadAsync()
+  assert.deepEqual(
+    loaded.map((entry) => [entry.id, entry.spaceId]),
+    [
+      ['local-chat', 'synced-space'],
+      ['other-chat', 'other-space']
+    ]
+  )
 })

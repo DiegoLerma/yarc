@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { applyAiChatDelta, type AiChatOp, type AiChatViewState } from '../../shared/ai-chat'
-import type { ID } from '../../shared/types'
 import { useSpaceTheme } from './api'
 import { Icon } from './icons'
 import { RECIPE_ICONS, accessAriaLabel } from './ai-chat-format'
@@ -23,23 +22,8 @@ function AiChatApp() {
   const [dismissedNotice, setDismissedNotice] = useState<string>()
   const listRef = useRef<HTMLDivElement>(null)
   const draftsRef = useRef(new Map<string, ComposerDraft>())
-  const spaceIdRef = useRef<ID | undefined>(undefined)
-  spaceIdRef.current = state?.spaceId
-
   const handleOp = useCallback((op: AiChatOp): Promise<boolean> => {
     if (op.kind === 'deleteThread') draftsRef.current.delete(op.threadId)
-    const spaceId = spaceIdRef.current
-    if (
-      spaceId &&
-      !('spaceId' in op && op.spaceId) &&
-      op.kind !== 'sync' &&
-      op.kind !== 'close' &&
-      op.kind !== 'refreshModels' &&
-      op.kind !== 'copyText' &&
-      op.kind !== 'openUrl'
-    ) {
-      return sendOp({ ...op, spaceId })
-    }
     return sendOp(op)
   }, [])
 
@@ -151,7 +135,7 @@ function AiChatApp() {
             disabled={state.busy}
             onClick={() => {
               setOpenMenu(null)
-              void handleOp({ kind: 'newThread' })
+              void handleOp({ kind: 'newThread', spaceId: state.spaceId })
             }}
           >
             <Icon name="plus" size={15} />
@@ -232,8 +216,9 @@ function AiChatApp() {
                         type="button"
                         className="chat-starter"
                         onClick={() => {
-                          if (recipe.id === 'summarize') void handleOp({ kind: 'summarize' })
-                          else void handleOp({ kind: 'send', text: recipe.slash, mentions: [], spaceId: state.spaceId, threadId: state.threadId })
+                          const expectedAccess = state.spaceAccess ?? ''
+                          if (recipe.id === 'summarize') void handleOp({ kind: 'summarize', spaceId: state.spaceId, expectedAccess })
+                          else void handleOp({ kind: 'send', text: recipe.slash, mentions: [], spaceId: state.spaceId, threadId: state.threadId, expectedAccess })
                         }}
                       >
                         <span className="chat-starter-ico">
@@ -255,7 +240,7 @@ function AiChatApp() {
                       type="button"
                       className="chat-btn primary"
                       data-testid="ai-chat-allow-read"
-                      onClick={() => void handleOp({ kind: 'grantSpace', access: 'read' })}
+                      onClick={() => void handleOp({ kind: 'grantSpace', access: 'read', spaceId: state.spaceId })}
                     >
                       Allow Read
                     </button>
@@ -263,7 +248,7 @@ function AiChatApp() {
                       type="button"
                       className="chat-btn"
                       data-testid="ai-chat-allow-act"
-                      onClick={() => void handleOp({ kind: 'grantSpace', access: 'act' })}
+                      onClick={() => void handleOp({ kind: 'grantSpace', access: 'act', spaceId: state.spaceId })}
                     >
                       Allow Act
                     </button>
@@ -291,6 +276,8 @@ function AiChatApp() {
           state.messages.map((message, index) => (
             <MessageItem
               key={message.id}
+              spaceId={state.spaceId}
+              threadId={state.threadId}
               message={message}
               providers={state.providers}
               canRetry={!!state.canRetry && index === state.messages.length - 1}

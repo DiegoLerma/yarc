@@ -4,6 +4,8 @@ import { findCanvas, findItem } from '../../shared/tree.ts'
 import {
   AI_CHAT_MAX_HISTORY_CHARS,
   DEFAULT_AI_CHAT_RECIPES,
+  appendAiChatBlockChunk,
+  joinAiChatTextBlocks,
   splitMentionTokens,
   type AiChatBlock,
   type AiChatEffort,
@@ -21,6 +23,11 @@ import type { WindowSession } from '../browser.ts'
 import type { AiChatProcess } from '../core/ai-chat-runner.ts'
 import type { StoredAiThread } from '../core/ai-chat-store.ts'
 
+export interface QueuedAiChatAction {
+  action: AiChatPendingAction
+  window?: WindowSession
+}
+
 export interface LiveThread {
   id: string
   spaceId: ID
@@ -37,7 +44,7 @@ export interface LiveThread {
   activeAssistantId?: string
   lastAction?: AiChatPendingAction
   draftSelection?: { text: string; preview: string; url: string; title: string; truncated: boolean }
-  queue: AiChatPendingAction[]
+  queue: QueuedAiChatAction[]
   process?: AiChatProcess
   processKey?: string
   usesMcp: boolean
@@ -178,7 +185,6 @@ export function buildAiChatPrompt(
   }
   if (selection) {
     trustedLines.push(selection.truncated ? 'The user attached selected text from the page (trimmed to 16,000 characters).' : 'The user attached selected text from the page.')
-    // Never include page URL or title when Space access is Off.
     untrustedDetails.push(
       spaceAccess ? `Selection from ${selection.url} (${selection.title}):\n${selection.text}` : `Selected text:\n${selection.text}`
     )
@@ -193,28 +199,9 @@ export function buildAiChatPrompt(
 
 export function appendTextBlock(current: AiChatMessage, kind: 'text' | 'thinking', chunk: string, blockId?: string): string {
   const blocks = (current.blocks ??= [])
-  let block: Extract<AiChatBlock, { kind: 'text' | 'thinking' }> | undefined
-  if (blockId) {
-    const existing = blocks.find((entry) => entry.kind === kind && entry.id === blockId)
-    if (existing && existing.kind === kind) block = existing
-  } else {
-    const last = blocks[blocks.length - 1]
-    if (last && last.kind === kind) block = last
-  }
-  if (block) {
-    block.text += chunk
-  } else {
-    const created: Extract<AiChatBlock, { kind: 'text' | 'thinking' }> = { id: blockId ?? randomUUID(), kind, text: chunk }
-    block = created
-    blocks.push(created)
-  }
-  if (kind === 'text') {
-    current.text = blocks
-      .filter((entry): entry is Extract<AiChatBlock, { kind: 'text' }> => entry.kind === 'text')
-      .map((entry) => entry.text)
-      .join('\n\n')
-  }
-  return block.id
+  const resolvedId = appendAiChatBlockChunk(blocks, kind, chunk, blockId, randomUUID)
+  if (kind === 'text') current.text = joinAiChatTextBlocks(blocks)
+  return resolvedId
 }
 
 export function upsertToolBlock(current: AiChatMessage, tool: AiChatToolEvent): void {
@@ -241,7 +228,6 @@ export function resolveActiveTabContext(
   isPeekOpen: boolean,
   overrideTabId?: ID
 ): { activeTab?: AiChatTabRef; notice?: string; tabs: AiChatTabRef[] } {
-  // Never expose tab URLs or titles when the Space is not shared with AI chat.
   if (!space.aiChatAccess) return { tabs: [] }
   const tabs: AiChatTabRef[] = agentTabs(state, space).map((row) => ({
     id: row.id,
@@ -264,6 +250,19 @@ export function resolveActiveTabContext(
   const matched = tabs.find((tab) => tab.id === targetId)
   if (!matched && overrideTabId) return { tabs, notice: 'That tab is no longer in this Space.' }
   return { activeTab: matched, tabs }
+}
+
+export function buildAiChatStructuralKey(
+  state: PersistedState,
+  space: Space,
+  appearance: Space['appearance'],
+  scene: string | undefined,
+  isPeekOpen: boolean
+): string {
+  const base = `${space.id}|${space.name}|${space.emoji ?? ''}|${space.aiChatAccess ?? ''}|${appearance ?? ''}|${scene ?? ''}|${space.color}|${space.color2 ?? ''}|${isPeekOpen ? 1 : 0}|${space.activeItemId ?? ''}`
+  if (!space.aiChatAccess) return base
+  const tabs = agentTabs(state, space)
+  return `${base}|${tabs.map((row) => `${row.id}:${row.section}:${row.title}:${row.url}`).join('\n')}`
 }
 
 export function listSpaceThreadSummaries(allThreads: Iterable<LiveThread>, spaceId: ID): AiChatThreadSummary[] {
@@ -322,6 +321,6 @@ export function buildAiChatViewState(params: {
     recipes: DEFAULT_AI_CHAT_RECIPES,
     draftSelection: thread.draftSelection,
     queuedCount: thread.queue.length,
-    queuedPreview: thread.queue[0]?.text.replace(/\s+/g, ' ').slice(0, 80)
+    queuedPreview: thread.queue[0]?.action.text.replace(/\s+/g, ' ').slice(0, 80)
   }
 }

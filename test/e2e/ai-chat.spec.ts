@@ -147,23 +147,11 @@ const readline = require('node:readline');
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log([
-    '  -p, --print',
-    '  --verbose',
-    '  --input-format <fmt>',
-    '  --output-format <fmt>',
-    '  --include-partial-messages',
-    '  --no-session-persistence',
-    '  --restricted',
-    '  --tools <tools>',
-    '  --strict-mcp-config',
-    '  --disable-slash-commands',
-    '  --permission-mode <mode>',
-    '  --permission-prompts <mode>',
-    '  --effort <level>',
-    '  --mcp-config <cfg>',
-    '  --allowedTools <tools>',
-    '  --model <model>',
-    '  --append-system-prompt <text>'
+    '  -p, --print', '  --verbose', '  --input-format <fmt>', '  --output-format <fmt>',
+    '  --include-partial-messages', '  --no-session-persistence', '  --restricted',
+    '  --tools <tools>', '  --strict-mcp-config', '  --disable-slash-commands',
+    '  --permission-mode <mode>', '  --permission-prompts <mode>', '  --effort <level>',
+    '  --mcp-config <cfg>', '  --allowedTools <tools>', '  --model <model>', '  --append-system-prompt <text>'
   ].join('\\n'));
   process.exit(0);
 }
@@ -291,47 +279,20 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   await restart({ PATH: `${binDir}:${process.env.PATH ?? ''}` })
 }
 
-test('opening AI chat docks it on the right, follows window width and Space themes, and keeps Space access separate from external AI apps', async () => {
-  const externalPort = await freePort()
+test('opening AI chat docks it on the right, remembers its width, hides on narrow windows, and follows Space themes', async () => {
   await openTab(`${base}/alpha`)
   await dispatch({ type: 'toggleAiChat' })
   const chat = await aiChatPage()
 
   const opened = await state()
   expect(opened.settings.agentControl).toBe(false)
-  expect(opened.spaces[0].agentAccess).toBeUndefined()
-  expect(opened.spaces[0].aiChatAccess).toBeUndefined()
   expect(opened.settings.aiChatVisible).toBe(true)
   expect(opened.layout.aiChat).toBeTruthy()
   expect(opened.layout.content.x + opened.layout.content.width).toBeLessThan(opened.layout.aiChat!.x)
 
   // Fit inside 1024px Windows CI screens while still verifying width persistence.
   await dispatch({ type: 'settings', patch: { sidePanelWidth: 300 } })
-  await expect.poll(async () => (await state()).settings.sidePanelWidth).toBe(300)
   await expect.poll(async () => (await state()).layout.aiChat?.width).toBe(300)
-
-  await dispatch({ type: 'settings', patch: { agentControl: true, agentPort: externalPort } })
-  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.agent.connect().listening)).toBe(true)
-  const externalToken = readFileSync(join(userData, 'agent-token'), 'utf8').trim()
-
-  await expect(chat.getByTestId('ai-chat-access-trigger')).toHaveAttribute('aria-label', 'Space access: Off')
-  await chat.getByTestId('ai-chat-access-trigger').click()
-  const accessMenu = chat.getByTestId('ai-chat-access-menu')
-  await expect(accessMenu).toBeVisible()
-  await expect(accessMenu).toContainText('separate from external AI apps')
-
-  await accessMenu.getByRole('radio', { name: 'Read' }).click()
-  await expect.poll(async () => (await space()).aiChatAccess).toBe('read')
-  expect((await space()).agentAccess).toBeUndefined()
-  expect(await listExternalSpaces(externalPort, externalToken)).toMatch(/hasn.t let you into any space/i)
-
-  await accessMenu.getByRole('radio', { name: 'Act' }).click()
-  await expect.poll(async () => (await space()).aiChatAccess).toBe('act')
-  expect((await space()).agentAccess).toBeUndefined()
-  expect(await listExternalSpaces(externalPort, externalToken)).toMatch(/hasn.t let you into any space/i)
-
-  await accessMenu.getByRole('radio', { name: 'Off' }).click()
-  await expect.poll(async () => (await space()).aiChatAccess).toBeUndefined()
 
   await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(640, 720))
   await expect.poll(async () => (await state()).layout.aiChat).toBeUndefined()
@@ -354,6 +315,33 @@ test('opening AI chat docks it on the right, follows window width and Space them
     await expect(chat.locator('html')).toHaveAttribute('data-appearance', expectedAppearance!)
     await expect(chat.locator('.chat-shell')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   }
+})
+
+test('allowing Read or Act in AI chat keeps that Space hidden from external AI apps', async () => {
+  const externalPort = await freePort()
+  await dispatch({ type: 'settings', patch: { agentControl: true, agentPort: externalPort } })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.agent.connect().listening)).toBe(true)
+  const externalToken = readFileSync(join(userData, 'agent-token'), 'utf8').trim()
+
+  await dispatch({ type: 'toggleAiChat' })
+  const chat = await aiChatPage()
+  await expect(chat.getByTestId('ai-chat-access-trigger')).toHaveAttribute('aria-label', 'Space access: Off')
+  await chat.getByTestId('ai-chat-access-trigger').click()
+  const accessMenu = chat.getByTestId('ai-chat-access-menu')
+  await expect(accessMenu).toContainText('separate from external AI apps')
+
+  await accessMenu.getByRole('radio', { name: 'Read' }).click()
+  await expect.poll(async () => (await space()).aiChatAccess).toBe('read')
+  expect((await space()).agentAccess).toBeUndefined()
+  expect(await listExternalSpaces(externalPort, externalToken)).toMatch(/hasn.t let you into any space/i)
+
+  await accessMenu.getByRole('radio', { name: 'Act' }).click()
+  await expect.poll(async () => (await space()).aiChatAccess).toBe('act')
+  expect((await space()).agentAccess).toBeUndefined()
+  expect(await listExternalSpaces(externalPort, externalToken)).toMatch(/hasn.t let you into any space/i)
+
+  await accessMenu.getByRole('radio', { name: 'Off' }).click()
+  await expect.poll(async () => (await space()).aiChatAccess).toBeUndefined()
 })
 
 test('opening AI chat closes an extension side panel, and opening an extension side panel closes AI chat', async () => {
@@ -454,6 +442,23 @@ test('asking AI about selected text from the page menu attaches it only in that 
   expect(littleLabels.some((label) => label.startsWith('Ask AI about') || label.includes('Summarize Selection with AI'))).toBe(false)
 })
 
+test('composer drafts survive switching Spaces and clear when starting a new chat', async () => {
+  await dispatch({ type: 'toggleAiChat' })
+  const chat = await aiChatPage()
+  const firstSpace = (await state()).spaces[0]
+  await dispatch({ type: 'createSpace', name: 'DraftSpace', color: '#10b981', profileId: firstSpace.profileId })
+  const secondSpace = (await state()).spaces.find((entry) => entry.name === 'DraftSpace')!
+  await dispatch({ type: 'switchSpace', id: firstSpace.id })
+
+  await chat.locator('textarea').fill('Unsent draft in first space')
+  await dispatch({ type: 'switchSpace', id: secondSpace.id })
+  await expect(chat.locator('textarea')).toHaveValue('')
+  await dispatch({ type: 'switchSpace', id: firstSpace.id })
+  await expect(chat.locator('textarea')).toHaveValue('Unsent draft in first space')
+  await chat.getByRole('button', { name: 'New chat' }).click()
+  await expect(chat.locator('textarea')).toHaveValue('')
+})
+
 test('stopping a pending action from the chat panel or the AI bar cancels the approval cleanly', async () => {
   test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
 
@@ -514,26 +519,14 @@ test('summarizing a page reads the active tab, formats tables and lists, and omi
   expect((await state()).settings.agentControl).toBe(false)
 })
 
-test('switching Space access to Off hides tab titles and Space identity, drafts survive Space switches, and newer Codex versions show a notice', async () => {
+test('turning Space access off strips tab titles and Space identity from the prompt', async () => {
   test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
 
   await restartWithFakeAgents()
   await openTab(`${base}/alpha`)
   await dispatch({ type: 'toggleAiChat' })
   const chat = await aiChatPage()
-
   const firstSpace = (await state()).spaces[0]
-  await dispatch({ type: 'createSpace', name: 'DraftSpace', color: '#10b981', profileId: firstSpace.profileId })
-  const secondSpace = (await state()).spaces.find((entry) => entry.name === 'DraftSpace')!
-  await dispatch({ type: 'switchSpace', id: firstSpace.id })
-
-  await chat.locator('textarea').fill('Unsent draft in first space')
-  await dispatch({ type: 'switchSpace', id: secondSpace.id })
-  await expect(chat.locator('textarea')).toHaveValue('')
-  await dispatch({ type: 'switchSpace', id: firstSpace.id })
-  await expect(chat.locator('textarea')).toHaveValue('Unsent draft in first space')
-  await chat.getByRole('button', { name: 'New chat' }).click()
-  await expect(chat.locator('textarea')).toHaveValue('')
 
   await chat.getByTestId('ai-chat-allow-read').click()
   await expect.poll(async () => (await space()).aiChatAccess).toBe('read')
@@ -554,9 +547,16 @@ test('switching Space access to Off hides tab titles and Space identity, drafts 
   await expect(reply).not.toContainText('Page alpha')
   await expect(reply).not.toContainText(firstSpace.name)
   await expect(reply).not.toContainText(firstSpace.id)
+})
 
-  await chat.getByRole('button', { name: 'New chat' }).click()
-  await expect(chat.locator('.chat-msg')).toHaveCount(0)
+test('choosing a newer local Codex version shows a notice and completes a reply', async () => {
+  test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
+
+  await restartWithFakeAgents()
+  await dispatch({ type: 'toggleAiChat' })
+  const chat = await aiChatPage()
+  await expect(chat.getByTestId('ai-chat-model-trigger')).toContainText('Opus Test')
+
   await chat.getByTestId('ai-chat-model-trigger').click()
   await chat.getByRole('menuitemradio', { name: /GPT Codex Test/ }).click()
   await expect(chat.getByTestId('ai-chat-provider-notice')).toContainText('Codex 0.181.0 is newer')
@@ -602,8 +602,40 @@ test('deleting a Space or clearing browsing history removes its saved chats from
   await dispatch({ type: 'command', id: 'clearData' })
   const sheet = (await overlay()).getByRole('dialog', { name: 'Clear Browsing Data' })
   await expect(sheet).toBeVisible()
+  await expect(sheet).toContainText('AI chats')
   await sheet.getByRole('button', { name: 'Clear Data' }).click()
 
   await expect.poll(() => existsSync(historyFile)).toBe(false)
   await expect(chat.locator('.chat-msg')).toHaveCount(0)
+})
+
+test('changing a Space’s profile resets chat access and starts a fresh thread without replaying the old profile’s replies', async () => {
+  test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
+
+  await restartWithFakeAgents()
+  await openTab(`${base}/alpha`)
+  const homeSpace = (await state()).spaces[0]
+  await dispatch({ type: 'createSpace', name: 'Other Profile', color: '#3b82f6', profileId: 'new' })
+  const otherProfileId = (await state()).spaces.find((entry) => entry.name === 'Other Profile')!.profileId
+  await dispatch({ type: 'switchSpace', id: homeSpace.id })
+
+  await dispatch({ type: 'toggleAiChat' })
+  const chat = await aiChatPage()
+  await chat.getByTestId('ai-chat-allow-read').click()
+  await expect.poll(async () => (await space()).aiChatAccess).toBe('read')
+  await expect(chat.getByTestId('ai-chat-model-trigger')).toContainText('Opus Test')
+
+  await chat.locator('textarea').fill('Profile one secret note')
+  await chat.locator('textarea').press('Enter')
+  await expect(chat.getByText('Read alpha page cleanly with claude-opus-test.')).toBeVisible()
+
+  await dispatch({ type: 'updateSpace', id: homeSpace.id, profileId: otherProfileId })
+  await expect.poll(async () => (await space()).aiChatAccess).toBeUndefined()
+  await expect(chat.locator('.chat-msg')).toHaveCount(0)
+
+  await chat.locator('textarea').fill('ECHO_PROMPT')
+  await chat.locator('textarea').press('Enter')
+  await expect(chat.getByText(/PROMPT_SEEN:/)).toBeVisible()
+  await expect(chat.locator('.chat-msg.assistant').last()).not.toContainText('Profile one secret note')
+  await expect(chat.locator('.chat-msg.assistant').last()).not.toContainText('Read alpha page cleanly')
 })

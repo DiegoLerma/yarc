@@ -27,7 +27,7 @@ export function HistoryMenu({ state, sendOp, onClose }: { state: AiChatViewState
             className={`chat-history-item ${thread.id === state.threadId ? 'active' : ''}`}
             onClick={() => {
               onClose()
-              sendOp({ kind: 'selectThread', threadId: thread.id })
+              sendOp({ kind: 'selectThread', threadId: thread.id, spaceId: state.spaceId })
             }}
           >
             <span className="chat-history-title">{thread.title}</span>
@@ -38,7 +38,7 @@ export function HistoryMenu({ state, sendOp, onClose }: { state: AiChatViewState
             className="chat-history-del"
             title="Delete chat"
             aria-label={`Delete ${thread.title}`}
-            onClick={() => sendOp({ kind: 'deleteThread', threadId: thread.id })}
+            onClick={() => sendOp({ kind: 'deleteThread', threadId: thread.id, spaceId: state.spaceId })}
           >
             <Icon name="x" size={12} />
           </button>
@@ -65,7 +65,7 @@ export function AccessMenu({ state, sendOp }: { state: AiChatViewState; sendOp: 
             role="radio"
             aria-checked={(state.spaceAccess ?? '') === option.value}
             className={(state.spaceAccess ?? '') === option.value ? `active tone-${option.tone}` : ''}
-            onClick={() => sendOp({ kind: 'grantSpace', access: option.value })}
+            onClick={() => sendOp({ kind: 'grantSpace', access: option.value, spaceId: state.spaceId })}
           >
             {option.label}
           </button>
@@ -127,7 +127,7 @@ export function ModelMenu({ state, sendOp, onClose }: { state: AiChatViewState; 
                 title={provider.available ? option.hint : provider.detail}
                 className={`chat-menu-item ${selected ? 'active' : ''}`}
                 onClick={() => {
-                  sendOp({ kind: 'setModel', provider: provider.id, model: option.id })
+                  sendOp({ kind: 'setModel', provider: provider.id, model: option.id, spaceId: state.spaceId })
                   onClose()
                 }}
               >
@@ -150,11 +150,13 @@ export function ModelMenu({ state, sendOp, onClose }: { state: AiChatViewState; 
 }
 
 export function EffortMenu({
+  spaceId,
   efforts,
   currentEffort,
   sendOp,
   onClose
 }: {
+  spaceId: string
   efforts: AiChatEffort[]
   currentEffort: AiChatEffort
   sendOp: (op: AiChatOp) => Promise<boolean>
@@ -173,7 +175,7 @@ export function EffortMenu({
           aria-checked={currentEffort === level}
           className={`chat-menu-item ${currentEffort === level ? 'active' : ''}`}
           onClick={() => {
-            sendOp({ kind: 'setEffort', effort: level })
+            sendOp({ kind: 'setEffort', effort: level, spaceId })
             onClose()
           }}
         >
