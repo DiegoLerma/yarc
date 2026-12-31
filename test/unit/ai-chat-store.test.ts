@@ -540,6 +540,52 @@ test('session dispatch marks page read on Act/tab context, preserves Off restric
   assert.equal(closedHistory.includes('Closed Private Tab'), false)
   assert.match(closedHistory, /Check \(\[mentioned tab\]\)\./)
 
+  // Downgrading from Read to Off must never replay Read-mode replies quoting page titles or URLs.
+  const downgradeState = sampleState('read')
+  const downgradePrompts: string[] = []
+  const downgradeEnv = makeHost(downgradeState, providers, (_opts, events) => ({
+    send: (prompt: string) => {
+      downgradePrompts.push(prompt)
+      events.onDelta('Summary of Q4 Report at https://secret.example/report?token=private')
+      events.onDone()
+    },
+    cancel: () => {},
+    dispose: () => {}
+  }))
+  const downgradeThread = makeThread()
+  downgradeEnv.threads.set(downgradeThread.id, downgradeThread)
+  await handleAiChatPromptOp(downgradeEnv.host, downgradeState.spaces[0], downgradeThread, { kind: 'send', text: 'Read this tab' })
+  downgradeState.spaces[0].agentAccess = undefined
+  await handleAiChatPromptOp(downgradeEnv.host, downgradeState.spaces[0], downgradeThread, { kind: 'send', text: 'General question in Off mode' })
+  assert.equal(downgradePrompts.length, 2)
+  assert.equal(downgradePrompts[1].includes('secret.example'), false)
+  assert.equal(downgradePrompts[1].includes('Q4 Report'), false)
+
+  // Queuing a send while on a canvas records no tab target and must not inherit a later active tab on dispatch.
+  const canvasQueueState = sampleState('read')
+  canvasQueueState.spaces[0].activeItemId = 'canvas-1'
+  const canvasPrompts: string[] = []
+  let finishFirstCanvasTurn: (() => void) | undefined
+  const canvasEnv = makeHost(canvasQueueState, providers, (_opts, events) => ({
+    send: (prompt: string) => {
+      canvasPrompts.push(prompt)
+      if (canvasPrompts.length === 1) finishFirstCanvasTurn = () => events.onDone()
+      else events.onDone()
+    },
+    cancel: () => {},
+    dispose: () => {}
+  }))
+  const canvasThread = makeThread()
+  canvasEnv.threads.set(canvasThread.id, canvasThread)
+  await handleAiChatPromptOp(canvasEnv.host, canvasQueueState.spaces[0], canvasThread, { kind: 'send', text: 'First turn' })
+  await handleAiChatPromptOp(canvasEnv.host, canvasQueueState.spaces[0], canvasThread, { kind: 'send', text: 'Queued from canvas' })
+  canvasQueueState.spaces[0].activeItemId = 'tab-1'
+  finishFirstCanvasTurn?.()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(canvasPrompts.length, 2)
+  assert.equal(canvasPrompts[1].includes('secret.example'), false)
+  assert.equal(canvasPrompts[1].includes('Q4 Report'), false)
+
   // 3. Queue capacity rejects the 11th message without dropping draftSelection; missing provider also preserves draftSelection.
   const busyThread = makeThread()
   busyThread.busy = true

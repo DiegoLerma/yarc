@@ -23,7 +23,7 @@ export const SPOTLIGHTS: Spotlight[] = [
     title: 'Chat with AI beside any page',
     text:
       'Open the built-in AI chat sidebar to ask questions, compare tabs, or summarize what you are reading with your own local Claude Code or Codex CLI. ' +
-      'Every space starts at Off until you allow Read or Act, and the assistant stays strictly in your browser with no file or terminal access.',
+      'Every space starts at Off until you allow Read or Act, and the assistant cannot run terminal commands or modify local files.',
     actions: [{ label: 'Toggle AI Chat', command: 'toggleAiChat' }]
   },
   {

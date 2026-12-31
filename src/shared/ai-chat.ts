@@ -62,6 +62,7 @@ export interface AiChatMessage {
   usage?: AiChatUsage
   mentions?: { id: ID; title: string; token?: string }[]
   selectionPreview?: string
+  sharedAccess?: boolean
 }
 
 export interface AiChatThreadSummary {
@@ -85,7 +86,7 @@ export interface AiChatPendingAction {
   text: string
   mentions: ID[]
   mentionLabels?: Record<string, string>
-  tabId?: ID
+  tabId?: ID | null
   selection?: { text: string; url: string; title: string; truncated: boolean }
   requestedAccess?: AgentAccess
 }

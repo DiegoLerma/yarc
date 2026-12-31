@@ -145,7 +145,7 @@ export async function handleAiChatPromptOp(
     text: cleaned,
     mentions: op.kind === 'send' ? (op.mentions ?? []).filter((id) => typeof id === 'string') : [],
     mentionLabels: op.kind === 'send' ? sanitizeMentionLabels(op.mentionLabels) : undefined,
-    tabId: activeTab?.id,
+    tabId: activeTab ? activeTab.id : null,
     selection: useSelection ? thread.draftSelection : undefined,
     requestedAccess: access
   }
@@ -211,7 +211,13 @@ export async function dispatchAiChatAction(
   }
   const expanded = expandAiChatPrompt(action.text, DEFAULT_AI_CHAT_RECIPES)
   const { activeTab, tabs } = resolveActiveTabContext(host.browser.state, space, !!host.browser.cur.peek)
-  const targetTab = effectiveAccess ? (action.tabId ? tabs.find((entry) => entry.id === action.tabId) : activeTab) : undefined
+  const targetTab = effectiveAccess
+    ? action.tabId === null
+      ? undefined
+      : action.tabId
+        ? tabs.find((entry) => entry.id === action.tabId)
+        : activeTab
+    : undefined
   if (action.kind === 'summarize' && !action.selection && action.tabId && effectiveAccess && !targetTab) {
     host.browser.toast('That tab is no longer open to summarize.')
     return false
@@ -254,7 +260,8 @@ export async function dispatchAiChatAction(
     text: action.text,
     createdAt: Date.now(),
     mentions: storedMentions.length ? storedMentions : undefined,
-    selectionPreview: action.selection ? action.selection.text.replace(/\s+/g, ' ').slice(0, 120) : undefined
+    selectionPreview: action.selection ? action.selection.text.replace(/\s+/g, ' ').slice(0, 120) : undefined,
+    ...(effectiveAccess ? { sharedAccess: true } : {})
   }
   const assistantMessage: AiChatMessage = {
     id: randomUUID(),
@@ -263,7 +270,8 @@ export async function dispatchAiChatAction(
     createdAt: Date.now(),
     provider: thread.provider,
     pending: true,
-    blocks: []
+    blocks: [],
+    ...(effectiveAccess ? { sharedAccess: true } : {})
   }
   thread.messages.push(userMessage, assistantMessage)
   thread.busy = true
@@ -274,7 +282,7 @@ export async function dispatchAiChatAction(
   const wantMcp = !!effectiveAccess
   const processKey = processKeyFor(thread, wantMcp)
   const needsHistoryPrefix = !thread.process || thread.processKey !== processKey || thread.cancelling
-  const historyContext = needsHistoryPrefix ? buildHistoryContext(priorTurns) : undefined
+  const historyContext = needsHistoryPrefix ? buildHistoryContext(priorTurns, undefined, !effectiveAccess) : undefined
   const prompt = buildAiChatPrompt(
     space,
     expanded,

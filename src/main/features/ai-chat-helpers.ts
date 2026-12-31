@@ -78,12 +78,17 @@ export function neutralizeMentionTokens(
     .join('')
 }
 
-export function buildHistoryContext(priorTurns: readonly AiChatMessage[], maxChars = AI_CHAT_MAX_HISTORY_CHARS): string | undefined {
+export function buildHistoryContext(
+  priorTurns: readonly AiChatMessage[],
+  maxChars = AI_CHAT_MAX_HISTORY_CHARS,
+  excludeShared = false
+): string | undefined {
   if (!priorTurns.length || maxChars <= 0) return undefined
   const kept: string[] = []
   let used = 0
   for (let index = priorTurns.length - 1; index >= 0 && kept.length < 24; index--) {
     const entry = priorTurns[index]
+    if (excludeShared && entry.sharedAccess) continue
     const rawBody = entry.text.trim()
     if (!rawBody) continue
     const body = entry.role === 'user' && entry.mentions?.length ? neutralizeMentionTokens(rawBody, entry.mentions, false) : rawBody

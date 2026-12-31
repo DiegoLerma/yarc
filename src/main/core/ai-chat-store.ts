@@ -100,7 +100,8 @@ function cleanMessage(raw: unknown): AiChatMessage | undefined {
     ...(blocks?.length ? { blocks } : {}),
     ...(cleanUsage(entry.usage) ? { usage: cleanUsage(entry.usage) } : {}),
     ...(cleanMentions(entry.mentions) ? { mentions: cleanMentions(entry.mentions) } : {}),
-    ...(typeof entry.selectionPreview === 'string' ? { selectionPreview: entry.selectionPreview } : {})
+    ...(typeof entry.selectionPreview === 'string' ? { selectionPreview: entry.selectionPreview } : {}),
+    ...(entry.sharedAccess === true ? { sharedAccess: true } : {})
   }
 }
 

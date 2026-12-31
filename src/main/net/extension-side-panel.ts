@@ -171,9 +171,14 @@ export class ExtensionSidePanels {
     const target = this.registry.resolveTarget(extensionId, tabId)
     if (!target.enabled || !target.url) return false
     const current = this.resolveVisiblePanel(resolvedWindowId, tabId)
-    if (current?.open.extensionId === extensionId && !this.host.isPanelSlotTaken?.(resolvedWindowId)) {
-      this.noteUserClose(resolvedWindowId, extensionId)
-      this.destroyVisibleAndFallback(current.open, resolvedWindowId)
+    if (current?.open.extensionId === extensionId) {
+      if (this.host.isPanelSlotTaken?.(resolvedWindowId)) {
+        this.host.onPanelOpened?.(resolvedWindowId)
+        this.host.onLayoutChanged(resolvedWindowId)
+      } else {
+        this.noteUserClose(resolvedWindowId, extensionId)
+        this.destroyVisibleAndFallback(current.open, resolvedWindowId)
+      }
     } else {
       const globalOptions = this.registry.getOptions(extensionId)
       const scope = globalOptions.enabled && globalOptions.path ? { windowId: resolvedWindowId } : { windowId: resolvedWindowId, tabId }

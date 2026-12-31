@@ -32,7 +32,7 @@ export function ProviderIcon({ provider, size = 14 }: { provider: AiChatProvider
 
 function renderInline(line: string, onOpenUrl: (url: string) => void): ReactNode[] {
   // Never render remote markdown images (`![alt](url)`) so answers cannot leak data via image loads.
-  const pattern = /!\[([^\]]*)\]\(([^)]+)\)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*/g
+  const pattern = /!\[([^[\]]*)\]\(([^)]+)\)|\[([^[\]]+)\]\((https?:\/\/[^\s)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*/g
   const parts: ReactNode[] = []
   let cursor = 0
   let match: RegExpExecArray | null

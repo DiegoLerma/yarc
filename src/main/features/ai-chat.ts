@@ -260,9 +260,10 @@ export class AiChat {
     // Finish turn state before cancelling so a synchronous onDone/onExit cannot overwrite the interruption with an exit error.
     finishThreadTurn(this.sessionHost, thread, { status: 'interrupted' })
     if (hadMcp) {
-      // Deny any pending AgentBar approval and stop the MCP-connected CLI so a late click or tool call cannot act after Stop.
+      // Deny any pending AgentBar approval and tear down the Space MCP session so no idle sibling process keeps it open.
       this.browser.agent?.resetSpaceApprovals(thread.spaceId)
-      disposeThreadProcess(this.sessionHost, thread)
+      disposeThreadProcess(this.sessionHost, thread, true)
+      this.browser.agent?.closeSpaceSession(thread.spaceId)
       return
     }
     proc?.cancel()

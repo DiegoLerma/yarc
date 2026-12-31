@@ -323,7 +323,8 @@ export function ChatComposer({
                   pendingCaretRef.current = atMatch.start
                   setDraft(`${draft.slice(0, atMatch.start)}${draft.slice(atMatch.end)}`)
                 } else {
-                  setDraft((prev) => prev.replace(/^\/[^\s]*$/, ''))
+                  pendingCaretRef.current = 0
+                  setDraft((prev) => prev.replace(/^\/[^\s]*\s?/, ''))
                 }
                 return
               }
