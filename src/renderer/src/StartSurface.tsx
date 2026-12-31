@@ -23,7 +23,7 @@ export function StartSurface({ state, rect }: { state: AppState; rect: Rect }) {
         {state.incognito ? (
           <SpaceLandscape space={{ ...space, background: 'harbour' }} sea={sea} moving={false} home={rect} sidebar={0} />
         ) : (
-          <Sea view={sea.view} moving={state.seaMoving} />
+          <Sea view={sea.view} fireworks={sea.fireworks} moving={state.seaMoving} />
         )}
       </SceneFade>
       <button

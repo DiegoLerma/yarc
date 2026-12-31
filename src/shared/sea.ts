@@ -145,11 +145,22 @@ export function seaAt(hours: number, day: SunDay): SeaView {
 
 const hoursOnTheClock = (date: Date) => date.getHours() + date.getMinutes() / 60
 
+const HALF_A_DAY_MS = 43_200_000
+
+/** In the dark, from New Year's Eve to the last night of January. */
+export function fireworksAt(now: Date, { hours, day }: SunClock): boolean {
+  const { sunIsUp, crossed } = skyPosition(hours, day)
+  const evening = new Date(now.getTime() - HALF_A_DAY_MS)
+  const newYear = evening.getMonth() === 0 || (evening.getMonth() === 11 && evening.getDate() === 31)
+  return newYear && !sunIsUp && Math.min(crossed, 1 - crossed) > 0.08
+}
+
 /** `fixedHour` stands in for the clock, for a sea that looks the same on every run. */
 export function seaNow(followsSun: boolean, fixedHour?: number, now = new Date()) {
   const day = dayOf(now, followsSun)
   const hours = fixedHour ?? hoursOnTheClock(now)
-  return { view: seaAt(hours, day), clock: { hours, day } }
+  const clock = { hours, day }
+  return { view: seaAt(hours, day), clock, fireworks: fireworksAt(now, clock) }
 }
 
 /** Tests, previews and recordings draw the sea just after a fixed day's sunrise. */
