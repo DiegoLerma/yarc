@@ -58,16 +58,35 @@ function enqueueFileOp<T>(file: string, task: () => Promise<T>): Promise<T> {
   return run
 }
 
+export function sanitizeAiChatToolInput(toolName: string, rawInput: string | undefined): string | undefined {
+  if (rawInput === undefined) return undefined
+  if (toolName !== 'type') return rawInput
+  try {
+    const parsed = JSON.parse(rawInput)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const safe: Record<string, unknown> = {}
+      const record = parsed as Record<string, unknown>
+      if (typeof record.tab_id === 'string') safe.tab_id = record.tab_id
+      if (typeof record.ref === 'string' || typeof record.ref === 'number') safe.ref = record.ref
+      return Object.keys(safe).length ? JSON.stringify(safe) : undefined
+    }
+  } catch {
+    // Truncated or malformed JSON for `type` could still contain partial typed text; drop it completely.
+  }
+  return undefined
+}
+
 function cleanTool(raw: unknown): AiChatToolEvent | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const entry = raw as Partial<AiChatToolEvent>
   if (typeof entry.id !== 'string' || typeof entry.name !== 'string') return undefined
   const status = entry.status && TOOL_STATUSES.has(entry.status) ? entry.status : 'error'
+  const safeInput = typeof entry.input === 'string' ? sanitizeAiChatToolInput(entry.name, entry.input) : undefined
   return {
     id: entry.id,
     name: entry.name,
     status: status === 'running' ? 'interrupted' : status,
-    ...(typeof entry.input === 'string' ? { input: entry.input } : {}),
+    ...(safeInput !== undefined ? { input: safeInput } : {}),
     ...(typeof entry.output === 'string' ? { output: entry.output } : {})
   }
 }
@@ -122,7 +141,7 @@ function cleanMessage(raw: unknown): AiChatMessage | undefined {
     createdAt: typeof entry.createdAt === 'number' && Number.isFinite(entry.createdAt) ? entry.createdAt : Date.now(),
     ...(entry.provider === 'claude' || entry.provider === 'codex' ? { provider: entry.provider } : {}),
     pending: false,
-    ...(entry.interrupted === true ? { interrupted: true } : {}),
+    ...(entry.interrupted === true || entry.pending === true ? { interrupted: true } : {}),
     ...(typeof entry.error === 'string' ? { error: entry.error } : {}),
     ...(blocks?.length ? { blocks } : {}),
     ...(cleanUsage(entry.usage) ? { usage: cleanUsage(entry.usage) } : {}),
@@ -251,7 +270,7 @@ export function pruneAiChatHistory(
       return
     }
     const kept = compactThreads(parsed.filter((thread) => !shouldRemove(thread)))
-    if (kept.length === parsed.length) return
+    if (kept.length === parsed.length && !options?.removeBackups) return
     try {
       await writeHistoryThreads(file, kept)
     } catch (err) {

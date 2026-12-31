@@ -86,7 +86,7 @@ export function ChatComposer({
 
   const atMatch = useMemo(() => {
     const before = draft.slice(0, Math.min(caret, draft.length))
-    const match = /(?:^|[\s(\[{"'“‘])@([^\s@]*)$/.exec(before)
+    const match = /(?:^|[^\p{L}\p{N}_])@([^\s@]*)$/u.exec(before)
     if (!match) return undefined
     const atIndex = match.index + (match[0].startsWith('@') ? 0 : 1)
     return { query: match[1].toLowerCase(), start: atIndex, end: before.length }

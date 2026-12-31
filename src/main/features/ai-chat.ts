@@ -306,15 +306,9 @@ export class AiChat {
     return this.createThread(spaceId, existing)
   }
 
-  private snapshotLiveThreads(
-    clearPending = false,
-    excludeSpaces?: ReadonlySet<ID>,
-    excludeProfiles?: ReadonlySet<ID>
-  ): StoredAiThread[] {
+  private snapshotLiveThreads(clearPending = false): StoredAiThread[] {
     const liveSpaces = new Set(this.browser.state.spaces.map((space) => space.id))
-    if (excludeSpaces) for (const spaceId of excludeSpaces) liveSpaces.delete(spaceId)
     const liveProfiles = new Set(this.browser.state.profiles.map((profile) => profile.id))
-    if (excludeProfiles) for (const profileId of excludeProfiles) liveProfiles.delete(profileId)
     return snapshotThreads(this.allThreads.values(), liveSpaces, liveProfiles, clearPending)
   }
 
@@ -414,7 +408,7 @@ export class AiChat {
     }
   }
 
-  openWithSelection(spaceId: ID, rawText: string, url: string, title: string, summarizeNow: boolean, window?: WindowSession): void {
+  openWithSelection(spaceId: ID, rawText: string, summarizeNow: boolean, window?: WindowSession): void {
     const trimmed = rawText.trim()
     if (!trimmed) return
     const truncated = trimmed.length > AI_CHAT_MAX_SELECTION_CHARS
@@ -422,7 +416,7 @@ export class AiChat {
     const preview = text.replace(/\s+/g, ' ').slice(0, 140)
     const thread = this.threadFor(spaceId)
     if (window) thread.lastWindow = window
-    thread.draftSelection = { text, preview, url, title, truncated }
+    thread.draftSelection = { text, preview, truncated }
     this.pushSpace(spaceId)
     if (summarizeNow) void this.handleOp(spaceId, { kind: 'summarize', fromSelection: true, spaceId }, window)
   }
@@ -583,7 +577,7 @@ export class AiChat {
     }
     if (removedBusy) this.pushVisiblePanelSpaces()
     if (removedSaved) {
-      await this.store?.flushNow(this.snapshotLiveThreads(false, spaceIds))
+      await this.store?.flushNow(this.snapshotLiveThreads())
     }
   }
 
@@ -613,7 +607,7 @@ export class AiChat {
     }
     if (removedBusy) this.pushVisiblePanelSpaces()
     if (removedSaved) {
-      await this.store?.flushNow(this.snapshotLiveThreads(false, undefined, profileIds))
+      await this.store?.flushNow(this.snapshotLiveThreads())
     }
   }
 
@@ -635,11 +629,15 @@ export class AiChat {
         touched.add(toId)
         if (thread.messages.length > 0) movedSaved = true
       }
-      if (movedActive && !this.activeThreadBySpace.has(toId)) {
-        const activeThread = this.allThreads.get(movedActive)
-        const targetSpace = this.browser.state.spaces.find((space) => space.id === toId)
-        if (activeThread && targetSpace && threadMatchesSpaceProfile(activeThread, toId, targetSpace.profileId)) {
-          this.activeThreadBySpace.set(toId, movedActive)
+      if (movedActive) {
+        const currentTargetId = this.activeThreadBySpace.get(toId)
+        const currentTarget = currentTargetId ? this.allThreads.get(currentTargetId) : undefined
+        if (!currentTarget || (currentTarget.messages.length === 0 && !currentTarget.busy)) {
+          const activeThread = this.allThreads.get(movedActive)
+          const targetSpace = this.browser.state.spaces.find((space) => space.id === toId)
+          if (activeThread && targetSpace && threadMatchesSpaceProfile(activeThread, toId, targetSpace.profileId)) {
+            this.activeThreadBySpace.set(toId, movedActive)
+          }
         }
       }
     }

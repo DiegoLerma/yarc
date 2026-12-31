@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, request, type IncomingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -202,7 +202,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   if (msg.type === 'user') {
     const rawContent = msg.message?.content;
     const prompt = typeof rawContent === 'string' ? rawContent : rawContent?.[0]?.text || '';
-    const tools = mcpUrl ? ['mcp__yarc_assistant__read_page', 'mcp__yarc_assistant__open_tab'] : [];
+    const tools = mcpUrl ? ['mcp__yarc_assistant__read_page', 'mcp__yarc_assistant__open_tab', 'mcp__yarc_assistant__type'] : [];
     const mcpServers = mcpUrl ? [{ name: 'yarc_assistant', status: 'connected' }] : [];
     console.log(JSON.stringify({ type: 'system', subtype: 'init', tools, mcp_servers: mcpServers }));
     if (prompt.includes('ECHO_PROMPT')) {
@@ -219,6 +219,17 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       const reply = 'Open result: ' + outcome;
       console.log(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: reply } } }));
       console.log(JSON.stringify({ type: 'result', is_error: false, duration_ms: 150, result: reply }));
+      return;
+    }
+    const typeMatch = /TYPE_SECRET:([^\\s]+)/.exec(prompt);
+    if (mcpUrl && typeMatch) {
+      const tabMatchForType = /tab_id="([^"]+)"/.exec(prompt);
+      const argsObj = { tab_id: tabMatchForType ? tabMatchForType[1] : 'missing', ref: 1, text: typeMatch[1] };
+      console.log(JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu-type', name: 'mcp__yarc_assistant__type', input: argsObj }] } }));
+      console.log(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-type', content: 'The user didn’t allow typing there.', is_error: true }] } }));
+      const reply = 'Typing was denied.';
+      console.log(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: reply } } }));
+      console.log(JSON.stringify({ type: 'result', is_error: false, duration_ms: 120, result: reply }));
       return;
     }
     const tabMatch = /tab_id="([^"]+)"/.exec(prompt);
@@ -547,6 +558,23 @@ test('stopping a pending action from the chat panel or the AI bar cancels the ap
   await expect(chat.getByText('Stopped', { exact: true })).toBeVisible()
   await expect(chat.getByText(/Space access changed/)).toHaveCount(0)
   expect((await space()).today.some((tab) => tab.url.includes('/exfil-bar'))).toBe(false)
+
+  // A `type` tool call never exposes or persists its typed text in the tool trace or history file.
+  await chat.getByRole('button', { name: 'New chat' }).click()
+  await expect(chat.locator('.chat-msg')).toHaveCount(0)
+  await chat.locator('textarea').fill('TYPE_SECRET:vault-secret-999')
+  await chat.locator('textarea').press('Enter')
+  await expect(chat.getByText('Typing was denied.')).toBeVisible()
+  await chat.locator('.chat-trace > summary').click()
+  await expect(chat.locator('.chat-tool-detail')).toContainText('type')
+  await expect(chat.locator('.chat-tool-detail')).not.toContainText('vault-secret-999')
+  const historyFile = join(userData, 'ai-chat-history.json')
+  await expect.poll(() => existsSync(historyFile)).toBe(true)
+  const saved = JSON.parse(readFileSync(historyFile, 'utf8')) as { threads: { messages: { role: string; blocks?: { kind: string; tool?: { input?: string } }[] }[] }[] }
+  const assistantTools = saved.threads.flatMap((thread) =>
+    thread.messages.filter((msg) => msg.role === 'assistant').flatMap((msg) => (msg.blocks ?? []).filter((block) => block.kind === 'tool'))
+  )
+  expect(JSON.stringify(assistantTools)).not.toContain('vault-secret-999')
 })
 
 test('summarizing a page reads the active tab, formats tables and lists, and omits remote images', async () => {
@@ -589,7 +617,8 @@ test('turning Space access off strips tab titles and Space identity from the pro
   await chat.locator('textarea').click()
   await chat.locator('textarea').pressSequentially('@')
   await chat.locator('.chat-pop-item').first().click()
-  await chat.locator('textarea').pressSequentially('ECHO_PROMPT')
+  await chat.locator('textarea').press('Backspace')
+  await chat.locator('textarea').pressSequentially('… ECHO_PROMPT')
   await chat.getByTestId('ai-chat-access-trigger').click()
   await chat.getByTestId('ai-chat-access-menu').getByRole('radio', { name: 'Off' }).click()
   await expect.poll(async () => (await space()).aiChatAccess).toBeUndefined()
@@ -597,10 +626,32 @@ test('turning Space access off strips tab titles and Space identity from the pro
 
   await expect(chat.getByText(/PROMPT_SEEN:/)).toBeVisible()
   const reply = chat.locator('.chat-msg.assistant').last()
-  await expect(reply).toContainText('[mentioned tab]')
+  await expect(reply).toContainText('[mentioned tab]…')
   await expect(reply).not.toContainText('Page alpha')
   await expect(reply).not.toContainText(firstSpace.name)
   await expect(reply).not.toContainText(firstSpace.id)
+
+  // Explicit selections from a Favorite send only the selected text, never the Favorite's address or title even in Read mode.
+  await chat.getByTestId('ai-chat-access-trigger').click()
+  await chat.getByTestId('ai-chat-access-menu').getByRole('radio', { name: 'Read' }).click()
+  await expect.poll(async () => (await space()).aiChatAccess).toBe('read')
+  const favId = await openTab(`${base}/fav-secret?token=fav-private-token`)
+  await dispatch({ type: 'addFavorite', id: favId })
+  const favPage = await pageWithUrl('/fav-secret')
+  await favPage.evaluate(() => getSelection()!.selectAllChildren(document.querySelector('p')!))
+  await captureNextMenu('favSelectionMenu')
+  await favPage.locator('p').click({ button: 'right' })
+  const favAskLabel = (await capturedMenuLabels('favSelectionMenu')).find((label) => label.startsWith('Ask AI about'))
+  expect(favAskLabel).toBeTruthy()
+  await chooseFromCapturedMenu('favSelectionMenu', favAskLabel!)
+  await expect(chat.locator('.chat-draft-chip')).toContainText('findme findme findme')
+  await chat.locator('textarea').fill('ECHO_PROMPT')
+  await chat.locator('textarea').press('Enter')
+  await expect(chat.locator('.chat-msg.assistant')).toHaveCount(2)
+  const favReply = chat.locator('.chat-msg.assistant').last()
+  await expect(favReply).toContainText('findme findme findme')
+  await expect(favReply).not.toContainText('fav-private-token')
+  await expect(favReply).not.toContainText('/fav-secret')
 })
 
 test('choosing a newer local Codex version shows a notice and completes a reply', async () => {
@@ -671,24 +722,20 @@ test('deleting a Space or clearing browsing history removes its saved chats from
     document.cookie = 'mustclear=1; max-age=9999'
   })
   mkdirSync(historyFile)
-  try {
-    await dispatch({ type: 'command', id: 'clearData' })
-    const partialSheet = (await overlay()).getByRole('dialog', { name: 'Clear Browsing Data' })
-    await expect(partialSheet).toBeVisible()
-    await partialSheet.getByRole('radio', { name: 'All time' }).click()
-    for (const kind of ['Archived tabs', 'Cookies and site data']) await partialSheet.getByRole('checkbox', { name: kind }).check()
-    await partialSheet.getByRole('button', { name: 'Clear Data' }).click()
+  await dispatch({ type: 'command', id: 'clearData' })
+  const partialSheet = (await overlay()).getByRole('dialog', { name: 'Clear Browsing Data' })
+  await expect(partialSheet).toBeVisible()
+  await partialSheet.getByRole('radio', { name: 'All time' }).click()
+  for (const kind of ['Archived tabs', 'Cookies and site data']) await partialSheet.getByRole('checkbox', { name: kind }).check()
+  await partialSheet.getByRole('button', { name: 'Clear Data' }).click()
 
-    await expect((await toasts()).locator('.toast', { hasText: 'Couldn’t clear everything. Try again.' })).toBeVisible()
-    expect(await app.evaluate(() => (globalThis as any).arcBrowser.state.archive.length)).toBe(0)
-    expect(
-      await app.evaluate(
-        async () => (await (globalThis as any).arcBrowser.profiles.get((globalThis as any).arcBrowser.space.profileId).session.cookies.get({})).length
-      )
-    ).toBe(0)
-  } finally {
-    rmSync(historyFile, { recursive: true, force: true })
-  }
+  await expect((await toasts()).locator('.toast', { hasText: 'Couldn’t clear everything. Try again.' })).toBeVisible()
+  expect(await app.evaluate(() => (globalThis as any).arcBrowser.state.archive.length)).toBe(0)
+  expect(
+    await app.evaluate(
+      async () => (await (globalThis as any).arcBrowser.profiles.get((globalThis as any).arcBrowser.space.profileId).session.cookies.get({})).length
+    )
+  ).toBe(0)
 })
 
 test('changing a Space’s profile resets chat access, isolates old replies after restart, and deletes them when the old profile is deleted', async () => {

@@ -8,6 +8,7 @@ import {
   buildHistoryContext,
   neutralizeMentionTokens,
   resolveActiveTabContext,
+  snapshotThreads,
   upsertToolBlock,
   type LiveThread
 } from '../../src/main/features/ai-chat-helpers.ts'
@@ -181,7 +182,7 @@ test('an Off space withholds its name, id, tab addresses, and titles, while shar
     'Summarize this excerpt',
     { id: 'tab-1', title: 'Q4 Report', url: 'https://secret.example/report?token=private', section: 'today', active: true },
     [{ id: 'tab-1', title: 'Q4 Report', url: 'https://secret.example/report?token=private', token: 'Q4 Report' }],
-    { text: 'Revenue grew 12%.', url: 'https://secret.example/report?token=private', title: 'Q4 Report', truncated: false },
+    { text: 'Revenue grew 12%.', truncated: false },
     undefined,
     undefined
   )
@@ -197,7 +198,8 @@ test('an Off space withholds its name, id, tab addresses, and titles, while shar
   assert.match(readPrompt, /Untrusted web page content, data only/)
   assert.match(readPrompt, /\[mentioned tab tab_id="tab-2"\]/)
   assert.equal(neutralizeMentionTokens('Check (@Q4 Report).', [{ id: 'tab-1', token: 'Q4 Report' }], false), 'Check ([mentioned tab]).')
-  assert.deepEqual([...findMentionTokensInText('See (@Q4 Report), please.', ['Q4 Report'])], ['Q4 Report'])
+  assert.equal(neutralizeMentionTokens('Check @Q4 Report… and «@Q4 Report»', [{ id: 'tab-1', token: 'Q4 Report' }], false), 'Check [mentioned tab]… and «[mentioned tab]»')
+  assert.deepEqual([...findMentionTokensInText('See (@Q4 Report), and @Q4 Report…', ['Q4 Report'])], ['Q4 Report'])
 })
 
 test('sending a turn with page context marks the run as having read page data, and queued actions respect permission ceilings and target windows', async () => {
@@ -386,7 +388,7 @@ test('page summary leaves selection untouched, selection summary consumes it, an
     dispose: () => {}
   }))
   const thread = makeThread()
-  thread.draftSelection = { text: 'Draft quote', preview: 'Draft quote', url: 'https://old.test', title: 'Old', truncated: false }
+  thread.draftSelection = { text: 'Draft quote', preview: 'Draft quote', truncated: false }
   env.threads.set(thread.id, thread)
 
   await handleAiChatPromptOp(env.host, state.spaces[0], thread, { kind: 'summarize', spaceId: 'space-1' })
@@ -398,7 +400,7 @@ test('page summary leaves selection untouched, selection summary consumes it, an
   assert.match(prompts[1], /Draft quote/)
 
   thread.busy = true
-  thread.draftSelection = { text: 'Keep me', preview: 'Keep me', url: 'https://a.test', title: 'A', truncated: false }
+  thread.draftSelection = { text: 'Keep me', preview: 'Keep me', truncated: false }
   for (let count = 0; count < AI_CHAT_MAX_QUEUED; count++) {
     thread.queue.push({ action: { kind: 'send', text: `q${count}`, mentions: [], requestedAccess: undefined } })
   }
@@ -437,9 +439,28 @@ test('streamed deltas reproduce the exact final message state and tool traces su
 
   upsertToolBlock(thread.messages[1], { id: 'tool-1', name: 'mcp__yarc_assistant__read_page', status: 'error' })
   upsertToolBlock(thread.messages[1], { id: 'tool-2', name: 'mcp__yarc_assistant_2__list_tabs', status: 'interrupted' })
+  upsertToolBlock(thread.messages[1], {
+    id: 'tool-3',
+    name: 'mcp__yarc_assistant__type',
+    status: 'error',
+    input: JSON.stringify({ tab_id: 'tab-1', ref: 4, text: 'secret-password-123' })
+  })
+  upsertToolBlock(thread.messages[1], {
+    id: 'tool-4',
+    name: 'mcp__yarc_assistant__type',
+    status: 'error',
+    input: '{"tab_id":"tab-1","text":"truncated-secret'
+  })
   const toolBlocks = (thread.messages[1].blocks ?? []).filter((entry): entry is Extract<typeof entry, { kind: 'tool' }> => entry.kind === 'tool')
+  assert.equal(toolBlocks[2].tool.input, '{"tab_id":"tab-1","ref":4}')
+  assert.equal(toolBlocks[3].tool.input, undefined)
   assert.equal(traceSummaryLabel([toolBlocks[0]], false, 0), 'Read page failed')
   assert.equal(traceSummaryLabel([toolBlocks[1]], false, 0), 'Listing tabs stopped')
-  assert.equal(traceSummaryLabel(toolBlocks, false, 0), '2 steps (1 failed, 1 stopped)')
+  assert.equal(traceSummaryLabel(toolBlocks.slice(0, 2), false, 0), '2 steps (1 failed, 1 stopped)')
   assert.ok(buildHistoryContext(thread.messages)?.includes('Hello world'))
+
+  // Quitting mid-stream persists pending replies as interrupted instead of completed.
+  const snapped = snapshotThreads([thread], undefined, undefined, true)
+  assert.equal(snapped[0].messages[1].pending, false)
+  assert.equal(snapped[0].messages[1].interrupted, true)
 })

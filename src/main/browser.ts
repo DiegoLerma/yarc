@@ -2463,20 +2463,14 @@ export class Browser implements TabHost {
 
   askAiSelection(
     text: string,
-    url: string,
-    title: string,
     summarizeNow: boolean,
-    target?: { window?: WindowSession; spaceId?: ID; profileId?: ID }
+    target: { window: WindowSession; spaceId: ID; profileId: ID }
   ): void {
     if (this.incognito || !this.aiChat) return this.toast('AI chat is unavailable in incognito windows')
-    const window = target?.window ?? this.cur
-    if (!window.open) return
-    const spaceId = target?.spaceId ?? this.shownSpaceOf(window)
-    if (this.shownSpaceOf(window) !== spaceId) return
+    const { window, spaceId, profileId } = target
+    if (!window.open || this.shownSpaceOf(window) !== spaceId) return
     const space = this.store.space(spaceId)
-    if (!space) return
-    const profileId = target?.profileId ?? space.profileId
-    if (space.profileId !== profileId) return
+    if (!space || space.profileId !== profileId) return
     this.inWin(window, () => {
       const wasVisible = this.state.settings.aiChatVisible
       if (!wasVisible) {
@@ -2487,7 +2481,7 @@ export class Browser implements TabHost {
       }
       if (!window.layout.aiChat) return this.toast(this.aiChatUnavailableMessage())
       if (wasVisible && !summarizeNow) window.main.aiChat?.webContents?.focus()
-      this.aiChat!.openWithSelection(window, spaceId, profileId, text, url, title, summarizeNow)
+      this.aiChat!.openWithSelection(window, spaceId, profileId, text, summarizeNow)
     })
   }
 

@@ -106,10 +106,9 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
     if (!browser.incognito) {
       if ((tab.host === browser || tab.host === browser.cur.peek) && tab.profileId === browser.space.profileId) {
         const target = { window: browser.cur, spaceId: browser.space.id, profileId: tab.profileId }
-        const pageTitle = wc.getTitle()
         items.push(
-          { label: `Ask AI about “${short}”`, click: () => browser.askAiSelection(text, p.pageURL, pageTitle, false, target) },
-          { label: 'Summarize Selection with AI', click: () => browser.askAiSelection(text, p.pageURL, pageTitle, true, target) }
+          { label: `Ask AI about “${short}”`, click: () => browser.askAiSelection(text, false, target) },
+          { label: 'Summarize Selection with AI', click: () => browser.askAiSelection(text, true, target) }
         )
       }
       items.push(addToCanvasItem(browser, 'Add Selection to Canvas', (canvasId) => void browser.canvases.addSelection(tab, text, canvasId)))

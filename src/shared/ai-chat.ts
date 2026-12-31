@@ -87,7 +87,7 @@ export interface AiChatPendingAction {
   mentions: ID[]
   mentionLabels?: Record<string, string>
   tabId?: ID | null
-  selection?: { text: string; url: string; title: string; truncated: boolean }
+  selection?: { text: string; truncated: boolean }
   requestedAccess?: AgentAccess
 }
 
@@ -117,7 +117,7 @@ export interface AiChatViewState {
   tabs: AiChatTabRef[]
   messages: AiChatMessage[]
   recipes: AiChatRecipe[]
-  draftSelection?: { text: string; preview: string; url: string; title: string; truncated: boolean }
+  draftSelection?: { text: string; preview: string; truncated: boolean }
   queuedCount: number
   queuedPreview?: string
 }
@@ -260,15 +260,10 @@ export function expandAiChatPrompt(raw: string, recipes: readonly AiChatRecipe[]
   return `User request: ${trimmed}`
 }
 
-const MENTION_LEAD_PUNCTUATION = new Set(['(', '[', '{', '"', "'", '“', '‘'])
-const MENTION_TRAIL_PUNCTUATION = new Set(['.', ',', ';', ':', '!', '?', ')', ']', '}', '"', "'", '”', '’'])
+const WORD_CHAR = /[\p{L}\p{N}_]/u
 
-function isMentionLeadBoundary(char: string | undefined): boolean {
-  return !char || /\s/.test(char) || MENTION_LEAD_PUNCTUATION.has(char)
-}
-
-function isMentionTrailBoundary(char: string | undefined): boolean {
-  return !char || /\s/.test(char) || MENTION_TRAIL_PUNCTUATION.has(char)
+function isMentionBoundary(char: string | undefined): boolean {
+  return !char || !WORD_CHAR.test(char)
 }
 
 export interface MentionTextSegment {
@@ -286,12 +281,12 @@ export function splitMentionTokens(text: string, tokens: readonly string[]): Men
   while (cursor < text.length) {
     const atIndex = text.indexOf('@', cursor)
     if (atIndex < 0) break
-    if (!isMentionLeadBoundary(atIndex > 0 ? text[atIndex - 1] : undefined)) {
+    if (!isMentionBoundary(atIndex > 0 ? text[atIndex - 1] : undefined)) {
       cursor = atIndex + 1
       continue
     }
     const matched = unique.find(
-      (token) => text.startsWith(token, atIndex + 1) && isMentionTrailBoundary(text[atIndex + 1 + token.length])
+      (token) => text.startsWith(token, atIndex + 1) && isMentionBoundary(text[atIndex + 1 + token.length])
     )
     if (!matched) {
       cursor = atIndex + 1

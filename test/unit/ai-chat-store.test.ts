@@ -52,7 +52,14 @@ test('saved chat history persists per Space and profile, caps at 25 threads, mar
           text: `Answer ${index}`,
           createdAt: 1000 + index,
           pending: true,
-          blocks: [{ id: `b-${index}`, kind: 'tool', tool: { id: `b-${index}`, name: 'read_page', status: 'running' } }]
+          blocks: [
+            { id: `b-${index}`, kind: 'tool', tool: { id: `b-${index}`, name: 'read_page', status: 'running' } },
+            {
+              id: `t-${index}`,
+              kind: 'tool',
+              tool: { id: `t-${index}`, name: 'type', status: 'done', input: JSON.stringify({ tab_id: 'tab-1', ref: 2, text: 'secret-value' }) }
+            }
+          ]
         }
       ]
     })
@@ -78,9 +85,13 @@ test('saved chat history persists per Space and profile, caps at 25 threads, mar
   assert.equal(loaded[0].profileId, 'profile-1')
   assert.ok(!loaded.some((entry) => entry.id === 'empty-thread'))
   assert.equal(loaded[0].messages[0].pending, false)
+  assert.equal(loaded[0].messages[0].interrupted, true)
   assert.equal(loaded[0].messages[0].blocks?.[0].kind, 'tool')
   if (loaded[0].messages[0].blocks?.[0].kind === 'tool') {
     assert.equal(loaded[0].messages[0].blocks[0].tool.status, 'interrupted')
+  }
+  if (loaded[0].messages[0].blocks?.[1].kind === 'tool') {
+    assert.equal(loaded[0].messages[0].blocks[1].tool.input, '{"tab_id":"tab-1","ref":2}')
   }
 })
 

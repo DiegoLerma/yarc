@@ -96,20 +96,12 @@ export class AiChatHost {
     })
   }
 
-  openWithSelection(
-    window: WindowSession,
-    spaceId: ID,
-    profileId: ID,
-    text: string,
-    url: string,
-    title: string,
-    summarizeNow: boolean
-  ): void {
+  openWithSelection(window: WindowSession, spaceId: ID, profileId: ID, text: string, summarizeNow: boolean): void {
     void this.load(true).then((impl) => {
       if (this.disposed || !impl || !window.open) return
       const space = this.browser.store.space(spaceId)
       if (!space || space.profileId !== profileId || this.browser.shownSpaceOf(window) !== spaceId) return
-      this.browser.resumeIn(window, () => impl.openWithSelection(spaceId, text, url, title, summarizeNow, window))
+      this.browser.resumeIn(window, () => impl.openWithSelection(spaceId, text, summarizeNow, window))
     })
   }
 
