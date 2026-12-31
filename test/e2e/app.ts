@@ -143,6 +143,11 @@ source.addEventListener('sourceopen', async () => {
 const WRITING_PAGE = `<!doctype html><title>Writing</title><div role="textbox" aria-label="Reply" contenteditable style="min-height:60px"></div>
 <textarea aria-label="Note" oninput="this.defaultValue = this.value"></textarea><input type="search" aria-label="Search"><input type="password" aria-label="Password">`
 
+/** Embedded by /agent-form-of-another-site, far enough down that the page has to scroll to it, and drawn smaller than it is laid out. */
+const FORM_IN_A_FRAME = `<!doctype html><title>Join</title><h2>Join the list</h2><form method="post" action="/agent-frame-posted">
+<input name="email" aria-label="Email"><input type="password" aria-label="Password" value="kept-out">
+<button type="button" onclick="this.textContent = 'Added'">Add me</button><button>Join</button></form>`
+
 /** Offers notifications the way WhatsApp Web does: only to somebody who has never answered. */
 const CHAT_PAGE = `<!doctype html><title>Chat</title><button hidden>Turn on notifications</button><script>
 const offer = document.querySelector('button'); offer.hidden = Notification.permission !== 'default'
@@ -309,6 +314,11 @@ function answer(req: IncomingMessage, res: ServerResponse): unknown {
     if (req.url === '/comments-of-another-site') return res.end(`<!doctype html><title>Comments</title><iframe src="${otherSite()}/writing" width="600" height="300"></iframe>`)
     if (req.url === '/with-frames') return res.end(`<!doctype html><title>Frames</title><h1>frames</h1><iframe id="other-site" src="${otherSite()}/framed"></iframe><iframe id="own-site" src="/framed"></iframe>`)
     if (req.url === '/page-with-a-pdf') return res.end('<!doctype html><title>Your order</title><iframe src="/form.pdf" width="600" height="400"></iframe>')
+    if (req.url === '/agent-form-of-another-site')
+      return res.end(`<!doctype html><title>Sign up</title><h1>Sign up</h1><iframe role="presentation" src="${otherSite()}/agent-coupon-in-a-frame" width="300" height="60"></iframe>
+<div style="height:1500px"></div><iframe title="Sign-up form" src="${otherSite()}/agent-form-in-a-frame" width="500" height="300" style="transform: scale(0.7); transform-origin: 0 0"></iframe>`)
+    if (req.url === '/agent-form-in-a-frame') return res.end(FORM_IN_A_FRAME)
+    if (req.url === '/agent-coupon-in-a-frame') return res.end('<!doctype html><title>Coupon</title><input aria-label="Coupon">')
     if (req.url === '/agent-new-tab')
       return res.end(
         `<!doctype html><title>New tab</title><a href="${otherSite()}/agent-new-tab-landed" target="_blank">elsewhere</a><form method="post" action="${otherSite()}/agent-new-tab-posted" target="_blank"><input name="q" aria-label="Query"></form>`

@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { axSecretCandidates, domAttribute, nodeHasSecretAttributes, nodeHasUnexpandedChildren, nodeNeedsDeepSecretCheck, type AgentPick, type AxNode, type DescribedDomNode } from '../../shared/agent'
 import { LIVE_SECRET_PREAMBLE, SECRET_DESCENDANT_SELECTOR } from '../../shared/agent-secrets'
 import { logError } from './log'
+import { nodeAt, pointInPage, treeWithFrames, useFrames, type PageNode, type Point } from './page-frames'
 import { zapTargetAt } from './page-scripts'
 
 /** Past this many CSS pixels a screenshot outgrows the GPU's largest texture. */
@@ -112,10 +113,12 @@ export function consumeExternalDebuggerInputEvent(wc: WebContents, input: Pick<E
 export async function withDebugger<T>(wc: WebContents, ask: () => Promise<T>): Promise<T> {
   if (externalOwners.has(wc)) throw new Error('Another debugger is attached to this tab.')
   const release = holdDebugger(wc)
+  const doneWithFrames = useFrames(wc)
   try {
     return await ask()
   } finally {
     release?.()
+    doneWithFrames()
   }
 }
 
@@ -257,15 +260,19 @@ function releaseDebugger(wc: WebContents): void {
   if (!wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach()
 }
 
-/** The middle of an element in CSS pixels, scrolled into view first. Call inside `withDebugger`. */
-export async function centerOf(wc: WebContents, ref: number): Promise<{ x: number; y: number }> {
-  await wc.debugger.sendCommand('DOM.getDocument', { depth: 0 })
-  await wc.debugger.sendCommand('DOM.scrollIntoViewIfNeeded', { backendNodeId: ref })
-  const { quads } = (await wc.debugger.sendCommand('DOM.getContentQuads', { backendNodeId: ref })) as { quads: number[][] }
+/** The middle of a node in CSS pixels, scrolled into view first: in its own frame's viewport and in the page's. Call inside `withDebugger`. */
+export async function placeOf(wc: WebContents, node: PageNode): Promise<{ inFrame: Point; inPage: Point }> {
+  await node.send('DOM.getDocument', { depth: 0 })
+  await node.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: node.backendNodeId })
+  const { quads } = (await node.send('DOM.getContentQuads', { backendNodeId: node.backendNodeId })) as { quads: number[][] }
   const quad = quads[0]
-  if (!quad) throw new Error(`ref ${ref} isn't on the page any more, or takes no space. Read the page again.`)
-  return { x: (quad[0] + quad[2] + quad[4] + quad[6]) / 4, y: (quad[1] + quad[3] + quad[5] + quad[7]) / 4 }
+  if (!quad) throw new Error(`ref ${node.ref} isn't on the page any more, or takes no space. Read the page again.`)
+  const inFrame = { x: (quad[0] + quad[2] + quad[4] + quad[6]) / 4, y: (quad[1] + quad[3] + quad[5] + quad[7]) / 4 }
+  return { inFrame, inPage: await pointInPage(wc, node.frame, inFrame) }
 }
+
+/** The middle of an element in the page's CSS pixels, scrolled into view first. Call inside `withDebugger`. */
+export const centerOf = async (wc: WebContents, ref: number): Promise<Point> => (await placeOf(wc, await nodeAt(wc, ref))).inPage
 
 export interface InspectedNode {
   tag: string
@@ -276,6 +283,8 @@ export interface InspectedNode {
 }
 
 export interface ElementState {
+  /** In a frame inside the page, where no Bend reaches. */
+  framed?: boolean
   href?: string
   value?: string
   checked?: boolean | 'mixed'
@@ -331,16 +340,16 @@ export async function liveNodeIsSecret(
   }
 }
 
-/** Checks candidate AX nodes across light DOM and Shadow DOM, failing closed on CDP errors or truncated subtrees. */
+/** Checks candidate AX nodes across light DOM and Shadow DOM, failing closed on CDP errors, truncated subtrees, or a frame that left. */
 export function secretFieldRefs(wc: WebContents, nodes: AxNode[], candidates?: number[]): Promise<Set<number>> {
   const candidateRefs = candidates ?? axSecretCandidates(nodes)
   if (!candidateRefs.length) return Promise.resolve(new Set())
   return withDebugger(wc, async () => {
-    const send = (method: string, params?: object) => wc.debugger.sendCommand(method, params)
     const secrets = new Set<number>()
     await Promise.all(
-      candidateRefs.map(async (backendNodeId) => {
-        if (await describeNodeIsSecret(send, { backendNodeId })) secrets.add(backendNodeId)
+      candidateRefs.map(async (ref) => {
+        const node = await nodeAt(wc, ref).catch(() => undefined)
+        if (!node || (await describeNodeIsSecret(node.send, { backendNodeId: node.backendNodeId }))) secrets.add(ref)
       })
     )
     return secrets
@@ -350,9 +359,9 @@ export function secretFieldRefs(wc: WebContents, nodes: AxNode[], candidates?: n
 /** Live form/link state for `inspect`: href, checked, and non-secret value (fields marked as password, payment, OTP, or secret-named are omitted, fail-closed from main). */
 export function elementState(wc: WebContents, ref: number): Promise<ElementState> {
   return withDebugger(wc, async () => {
-    const send = (method: string, params?: object) => wc.debugger.sendCommand(method, params)
-    const redactValue = await describeNodeIsSecret(send, { backendNodeId: ref })
-    const { object } = (await send('DOM.resolveNode', { backendNodeId: ref })) as { object?: { objectId?: string } }
+    const { send, backendNodeId } = await nodeAt(wc, ref)
+    const redactValue = await describeNodeIsSecret(send, { backendNodeId })
+    const { object } = (await send('DOM.resolveNode', { backendNodeId })) as { object?: { objectId?: string } }
     if (!object?.objectId) return {}
     try {
       const { result } = (await send('Runtime.callFunctionOn', {
@@ -361,6 +370,7 @@ export function elementState(wc: WebContents, ref: number): Promise<ElementState
         functionDeclaration: `function (shouldRedact, secretSelector) {
           if (!this || this.nodeType !== 1) return {}
           const state = {}
+          if (top !== window) state.framed = true
           const link = this.matches?.('a[href]') ? this : this.closest?.('a[href]')
           if (link?.href) state.href = String(link.href).slice(0, 500)
           ${LIVE_SECRET_PREAMBLE}
@@ -401,12 +411,12 @@ export async function selectorsFor(wc: WebContents, ref: number): Promise<{ sele
   return (await zapTargetAt(wc, at.x, at.y, 0))?.candidates ?? []
 }
 
-/** The element and its ancestors, innermost first, with what they paint: the part of a page a Bend has to name. */
+/** The element and its ancestors, innermost first, with what they paint: the part of a page a Bend has to name. In a frame, up to the frame's own document. */
 export function elementChain(wc: WebContents, ref: number, levels: number): Promise<InspectedNode[]> {
   return withDebugger(wc, async () => {
-    const send = (method: string, params?: object) => wc.debugger.sendCommand(method, params)
-    type DomNode = { nodeId: number; nodeType: number; localName: string; attributes?: string[]; children?: DomNode[]; shadowRoots?: DomNode[] }
-    // Pierced, so a ref inside a shadow root climbs through its host like read_page shows it.
+    const { send, backendNodeId } = await nodeAt(wc, ref)
+    type DomNode = { nodeId: number; nodeType: number; localName: string; attributes?: string[]; children?: DomNode[]; shadowRoots?: DomNode[]; contentDocument?: DomNode }
+    // Pierced, so a ref inside a shadow root climbs through its host like read_page shows it, and one in a frame of the page's own process is found at all.
     const { root } = (await send('DOM.getDocument', { depth: -1, pierce: true })) as { root: DomNode }
     const parentOf = new Map<number, DomNode>()
     const byId = new Map<number, DomNode>()
@@ -416,11 +426,12 @@ export function elementChain(wc: WebContents, ref: number, levels: number): Prom
         parentOf.set(child.nodeId, node)
         walk(child)
       }
+      if (node.contentDocument) walk(node.contentDocument)
     }
     walk(root)
     await send('CSS.enable')
     try {
-      const { nodeIds } = (await send('DOM.pushNodesByBackendIdsToFrontend', { backendNodeIds: [ref] })) as { nodeIds: number[] }
+      const { nodeIds } = (await send('DOM.pushNodesByBackendIdsToFrontend', { backendNodeIds: [backendNodeId] })) as { nodeIds: number[] }
       const chain: InspectedNode[] = []
       for (let node = byId.get(nodeIds[0]); node && node.nodeType !== 9 && chain.length < levels; node = parentOf.get(node.nodeId)) {
         if (node.nodeType !== 1) continue
@@ -437,8 +448,9 @@ export function elementChain(wc: WebContents, ref: number, levels: number): Prom
   })
 }
 
+/** Frames included; a node's `backendDOMNodeId` is the ref the other calls here take. */
 export function accessibilityTree(wc: WebContents): Promise<AxNode[]> {
-  return withDebugger(wc, async () => (await wc.debugger.sendCommand('Accessibility.getFullAXTree')).nodes)
+  return withDebugger(wc, () => treeWithFrames(wc))
 }
 
 /** The element at a point in CSS pixels, as `read_page` names it: the nearest one with a role and a name, and its ref. */
