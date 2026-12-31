@@ -268,9 +268,6 @@ export function describeToolDetail(tool: AiChatToolEvent): string | undefined {
   if ((short === 'find' || short === 'search_history' || short === 'search_archive') && typeof parsed.query === 'string') {
     return `“${parsed.query.slice(0, 40)}”`
   }
-  if (short === 'type' && typeof parsed.text === 'string') {
-    return `“${parsed.text.slice(0, 36)}${parsed.text.length > 36 ? '…' : ''}”`
-  }
   if (short === 'click' && typeof parsed.x === 'number' && typeof parsed.y === 'number') {
     return `(${Math.round(parsed.x)}, ${Math.round(parsed.y)})`
   }

@@ -60,7 +60,8 @@ function enqueueFileOp<T>(file: string, task: () => Promise<T>): Promise<T> {
 
 export function sanitizeAiChatToolInput(toolName: string, rawInput: string | undefined): string | undefined {
   if (rawInput === undefined) return undefined
-  if (toolName !== 'type') return rawInput
+  const cleanName = toolName.replace(/^mcp__yarc_assistant(?:_\d+)?__/, '')
+  if (cleanName !== 'type') return rawInput
   try {
     const parsed = JSON.parse(rawInput)
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {

@@ -614,9 +614,14 @@ test('turning Space access off strips tab titles and Space identity from the pro
   await expect.poll(async () => (await space()).aiChatAccess).toBe('read')
   await expect(chat.getByTestId('ai-chat-model-trigger')).toContainText('Opus Test')
 
+  // A URL containing `/@` must not open the mention menu, and an emoji before `@` must stay intact when picking a tab.
   await chat.locator('textarea').click()
-  await chat.locator('textarea').pressSequentially('@')
+  await chat.locator('textarea').pressSequentially('Check https://example.com/@alpha')
+  await expect(chat.locator('.chat-pop-item')).toHaveCount(0)
+  await chat.locator('textarea').fill('')
+  await chat.locator('textarea').pressSequentially('😀@')
   await chat.locator('.chat-pop-item').first().click()
+  await expect(chat.locator('textarea')).toHaveValue('😀@Page alpha ')
   await chat.locator('textarea').press('Backspace')
   await chat.locator('textarea').pressSequentially('… ECHO_PROMPT')
   await chat.getByTestId('ai-chat-access-trigger').click()
@@ -626,7 +631,7 @@ test('turning Space access off strips tab titles and Space identity from the pro
 
   await expect(chat.getByText(/PROMPT_SEEN:/)).toBeVisible()
   const reply = chat.locator('.chat-msg.assistant').last()
-  await expect(reply).toContainText('[mentioned tab]…')
+  await expect(reply).toContainText('😀[mentioned tab]…')
   await expect(reply).not.toContainText('Page alpha')
   await expect(reply).not.toContainText(firstSpace.name)
   await expect(reply).not.toContainText(firstSpace.id)
