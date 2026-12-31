@@ -7,7 +7,7 @@ const BUDGETS = {
     'index.html': { entryJs: 16 * KiB, js: 322 * KiB, css: 50 * KiB, total: 372 * KiB },
     'overlay.html': { entryJs: 27 * KiB, js: 333 * KiB, css: 49 * KiB, total: 380 * KiB }
   },
-  rendererAssets: 885 * KiB,
+  rendererAssets: 950 * KiB,
   files: { 'preload/ui.js': 19 * KiB, 'main/index.js': 1150 * KiB }
 }
 

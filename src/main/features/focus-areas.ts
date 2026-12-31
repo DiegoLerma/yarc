@@ -34,9 +34,11 @@ function stopsInWindow(browser: Browser, step: 1 | -1): Stop[] {
     window.overlay?.webContents.focus()
   }
   const hiddenSidebar: Stop = { view: window.overlayMode.kind === 'sidebar' ? window.overlay?.webContents : undefined, enter: bringOutSidebar, walksOwnAreasFirst: true }
+  const aiChatWc = browser.cur.layout.aiChat ? window.aiChat?.webContents : undefined
+  const aiChat: Stop[] = aiChatWc ? [{ view: aiChatWc, enter: () => aiChatWc.focus() }] : []
   const player = browser.media.floating
   const floating: Stop[] = player.controlsShown ? [{ view: player.controlsShown, enter: () => player.focus(step) }] : []
-  return [...pages, ...(browser.state.settings.sidebarVisible ? [] : [hiddenSidebar]), { view: ui, enter: enterUi, walksOwnAreasFirst: true }, ...floating]
+  return [...pages, ...aiChat, ...(browser.state.settings.sidebarVisible ? [] : [hiddenSidebar]), { view: ui, enter: enterUi, walksOwnAreasFirst: true }, ...floating]
 }
 
 const isSidebarOutForKeyboard = ({ window: { overlayMode } }: Browser): boolean => overlayMode.kind === 'sidebar' && !!overlayMode.focus

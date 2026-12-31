@@ -10,7 +10,7 @@ import { Icon } from './icons'
 import { lazyPanel } from './lazy-panel'
 import { RovingGroup } from './roving-group'
 import { useSpaceSwipe } from './space-motion'
-import { AddressField, MenuButton, NavButtons, SidebarToggle } from './toolbar'
+import { AddressField, AiChatButton, MenuButton, NavButtons, SidebarToggle } from './toolbar'
 import { FavoriteTile, findTab, hasDragItem, hasDragTab, PinnedList, readDrag, SidebarList, type Ctx, type DropHint } from './sidebar-tree'
 import { hasDragSpace, SpaceIcons } from './space-icons'
 
@@ -474,6 +474,7 @@ function BottomBar({ ctx }: { ctx: Ctx }) {
         <Icon name={downloading ? 'download' : 'archive'} />
       </button>
       <SpaceIcons ctx={ctx} />
+      {showsToolbar(ctx.state) ? null : <AiChatButton state={ctx.state} />}
       <button className="icon-btn" title="New Space" onClick={() => dispatch({ type: 'overlay', mode: { kind: 'space-editor' } })}>
         <Icon name="plus" />
       </button>

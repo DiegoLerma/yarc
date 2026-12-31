@@ -1,6 +1,6 @@
 import { useRef, type CSSProperties } from 'react'
 import type { AppState, LiveInfo, Rect } from '../../shared/types'
-import { activeSpace, cx, dispatch, displayHost, isMac, withAnchor, withShortcut } from './api'
+import { activeSpace, cx, dispatch, displayHost, isMac, showsToolbar, withAnchor, withShortcut } from './api'
 import { ExtensionBar } from './ExtensionBar'
 import { escapeToPage } from './focus-areas'
 import { HostName, NotSecure } from './HostName'
@@ -135,6 +135,24 @@ export function NavButtons({ state }: { state: AppState }) {
   )
 }
 
+export function AiChatButton({ state }: { state: AppState }) {
+  if (state.incognito) return null
+  return (
+    <button
+      className={cx('icon-btn ai-chat-button', state.settings.aiChatVisible && 'on')}
+      title={withShortcut('AI Chat', 'toggleAiChat')}
+      aria-label="AI Chat"
+      aria-pressed={state.settings.aiChatVisible}
+      onClick={(event) => {
+        event.stopPropagation()
+        dispatch({ type: 'toggleAiChat' })
+      }}
+    >
+      <Icon name="sparkle" size={14} />
+    </button>
+  )
+}
+
 export function AddressField({ state, style }: { state: AppState; style?: React.CSSProperties }) {
   const { space, live } = currentPage(state)
   const activeItem = space.activeItemId ? findTab(state, space, space.activeItemId) : undefined
@@ -188,6 +206,7 @@ export function AddressField({ state, style }: { state: AppState; style?: React.
       <span className="extension-bar" onClick={(event) => event.stopPropagation()}>
         <ExtensionBar state={state} profileId={space.profileId} tab={live?.wcId} />
       </span>
+      {showsToolbar(state) ? <AiChatButton state={state} /> : null}
     </div>
   )
 }

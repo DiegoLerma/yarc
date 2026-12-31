@@ -166,6 +166,7 @@ const paths: Record<string, ReactNode> = {
   command: <path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z" />,
   layers: <path d="M12 4 3 8.5l9 4.5 9-4.5zM3 13l9 4.5 9-4.5" />,
   up: <path d="M6 15l6-6 6 6" />,
+  arrowUp: <path d="M12 19V5M6 11l6-6 6 6" />,
   down: <path d="M6 9l6 6 6-6" />,
   copy: (
     <>

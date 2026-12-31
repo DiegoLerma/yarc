@@ -56,6 +56,8 @@ export const COMMAND_ACTIONS: Partial<Record<CommandId, Action>> = {
   trafficControl: { type: 'overlay', mode: { kind: 'settings', section: 'traffic' } },
   historySync: { type: 'overlay', mode: { kind: 'settings', section: 'sync' } },
   agentSettings: { type: 'overlay', mode: { kind: 'settings', section: 'agents' } },
+  toggleAiChat: { type: 'toggleAiChat' },
+  summarizePage: { type: 'summarizePage' },
   newSpace: { type: 'overlay', mode: { kind: 'space-editor' } },
   tour: { type: 'startTour' },
   toggleSidebar: { type: 'toggleSidebar' },
@@ -812,6 +814,10 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return afterYes(browser, action.ask ? removingExtension(browser, action.profileId, action.id) : undefined, () => browser.extensions.remove(action.profileId, action.id))
     case 'bend':
       return browser.bends.run(browser, action)
+    case 'toggleAiChat':
+      return browser.toggleAiChat()
+    case 'summarizePage':
+      return browser.summarizePage()
   }
 }
 

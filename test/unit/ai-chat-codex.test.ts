@@ -5,12 +5,16 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { spawnCodexProcess } from '../../src/main/core/ai-chat-codex.ts'
 import {
+  CODEX_LAST_TESTED_VERSION,
   CODEX_MCP_SERVER_NAME,
   codexBaseArgs,
   codexExitHint,
+  codexNewerVersionNotice,
   codexThreadIsolationError,
   codexThreadStartParams,
+  isCodexVersionNewer,
   parseCodexAppServerLine,
+  parseCodexVersion,
   pickCodexMcpServerName,
   resolveCodexDisabledFeatures,
   translateCodexError,
@@ -612,6 +616,10 @@ test('cancelling Codex during pre-flight verification prevents launching a sessi
 const fs = require("node:fs");
 const readline = require("node:readline");
 const args = process.argv.slice(2);
+if (args[0] === "--version") {
+  console.log("codex-cli 0.180.0");
+  process.exit(0);
+}
 if (args[0] === "app-server" && args.includes("--help")) {
   console.log("  -c, --config <k=v>");
   console.log("      --disable <F>");
@@ -727,6 +735,10 @@ test('Codex pre-flight verification honors CODEX_HOME without exposing credentia
       'codex-home-check',
       `
 const args = process.argv.slice(2);
+if (args[0] === "--version") {
+  console.log("codex-cli 0.180.0");
+  process.exit(0);
+}
 if (args[0] === "app-server" && args.includes("--help")) {
   if (process.env.OPENAI_API_KEY || process.env.HTTPS_PROXY) process.exit(9);
   console.log("  -c, --config <k=v>");
@@ -761,6 +773,110 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     )
     const wrongHome = await runner.probeCatalog('codex', stub, { ...envWithCustomHome, CODEX_HOME: join(root, 'other-codex') })
     assert.equal(wrongHome, undefined)
+    runner.disposeAll()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('Codex version check detects versions newer than the last tested release and surfaces a one-time notice', async (ctx) => {
+  assert.equal(parseCodexVersion('codex-cli 0.180.0\n'), '0.180.0')
+  assert.equal(parseCodexVersion('codex-cli 0.181.2-beta.1'), '0.181.2')
+  assert.equal(parseCodexVersion('unknown'), undefined)
+
+  assert.equal(isCodexVersionNewer(CODEX_LAST_TESTED_VERSION), false)
+  assert.equal(isCodexVersionNewer('0.179.9'), false)
+  assert.equal(isCodexVersionNewer('0.180.1'), true)
+  assert.equal(isCodexVersionNewer('0.181.0'), true)
+  assert.equal(isCodexVersionNewer('1.0.0'), true)
+  assert.equal(isCodexVersionNewer('bad'), false)
+
+  if (process.platform === 'win32') return ctx.skip('POSIX shebang helper')
+  const root = mkdtempSync(join(tmpdir(), 'yarc-codex-ver-'))
+  try {
+    const makeStub = (name: string, versionLine: string) =>
+      writeNodeStub(
+        root,
+        name,
+        `
+const args = process.argv.slice(2);
+if (args[0] === "--version") {
+  console.log(${JSON.stringify(versionLine)});
+  process.exit(0);
+}
+if (args[0] === "app-server" && args[1] === "--help") {
+  console.log("  -c, --config <k=v>\\n      --disable <f>\\n      --stdio");
+  process.exit(0);
+}
+if (args[0] === "features" && args[1] === "list") {
+  console.log("shell_tool stable true\\nunified_exec stable true\\nhooks stable true");
+  process.exit(0);
+}
+const readline = require("node:readline");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
+  else if (msg.method === "model/list") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { data: [{ id: "gpt-6.3-astra", model: "gpt-6.3-astra", displayName: "GPT-6.3-Astra" }], nextCursor: null } }));
+  else if (msg.method === "config/read") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { config: {} } }));
+  else if (msg.method === "thread/start") console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { thread: { id: "t-1", ephemeral: true }, sandbox: { type: "readOnly", networkAccess: false }, approvalPolicy: "untrusted", approvalsReviewer: "user" } }));
+  else if (msg.method === "turn/start") {
+    console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { turn: { id: "u-1" } } }));
+    console.log(JSON.stringify({ jsonrpc: "2.0", method: "turn/completed", params: { threadId: "t-1", turn: { id: "u-1", status: "completed" } } }));
+  }
+});
+`
+      )
+
+    const testedStub = makeStub('codex-tested', `codex-cli ${CODEX_LAST_TESTED_VERSION}`)
+    const newerStub = makeStub('codex-newer', 'codex-cli 0.181.0')
+    const runner = new AiChatRunner(join(root, 'user-data'))
+
+    await runner.probeCatalog('codex', testedStub)
+    assert.equal(runner.versionNotice('codex', testedStub), undefined)
+
+    await runner.probeCatalog('codex', newerStub)
+    assert.equal(runner.versionNotice('codex', newerStub), codexNewerVersionNotice('0.181.0'))
+
+    const notices: string[] = []
+    await new Promise<void>((resolve, reject) => {
+      const proc = runner.spawn(
+        { provider: 'codex', model: 'default', binary: newerStub },
+        {
+          onDelta: () => {},
+          onThinking: () => {},
+          onTool: () => {},
+          onNotice: (text) => notices.push(text),
+          onDone: () => {
+            proc.dispose()
+            resolve()
+          },
+          onError: (err) => reject(new Error(err)),
+          onExit: () => {}
+        }
+      )
+      proc.send('hi')
+    })
+    assert.equal(notices.filter((line) => line === codexNewerVersionNotice('0.181.0')).length, 1)
+
+    await new Promise<void>((resolve, reject) => {
+      const proc = runner.spawn(
+        { provider: 'codex', model: 'default', binary: newerStub },
+        {
+          onDelta: () => {},
+          onThinking: () => {},
+          onTool: () => {},
+          onNotice: (text) => notices.push(text),
+          onDone: () => {
+            proc.dispose()
+            resolve()
+          },
+          onError: (err) => reject(new Error(err)),
+          onExit: () => {}
+        }
+      )
+      proc.send('hi again')
+    })
+    assert.equal(notices.filter((line) => line === codexNewerVersionNotice('0.181.0')).length, 1)
     runner.disposeAll()
   } finally {
     rmSync(root, { recursive: true, force: true })

@@ -15,7 +15,13 @@ import {
 import { spawnClaudeProcess } from './ai-chat-claude.ts'
 import { validateClaudeHelp } from './ai-chat-claude-protocol.ts'
 import { spawnCodexProcess } from './ai-chat-codex.ts'
-import { resolveCodexDisabledFeatures, validateCodexHelp } from './ai-chat-codex-protocol.ts'
+import {
+  codexNewerVersionNotice,
+  isCodexVersionNewer,
+  parseCodexVersion,
+  resolveCodexDisabledFeatures,
+  validateCodexHelp
+} from './ai-chat-codex-protocol.ts'
 import { claudeChildEnv, cliHelpEnv, codexChildEnv, extendedPath } from './ai-chat-env.ts'
 import {
   loadModelCatalogCache,
@@ -128,6 +134,7 @@ function readEnvValue(baseEnv: NodeJS.ProcessEnv, name: string, platform = proce
 
 function resolveSearchPath(baseEnv: NodeJS.ProcessEnv, platform = process.platform): string {
   const rawPath = readEnvValue(baseEnv, 'PATH', platform) ?? ''
+  if (readEnvValue(baseEnv, 'YARC_TEST', platform)) return rawPath
   const home = platform === 'win32' ? readEnvValue(baseEnv, 'USERPROFILE', platform) ?? readEnvValue(baseEnv, 'HOME', platform) : readEnvValue(baseEnv, 'HOME', platform)
   const localAppData = readEnvValue(baseEnv, 'LOCALAPPDATA', platform)
   return extendedPath(rawPath, home, platform, localAppData)
@@ -167,6 +174,7 @@ function displayBinaryPath(binary: string): string {
 interface CapabilityCheckResult {
   error?: string
   disabledFeatures?: readonly string[]
+  newerCodexVersion?: string
 }
 
 export class AiChatRunner {
@@ -175,6 +183,8 @@ export class AiChatRunner {
   private readonly active = new Set<AiChatProcess>()
   private readonly activeTasks = new Set<() => void>()
   private readonly announcedBinaries = new Set<string>()
+  private readonly warnedNewerCodex = new Set<string>()
+  private readonly codexVersionNotices = new Map<string, string>()
   private readonly verifiedCapabilities = new Map<string, Promise<CapabilityCheckResult>>()
   private modelsCache: ModelCatalogCache = {}
   private disposed = false
@@ -244,7 +254,13 @@ export class AiChatRunner {
           error: `Codex (${displayBinaryPath(binary)}) does not support required isolation features (${resolved.missing.join(', ')}). Update Codex before running in YARC.`
         }
       }
-      return { disabledFeatures: resolved.disabled }
+      const versionRes = await this.runTrackedCheck(binary, ['--version'], env)
+      const parsedVersion = versionRes.ok ? parseCodexVersion(versionRes.output) : undefined
+      const newerCodexVersion = parsedVersion && isCodexVersionNewer(parsedVersion) ? parsedVersion : undefined
+      const binSig = binarySignature(binary)
+      if (newerCodexVersion) this.codexVersionNotices.set(binSig, codexNewerVersionNotice(newerCodexVersion))
+      else this.codexVersionNotices.delete(binSig)
+      return { disabledFeatures: resolved.disabled, newerCodexVersion }
     })().then((result) => {
       // Only keep passing checks cached so an in-place upgrade takes effect without restarting YARC.
       if (result.error) this.verifiedCapabilities.delete(key)
@@ -290,10 +306,16 @@ export class AiChatRunner {
         available: !!binary,
         binaryPath: binary ? displayBinaryPath(binary) : undefined,
         detail: binary ? undefined : installHint,
+        versionNotice: provider === 'codex' && binary ? this.codexVersionNotices.get(binarySignature(binary)) : undefined,
         models: live?.models.length ? live.models : isClaude ? CLAUDE_DEFAULT_MODELS : CODEX_DEFAULT_MODELS,
         efforts: live?.efforts?.length ? live.efforts : isClaude ? CLAUDE_EFFORTS : CODEX_EFFORTS
       }
     }
+  }
+
+  versionNotice(provider: AiChatProvider, binary?: string): string | undefined {
+    if (provider !== 'codex' || !binary) return undefined
+    return this.codexVersionNotices.get(binarySignature(binary))
   }
 
   detectProviders(baseEnv: NodeJS.ProcessEnv = process.env, platform = process.platform): AiChatProviderInfo[] {
@@ -407,15 +429,11 @@ export class AiChatRunner {
         if (disposed) return
         pendingSends.length = 0
         if (inner) return inner.cancel()
-        if (provider === 'codex') {
-          disposed = true
-          activeSet.delete(proxy)
-          cleanupCwd()
-          events.onDone(undefined, 'interrupted')
-          events.onExit()
-          return
-        }
+        disposed = true
+        activeSet.delete(proxy)
+        cleanupCwd()
         events.onDone(undefined, 'interrupted')
+        events.onExit()
       },
       dispose(): void {
         disposed = true
@@ -438,6 +456,13 @@ export class AiChatRunner {
       .then((check) => {
         if (disposed || this.disposed) return
         if (check.error) return failStartup(check.error)
+        if (provider === 'codex' && check.newerCodexVersion) {
+          const warnKey = `${binarySignature(binary)}:${check.newerCodexVersion}`
+          if (!this.warnedNewerCodex.has(warnKey)) {
+            this.warnedNewerCodex.add(warnKey)
+            events.onNotice?.(codexNewerVersionNotice(check.newerCodexVersion))
+          }
+        }
         const spawnOpts: AiChatSpawnOptions = {
           binary,
           cwd,

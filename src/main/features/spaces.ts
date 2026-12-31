@@ -213,6 +213,9 @@ export class Spaces {
       this.browser.agent?.closeSpaceSession(space.id)
     } else if (prevAccess === 'act' && space.agentAccess === 'read') {
       this.browser.agent?.resetSpaceApprovals(space.id)
+    } else if (prevAccess === 'read' && space.agentAccess === 'act') {
+      // Only tear down when a Read-scoped AI chat turn is actively in flight so it cannot inherit Act powers mid-turn.
+      this.browser.aiChat?.spaceAccessUpgraded(space.id)
     }
     this.browser.relayout()
   }

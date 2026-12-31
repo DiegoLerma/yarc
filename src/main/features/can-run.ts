@@ -7,7 +7,7 @@ const NEEDS_PAGE = new Set<CommandId>([
   'print', 'savePage', 'savePagePdf', 'readPage', 'viewSource', 'muteTab', 'renameTab', 'capture', 'bendSite', 'zapSomething', 'reloadWithoutBends', 'sitePanel'
 ])
 const NEEDS_PAGE_OR_CANVAS = new Set<CommandId>(['closeTab', 'find'])
-const NOT_IN_INCOGNITO = new Set<CommandId>(['clearData', 'newCanvas', 'capture', 'bendSite', 'zapSomething'])
+const NOT_IN_INCOGNITO = new Set<CommandId>(['clearData', 'newCanvas', 'capture', 'bendSite', 'zapSomething', 'toggleAiChat', 'summarizePage'])
 
 export const needsPage = (id: CommandId): boolean => NEEDS_PAGE.has(id) || NEEDS_PAGE_OR_CANVAS.has(id)
 

@@ -103,7 +103,15 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
       { role: 'copy' },
       { label: `Search ${SEARCH_ENGINES[engine].name} for “${short}”`, click: () => browser.tabs.open(searchUrl(text, engine), 'tab', { openerId: tab.itemId }) }
     )
-    if (!browser.incognito) items.push(addToCanvasItem(browser, 'Add Selection to Canvas', (canvasId) => void browser.canvases.addSelection(tab, text, canvasId)))
+    if (!browser.incognito) {
+      if ((tab.host === browser || tab.host === browser.cur.peek) && tab.profileId === browser.space.profileId) {
+        items.push(
+          { label: `Ask AI about “${short}”`, click: () => browser.askAiSelection(text, p.pageURL, wc.getTitle(), false, tab.profileId) },
+          { label: 'Summarize Selection with AI', click: () => browser.askAiSelection(text, p.pageURL, wc.getTitle(), true, tab.profileId) }
+        )
+      }
+      items.push(addToCanvasItem(browser, 'Add Selection to Canvas', (canvasId) => void browser.canvases.addSelection(tab, text, canvasId)))
+    }
     sep()
   }
   const pdfViewer = findPdfViewer(wc, p.frame)
@@ -142,9 +150,11 @@ export function viewSource(browser: Browser, tab: LiveTab): void {
 /** Waits until a reopened window shows: showing moves focus, which would close a just-opened command bar. */
 function commandRunner(menuOwner: Browser): (cmd: CommandId) => () => void {
   return (cmd) => () => {
-    const pageWindow = needsPage(cmd) ? BrowserWindow.getFocusedWindow() : null
+    const focusedWindow = BrowserWindow.getFocusedWindow()
+    const pageWindow = needsPage(cmd) ? focusedWindow : null
     const controllers = menuOwner.everyController()
-    const browser = pageWindow ? controllers.find((controller) => controller.isMainWindow(pageWindow)) : menuOwner
+    const focusedController = focusedWindow ? controllers.find((controller) => controller.isMainWindow(focusedWindow)) : undefined
+    const browser = pageWindow ? focusedController : cmd === 'toggleAiChat' ? (focusedController ?? menuOwner) : menuOwner
     if (!browser) {
       const little = controllers.flatMap((controller) => controller.openLittles()).find(({ win }) => win === pageWindow)
       return little?.whatCommandDoes(cmd)?.()
@@ -214,7 +224,7 @@ export function installAppMenu(browser: Browser): void {
     },
     { label: 'File', submenu: [...g.windows, { type: 'separator' }, ...g.transfer, { type: 'separator' }, ...g.page] },
     { role: 'editMenu' },
-    { label: 'View', submenu: [g.toggleSidebar, { role: 'togglefullscreen' }, g.readPage, g.viewSource, g.devtools] },
+    { label: 'View', submenu: [g.toggleSidebar, g.toggleAiChat, { role: 'togglefullscreen' }, g.readPage, g.viewSource, g.devtools] },
     { label: 'Tab', submenu: g.tab },
     { role: 'windowMenu' }
   ]
@@ -245,6 +255,7 @@ export function buildAppMenu(browser: Browser): Menu {
     { label: 'Import and Export', submenu: g.transfer },
     sep,
     g.fullScreen,
+    g.toggleAiChat,
     { ...g.readPage, label: readerTitle(browser) },
     g.viewSource,
     g.devtools,
@@ -290,6 +301,7 @@ function appMenuGroups(browser: Browser) {
     page: [opensDialog('savePage'), opensDialog('savePagePdf'), opensDialog('print')],
     tab: [opensDialog('renameTab'), item('muteTab'), item('duplicate'), item('togglePin'), { type: 'separator' as const }, item('reopenClosed'), item('closeTab')],
     toggleSidebar: item('toggleSidebar'),
+    toggleAiChat: item('toggleAiChat'),
     fullScreen: item('fullScreen'),
     readPage: item('readPage'),
     viewSource: item('viewSource'),

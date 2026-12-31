@@ -1,3 +1,5 @@
+import type { AgentAccess, ID } from './types.ts'
+
 export type AiChatProvider = 'claude' | 'codex'
 
 export type AiChatEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -9,12 +11,20 @@ export interface AiChatModelOption {
   efforts?: AiChatEffort[]
 }
 
+export interface AiChatRecipe {
+  id: string
+  slash: string
+  title: string
+  prompt: string
+}
+
 export interface AiChatProviderInfo {
   id: AiChatProvider
   label: string
   available: boolean
   binaryPath?: string
   detail?: string
+  versionNotice?: string
   models: AiChatModelOption[]
   efforts: AiChatEffort[]
 }
@@ -22,7 +32,7 @@ export interface AiChatProviderInfo {
 export interface AiChatToolEvent {
   id: string
   name: string
-  status: 'running' | 'done' | 'error'
+  status: 'running' | 'done' | 'interrupted' | 'error'
   input?: string
   output?: string
 }
@@ -32,6 +42,124 @@ export interface AiChatUsage {
   durationMs?: number
   inputTokens?: number
   outputTokens?: number
+}
+
+export type AiChatBlock =
+  | { id: string; kind: 'thinking'; text: string }
+  | { id: string; kind: 'text'; text: string }
+  | { id: string; kind: 'tool'; tool: AiChatToolEvent }
+
+export interface AiChatMessage {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  createdAt: number
+  provider?: AiChatProvider
+  pending?: boolean
+  interrupted?: boolean
+  error?: string
+  blocks?: AiChatBlock[]
+  usage?: AiChatUsage
+  mentions?: { id: ID; title: string; token?: string }[]
+  selectionPreview?: string
+}
+
+export interface AiChatThreadSummary {
+  id: string
+  title: string
+  updatedAt: number
+  provider: AiChatProvider
+  messageCount: number
+}
+
+export interface AiChatTabRef {
+  id: ID
+  title: string
+  url: string
+  section: 'pinned' | 'today'
+  active: boolean
+}
+
+export interface AiChatPendingAction {
+  kind: 'send' | 'summarize'
+  text: string
+  mentions: ID[]
+  mentionLabels?: Record<string, string>
+  tabId?: ID
+  selection?: { text: string; url: string; title: string; truncated: boolean }
+  requestedAccess?: AgentAccess
+}
+
+export interface AiChatViewState {
+  spaceId: ID
+  spaceName: string
+  spaceEmoji?: string
+  spaceAccess?: AgentAccess
+  appearance?: 'light' | 'dark'
+  scene?: string
+  accent: string
+  accent2?: string
+  threadId: string
+  threads: AiChatThreadSummary[]
+  provider: AiChatProvider
+  model: string
+  modelUnavailable?: boolean
+  effort: AiChatEffort
+  providers: AiChatProviderInfo[]
+  modelsRefreshing?: boolean
+  busy: boolean
+  canRetry?: boolean
+  otherBusySpaces: number
+  activeTab?: AiChatTabRef
+  activeTabNotice?: string
+  providerNotice?: string
+  tabs: AiChatTabRef[]
+  messages: AiChatMessage[]
+  recipes: AiChatRecipe[]
+  draftSelection?: { text: string; preview: string; url: string; title: string; truncated: boolean }
+  queuedCount: number
+  queuedPreview?: string
+}
+
+export type AiChatOp =
+  | { kind: 'sync' }
+  | { kind: 'close' }
+  | { kind: 'setModel'; model: string; provider?: AiChatProvider }
+  | { kind: 'refreshModels'; force?: boolean }
+  | { kind: 'setEffort'; effort: AiChatEffort }
+  | { kind: 'send'; text: string; mentions?: ID[]; mentionLabels?: Record<string, string>; spaceId?: ID; threadId?: string }
+  | { kind: 'summarize'; fromSelection?: boolean }
+  | { kind: 'retry' }
+  | { kind: 'cancel' }
+  | { kind: 'newThread' }
+  | { kind: 'selectThread'; threadId: string }
+  | { kind: 'deleteThread'; threadId: string }
+  | { kind: 'clearSelection' }
+  | { kind: 'clearQueue' }
+  | { kind: 'grantSpace'; access: AgentAccess | '' }
+  | { kind: 'copyText'; text: string }
+  | { kind: 'openUrl'; url: string }
+
+export const AI_CHAT_MAX_SELECTION_CHARS = 16_000
+export const AI_CHAT_MAX_HISTORY_CHARS = 16_000
+export const AI_CHAT_MAX_QUEUED = 10
+export const AI_CHAT_IDLE_MS = 10 * 60_000
+export const AI_CHAT_MAX_THREADS_PER_SPACE = 25
+
+export const AI_CHAT_EFFORT_LABELS: Record<AiChatEffort, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Max'
+}
+
+export const AI_CHAT_EFFORT_HINTS: Record<AiChatEffort, string> = {
+  low: 'Quick and direct',
+  medium: 'Everyday balance',
+  high: 'Deep analysis',
+  xhigh: 'Complex tasks',
+  max: 'Maximum depth'
 }
 
 export const CLAUDE_DEFAULT_MODELS: AiChatModelOption[] = [
@@ -48,8 +176,126 @@ export const CODEX_DEFAULT_MODELS: AiChatModelOption[] = [
 
 export const CODEX_EFFORTS: AiChatEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
+export const PROVIDER_MODELS: Record<AiChatProvider, AiChatModelOption[]> = {
+  claude: CLAUDE_DEFAULT_MODELS,
+  codex: CODEX_DEFAULT_MODELS
+}
+
+export const PROVIDER_EFFORTS: Record<AiChatProvider, AiChatEffort[]> = {
+  claude: CLAUDE_EFFORTS,
+  codex: CODEX_EFFORTS
+}
+
+export const DEFAULT_AI_CHAT_RECIPES: AiChatRecipe[] = [
+  {
+    id: 'summarize',
+    slash: '/summarize',
+    title: 'Summarize this page',
+    prompt:
+      'Summarize the active page clearly with bullets: main idea, key facts or dates, and practical takeaway. If read_page truncates the page, continue reading with offset before summarizing.'
+  },
+  {
+    id: 'verify',
+    slash: '/verify',
+    title: 'Check claims & sources',
+    prompt: 'Review the main claims on this page, note what evidence is presented, and highlight points worth double-checking.'
+  },
+  {
+    id: 'compare',
+    slash: '/compare',
+    title: 'Compare tabs',
+    prompt: 'Compare this tab with the mentioned tabs (or open tabs in this Space), highlighting key differences, pros, cons, and a recommendation.'
+  },
+  {
+    id: 'create-bend',
+    slash: '/create-bend',
+    title: 'Create a Bend for this site',
+    prompt: 'Inspect this page with inspect and propose a clean Bend (readable styling or zapping distractions) using write_bend.'
+  },
+  {
+    id: 'clean-tabs',
+    slash: '/clean-tabs',
+    title: 'Organize Today tabs',
+    prompt: 'Review the Today tabs in this Space, group them by topic, and tell me which ones to close or pin before making any changes.'
+  }
+]
+
 export function isSafeAiChatModelId(model?: string): model is string {
   return typeof model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,119}$/.test(model)
+}
+
+export function normalizeAiChatModel(provider: AiChatProvider, model?: string, availableModels?: readonly AiChatModelOption[]): string {
+  const catalog = availableModels?.length ? availableModels : PROVIDER_MODELS[provider]
+  if (model && catalog.some((entry) => entry.id === model)) return model
+  return catalog[0]?.id ?? PROVIDER_MODELS[provider][0].id
+}
+
+/** Expands YARC recipes locally and ensures the prompt sent to an agent never begins with `/`, avoiding collisions with CLI slash commands. */
+export function expandAiChatPrompt(raw: string, recipes: readonly AiChatRecipe[]): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  if (!trimmed.startsWith('/')) return trimmed
+  const spaceIdx = trimmed.search(/\s/)
+  const token = (spaceIdx < 0 ? trimmed : trimmed.slice(0, spaceIdx)).toLowerCase()
+  const rest = spaceIdx < 0 ? '' : trimmed.slice(spaceIdx + 1).trim()
+  const matched = recipes.find((recipe) => recipe.slash.toLowerCase() === token)
+  if (matched) return rest ? `${matched.prompt}\n\nAdditional user instruction: ${rest}` : matched.prompt
+  return `User request: ${trimmed}`
+}
+
+const MENTION_LEAD_PUNCTUATION = new Set(['(', '[', '{', '"', "'", '“', '‘'])
+const MENTION_TRAIL_PUNCTUATION = new Set(['.', ',', ';', ':', '!', '?', ')', ']', '}', '"', "'", '”', '’'])
+
+function isMentionLeadBoundary(char: string | undefined): boolean {
+  return !char || /\s/.test(char) || MENTION_LEAD_PUNCTUATION.has(char)
+}
+
+function isMentionTrailBoundary(char: string | undefined): boolean {
+  return !char || /\s/.test(char) || MENTION_TRAIL_PUNCTUATION.has(char)
+}
+
+export interface MentionTextSegment {
+  kind: 'text' | 'mention'
+  text: string
+  token?: string
+}
+
+export function splitMentionTokens(text: string, tokens: readonly string[]): MentionTextSegment[] {
+  const unique = [...new Set(tokens.filter(Boolean))].sort((first, second) => second.length - first.length)
+  if (!unique.length) return text ? [{ kind: 'text', text }] : []
+  const segments: MentionTextSegment[] = []
+  let last = 0
+  let cursor = 0
+  while (cursor < text.length) {
+    const atIndex = text.indexOf('@', cursor)
+    if (atIndex < 0) break
+    if (!isMentionLeadBoundary(atIndex > 0 ? text[atIndex - 1] : undefined)) {
+      cursor = atIndex + 1
+      continue
+    }
+    const matched = unique.find(
+      (token) => text.startsWith(token, atIndex + 1) && isMentionTrailBoundary(text[atIndex + 1 + token.length])
+    )
+    if (!matched) {
+      cursor = atIndex + 1
+      continue
+    }
+    if (atIndex > last) segments.push({ kind: 'text', text: text.slice(last, atIndex) })
+    const mentionEnd = atIndex + 1 + matched.length
+    segments.push({ kind: 'mention', text: text.slice(atIndex, mentionEnd), token: matched })
+    last = mentionEnd
+    cursor = mentionEnd
+  }
+  if (last < text.length) segments.push({ kind: 'text', text: text.slice(last) })
+  return segments
+}
+
+export function findMentionTokensInText(text: string, tokens: readonly string[]): Set<string> {
+  const found = new Set<string>()
+  for (const segment of splitMentionTokens(text, tokens)) {
+    if (segment.kind === 'mention' && segment.token) found.add(segment.token)
+  }
+  return found
 }
 
 export function validateLocalYarcMcpUrl(url: string): string {

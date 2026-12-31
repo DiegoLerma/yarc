@@ -189,6 +189,8 @@ export interface Settings {
   /** AI apps can reach YARC's MCP server on 127.0.0.1:`agentPort` (src/main/features/agent.ts). */
   agentControl: boolean
   agentPort: number
+  /** Current window's AI chat sidebar visibility (mirrored per window in WindowView). */
+  aiChatVisible: boolean
   /** Hide Explore YARC on the start page. */
   startSurfaceHidden: boolean
   /** The sea's sun rises and sets when it really does in this computer's time zone, instead of at 07:00 and 19:00. */
@@ -242,6 +244,7 @@ export interface WindowView {
   selected: Record<ID, ID>
   splits: Record<ID, Split[]>
   sidebarVisible: boolean
+  aiChatVisible?: boolean
   /** Normal (un-maximized) bounds. */
   bounds?: Rect
   maximized?: boolean
@@ -396,7 +399,7 @@ export interface AppState extends PersistedState {
   /** The running YARC's version, for About; empty in a development build. */
   appVersion: string
   /** `elsewhere`: live in another window, shown here as a still. `bar`: a split pane's bar above the page. */
-  layout: { windowWidth: number; content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[]; sidePanel?: SidePanelLayout; debuggers?: DebuggerBarLayout[] }
+  layout: { windowWidth: number; content: Rect; views: { id: ID; rect: Rect; bar?: Rect; elsewhere?: boolean }[]; splitId?: ID; devtools?: { id: ID; bar: Rect; rect: Rect }[]; sidePanel?: SidePanelLayout; debuggers?: DebuggerBarLayout[]; aiChat?: Rect }
   update: UpdateStatus
   /** While changes wait that the user hasn't looked at: the sidebar's What's New pill. Nothing opens by itself. */
   whatsNew?: { boards: FeatureBoard[] }

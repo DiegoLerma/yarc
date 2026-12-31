@@ -2,7 +2,28 @@ import { isSafeAiChatModelId, redactSecretToken, validateLocalYarcMcpUrl } from 
 
 export const CODEX_MCP_SERVER_NAME = 'yarc_assistant'
 
+export const CODEX_LAST_TESTED_VERSION = '0.180.0'
+
 export const CODEX_REQUIRED_FLAGS = ['-c', '--disable', '--stdio'] as const
+
+export function parseCodexVersion(output: string): string | undefined {
+  const match = /\b(\d+\.\d+\.\d+)\b/.exec(output)
+  return match?.[1]
+}
+
+export function isCodexVersionNewer(installed: string, tested = CODEX_LAST_TESTED_VERSION): boolean {
+  const left = installed.split('.').map(Number)
+  const right = tested.split('.').map(Number)
+  if (left.length !== 3 || right.length !== 3 || left.some(Number.isNaN) || right.some(Number.isNaN)) return false
+  for (let index = 0; index < 3; index++) {
+    if (left[index] !== right[index]) return left[index] > right[index]
+  }
+  return false
+}
+
+export function codexNewerVersionNotice(installedVersion: string): string {
+  return `Codex ${installedVersion} is newer than the version YARC was tested with (${CODEX_LAST_TESTED_VERSION}). Newer default-on features may not be disabled yet; YARC’s read-only sandbox and denied approvals still apply.`
+}
 
 export const CODEX_REQUIRED_DISABLE_FEATURES = ['shell_tool', 'unified_exec', 'hooks'] as const
 

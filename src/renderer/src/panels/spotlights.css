@@ -2927,6 +2927,70 @@
   width: 65%;
 }
 
+.ac-panel {
+  width: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px;
+  box-sizing: border-box;
+  border-left: 1px solid var(--line);
+  background: color-mix(in oklab, var(--accent) 10%, var(--panel));
+}
+
+.ac-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ac-head b {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.ac-head i {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--text) 28%, transparent);
+}
+
+.ac-msgs {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ac-user {
+  align-self: flex-end;
+  width: 68%;
+  height: 12px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--accent) 34%, transparent);
+}
+
+.ac-reply {
+  width: 88%;
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--text) 24%, transparent);
+}
+
+.ac-reply.short {
+  width: 60%;
+}
+
+.ac-input {
+  height: 16px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
 .sea-clock-scene {
   --sea-clock-zoom: 0.21;
 
