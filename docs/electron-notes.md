@@ -321,58 +321,88 @@ https://www.npmjs.com/package/electron-chrome-web-store
   creating views, or call `webContents.setUserAgent()` on live tabs.
 
 So a "cleaned" Chrome-shaped UA with no client-hint headers and no Chrome brand is an
-**inconsistent fingerprint**, which explains the 2026 reports below.
+**inconsistent fingerprint** on Google sign-in, which explains the 2026 reports below.
 
 ### Earlier sign-in reports (Jul–Oct 2026, Electron 43/44)
 
-The old advice ("strip `Electron/` and the app name") **is now what gets rejected**
-(`/v3/signin/rejected`, "This browser or app may not be secure").
+Sending a cleaned Chrome UA **to Google sign-in** is what gets rejected
+(`/v3/signin/rejected`, "This browser or app may not be secure"), while the general web
+increasingly rejects `Electron/`:
 
 - stablyai/orca #11518 (Electron 43.1, Chrome 150): a Chrome-shaped UA was rejected 12/12, and a UA
   with **any extra product token** was rejected 0/12. Forged `sec-ch-ua`, a CDP debugger attached
   and anti-detection scripts made no difference. An untouched UA passed, including a 92-minute
   session. Resolved with a per-profile "keep Electron UA" option.
-- stablyai/orca PR #36519 (merged 2026-10-31): untouched Electron UA on `accounts.google.com` and
-  `accounts.youtube.com`, keeping Chromium's own client hints, passed 4/4 and 6/6. A cleaned
-  Chrome UA was rejected 2/2. **A spoofed Google Chrome UA with full client hints was rejected 2/2.**
-  A Firefox UA (header-only) was rejected. A Firefox UA via CDP passed but was rejected as an
-  approach.
-- Rakosn1cek/Mise-browser PR #19 (merged 2026-10-12, Electron 44): with Electron's own UA, minus the
-  app name, Google serves a lighter "embedded" flow and sign-in completes. The global UA override
-  was the cause of the rejection.
+- stablyai/orca PR #36519 (merged 2026-10-31): reduced Chrome globally, with untouched Electron UA
+  on `accounts.google.com` and `accounts.youtube.com` (keeping Chromium's own client hints), passed
+  4/4 header-only on redirects and 6/6 direct. A cleaned Chrome UA on Google sign-in was rejected
+  2/2. **A spoofed Google Chrome UA with full client hints was rejected 2/2.** A Firefox UA
+  (header-only) was rejected. A Firefox UA via CDP passed but was rejected as an approach.
+- Rakosn1cek/Mise-browser PR #19 (merged 2026-10-12, Electron 44): switched the general web to
+  reduced Chrome and sent Electron's own UA (minus the app name) on `accounts.google.com`, where
+  Google serves a lighter "embedded" flow and sign-in completes. Overriding the UA on Google sign-in
+  itself was the cause of the rejection.
 - Counter-report: QuillDev/nako-portal PR #93 (2026-10-26) got through with a Firefox UA on
   `accounts.google.com` only. This is a minority approach and identity-inconsistent. Not
   recommended.
-- Orca #34730 (2026-10-28) shows that a Chrome-shaped default UA gives **intermittent** rejections.
-  Treat any spoof as fragile.
+- Orca #34730 (2026-10-28) shows that sending a Chrome-shaped UA to Google sign-in gives
+  **intermittent** rejections. Treat any bare-Chrome UA on `accounts.google.com` as fragile.
 
-### Google Accounts in YARC (Electron 45.7, December 2026)
+### General web UA and Google Accounts in YARC **[tested 2026-12-22 & 2026-12-27, Linux, Electron 45.8.2]**
 
-YARC originally kept `Electron/` because Google had rejected Chrome-style user agents without Chrome's client hints.
-Google Antigravity reported an unsupported browser after account selection.
-On Linux, signed-out requests to Google with the same Chromium version showed a
-narrow layout for `Electron/45.7.0` and the desktop layout for `YARC`.
-A separate manual test completed Antigravity sign-in on Linux with a real account.
+YARC originally kept `Electron/` globally so Google sign-in wouldn't see a bare Chrome UA.
+That broke a growing set of unrelated sites: Google AI Studio rejected `Electron/` (and `YARC`) on
+API key creation (`The request is suspicious`, reproduced in Brave by pasting YARC's Electron UA),
+Banorte failed with `ERR_HTTP2_PROTOCOL_ERROR`, Spotify web served its mobile layout, Microsoft
+Teams redirected meeting links to its desktop app, and bot detectors flagged `electron`. Maintaining
+a per-site Chrome list doesn't scale and still leaves workers (`SharedWorker`, `ServiceWorker`)
+exposing `Electron/`.
 
-When YARC opens `https://accounts.google.com` in a new tab, Little Window or
-Peek, `loadURL` uses the YARC name, the real Chromium version and no added client
-hints. This includes direct Google Accounts links opened by other apps and
-YARC's own Google Drive sign-in from Settings → Sync.
-Keep that choice through sign-in, including subresources when extensions modify
-headers. A reused tab can keep YARC within Google Accounts but must never
-switch to it. Electron applies the `userAgent` option before the outgoing page
-can veto navigation. When leaving via the address bar, `extraHeaders` sets the
-first request's UA without changing the old page. The navigation listener sets
-the new page's UA once navigation starts. If the user stops that load or the
-server returns HTTP 204, the old page can remain visible with the new UA.
+Testing `https://accounts.google.com/ServiceLogin` redirects directly (2026-12-22, Electron 45.8.2)
+showed why `Electron/` still matters specifically on Google sign-in:
 
-Popups and embedded buttons keep their usual identity. A server redirect can
-carry YARC through the callback. A link or script leaving Google can send the
-previous UA on the first request (as for Teams below). If that request redirects
-straight back to Google, the request can still say YARC while the page sees
-Electron. History navigation, tab restoration and a form submission back from
-an external identity provider may use the default UA. Keep debuggers off
-sign-in pages.
+- Reduced Chrome (`Chrome/156.0.0.0 Safari/537.36`) → `flowName=GlifWebSignIn` (strict flow).
+- `YARC` (`Chrome/156.0.8078.159 YARC Safari/537.36` and `Chrome/156.0.0.0 YARC Safari/537.36`) →
+  also `flowName=GlifWebSignIn`.
+- Electron (`Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36`, even header-only while
+  `navigator.userAgent` stays reduced Chrome) → `flowName=WebLiteSignIn` (lighter flow).
+
+So YARC splits the two cleanly without cancelling redirects or duplicating navigations:
+
+- **General web (`app.userAgentFallback` and every session):** reduced Chrome
+  (`Chrome/<major>.0.0.0 Safari/537.36`, `browserUserAgent` in `src/main/core/useragent.ts`). Every
+  regular page, iframe and worker sees reduced Chrome with no `Electron/` or app token. Teams works
+  without any site-specific rule or `setWindowOpenHandler` workaround.
+- **Google sign-in headers (`https://accounts.google.com/*` and `https://accounts.youtube.com/*`):**
+  `listenBeforeSendHeaders` (`src/main/core/profiles.ts`) sends the app-name-stripped Electron UA
+  (`electronAgent`) on all resource types (`mainFrame`, `subFrame`, `xhr`/`fetch`). Popups, OAuth
+  redirects, Google One Tap and embedded "Sign in with Google" buttons all receive the same
+  `Electron/` header they received when Electron was the default, while preserving Chromium's native
+  redirect chain (`Referer`, `Sec-Fetch-Site`, `POST` 307/308 bodies and `window.opener`).
+  **Intentional trade-off:** on those Google sign-in paths, the HTTP `User-Agent` header sends
+  `Electron/` while `navigator.userAgent` stays reduced Chrome.
+- **Fresh direct tabs to Google Accounts (#301):** when YARC opens `https://accounts.google.com` in
+  a new tab, Little Window or Peek (including external links like Antigravity and Settings → Sync
+  for Google Drive), `loadURL` still passes `YARC` with the real Chromium version on first load only
+  and no added client hints, keeping `YARC` on that tab's subresources when header extensions run.
+  A reused tab never switches into `YARC`. Leaving a fresh `YARC` tab via the address bar sends
+  reduced Chrome via `extraHeaders` so `beforeunload` cannot observe the new UA; `did-start-navigation`
+  resets `wc.setUserAgent()` back to reduced Chrome once navigation starts. As before, a link,
+  redirect or script leaving a fresh `YARC` tab can still send `YARC` on the first request (and a
+  server redirect straight out of a fresh `YARC` tab keeps `YARC` until the next navigation or
+  reload—if that lands on AI Studio, creating an API key can fail until a reload; changing the UA
+  in `did-redirect-navigation` crashes Chromium, and reloading in `did-navigate` risks duplicating
+  one-time OAuth callbacks); tabs that started on a regular site (such as AI Studio) never switch
+  to `YARC` and return from Google in reduced Chrome on both `navigator.userAgent` and subsequent
+  API requests. Keep debuggers off sign-in pages.
+- **eBay client hints:** eBay's search bot check still refuses requests without Chrome's `sec-ch-ua*`
+  headers, so `clientHintsFor` supplies them only on `https://` eBay domains.
+- **What has and hasn't been tested:** verified on Linux (`v0.5.3`, Electron 45.8.2) on both a
+  fresh profile and a daily profile with header-modifying extensions (AI Studio sign-in + listing
+  and creating API keys, Google One Tap, embedded Sign in with Google button, OAuth popup, Banorte,
+  Spotify web, Cloudflare login/Turnstile and Teams). **Still unverified live on macOS and Windows**
+  (including Cloudflare Turnstile on macOS, where Orca #19927 saw Chrome-UA failures in Electron 43,
+  and Workspace SAML).
 
 Other requirements for "Sign in with Google" and OAuth popups:
 
@@ -392,43 +422,16 @@ Other requirements for "Sign in with Google" and OAuth popups:
 - Never launch with `--remote-debugging-port`. A report (NousResearch/hermes-agent #137774) says it
   sets `navigator.webdriver`, which Google flags.
 
-### Microsoft Teams needs the UA without `Electron/` **[tested 2026-11-06, Electron 45.2.1]**
+### Microsoft Teams (historical — resolved by reduced Chrome default) **[tested 2026-11-06, Electron 45.2.1]**
 
 Teams' server reads `Electron/` as its own desktop app, which is built on Electron. A meeting link
 (`https://teams.microsoft.com/meet/<id>?p=<passcode>`) then redirects to
-`/statics/evergreen-assets/tabs/meet/<id>`, a path only the desktop app serves. In a browser it is an
-empty 404, a blank page. The same link with a Chrome or Edge UA redirects to
-`/dl/launcher/launcher.html` ("Continue on this browser"). Only the `Electron/` token decides it:
-adding `Edg/` or `Teams/` changes nothing (tested with curl).
-
-The header alone is not enough. With a Chrome-shaped request header but `Electron/` still in
-`navigator.userAgent`, the web app at `/v2/` never gets past its loading screen. With both
-Chrome-shaped, "Continue on this browser" reaches the pre-join screen (name, camera, microphone).
-
-YARC removes `Electron/` for the Teams hosts in `src/main/core/useragent.ts`.
-The override has two parts.
-
-- `did-start-navigation` (main frame) calls `webContents.setUserAgent()` for the destination, in
-  `src/main/index.ts`. The committed page's `navigator.userAgent` follows it, but the request that
-  started the navigation was already sent with the old UA, and redirects keep it.
-- So `session.webRequest.onBeforeSendHeaders`, filtered to those hosts, rewrites the header too
-  (`src/main/core/profiles.ts`). This is the only `onBeforeSendHeaders` listener: none of the
-  dependencies register one.
-
-Leaving Teams switches back to Electron's UA on the next navigation. The first
-request off Teams may still carry the previous page's header.
-
-**`setUserAgent` doesn't reach a page opened through `createWindow`** [tested 2026-11-18, Electron
-45.3.3]. A Teams link clicked in another page (`target=_blank`, e.g. in Google Calendar or Gmail)
-opens in the webContents Electron makes for `window.open`. `did-start-navigation` still calls
-`setUserAgent()`, and `wc.getUserAgent()` reports the Chrome-shaped UA, but the page's
-`navigator.userAgent` keeps `Electron/`. Chromium applies a webContents' UA override only to
-navigations whose entry is marked as overriding: `loadURL` marks it, later navigations in the tab
-inherit it, and a new window's first navigation, which the renderer starts, has no entry to inherit
-from. Signed in to Teams, that tab stays on the `/v2/` loading screen (initials avatar, no content).
-So `setWindowOpenHandler` (`src/main/core/tab.ts`) denies tabs to hosts that need another UA and opens
-them in a new tab with `loadURL`. Sized popups (`new-window` with features) are left alone, because
-they need `window.opener`.
+`/statics/evergreen-assets/tabs/meet/<id>`, a path only the desktop app serves (an empty 404 in a
+browser). Both the HTTP header and `navigator.userAgent` must omit `Electron/`. Previously YARC
+maintained a per-host Teams override and a `setWindowOpenHandler` workaround because
+`webContents.setUserAgent()` does not apply to the initial navigation entry of a `window.open`
+window [tested 2026-11-18, Electron 45.3.3]. With reduced Chrome as `app.userAgentFallback`, Teams
+works natively across links and popups without any site-specific rule.
 
 ### CDP `Emulation.setUserAgentOverride` (for completeness; not recommended)
 
@@ -1356,7 +1359,7 @@ The rules YARC makes of it are in `src/main/core/file-access.ts`.
 | Web store | `electron-chrome-web-store@0.13.0`, **per-profile `extensionsPath`**, `autoUpdate: false` + own check (`net/extension-updates.ts`) |
 | Extension APIs | Use `ses.extensions.*`, because `ses.loadExtension` is deprecated in 45 |
 | Ad blocking | Electron 45's DNR ignores static rulesets; YARC's own DNR makes uBO Lite block (section 11), next to the built-in Ghostery blocker |
-| UA | Keep Electron by default. Fresh Google Accounts tabs identify YARC. See section 3 for site-specific behavior. |
+| UA | Reduced Chrome (`Chrome/<major>.0.0.0`) by default; Electron UA in headers for `accounts.google.com` / `accounts.youtube.com`; fresh Google Accounts tabs identify YARC. See section 3. |
 | Chrome Sync | Impossible. Offer import from the local Chrome profile instead |
 | Storage | `node:sqlite` (Node 24.22.1, SQLite 3.53.4, unflagged, RC); no native modules |
 | Packaging | NSIS oneClick per-user + `installer.nsh` browser registration; mac dmg + zip arm64+x64, `identity: "-"` + `mac.sign` hook (self-signed certificate from CI, else ad-hoc), `hardenedRuntime: false` |

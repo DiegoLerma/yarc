@@ -1,33 +1,55 @@
-/** Keep Electron by default. Google can reject a bare Chrome UA without Chrome's client hints. */
+/** Reduced Chrome UA by default: sites and bot checks reject "Electron/". */
 export function browserUserAgent(fallback: string): string {
-  return fallback.replace(/\(KHTML, like Gecko\) .*?Chrome\//, '(KHTML, like Gecko) Chrome/')
+  return fallback
+    .replace(/\(KHTML, like Gecko\) .*?Chrome\/(\d+)\.\S+/, '(KHTML, like Gecko) Chrome/$1.0.0.0')
+    .replace(/ Electron\/\S+/, '')
 }
 
-export const yarcAgent = (ua: string) => ua.replace(/ Electron\/\S+/, ' YARC')
+/** Electron's UA without the app name: Google sign-in routes it to WebLiteSignIn instead of GlifWebSignIn. */
+export const electronAgent = (ua: string, chromeVersion: string, electronVersion: string) =>
+  ua.replace(/Chrome\/\S+/, `Chrome/${chromeVersion} Electron/${electronVersion}`)
 
-/** Google serves its embedded sign-in page to Electron. A new tab can name the browser and keep Chromium's version. */
-export function googleSignInAgent(url: string, ua: string): string | undefined {
+export const yarcAgent = (ua: string, chromeVersion: string) => ua.replace(/Chrome\/\S+/, `Chrome/${chromeVersion} YARC`)
+
+const GOOGLE_SIGNIN_ORIGINS = new Set(['https://accounts.google.com', 'https://accounts.youtube.com'])
+
+/** Fresh YARC tabs opened directly to Google Accounts identify YARC with Chromium's real version. */
+export function googleSignInAgent(url: string, ua: string, chromeVersion: string): string | undefined {
   const target = URL.parse(url)
-  return target?.protocol === 'https:' && target.origin === 'https://accounts.google.com' ? yarcAgent(ua) : undefined
+  return target?.protocol === 'https:' && target.origin === 'https://accounts.google.com' ? yarcAgent(ua, chromeVersion) : undefined
 }
 
-/** Teams reads "Electron/" as its own desktop app: meeting links redirect to a path only the app serves. */
-const TEAMS_HOSTS = ['teams.microsoft.com', 'teams.live.com', 'teams.cloud.microsoft']
-/** eBay's bot check refuses search to a browser whose UA says Electron or that sends no client hints. */
+function isGoogleSignIn(url: string): boolean {
+  const target = URL.parse(url)
+  return target?.protocol === 'https:' && GOOGLE_SIGNIN_ORIGINS.has(target.origin)
+}
+
+/** eBay's bot check refuses search when Electron omits Chrome's client hints. */
 const EBAY_DOMAINS = ['ebay.com', 'ebay.ca', 'ebay.co.uk', 'ebay.com.au', 'ebay.de', 'ebay.fr', 'ebay.it', 'ebay.es', 'ebay.nl', 'ebay.be', 'ebay.at', 'ebay.ch', 'ebay.ie', 'ebay.pl']
 
-export const CHROME_IDENTITY_URLS = [...TEAMS_HOSTS.map((host) => `*://${host}/*`), ...EBAY_DOMAINS.flatMap((domain) => [`*://${domain}/*`, `*://*.${domain}/*`])]
+const GOOGLE_SIGNIN_URLS = [...GOOGLE_SIGNIN_ORIGINS].map((origin) => `${origin}/*`)
+const CLIENT_HINT_URLS = EBAY_DOMAINS.flatMap((domain) => [`https://${domain}/*`, `https://*.${domain}/*`])
+export const IDENTITY_URLS = [...GOOGLE_SIGNIN_URLS, ...CLIENT_HINT_URLS]
 
-function wantsChromeIdentity(url: string): boolean {
-  const host = URL.parse(url)?.hostname
-  if (!host) return false
-  return TEAMS_HOSTS.includes(host) || EBAY_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`))
+function wantsClientHints(url: string): boolean {
+  const target = URL.parse(url)
+  if (target?.protocol !== 'https:') return false
+  const host = target.hostname
+  return EBAY_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`))
 }
 
-export function userAgentFor(url: string, ua: string, requestAgent?: string): string {
-  if (wantsChromeIdentity(url)) return ua.replace(/ Electron\/\S+/, '')
-  // A header extension must leave the sign-in page's identity intact on redirects and cross-origin resources.
-  return requestAgent && requestAgent === yarcAgent(ua) ? requestAgent : ua
+export function userAgentFor(
+  url: string,
+  ua: string,
+  chromeVersion: string,
+  electronVersion: string,
+  requestAgent?: string,
+  mainFrame = true
+): string {
+  const yarc = yarcAgent(ua, chromeVersion)
+  if (isGoogleSignIn(url)) return requestAgent === yarc ? yarc : electronAgent(ua, chromeVersion, electronVersion)
+  // A fresh Google sign-in tab keeps YARC on its own subresources, never on a top-level navigation to another site.
+  return !mainFrame && requestAgent === yarc ? yarc : ua
 }
 
 const GREASE_CHARACTERS = [' ', '(', ':', '-', '.', '/', ')', ';', '=', '?', '_']
@@ -41,8 +63,8 @@ export function chromeBrands(major: number): string {
   return major % 2 === 0 ? `${grease}, ${chromium}` : `${chromium}, ${grease}`
 }
 
-/** Supply Chrome's client hints only on sites that require its identity. */
+/** Supply Chrome's client hints only on HTTPS sites that require them. */
 export function clientHintsFor(url: string, chromeVersion: string, platform: string): Record<string, string> {
-  if (!wantsChromeIdentity(url)) return {}
+  if (!wantsClientHints(url)) return {}
   return { 'sec-ch-ua': chromeBrands(Number.parseInt(chromeVersion, 10)), 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': `"${PLATFORM_NAMES[platform] ?? platform}"` }
 }

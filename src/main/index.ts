@@ -16,7 +16,7 @@ import { profileDir } from './core/profile-dir'
 import { Profiles } from './core/profiles'
 import { UnreadableStateError } from './core/store'
 import { registerSchemes, serveUi } from './core/ui-origin'
-import { browserUserAgent, googleSignInAgent, userAgentFor } from './core/useragent'
+import { browserUserAgent, googleSignInAgent } from './core/useragent'
 
 // Another program could start YARC with a DevTools port and read every page and cookie.
 if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe'].some((s) => app.commandLine.hasSwitch(s))) {
@@ -64,9 +64,8 @@ app.on('web-contents-created', (_e, wc) => {
     if (!e.isMainFrame || e.isSameDocument) return
     const current = wc.getUserAgent()
     const fallback = wc.session.getUserAgent()
-    if (current === googleSignInAgent(e.url, fallback)) return
-    const ua = userAgentFor(e.url, fallback)
-    if (current !== ua) wc.setUserAgent(ua)
+    if (current === googleSignInAgent(e.url, fallback, process.versions.chrome)) return
+    if (current !== fallback) wc.setUserAgent(fallback)
   })
 })
 // electron-builder's appId. A run from source gets its own: Windows gives the taskbar button to any Start Menu shortcut with the same ID.

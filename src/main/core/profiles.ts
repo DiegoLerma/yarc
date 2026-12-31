@@ -20,7 +20,7 @@ import { spellingLanguages } from './spelling-languages'
 import { swipeToNavigate } from './swipe-nav'
 import { TabHistories } from './tab-histories'
 import { servePractice } from './ui-origin'
-import { CHROME_IDENTITY_URLS, clientHintsFor, userAgentFor } from './useragent'
+import { clientHintsFor, IDENTITY_URLS, userAgentFor } from './useragent'
 import { PAGE_IPC } from '../../shared/ipc'
 import { externalSchemeOf, PERMISSION_KEYS, permissionOrigin, SEVERAL_DOWNLOADS } from '../../shared/permissions'
 import type { ID } from '../../shared/types'
@@ -456,14 +456,16 @@ export class Profiles {
 
 type HeaderRewrite = (details: OnBeforeSendHeadersListenerDetails, headers: Record<string, string>) => Record<string, string> | undefined
 
-/** A session has one onBeforeSendHeaders listener: Chrome's identity for the sites that want it, plus extensions' header rules while they have any (they cost every request a trip to main). */
+/** A session has one onBeforeSendHeaders listener: site identity rules, plus extensions' header rules while they have any (they cost every request a trip to main). */
 export function listenBeforeSendHeaders(ses: Session, extensions?: HeaderRewrite): void {
-  const urls = extensions ? ['<all_urls>'] : CHROME_IDENTITY_URLS
+  const urls = extensions ? ['<all_urls>'] : IDENTITY_URLS
   ses.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
     // Chrome sends its client hints before its other headers.
     const hints = clientHintsFor(details.url, process.versions.chrome, process.platform)
-    const agent = details.resourceType === 'mainFrame' ? details.webContents?.getUserAgent() : details.requestHeaders['User-Agent']
-    const headers = { ...hints, ...details.requestHeaders, 'User-Agent': userAgentFor(details.url, ses.getUserAgent(), agent) }
+    const mainFrame = details.resourceType === 'mainFrame'
+    const agent = mainFrame ? details.webContents?.getUserAgent() : details.requestHeaders['User-Agent']
+    const ua = userAgentFor(details.url, ses.getUserAgent(), process.versions.chrome, process.versions.electron, agent, mainFrame)
+    const headers = { ...hints, ...details.requestHeaders, 'User-Agent': ua }
     callback({ requestHeaders: extensions?.(details, headers) ?? headers })
   })
 }

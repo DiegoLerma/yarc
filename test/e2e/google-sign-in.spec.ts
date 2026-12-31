@@ -1,13 +1,37 @@
+import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
+import { connect, type AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { app, base, dispatch, openTab, pageWithUrl, useApp } from './app'
+import { app, base, dispatch, openTab, pageWithUrl, restart, useApp } from './app'
 
 useApp()
 
 const accounts = 'https://accounts.google.com'
 
-test('Google sees the usual browser on a website’s request and YARC on a sign-in link from another app', async () => {
+const expectedElectronUa = () =>
+  app.evaluate(() => {
+    const fallback = (globalThis as any).arcBrowser.activeTab().wc.session.getUserAgent() as string
+    return fallback.replace(/Chrome\/\S+/, `Chrome/${process.versions.chrome} Electron/${process.versions.electron}`)
+  })
+
+const expectedYarcUa = () =>
+  app.evaluate(() => {
+    const fallback = (globalThis as any).arcBrowser.activeTab().wc.session.getUserAgent() as string
+    return fallback.replace(/Chrome\/\S+/, `Chrome/${process.versions.chrome} YARC`)
+  })
+
+test('embedded requests and iframes to Google sign-in send Electron while a fresh external sign-in link sends YARC', async () => {
   await openTab('/before-sign-in')
   const page = await pageWithUrl('/before-sign-in')
+  const normal = await page.evaluate(() => navigator.userAgent)
+  const electronUa = await expectedElectronUa()
+  const yarcUa = await expectedYarcUa()
+  expect(normal).toMatch(/Chrome\/\d+\.0\.0\.0 Safari\/537\.36$/)
+  expect(normal).not.toContain('Electron/')
+  expect(normal).not.toContain(' YARC ')
+
   await app.evaluate(() => {
     const { session } = (globalThis as any).arcBrowser.activeTab().wc as Electron.WebContents
     const sent: Record<string, string> = {}
@@ -17,11 +41,18 @@ test('Google sees the usual browser on a website’s request and YARC on a sign-
     })
   })
   // The offline profile refuses DNS after Electron chooses the headers.
-  await page.evaluate((url) => fetch(url).catch(() => undefined), accounts + '/embedded')
+  await page.evaluate((url) => {
+    void fetch(url + '/embedded').catch(() => undefined)
+    const frame = document.createElement('iframe')
+    frame.src = url + '/gsi/iframe/select'
+    document.body.appendChild(frame)
+  }, accounts)
   const sent = () => app.evaluate(() => (globalThis as any).sentAgents)
-  await expect.poll(async () => (await sent()).xhr).toBe(await page.evaluate(() => navigator.userAgent))
+  await expect.poll(async () => (await sent()).xhr).toBe(electronUa)
+  await expect.poll(async () => (await sent()).subFrame).toBe(electronUa)
+
   await app.evaluate((_electron, url) => (globalThis as any).arcBrowser.openExternalUrl(url), accounts + '/o/oauth2/v2/auth')
-  await expect.poll(async () => (await sent()).mainFrame).toContain(' YARC ')
+  await expect.poll(async () => (await sent()).mainFrame).toBe(yarcUa)
 })
 
 const mockGoogle = () =>
@@ -33,15 +64,15 @@ const mockGoogle = () =>
     })
   })
 
-test('the account chooser sees YARC after the OAuth redirect and the next site gets the usual user agent', async () => {
+test('a fresh Google sign-in tab keeps YARC across its OAuth redirect and the next site gets reduced Chrome', async () => {
   await openTab('/before-sign-in')
   const source = await pageWithUrl('/before-sign-in')
   const normal = await source.evaluate(() => navigator.userAgent)
+  const yarcUa = await expectedYarcUa()
   await mockGoogle()
   await openTab(accounts + '/o/oauth2/v2/auth')
   const page = await pageWithUrl(accounts + '/v3/signin/accountchooser')
-  expect(normal).toContain(' Electron/')
-  expect(await page.evaluate(() => navigator.userAgent)).toBe(normal.replace(/ Electron\/\S+/, ' YARC'))
+  expect(await page.evaluate(() => navigator.userAgent)).toBe(yarcUa)
   const next = base + '/after-sign-in'
   const sent = await app.evaluate((_electron, url) => {
     const tab = (globalThis as any).arcBrowser.activeTab()
@@ -94,12 +125,93 @@ test('cancelling a navigation leaves the sign-in page’s identity unchanged', a
   expect(await page.evaluate(() => navigator.userAgent)).toBe(before)
 })
 
-test('a website opening Google sign-in without window features keeps the opener', async () => {
-  await openTab('/sign-in-opener')
-  const page = await pageWithUrl('/sign-in-opener')
-  await mockGoogle()
-  expect(await page.evaluate((url) => !!window.open(url), accounts + '/signin')).toBe(true)
-  const child = await pageWithUrl(accounts + '/signin')
-  expect(await child.evaluate(() => !!window.opener)).toBe(true)
-  expect(await child.evaluate(() => navigator.userAgent)).toBe(await page.evaluate(() => navigator.userAgent))
+let proxyUrl = ''
+let proxyServer: ReturnType<typeof createServer>
+let tlsServer: ReturnType<typeof createSecureServer>
+const proxyHits: Array<{ host: string; url: string; ua: string }> = []
+
+test.beforeAll(async () => {
+  const key = readFileSync(join('test', 'e2e', 'self-signed-site.key.pem'))
+  const cert = readFileSync(join('test', 'e2e', 'self-signed-site.cert.pem'))
+  tlsServer = createSecureServer({ key, cert }, (request, response) => {
+    const host = request.headers.host ?? ''
+    const url = request.url ?? '/'
+    const ua = request.headers['user-agent'] ?? ''
+    proxyHits.push({ host, url, ua })
+    if (host === 'aistudio.google.com' && url === '/start-login') {
+      response.writeHead(302, { Location: `${accounts}/roundtrip` })
+      return response.end()
+    }
+    if (host === 'accounts.google.com' && url === '/roundtrip') {
+      response.writeHead(302, { Location: 'https://aistudio.google.com/api-keys' })
+      return response.end()
+    }
+    response.writeHead(200, { 'content-type': 'text/html', 'access-control-allow-origin': '*' })
+    response.end(JSON.stringify({ host, url, ua }))
+  })
+  await new Promise<void>((resolve) => tlsServer.listen(0, '127.0.0.1', resolve))
+  const tlsPort = (tlsServer.address() as AddressInfo).port
+  proxyServer = createServer()
+  proxyServer.on('connect', (_request, socket, head) => {
+    const upstream = connect(tlsPort, '127.0.0.1', () => {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+      if (head.length) upstream.write(head)
+      upstream.pipe(socket)
+      socket.pipe(upstream)
+    })
+    upstream.on('error', () => socket.destroy())
+    socket.on('error', () => upstream.destroy())
+  })
+  await new Promise<void>((resolve) => proxyServer.listen(0, '127.0.0.1', resolve))
+  proxyUrl = `https=http://127.0.0.1:${(proxyServer.address() as AddressInfo).port}`
+})
+
+test.beforeEach(() => {
+  proxyHits.length = 0
+})
+
+test.afterAll(() => {
+  proxyServer?.close()
+  tlsServer?.close()
+})
+
+async function startWithHttpsProxy(): Promise<{ normal: string; electronUa: string }> {
+  await restart({}, ['--ignore-certificate-errors'])
+  await openTab('/before-proxy')
+  const normal = await (await pageWithUrl('/before-proxy')).evaluate(() => navigator.userAgent)
+  const electronUa = await expectedElectronUa()
+  await app.evaluate(async (_electron, rules) => {
+    const { session } = (globalThis as any).arcBrowser.activeTab().wc as Electron.WebContents
+    await session.setProxy({ proxyRules: rules })
+  }, proxyUrl)
+  return { normal, electronUa }
+}
+
+test('a website opening Google sign-in sends one Electron request and keeps window.opener', async () => {
+  const { normal, electronUa } = await startWithHttpsProxy()
+  await openTab('https://site.example/opener')
+  const opener = await pageWithUrl('https://site.example/opener')
+  const popupPromise = app.waitForEvent('window', (win) => win.url().startsWith(accounts))
+  expect(await opener.evaluate((url) => !!window.open(url, '_blank', 'width=500,height=600'), accounts + '/v3/signin/identifier')).toBe(true)
+  const popup = await popupPromise
+  await expect(popup).toHaveURL(accounts + '/v3/signin/identifier')
+  expect(await popup.evaluate(() => !!window.opener)).toBe(true)
+  expect(await popup.evaluate(() => navigator.userAgent)).toBe(normal)
+  const googleHits = proxyHits.filter((hit) => hit.host === 'accounts.google.com' && hit.url === '/v3/signin/identifier')
+  expect(googleHits).toHaveLength(1)
+  expect(googleHits[0].ua).toBe(electronUa)
+})
+
+test('returning from Google sign-in to AI Studio by redirect keeps reduced Chrome on the page and its API POSTs', async () => {
+  const { normal, electronUa } = await startWithHttpsProxy()
+  await openTab('https://aistudio.google.com/start-login')
+  const studio = await pageWithUrl('https://aistudio.google.com/api-keys')
+  expect(await studio.evaluate(() => navigator.userAgent)).toBe(normal)
+  const apiResult = await studio.evaluate(async () => {
+    const res = await fetch('https://alkalimakersuite-pa.clients6.google.com/v1/CreateApiKey', { method: 'POST', body: '{}' })
+    return res.json()
+  })
+  expect(proxyHits.find((hit) => hit.host === 'accounts.google.com' && hit.url === '/roundtrip')?.ua).toBe(electronUa)
+  expect(proxyHits.find((hit) => hit.host === 'aistudio.google.com' && hit.url === '/api-keys')?.ua).toBe(normal)
+  expect(apiResult.ua).toBe(normal)
 })

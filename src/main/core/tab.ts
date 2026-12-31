@@ -31,7 +31,7 @@ import { childPopupGuard, IGNORE_APP_REGIONS, isActivationInput, popupOptions, S
 import { isNotSecure, shownSite } from './shown-site'
 import type { SiteDecisions } from './site-permissions'
 import type { TypedText } from './typed-text'
-import { googleSignInAgent, userAgentFor, yarcAgent } from './useragent'
+import { googleSignInAgent, yarcAgent } from './useragent'
 import { DARK_WINDOW_BG } from './window'
 
 export type OpenDisposition = 'foreground-tab' | 'background-tab' | 'new-window' | 'other'
@@ -273,13 +273,13 @@ export class LiveTab {
     if (this.hung) await this.endProcess()
     try {
       const ua = this.session.getUserAgent()
-      const signInAgent = googleSignInAgent(targetUrl, ua)
+      const signInAgent = googleSignInAgent(targetUrl, ua, process.versions.chrome)
       // loadURL's userAgent changes the old page even if it vetoes the navigation. On exit change only the request.
-      const leaving = !signInAgent && this.wc.getUserAgent() === yarcAgent(ua)
+      const leaving = !signInAgent && this.wc.getUserAgent() === yarcAgent(ua, process.versions.chrome)
       this.hasClickNobodyMade = true
       await this.wc.loadURL(targetUrl, {
         userAgent: this.neverLoaded ? signInAgent : undefined,
-        extraHeaders: leaving ? `User-Agent: ${userAgentFor(targetUrl, ua)}` : undefined
+        extraHeaders: leaving ? `User-Agent: ${ua}` : undefined
       })
       this.loadAttempts = 0
       if (this.restoredUrl === targetUrl) this.restoredUrl = undefined
@@ -331,7 +331,7 @@ export class LiveTab {
   }
 
   private restoreFromLastRun({ entries, index, url }: SleepingSnapshot): void {
-    if (googleSignInAgent(url, this.session.getUserAgent())) return void this.load(url)
+    if (googleSignInAgent(url, this.session.getUserAgent(), process.versions.chrome)) return void this.load(url)
     this.wantedUrl = url
     this.restoredUrl = url
     this.wc.navigationHistory.restore({ entries, index }).catch(({ errno }: { errno?: number }) => {
@@ -746,9 +746,7 @@ export class LiveTab {
       if (disposition === 'new-window' && features && !directStoreUrl) {
         return { action: 'allow', overrideBrowserWindowOptions: popupOptions(this.session) }
       }
-      // A window.open page keeps the session's UA in navigator.userAgent whatever setUserAgent says, so Teams opens with loadURL.
-      const ua = this.session.getUserAgent()
-      if (directStoreUrl || userAgentFor(targetUrl, ua) !== ua) {
+      if (directStoreUrl) {
         this.host.adoptOpenedPage(this, undefined, disposition as OpenDisposition, targetUrl)
         return { action: 'deny' }
       }
