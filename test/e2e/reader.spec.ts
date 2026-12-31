@@ -270,6 +270,12 @@ test('the article is read in the light of its space, and changes with it', async
 
   await dispatch({ type: 'updateSpace', id: activeSpaceId, color: '#0a84ff', appearance: 'dark' })
   await expect.poll(() => readerHtml(page)).toMatch(/class="scroller dark" [^>]*--space: #0a84ff/)
+
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
+  await dispatch({ type: 'updateSpace', id: activeSpaceId, background: 'gallery', gallery: 'luz' })
+  await expect.poll(() => readerHtml(page)).toMatch(/class="scroller" [^>]*--scene-sky: #547fb5/)
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  await expect.poll(() => readerHtml(page)).toMatch(/class="scroller dark" [^>]*--scene-sky: #1f4f8c/)
 })
 
 test('nothing of the page runs in the reader', async () => {

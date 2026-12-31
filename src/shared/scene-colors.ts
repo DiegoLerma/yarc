@@ -9,11 +9,13 @@ export const SCENES: Record<'day' | 'night', Record<string, SkyAndHorizon>> = {
     nordland: ['#7cc4dc', '#7fbfb4'],
     amalfi: ['#6f9cc6', '#e0976c'],
     vik: ['#8f9cab', '#a3a0a8'],
-    luz: ['#1f4f8c', '#2f7f8f']
+    luz: ['#547fb5', '#2f7f8f']
   },
   night: {
     sea: ['color-mix(in oklab, var(--space) 40%, #19164c)', 'color-mix(in oklab, var(--space) 60%, #262c96)'],
-    harbour: ['#2447a0', '#4f78b8']
+    harbour: ['#2447a0', '#4f78b8'],
+    nordland: ['#498aa7', '#7fbfb4'],
+    luz: ['#1f4f8c', '#2f7f8f']
   }
 }
 

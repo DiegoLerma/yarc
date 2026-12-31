@@ -50,8 +50,3 @@ export function galleryPicture(choice: GalleryChoice | undefined, day = galleryD
   if (choice && typeof choice === 'object' && typeof choice.local === 'string') return choice
   return COASTS.find((coast) => coast.id === choice)?.id ?? COASTS[0].id
 }
-
-export function galleryIsDark(choice: GalleryChoice | undefined, day?: number): boolean {
-  const picture = galleryPicture(choice, day)
-  return typeof picture === 'string' ? picture === 'luz' : picture.dark
-}

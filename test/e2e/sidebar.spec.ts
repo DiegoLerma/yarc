@@ -12,6 +12,7 @@ import {
   inActiveTab,
   mod,
   moveAddressTo,
+  moveWindowOffThePointer,
   openCommandBar,
   openTab,
   overlay,
@@ -32,20 +33,6 @@ const trafficLightsWidth = Number(release().split('.')[0]) >= 25 ? 60 : 54
 
 const trafficLights = () => app.evaluate(() => (globalThis as any).arcBrowser.window.win.getWindowButtonPosition())
 const trafficLightsAtRight = () => app.evaluate((_electron, width) => (globalThis as any).arcBrowser.window.size().width - 13 - width, trafficLightsWidth)
-
-// Chromium sends mouse moves at the real cursor when a window shows or its views change, which hide a peeking sidebar and end a drag:
-// keep the window above or below the cursor (a corner of 1024×768 can still be under it).
-async function moveWindowOffThePointer(): Promise<void> {
-  const height = await app.evaluate(({ screen }) => {
-    const cursor = screen.getCursorScreenPoint()
-    const area = screen.getDisplayNearestPoint(cursor).workArea
-    const [above, below] = [cursor.y - area.y, area.y + area.height - cursor.y - 1]
-    const windowHeight = Math.min(520, Math.max(above, below))
-    ;(globalThis as any).arcBrowser.window.win.setBounds({ x: area.x, y: above > below ? cursor.y - windowHeight : cursor.y + 1, width: 800, height: windowHeight })
-    return windowHeight
-  })
-  await expect.poll(async () => (await state()).layout.content.height, { message: 'the window has moved' }).toBeLessThan(height)
-}
 
 async function revealHiddenSidebar(): Promise<void> {
   await dispatch({ type: 'settings', patch: { sidebarVisible: false } })
@@ -125,19 +112,22 @@ test('on Windows and Linux, a toolbar shares the strip with the native window bu
   await dispatch({ type: 'toggleSidebar' })
   await expect.poll(async () => (await back.boundingBox())?.x, 'back moves up beside the sidebar toggle').toBeLessThan(200)
 
+  // Resizing can move the nav buttons into or out of the sidebar column, replacing them. Measure both sides in the same frame.
+  const addressFits = (width: number) =>
+    ui.getByRole('region', { name: 'Toolbar' }).evaluate((bar, width) => {
+      const lastNav = bar.querySelector('.nav-buttons button:last-child')
+      const address = bar.querySelector('.urlbar')
+      if (bar.clientWidth !== width || !lastNav?.checkVisibility() || !address?.checkVisibility()) return false
+      const field = address.getBoundingClientRect()
+      return field.left > lastNav.getBoundingClientRect().right && field.right < width - 140 && address.scrollWidth <= address.clientWidth
+    }, width)
   await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(800, 600))
-  const addressFitsIn = (windowWidth: number) =>
-    ui.evaluate((windowsButtonsStart) => {
-      const lastNav = [...document.querySelectorAll('.toolbar .nav-buttons button')].at(-1)!.getBoundingClientRect()
-      const address = document.querySelector('.toolbar .urlbar')!
-      const { left, right } = address.getBoundingClientRect()
-      return left > lastNav.right && right < windowsButtonsStart && address.scrollWidth <= address.clientWidth
-    }, windowWidth - 140)
-  await expect.poll(() => addressFitsIn(800), 'in a narrow window the address fits between the nav buttons and Windows’ buttons').toBe(true)
+  await expect.poll(() => addressFits(800), 'in a narrow window the address fits between the nav buttons and Windows’ buttons').toBe(true)
 
   await dispatch({ type: 'toggleSidebar' })
   await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(520, 600))
-  await expect.poll(() => addressFitsIn(520), 'at the narrowest window the whole address, with its buttons, fits between the nav buttons and Windows’ buttons').toBe(true)
+  await expect(ui.locator('.sidebar')).toBeVisible()
+  await expect.poll(() => addressFits(520), 'at the narrowest window the whole address, with its buttons, fits between the nav buttons and Windows’ buttons').toBe(true)
 
   await captureNextMenu('appMenu')
   await ui.getByRole('button', { name: 'Menu', exact: true }).click()
@@ -619,6 +609,32 @@ test('a peeking sidebar stays out while the pointer is near it, slides back once
 
   await expect.poll(overlayKind).toBe('none')
   expect((await state()).sidebarReveal).toBe(false)
+})
+
+test('the revealed sidebar uses the same optional dark landscape gradient as the frame over a web page', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'dark', solidLandscapeFrame: true } })
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'harbour' })
+  await openTab('/reading')
+  await moveWindowOffThePointer()
+  const ui = await sidebar()
+  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await expect(ui.locator('body')).toHaveClass(/\bsea-space\b/)
+  const frame = await ui.locator('body').evaluate((body) => getComputedStyle(body).backgroundImage)
+  expect(frame).toContain('radial-gradient')
+  await revealHiddenSidebar()
+  const floating = await overlay()
+  await expect(floating.locator('.sidebar.floating')).toBeVisible()
+  await expect(floating.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await expect(floating.locator('.sidebar.floating')).toHaveCSS('background-image', frame)
+  await expect(floating.locator('.sidebar.floating')).toHaveCSS('transform', 'none')
+  const edgeOpacity = () => app.evaluate(async () => {
+    const view = (globalThis as any).arcBrowser.window.overlay
+    const { width, height } = view.getBounds()
+    const strip = await view.webContents.capturePage({ x: width - 4, y: Math.floor(height / 2), width: 4, height: 4 })
+    const pixels: Buffer = strip.toBitmap()
+    return Math.max(...pixels.filter((_, index) => index % 4 === 3))
+  })
+  await expect.poll(edgeOpacity, 'the gap beside the floating sidebar leaves the page untouched').toBe(0)
 })
 
 test('with the sidebar on the right, the peeking sidebar stays on the right while a tab is dragged from it', async () => {

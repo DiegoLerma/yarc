@@ -1,5 +1,5 @@
 import { expect, test, type Frame, type Locator, type Page } from '@playwright/test'
-import { app, base, dispatch, downloadsGoToNewFolder, hits, openTab, otherSite, overlay, pageWithUrl, publicSite, restart, serveDownload, space, useApp } from './app'
+import { app, base, dispatch, downloadsGoToNewFolder, hits, openTab, otherSite, overlay, pageWithUrl, publicSite, restart, serveDownload, sidebar, space, useApp } from './app'
 
 useApp()
 
@@ -11,6 +11,34 @@ const readsAboutNotifications = (page: Page | Frame) =>
   page.evaluate(async () => [Notification.permission, (await navigator.permissions.query({ name: 'notifications' })).state])
 const answerInPanel = async (setting: 'allow' | 'block' | 'reset') =>
   dispatch({ type: 'sitePermission', profileId: (await space()).profileId, origin: base, key: 'notifications', setting })
+
+test('a camera request follows its own window’s appearance when an incognito window changes theme', async () => {
+  await restart({}, ['--use-fake-device-for-media-stream'])
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  const { id } = await space()
+  await dispatch({ type: 'updateSpace', id, background: '', appearance: '' })
+  await openTab('/video-call')
+  const frame = (await sidebar()).locator('html')
+  const request = askForCamera(await pageWithUrl('/video-call'))
+  const card = await prompt()
+  await expect(card).toBeVisible()
+  const sheet = (await pageWithUrl('prompt.html')).locator('html')
+  await expect(sheet).toHaveAttribute('data-appearance', 'dark')
+
+  await app.evaluate((_electron, url) => {
+    const incognito = (globalThis as any).arcBrowser.openIncognito(url)
+    return incognito.dispatch({ type: 'settings', patch: { theme: 'light' } })
+  }, `${base}/private`)
+
+  expect(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('dark')
+  await expect(frame).toHaveAttribute('data-appearance', 'dark')
+  await expect(sheet).toHaveAttribute('data-appearance', 'dark')
+  await dispatch({ type: 'updateSpace', id, appearance: 'light' })
+  await expect(frame).toHaveAttribute('data-appearance', 'light')
+  await expect(sheet).toHaveAttribute('data-appearance', 'light')
+  await card.getByRole('button', { name: 'Not Now' }).click()
+  expect(await request).toBe('NotAllowedError')
+})
 
 test('Not Now lasts until the page loads again: the site may then ask again, and Settings lists what it was told', async () => {
   await restart({}, ['--use-fake-device-for-media-stream'])

@@ -16,6 +16,7 @@ const SETTINGS = {
   devtoolsBottom: false,
   sidePanelWidth: 380,
   sidebarRight: false,
+  solidLandscapeFrame: false,
   addressInSidebar: false,
   titleBarLocked: false,
   archiveAfterHours: 12,

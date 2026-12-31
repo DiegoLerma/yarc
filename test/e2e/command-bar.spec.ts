@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  activeTabId, app, base, closeOverlay, compose, dispatch, finishComposing, mod, openCommandBar, openTab, overlay, overlayKind, pageWithUrl, paste, pressInActiveTab, pressInFocusedView, restart, scratchFolder, searchEnginesSuggest, sidebar, space, state, suggestionsAskedFrom, useApp
+  activeTabId, app, base, closeOverlay, compose, dispatch, finishComposing, mod, moveWindowOffThePointer, openCommandBar, openTab, overlay, overlayKind, pageWithUrl, paste, pressInActiveTab, pressInFocusedView, restart, scratchFolder, searchEnginesSuggest, sidebar, space, state, suggestionsAskedFrom, useApp
 } from './app'
 
 useApp()
@@ -180,6 +180,7 @@ test('a word written with an input method stays as it is written, the Enter that
   })
   const bar = await openCommandBar()
   const input = bar.locator('.command input')
+  await expect(input).toBeFocused()
   for (const letters of ['ex', 'exa']) {
     await compose(bar, letters)
     await expect(bar.locator('.result.sel .t'), `the rows for ${letters}`).toHaveText('Exa')
@@ -196,10 +197,8 @@ test('a word written with an input method stays as it is written, the Enter that
   await expect.poll(async () => (await space()).today.map((tab) => tab.url)).toEqual(['https://exa.example/'])
 })
 
-const ignoreTheComputersOwnPointer = () => app.evaluate(() => (globalThis as any).arcBrowser.window.win.setIgnoreMouseEvents(true))
-
 test('a pointer that lies still where the rows appear selects nothing, and moving it selects the row under it', async () => {
-  await ignoreTheComputersOwnPointer()
+  await moveWindowOffThePointer()
   for (const path of ['/one', '/two', '/three', '/four']) await openTab(path)
   const bar = await openCommandBar()
   const input = bar.locator('.command input')
@@ -594,7 +593,7 @@ test('what is picked in an incognito window is remembered nowhere', async () => 
 })
 
 test('a page is removed from the suggestions with the button on its row or with a key, and leaves the history under every address its row stood for', async () => {
-  await ignoreTheComputersOwnPointer()
+  await moveWindowOffThePointer()
   await visitPages({ 'https://port.example/plan?page=2': 'Harbour plan', 'https://port.example/plan': 'Harbour plan', 'https://port.example/map': 'Harbour map', 'https://port.example/tides': 'Harbour tides' })
   const bar = await openCommandBar()
   const input = bar.locator('.command input')

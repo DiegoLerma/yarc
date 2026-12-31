@@ -6,28 +6,42 @@
 @import './accessibility.css';
 
 body.page-index.sea-space::before {
-  display: none;
+  opacity: 0;
 }
 
-:root[data-appearance='dark'] body.sea-space {
-  --sea-frost: var(--sea-frost-night);
+body.sea-space:not(.solid-frame) :is(.sidebar, .toolbar, .page-frost) {
+  --tint: var(--landscape-frost);
+  --tint-2: var(--landscape-frost);
+  --text-3: var(--text-2);
 }
 
-body.sea-space .sidebar {
-  --tint: var(--sea-frost);
-  --tint-2: var(--sea-frost);
+body.sea-space:not(.solid-frame) .urlbar:hover {
+  background: var(--hover);
 }
 
-.toolbar {
-  background: linear-gradient(to var(--page-side, right), var(--tint-2) var(--sidebar-column), var(--tint) 0);
+.sidebar:not(.floating),
+.toolbar,
+.page-frost {
+  background-color: var(--tint);
 }
 
-.sidebar-right .toolbar {
-  --page-side: left;
+body.page-index.solid-frame,
+body.solid-frame .sidebar.floating {
+  --frame-angle: 175deg;
+  --glow-top: var(--landscape-top);
+  --glow-bottom: var(--landscape-bottom);
+  --tint: var(--landscape-start);
+  --tint-middle: var(--landscape-middle);
+  --tint-2: var(--landscape-end);
 }
 
-body.sea-space .toolbar {
-  --tint-2: var(--sea-frost);
+body.page-index.solid-frame::before,
+body.solid-frame .sidebar.floating::before {
+  opacity: 0.08;
+}
+
+body.sea-space .sidebar.floating {
+  box-shadow: none;
 }
 
 .scenes,
@@ -35,6 +49,11 @@ body.sea-space .toolbar {
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+
+.scenes.framed {
+  overflow: hidden;
+  border-radius: var(--radius-md);
 }
 
 .scene {
@@ -62,7 +81,6 @@ body.sea-space .toolbar {
 .page-frost {
   position: absolute;
   inset: 0 0 0 var(--sidebar-column);
-  background: var(--tint);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--duration-space) var(--ease);
@@ -72,18 +90,23 @@ body.sea-space .toolbar {
   inset: 0 var(--sidebar-column) 0 0;
 }
 
+.with-toolbar .page-frost {
+  top: var(--top-bar-height);
+}
+
 .page-frost.on {
   opacity: 1;
 }
 
-body.sea-space .page-frost {
-  --tint: var(--sea-frost);
-}
-
 /* They go along with the pages (src/main/core/page-slide.ts). */
-.sliding > [style*='left: '],
+.sliding > [style*='left: ']:not(.scenes),
 .sliding > .toolbar > * {
   transition: left var(--duration-slide) var(--ease), width var(--duration-slide) var(--ease);
+}
+
+/* The picture is already as wide as the destination. Keep it behind the frame until the page covers it. */
+:is(.sliding, .jumping) > .scenes.framed {
+  opacity: 0;
 }
 
 /* Main moves the page a frame earlier or later: one would show as a white strip over the sidebar, the other beside its page. */

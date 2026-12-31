@@ -11,6 +11,7 @@ const MOMENTUM_GAP_MS = 100
 const RESISTANCE_AT_THE_ENDS = 3
 /** Their frost comes and goes with the list, so its text never waits for the scene to be readable. */
 const FROSTED = '.toolbar, .page-frost, .sidebar:not(.floating)'
+const FRAME_PROPERTIES = ['--frame-angle', '--glow-top', '--glow-bottom', '--tint', '--tint-middle', '--tint-2']
 
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name)
 
@@ -38,7 +39,8 @@ function slideBack(list: HTMLElement, from: { opacity: string; translate: string
 function coloursOnScreen() {
   return Array.from(document.querySelectorAll(`.page-index, .sidebar.floating, ${FROSTED}`), (element) => {
     const style = getComputedStyle(element)
-    return { element, colours: { '--tint': style.getPropertyValue('--tint'), '--tint-2': style.getPropertyValue('--tint-2') } }
+    const properties = element.matches(FROSTED) ? ['--tint'] : FRAME_PROPERTIES
+    return { element, colours: Object.fromEntries(properties.map((name) => [name, style.getPropertyValue(name)])) }
   })
 }
 

@@ -363,6 +363,56 @@ test('a tab selected in a new window moves there, the first window shows a still
   expect(await app.evaluate(() => (globalThis as any).arcBrowser.mirror.subs.size), 'no window is sent stills of it any more').toBe(0)
 })
 
+test('a question follows a theme change in another window and still takes its answer', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  const personal = await space()
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#1d4ed8', profileId: personal.profileId })
+  const tab = await openTab('/reading')
+  // The dispatch waits for the answer.
+  await app.evaluate((_electron, id) => void (globalThis as any).arcBrowser.dispatch({ type: 'deleteSpace', id, ask: true }), personal.id)
+  const card = await pageWithUrl('question.html')
+  await expect(card.getByRole('alertdialog')).toContainText(personal.name)
+  await expect(card.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await selectInNewWindow(tab)
+
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
+
+  await expect(card.locator('html')).toHaveAttribute('data-appearance', 'light')
+  await expect(card.getByRole('alertdialog')).toContainText(personal.name)
+  await answerQuestion('Delete')
+  await expect.poll(async () => (await state()).spaces.map((entry) => entry.name)).toEqual(['Work'])
+})
+
+test('changing the theme updates the window buttons in the background and keeps a Colour space’s own appearance', async () => {
+  test.skip(process.platform === 'darwin', 'macOS draws its own traffic lights')
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  const personal = await space()
+  await dispatch({ type: 'updateSpace', id: personal.id, background: 'harbour', appearance: 'light' })
+  const tab = await openTab('/reading')
+  await selectInNewWindow(tab)
+  const darkCaptions = () => app.evaluate(() => (globalThis as any).arcBrowser.wins.map((window: any) => window.main.captionDark))
+  await expect.poll(darkCaptions).toEqual([true, true])
+
+  await dispatch({ type: 'updateSpace', id: personal.id, background: '' })
+  await expect.poll(darkCaptions).toEqual([false, false])
+  await dispatch({ type: 'updateSpace', id: personal.id, appearance: '' })
+  await expect.poll(darkCaptions).toEqual([true, true])
+  await expect.poll(() => whereShown(tab)).toEqual(['still', 'live'])
+
+  await dispatch({ type: 'createSpace', name: 'Work', color: '#1d4ed8', appearance: 'dark', profileId: personal.profileId })
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
+
+  await expect((await pageOfWindow('index.html', 'main', 0)).locator('html')).toHaveAttribute('data-appearance', 'light')
+  await expect.poll(darkCaptions).toEqual([false, true])
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  await expect.poll(darkCaptions).toEqual([true, true])
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.wins[0].main.win.focus())
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() === (globalThis as any).arcBrowser.wins[0].main.win)).toBe(true)
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
+  await expect.poll(darkCaptions).toEqual([false, true])
+})
+
 test('a canvas open in two windows is live in the one that opened it last and a still in the other, and deleting it empties both', async () => {
   const other = await openTab('/other')
   const id: string = await app.evaluate(() => {
@@ -537,6 +587,29 @@ test('windows are told apart by the page each one shows, and an incognito one ke
 
   await app.evaluate((_electron, url) => (globalThis as any).incognito.activeTab().wc.mainFrame.executeJavaScript(`void open('${url}', '_blank', 'width=420,height=520')`, true), `${publicSite()}/secret-popup`)
   await expect.poll(titles).toContain(`Incognito – Not Secure – ${new URL(publicSite()).host}`)
+})
+
+test('an incognito landscape can match YARC again after choosing its own theme', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
+  await app.evaluate((_electron, url) => void ((globalThis as any).incognito = (globalThis as any).arcBrowser.openIncognito(url)), `${base}/private`)
+  const frame = await pageOfIncognito('index.html')
+  // Playwright otherwise reports Light even when Electron has switched to Dark.
+  await frame.emulateMedia({ colorScheme: null })
+  await app.evaluate(async () => {
+    const browser = (globalThis as any).incognito
+    await browser.dispatch({ type: 'updateSpace', id: browser.space.id, background: 'harbour' })
+    browser.setOverlay({ kind: 'settings', section: 'general' })
+  })
+  const settings = await pageOfIncognito('overlay.html')
+  const themes = settings.getByRole('radiogroup', { name: 'Theme' })
+  await themes.getByRole('radio', { name: 'Light' }).click()
+  await expect(frame.locator('html')).toHaveAttribute('data-appearance', 'light')
+
+  await themes.getByRole('radio', { name: 'Match YARC' }).click()
+  await expect(frame.locator('html')).toHaveAttribute('data-appearance', 'dark')
+
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
+  await expect(frame.locator('html')).toHaveAttribute('data-appearance', 'light')
 })
 
 test('an incognito window opens at night and says what is forgotten, kept and still visible, instead of tips', async () => {

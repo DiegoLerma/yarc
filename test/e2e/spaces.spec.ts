@@ -160,7 +160,10 @@ test("another space's tabs come in from the side it is on while the window's col
 test("a space's tabs and its colors are there at the same moment, so a slow computer never draws one without the other", async () => {
   // With the toolbar, which measures itself, React often catches up before the window is drawn.
   await moveAddressTo('sidebar')
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: '', appearance: 'dark' })
   const ui = await sidebar()
+  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
   await ui.evaluate(() => {
     const lookWithTheTabs = new Promise((tabsCame) => {
       new MutationObserver(() => {
@@ -173,7 +176,7 @@ test("a space's tabs and its colors are there at the same moment, so a slow comp
 
   await dispatch({ type: 'createSpace', name: 'Mexico', color: '#1d4ed8', background: 'gallery', gallery: 'luz' })
 
-  expect(await ui.evaluate(() => (globalThis as any).lookWithTheTabs())).toEqual(['#1d4ed8', 'dark', 'luz'])
+  expect(await ui.evaluate(() => (globalThis as any).lookWithTheTabs())).toEqual(['#1d4ed8', 'light', 'luz'])
 })
 
 test('two fingers on the sidebar pull its tabs along: a short swipe lets them back, and a long one goes one space, however hard it was', async () => {
@@ -476,8 +479,8 @@ for (const appearance of ['light', 'dark'] as const)
 
 const themeShown = (page: Page) => page.evaluate(() => [document.documentElement.dataset.appearance, document.documentElement.dataset.scene])
 
-test('a panel, a question and a toast are dark over the harbour at night and light over a light space, whatever the system shows', async () => {
-  await restart({ YARC_SEA_HOUR: '23' })
+test('a panel, a question and a toast follow the dark browser theme in daylight and a light Colour override', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
   const { id } = await space()
   await dispatch({ type: 'updateSpace', id, background: 'harbour' })
   const settings = await openSettings()
@@ -502,16 +505,9 @@ test('a panel, a question and a toast are dark over the harbour at night and lig
   await expect.poll(() => themeShown(settings)).toEqual(['light', ''])
 })
 
-test('the quietest text on a panel has 4.5:1 contrast over every scene, by day and by night', async () => {
-  const settings = await openSettings()
-  const lowest = await settings.evaluate(() => {
-    const root = document.documentElement
-    const swatch = document.body.appendChild(document.createElement('i'))
+async function expectReadable(page: Page, samples: { where: string; background: string[]; text: string }[]) {
+  const contrasts = await page.evaluate((samples) => {
     const paint = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!
-    const resolved = (token: string) => {
-      swatch.style.color = `var(${token})`
-      return getComputedStyle(swatch).color
-    }
     const luminance = (...layers: string[]) => {
       for (const layer of layers) {
         paint.fillStyle = layer
@@ -520,23 +516,44 @@ test('the quietest text on a panel has 4.5:1 contrast over every scene, by day a
       const [red, green, blue] = [...paint.getImageData(0, 0, 1, 1).data].map((channel) => (channel / 255 <= 0.04045 ? channel / 255 / 12.92 : ((channel / 255 + 0.055) / 1.055) ** 2.4))
       return 0.2126 * red + 0.7152 * green + 0.0722 * blue
     }
-    const contrast = (text: string, background: string) => {
-      const [darker, lighter] = [luminance(resolved(background)), luminance(resolved(background), resolved(text))].sort((one, other) => one - other)
-      return (lighter + 0.05) / (darker + 0.05)
+    return samples.map(({ where, background, text }) => {
+      const [darker, lighter] = [luminance(...background), luminance(...background, text)].sort((one, other) => one - other)
+      return { where, ratio: (lighter + 0.05) / (darker + 0.05) }
+    })
+  }, samples)
+  expect(contrasts.filter(({ ratio }) => ratio < 4.5)).toEqual([])
+}
+
+test('the quietest text on a panel has 4.5:1 contrast over every scene, by day and by night', async () => {
+  const settings = await openSettings()
+  const samples = await settings.evaluate(() => {
+    const root = document.documentElement
+    const swatch = document.body.appendChild(document.createElement('i'))
+    const resolved = (token: string) => {
+      swatch.style.color = `var(${token})`
+      return getComputedStyle(swatch).color
     }
-    const scenes = [['light', ['', 'sea', 'harbour', 'seto', 'nordland', 'amalfi', 'vik']], ['dark', ['', 'sea', 'harbour', 'luz']]] as const
-    return scenes.flatMap(([appearance, names]) =>
-      names.flatMap((scene) => {
+    const scenes = ['', 'sea', 'harbour', 'seto', 'nordland', 'amalfi', 'vik', 'luz', 'photo']
+    return ['light', 'dark'].flatMap((appearance) =>
+      scenes.flatMap((scene) => {
         root.dataset.appearance = appearance
         root.dataset.scene = scene
-        return ['--panel', '--panel-frame-top', '--panel-frame-bottom'].map((background) => ({ where: `${appearance} ${scene} ${background}`, ratio: contrast('--text-3', background) }))
+        return ['--panel', '--panel-frame-top', '--panel-frame-bottom'].map((token) => ({
+          where: `${appearance} ${scene} ${token}`, background: [resolved(token)], text: resolved('--text-3')
+        }))
       })
     )
   })
-  expect(lowest.filter(({ ratio }) => ratio < 4.5)).toEqual([])
+  await expectReadable(settings, samples)
 })
 
-const hideWindowWithoutBlur = () => app.evaluate(() => (globalThis as any).arcBrowser.window.win.removeAllListeners('blur').hide())
+const hideWindowWithoutBlur = () =>
+  app.evaluate(() => {
+    const win = (globalThis as any).arcBrowser.window.win
+    // Keep the hidden renderer responsive so we can see YARC pause the waves itself.
+    win.webContents.setBackgroundThrottling(false)
+    win.removeAllListeners('blur').hide()
+  })
 
 test("a space's Sea background is drawn behind the sidebar until it's turned off, then the start surface shows the sea; its waves move while the window is in front, and stop once it is hidden", async () => {
   const ui = await sidebar()
@@ -546,6 +563,7 @@ test("a space's Sea background is drawn behind the sidebar until it's turned off
   await dispatch({ type: 'updateSpace', id, background: 'sea' })
   await expect(ui.locator('body')).toHaveClass(/\bsea-space\b/)
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(1)
+  await expect.poll(() => ui.locator('.scenes[data-background=sea] .sea').boundingBox()).toEqual(await ui.locator('body').boundingBox())
 
   await dispatch({ type: 'updateSpace', id, background: '' })
 
@@ -555,6 +573,89 @@ test("a space's Sea background is drawn behind the sidebar until it's turned off
 
   await hideWindowWithoutBlur()
   await expect(ui.locator('.sea[data-moving]')).toHaveCount(0)
+})
+
+test('secondary text on the frost stays readable even over black in Light and white in Dark', async () => {
+  await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'harbour' })
+  const ui = await sidebar()
+  await expect(ui.locator('.harbour-sidebar')).toBeVisible()
+  for (const theme of ['light', 'dark'] as const) {
+    await dispatch({ type: 'settings', patch: { theme } })
+    await expect(ui.locator('html')).toHaveAttribute('data-appearance', theme)
+    for (const hovered of ['.space-name', '.urlbar']) {
+      await ui.locator(hovered).hover()
+      const samples = await ui.evaluate(({ theme, hovered }) => {
+        const underneath = theme === 'light' ? 'black' : 'white'
+        return ['.space-name', '.newtab', '.divider', '.urlbar'].map((selector) => {
+          const item = document.querySelector(selector)!
+          const frost = getComputedStyle(item.closest('.sidebar, .toolbar')!).backgroundColor
+          const { color, backgroundColor } = getComputedStyle(item)
+          return { where: `${theme} ${selector} hovering ${hovered}`, background: [underneath, frost, backgroundColor], text: color }
+        })
+      }, { theme, hovered })
+      await expectReadable(ui, samples)
+    }
+  }
+})
+
+test('landscapes run under the frost until a solid frame is chosen in Settings', async () => {
+  const ui = await sidebar()
+  const { id } = await space()
+  await dispatch({ type: 'updateSpace', id, background: 'gallery', gallery: 'luz' })
+  const picture = ui.locator('.gallery-image')
+  await expect.poll(() => picture.boundingBox()).toEqual(await ui.locator('body').boundingBox())
+  const frost = await ui.locator('.sidebar').evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(frost).toMatch(/^rgba\(.+, 0\.[1-9]/)
+  if (process.platform !== 'darwin') await expect(ui.locator('.toolbar')).toHaveCSS('background-color', frost)
+
+  const settings = await openSettings()
+  const solid = settings.getByRole('switch', { name: 'Solid frame for landscapes' })
+  await expect(solid).not.toBeChecked()
+  await solid.click()
+  await expect.poll(() => picture.boundingBox()).toEqual((await state()).layout.content)
+  await expect(ui.locator('.sidebar')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await restart()
+  const after = await sidebar()
+  await expect.poll(() => after.locator('.gallery-image').boundingBox()).toEqual((await state()).layout.content)
+  const saved = (await openSettings()).getByRole('switch', { name: 'Solid frame for landscapes' })
+  await expect(saved).toBeChecked()
+  await saved.click()
+  await expect(after.locator('.sidebar')).toHaveCSS('background-color', frost)
+  await expect.poll(() => after.locator('.gallery-image').boundingBox()).toEqual(await after.locator('body').boundingBox())
+})
+
+test('the optional solid frame fits the landscape beside the sidebar and follows the browser theme', async () => {
+  const ui = await sidebar()
+  const { id } = await space()
+  await dispatch({ type: 'settings', patch: { theme: 'dark', solidLandscapeFrame: true } })
+  await dispatch({ type: 'updateSpace', id, background: 'harbour', appearance: 'light' })
+  await expect(ui.locator('.harbour-sun')).toBeVisible()
+  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  const harbour = ui.locator('.harbour')
+  await expect.poll(() => harbour.boundingBox()).toEqual((await state()).layout.content)
+  await dispatch({ type: 'toggleSidebar' })
+  await expect(ui.locator('.sidebar')).toHaveCount(0)
+  await expect.poll(() => harbour.boundingBox()).toEqual((await state()).layout.content)
+  await dispatch({ type: 'toggleSidebar' })
+  await expect(ui.locator('.sidebar')).toBeVisible()
+  await expect.poll(() => harbour.boundingBox()).toEqual((await state()).layout.content)
+  const frame = await ui.locator('body').evaluate((body) => getComputedStyle(body).backgroundImage)
+  expect(frame).toContain('radial-gradient')
+  const tab = await openTab('/reading')
+  await expect(ui.locator('.harbour-details')).toHaveCount(0)
+  await expect(ui.locator('body')).toHaveCSS('background-image', frame)
+  await dispatch({ type: 'close', id: tab })
+  await dispatch({ type: 'updateSpace', id, background: 'sea' })
+  await expect(ui.locator('.scenes[data-background=sea] .sea')).toBeVisible()
+  await expect(ui.locator('body')).toHaveCSS('background-image', frame)
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
+  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'light')
+  await expect(ui.locator('body')).not.toHaveCSS('background-image', frame)
+  await dispatch({ type: 'settings', patch: { theme: 'system' } })
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await ui.emulateMedia({ colorScheme })
+    await expect(ui.locator('html')).toHaveAttribute('data-appearance', colorScheme)
+  }
 })
 
 test('Harbour stays selected after a restart and Captain is still there at night and after closing a page', async () => {
@@ -585,23 +686,34 @@ test('Harbour stays selected after a restart and Captain is still there at night
   await expect(ui.locator('.harbour-boat')).toHaveCount(3)
 })
 
-/** The strip under the page, and the bottom of the sidebar beside it. */
-const colorsUnderThePage = (): Promise<number[][]> =>
-  app.evaluate(async () => {
+/** Compare the frame or the picture inside it with the bottom of the sidebar. */
+const colorsByTheSidebar = (sample: 'frame' | 'picture' = 'frame'): Promise<number[][]> =>
+  app.evaluate(async (_electron, sample) => {
     const { window, state, cur } = (globalThis as any).arcBrowser
-    const { x, width } = cur.layout.content
-    const colorAt = async (left: number) => {
-      const bitmap: Buffer = (await window.ui.capturePage({ x: Math.round(left), y: window.size().height - 6, width: 4, height: 4 })).toBitmap()
-      return [...bitmap.subarray(0, 3)]
+    const { x, y, width, height } = cur.layout.content
+    const bottom = window.size().height - 6
+    const colorAt = async (left: number, top = bottom) => {
+      const bitmap: Buffer = (await window.ui.capturePage({ x: Math.round(left), y: top, width: 4, height: 4 })).toBitmap()
+      // Average the patch so a grain of the texture can't stand in for the frame.
+      const channels = [0, 0, 0]
+      for (let i = 0; i < bitmap.length; i += 4) {
+        for (let channel = 0; channel < 3; channel++) channels[channel] += bitmap[i + channel]
+      }
+      return channels.map((sum) => sum / (bitmap.length / 4))
     }
-    return [await colorAt(x + width / 2), await colorAt(state.settings.sidebarRight ? x + width + 20 : x - 20)]
-  })
+    // Sample across the join. The gradient can change colour over the width of the page.
+    const edge = state.settings.sidebarRight ? x + width : x
+    const inward = state.settings.sidebarRight ? -20 : 20
+    const page = sample === 'picture' ? await colorAt(x + width / 2, y + height - 20) : await colorAt(edge + inward)
+    return [page, await colorAt(edge - inward)]
+  }, sample)
 
 /** In the channel that differs most. */
 const stepBetween = ([one, other]: number[][]) => Math.max(...one.map((channel, index) => Math.abs(channel - other[index])))
-const stepUnderThePage = async () => stepBetween(await colorsUnderThePage())
+const stepUnderThePage = async () => stepBetween(await colorsByTheSidebar())
 
 test('over a landscape, the frame around an open page has the colors of the sidebar beside it, on either side, and the start page shows the picture clear', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
   await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'harbour' })
   await openTab('/reading')
 
@@ -609,11 +721,16 @@ test('over a landscape, the frame around an open page has the colors of the side
   await dispatch({ type: 'settings', patch: { sidebarRight: true } })
   await expect.poll(stepUnderThePage).toBeLessThan(12)
   await dispatch({ type: 'showStart' })
+  await expect((await sidebar()).locator('.start-surface')).toBeVisible()
   await expect.poll(stepUnderThePage).toBeGreaterThan(40)
+  await dispatch({ type: 'settings', patch: { solidLandscapeFrame: true } })
+  await expect.poll(stepUnderThePage).toBeLessThan(12)
+  await expect.poll(async () => stepBetween(await colorsByTheSidebar('picture'))).toBeGreaterThan(40)
 })
 
 test('going from the harbour at night to a light space, the frame around the page fades there with the sidebar and does not flash', async () => {
   await restart({ YARC_SEA_HOUR: '23' })
+  await dispatch({ type: 'settings', patch: { theme: 'dark' } })
   const harbour = (await space()).id
   await dispatch({ type: 'updateSpace', id: harbour, background: 'harbour' })
   await openTab('/night')
@@ -625,15 +742,20 @@ test('going from the harbour at night to a light space, the frame around the pag
   await expect(landscape).toHaveCount(0)
   await dispatch({ type: 'switchSpace', id: harbour })
   await expect(landscape).toHaveCSS('opacity', '1')
-  const brightest = async () => Math.max(...(await colorsUnderThePage()).flat())
-  await expect.poll(brightest).toBeLessThan(60)
-  const [night] = await colorsUnderThePage()
+  await expect(ui.locator(':root')).toHaveAttribute('data-appearance', 'dark')
+  await ui.locator('body').evaluate((body) => Promise.all(body.getAnimations().map((fade) => fade.finished)))
   await holdMotion(ui)
+  const brightest = async () => Math.max(...(await colorsByTheSidebar()).flat())
+  const grain = () => ui.evaluate(() => getComputedStyle(document.body, '::before').opacity)
+  await expect.poll(brightest).toBeLessThan(60)
+  const [night] = await colorsByTheSidebar()
+  const nightGrain = await grain()
 
   await dispatch({ type: 'switchSpace', id: work })
 
   await expect(ui.locator(':root')).toHaveAttribute('data-appearance', 'light')
-  const [frame] = await colorsUnderThePage()
+  expect(await grain()).toBe(nightGrain)
+  const [frame] = await colorsByTheSidebar()
   expect(stepBetween([frame, night])).toBeLessThan(12)
   await letMotionGetTo(ui, 0.5)
   await expect.poll(brightest).toBeGreaterThan(60)
@@ -729,13 +851,14 @@ test('both Dippers fit in a narrow night sky with the sidebar on either side', a
   }
 })
 
-test('late at night a Sea space is dark, with the moon and the North Star up and the sun under the waves; Edit Space switches the sun to the real times', async () => {
+test('a light theme stays light above a night sea and Edit Space can still switch to local sun times', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
   await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'sea' })
   await restart({ YARC_SEA_HOUR: '23' })
   const ui = await sidebar()
   const percentFromTop = (disc: string) => ui.locator(disc).evaluate((element) => parseFloat((element as HTMLElement).style.top))
 
-  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'light')
   await expect(ui.locator('.sea-north-star')).toBeVisible()
   await expect(ui.locator('.sea[data-light="moon"] .sea-glow img')).toBeVisible()
   await expect(ui.locator('.sea-sun')).toBeHidden()
@@ -758,6 +881,7 @@ test('a Colour space keeps the indigo waves on its start page at night', async (
 })
 
 test('Gallery previews a coast, discards it on Cancel and remembers a fixed coast after a restart', async () => {
+  await dispatch({ type: 'settings', patch: { theme: 'light' } })
   await dispatch({ type: 'updateSpace', id: (await space()).id, background: 'sea' })
   const ui = await sidebar()
   const editor = await openSpaceEditor()
@@ -776,7 +900,7 @@ test('Gallery previews a coast, discards it on Cancel and remembers a fixed coas
   await expect.poll(async () => (await space()).gallery).toBe('luz')
   await restart()
   const after = await sidebar()
-  await expect(after.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await expect(after.locator('html')).toHaveAttribute('data-appearance', 'light')
   await expect(after.locator('.gallery-image')).toHaveAttribute('src', /luz\.webp$/)
   await expect.poll(() => after.locator('.gallery-image').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
   await expect(after.locator('.sea, .harbour')).toHaveCount(0)

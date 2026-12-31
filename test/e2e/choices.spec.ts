@@ -22,8 +22,13 @@ test('the arrow keys, Home and End choose the theme in Settings, and Tab steps o
   await expect(theme('Dark')).toBeChecked()
   expect(await chosenTheme()).toBe('dark')
 
+  const frame = settings.getByRole('switch', { name: 'Solid frame for landscapes' })
+  await settings.keyboard.press('Tab')
+  await expect(frame).toBeFocused()
   await settings.keyboard.press('Tab')
   await expect(settings.getByRole('radio', { name: 'Classic' })).toBeFocused()
+  await settings.keyboard.press('Shift+Tab')
+  await expect(frame).toBeFocused()
   await settings.keyboard.press('Shift+Tab')
   await expect(theme('Dark')).toBeFocused()
   await theme('Dark').press('Home')
