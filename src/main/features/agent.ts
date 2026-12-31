@@ -1,7 +1,7 @@
 import { app, clipboard, Notification, type PostBody, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { AGENT_ACTIVE_MS, AGENT_INSTRUCTIONS, ALL_SPACES, agentConnectFormat, agentConnectSnippet, noteBlocks, readableItem, spaceScope, type AgentApproval, type AgentBarOp, type AgentBarState, type AgentConnectFormat, type AgentNote, type AgentPick } from '../../shared/agent'
+import { AGENT_ACTIVE_MS, AGENT_INSTRUCTIONS, ALL_SPACES, agentConnectFormat, agentConnectSnippet, noteBlocks, readableItem, spaceScope, type AgentApproval, type AgentBarOp, type AgentBarState, type AgentConnectFormat, type AgentNote, type AgentPick, type AgentScope, type SpaceSessionSource } from '../../shared/agent'
 import { findItem } from '../../shared/tree'
 import type { AgentConnect, ID } from '../../shared/types'
 import { elementAt } from '../core/page-devtools'
@@ -18,7 +18,10 @@ export interface SpaceSessionAccess {
 }
 
 interface SpaceSession {
+  key: string
   spaceId: ID
+  source: SpaceSessionSource
+  scope: AgentScope
   server: AgentServer
   approvals: AgentApprovals
   stopServing: () => void
@@ -27,8 +30,10 @@ interface SpaceSession {
 
 interface WaitingCall {
   resolve: () => void
-  spaceId?: ID
+  sessionKey?: string
 }
+
+const spaceSessionKey = (spaceId: ID, source: SpaceSessionSource = 'agent'): string => `${source}:${spaceId}`
 
 export class Agent {
   private server: AgentServer | undefined
@@ -39,8 +44,8 @@ export class Agent {
   private token: string | undefined
   private readonly guardState: AgentGuardState = { pageOwners: new WeakMap<WebContents, AgentApprovals>(), hasRead: false }
   private readonly approvals = new AgentApprovals(() => this.approvalsChanged(), this.guardState)
-  private readonly spaceSessions = new Map<ID, SpaceSession>()
-  private readonly spaceClosedListeners = new Set<(spaceId: ID) => void>()
+  private readonly spaceSessions = new Map<string, SpaceSession>()
+  private readonly spaceClosedListeners = new Set<(spaceId: ID, reason: 'stopped' | 'closed', source: SpaceSessionSource) => void>()
   private disposed = false
   private alerted: { approvalId: string; bounce?: number } | undefined
   private readonly toolbox: AgentTools
@@ -68,9 +73,9 @@ export class Agent {
     this.callIfAway()
   }
 
-  private wakeWaiting(spaceId?: ID): void {
+  private wakeWaiting(sessionKey?: string): void {
     for (let index = this.waiting.length - 1; index >= 0; index--) {
-      if (this.waiting[index].spaceId !== spaceId) continue
+      if (this.waiting[index].sessionKey !== sessionKey) continue
       const [entry] = this.waiting.splice(index, 1)
       entry.resolve()
     }
@@ -128,15 +133,17 @@ export class Agent {
   }
 
   /** Starts or reuses a dedicated localhost MCP server for one shared space, never above that space's own access level. */
-  openSpaceSession(spaceId: ID): Promise<SpaceSessionAccess> {
+  openSpaceSession(spaceId: ID, source: SpaceSessionSource = 'agent'): Promise<SpaceSessionAccess> {
     if (this.disposed) return Promise.reject(new Error('YARC is shutting down.'))
     const space = this.browser.state.spaces.find((candidate) => candidate.id === spaceId)
-    if (!space?.agentAccess) return Promise.reject(new Error('This space is not shared with AI yet. Allow Read or Act for this space first.'))
-    const existing = this.spaceSessions.get(spaceId)
+    const access = source === 'chat' ? space?.aiChatAccess : space?.agentAccess
+    if (!access) return Promise.reject(new Error('This space is not shared with AI yet. Allow Read or Act for this space first.'))
+    const key = spaceSessionKey(spaceId, source)
+    const existing = this.spaceSessions.get(key)
     if (existing) return existing.ready
     const token = randomBytes(32).toString('base64url')
     const approvals = new AgentApprovals(() => this.approvalsChanged(), this.guardState)
-    const scope = spaceScope(spaceId)
+    const scope = spaceScope(spaceId, source)
     let serving = 0
     const host: AgentToolHost = {
       tools: () => this.tools(),
@@ -147,7 +154,7 @@ export class Agent {
     const server = new AgentServer(host, 0, token, AGENT_INSTRUCTIONS, SPACE_SESSION_CLIENT)
     const ready = server.listen().then(
       () => {
-        if (this.disposed || this.spaceSessions.get(spaceId) !== session) {
+        if (this.disposed || this.spaceSessions.get(key) !== session) {
           server.close()
           approvals.dispose()
           throw new Error('This space is no longer shared with AI.')
@@ -156,15 +163,18 @@ export class Agent {
         return { address: `http://127.0.0.1:${server.boundPort}/mcp`, token }
       },
       (err) => {
-        if (this.spaceSessions.get(spaceId) !== session) throw new Error('This space is no longer shared with AI.')
-        this.spaceSessions.delete(spaceId)
+        if (this.spaceSessions.get(key) !== session) throw new Error('This space is no longer shared with AI.')
+        this.spaceSessions.delete(key)
         server.close()
         approvals.dispose()
         throw err
       }
     )
     const session: SpaceSession = {
+      key,
       spaceId,
+      source,
+      scope,
       server,
       approvals,
       stopServing: () => {
@@ -172,11 +182,11 @@ export class Agent {
       },
       ready
     }
-    this.spaceSessions.set(spaceId, session)
+    this.spaceSessions.set(key, session)
     return ready
   }
 
-  onSpaceSessionClosed(listener: (spaceId: ID) => void): () => void {
+  onSpaceSessionClosed(listener: (spaceId: ID, reason: 'stopped' | 'closed', source: SpaceSessionSource) => void): () => void {
     this.spaceClosedListeners.add(listener)
     return () => this.spaceClosedListeners.delete(listener)
   }
@@ -186,27 +196,36 @@ export class Agent {
     this.approvals.read()
   }
 
-  closeSpaceSession(spaceId: ID): void {
-    const session = this.spaceSessions.get(spaceId)
-    if (!session) return
-    this.spaceSessions.delete(spaceId)
-    session.stopServing()
-    session.server.close()
-    session.approvals.dispose()
-    this.wakeWaiting(spaceId)
-    for (const listener of [...this.spaceClosedListeners]) listener(spaceId)
+  closeSpaceSession(spaceId: ID, source?: SpaceSessionSource, reason: 'stopped' | 'closed' = 'closed'): void {
+    const targets = source
+      ? [this.spaceSessions.get(spaceSessionKey(spaceId, source))].filter((entry): entry is SpaceSession => !!entry)
+      : [...this.spaceSessions.values()].filter((entry) => entry.spaceId === spaceId)
+    if (!targets.length) return
+    for (const session of targets) {
+      this.spaceSessions.delete(session.key)
+      session.stopServing()
+      session.server.close()
+      session.approvals.dispose()
+      this.wakeWaiting(session.key)
+      for (const listener of [...this.spaceClosedListeners]) listener(session.spaceId, reason, session.source)
+    }
     if (this.disposed) return
     if (!this.browser.state.settings.agentControl && !this.spaceSessions.size) this.setPaused(false)
     else this.browser.emitAll()
   }
 
-  resetSpaceApprovals(spaceId: ID): void {
-    this.spaceSessions.get(spaceId)?.approvals.reset()
+  resetSpaceApprovals(spaceId: ID, source?: SpaceSessionSource): void {
+    for (const session of this.spaceSessions.values()) {
+      if (session.spaceId === spaceId && (!source || session.source === source)) session.approvals.reset()
+    }
   }
 
   releaseSpaceTab(spaceId: ID, tabId: ID): void {
     const wc = this.browser.live.get(tabId)?.wc
-    if (wc && !wc.isDestroyed()) this.spaceSessions.get(spaceId)?.approvals.releasePage(wc)
+    if (!wc || wc.isDestroyed()) return
+    for (const session of this.spaceSessions.values()) {
+      if (session.spaceId === spaceId) session.approvals.releasePage(wc)
+    }
   }
 
   stop(): void {
@@ -215,7 +234,7 @@ export class Agent {
     this.browser.state.settings.agentControl = false
     this.closeServer()
     this.approvals.reset()
-    for (const spaceId of [...this.spaceSessions.keys()]) this.closeSpaceSession(spaceId)
+    for (const session of [...this.spaceSessions.values()]) this.closeSpaceSession(session.spaceId, session.source, 'stopped')
     this.setPaused(false)
     void this.sync()
     this.browser.changed()
@@ -229,7 +248,7 @@ export class Agent {
     this.server = undefined
     this.wakeWaiting(undefined)
     this.approvals.dispose()
-    for (const spaceId of [...this.spaceSessions.keys()]) this.closeSpaceSession(spaceId)
+    for (const session of [...this.spaceSessions.values()]) this.closeSpaceSession(session.spaceId, session.source)
   }
 
   private activeClientsOf(server: AgentServer | undefined): string[] {
@@ -267,7 +286,7 @@ export class Agent {
     if (externalClient) return { client: externalClient, approvals: this.approvals, scope: ALL_SPACES }
     for (const session of this.spaceSessions.values()) {
       const client = session.approvals.actingIn(page)
-      if (client) return { client, approvals: session.approvals, scope: spaceScope(session.spaceId) }
+      if (client) return { client, approvals: session.approvals, scope: session.scope }
     }
     return undefined
   }
@@ -368,9 +387,9 @@ export class Agent {
   ): Promise<AgentContent[]> {
     const waited = this.paused
     const servedBy = currentServing()
-    const waitingSpaceId = caller.scope.kind === 'space' ? caller.scope.spaceId : undefined
+    const waitingKey = caller.scope.kind === 'space' ? spaceSessionKey(caller.scope.spaceId, caller.scope.source) : undefined
     while (this.paused && servedBy === currentServing()) {
-      await new Promise<void>((resolve) => this.waiting.push({ resolve, spaceId: waitingSpaceId }))
+      await new Promise<void>((resolve) => this.waiting.push({ resolve, sessionKey: waitingKey }))
     }
     if (servedBy !== currentServing() || !clientWaiting()) throw new Error('The app stopped waiting for this call, or AI apps were turned off.')
     const content = await this.toolbox.run(name, args, caller, () => servedBy === currentServing() && clientWaiting())

@@ -28,6 +28,8 @@ export async function clearData(browser: Browser, range: ClearRange, kinds: Clea
       browser.forgetBackAndForward(profileId)
       await browser.downloads.load()
       browser.downloads.clear((download) => download.profileId === profileId && download.startedAt >= since)
+      const profileSpaces = new Set(browser.state.spaces.filter((space) => space.profileId === profileId).map((space) => space.id))
+      await browser.aiChat?.clearSpaces(profileSpaces, since)
     }
     if (kinds.includes('archive')) browser.tabs.clearArchived(profileId, since)
     await browser.profiles.clearSiteData(profileId, { cookies: kinds.includes('cookies'), cache: kinds.includes('cache') })

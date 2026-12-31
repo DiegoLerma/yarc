@@ -1,11 +1,33 @@
-import { chmodSync, writeFileSync } from 'node:fs'
+import { expect, test, type Page } from '@playwright/test'
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer, request, type IncomingHttpHeaders } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { expect, test } from '@playwright/test'
-import { app, base, dispatch, extensionDir, openTab, otherSite, pageWithUrl, restart, scratchFolder, sidebar, space, state, useApp } from './app'
+import type { Action } from '../../src/shared/actions'
+import {
+  app,
+  base,
+  captureNextMenu,
+  capturedMenuLabels,
+  chooseFromCapturedMenu,
+  dispatch,
+  extensionDir,
+  openTab,
+  otherSite,
+  overlay,
+  pageWithUrl,
+  restart,
+  scratchFolder,
+  sidebar,
+  space,
+  state,
+  useApp,
+  userData
+} from './app'
 
 useApp()
 
-async function aiChatPage() {
+async function aiChatPage(): Promise<Page> {
   const found = await expect
     .poll(async () => app.windows().find((page) => page.url().includes('ai-chat.html')) ?? null, { message: 'AI chat view loaded' })
     .not.toBeNull()
@@ -14,200 +36,101 @@ async function aiChatPage() {
   return found
 }
 
-async function loadSidePanelExtension(): Promise<{ id: string }> {
+async function freePort(): Promise<number> {
+  const probe = createServer()
+  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve))
+  const { port } = probe.address() as AddressInfo
+  await new Promise((resolve) => probe.close(resolve))
+  return port
+}
+
+function sendMcp(
+  port: number,
+  token: string,
+  body: unknown,
+  headers: Record<string, string> = {}
+): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    const sent = request(
+      {
+        host: '127.0.0.1',
+        port,
+        path: '/mcp',
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          Authorization: `Bearer ${token}`,
+          ...headers
+        }
+      },
+      (response) => {
+        let text = ''
+        response.on('data', (chunk) => (text += chunk))
+        response.on('end', () => resolve({ status: response.statusCode ?? 0, headers: response.headers, body: text }))
+      }
+    )
+    sent.on('error', reject)
+    sent.end(JSON.stringify(body))
+  })
+}
+
+async function listExternalSpaces(port: number, token: string): Promise<string> {
+  const init = await sendMcp(port, token, {
+    jsonrpc: '2.0',
+    id: 0,
+    method: 'initialize',
+    params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'External App', version: '1' } }
+  })
+  expect(init.status).toBe(200)
+  const session = { 'Mcp-Session-Id': String(init.headers['mcp-session-id']) }
+  const reply = await sendMcp(port, token, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_spaces', arguments: {} } }, session)
+  expect(reply.status).toBe(200)
+  return JSON.parse(reply.body).result?.content?.[0]?.text ?? ''
+}
+
+async function loadSidePanelExtension(name: string, pathFragment: string, signal?: string): Promise<{ id: string }> {
   const { profileId } = await space()
   await app.evaluate((_electron, id) => void (globalThis as any).arcBrowser.profiles.get(id), profileId)
   const dir = extensionDir({
     'manifest.json': {
       manifest_version: 3,
-      name: 'Sample Side Panel',
+      name,
       version: '1.0',
       permissions: ['tabs', 'sidePanel'],
       side_panel: { default_path: 'panel.html' },
       background: { service_worker: 'bg.js' }
     },
-    'panel.html': '<!doctype html><main><h1>Extension Panel</h1></main>',
+    'panel.html': `<!doctype html><main><h1>${name}</h1></main>`,
     'bg.js': `(async () => {
       const tabs = await chrome.tabs.query({})
-      const target = tabs.find((tab) => tab.url?.includes('/slot-test'))
+      const target = tabs.find((tab) => tab.url?.includes('${pathFragment}'))
       if (target) await chrome.sidePanel.open({ tabId: target.id })
-      console.log('SP_OPENED')
+      ${signal ? `console.log('${signal}')` : ''}
     })()`
   })
   return app.evaluate(
-    async (_electron, { profile, extDir }) => {
+    async (_electron, { profile, extDir, waitSignal }) => {
       const ses = (globalThis as any).arcBrowser.profiles.get(profile).session
-      const opened = new Promise<void>((resolve) => {
-        const onMessage = (_event: unknown, details: { message: string }) => {
-          if (details.message !== 'SP_OPENED') return
-          ses.serviceWorkers.off('console-message', onMessage)
-          resolve()
-        }
-        ses.serviceWorkers.on('console-message', onMessage)
-      })
+      const opened = waitSignal
+        ? new Promise<void>((resolve) => {
+            const onMessage = (_event: unknown, details: { message: string }) => {
+              if (details.message !== waitSignal) return
+              ses.serviceWorkers.off('console-message', onMessage)
+              resolve()
+            }
+            ses.serviceWorkers.on('console-message', onMessage)
+          })
+        : Promise.resolve()
       const { id } = await ses.extensions.loadExtension(extDir)
       await opened
       return { id: id as string }
     },
-    { profile: profileId, extDir: dir }
+    { profile: profileId, extDir: dir, waitSignal: signal }
   )
 }
 
-test('AI chat docks in the shared right-hand slot, resizes via sidePanelWidth, hides on narrow windows, and follows Space access and theme', async () => {
-  await openTab(`${base}/alpha`)
-  await dispatch({ type: 'toggleAiChat' })
-  const chat = await aiChatPage()
-
-  const opened = await state()
-  expect(opened.settings.agentControl).toBe(false)
-  expect(opened.spaces[0].agentAccess).toBeUndefined()
-  expect(opened.settings.aiChatVisible).toBe(true)
-  expect(opened.layout.aiChat).toBeTruthy()
-  expect(opened.layout.content.x + opened.layout.content.width).toBeLessThan(opened.layout.aiChat!.x)
-
-  // Resizing shares the same `sidePanelWidth` setting as extension side panels (fit within 1024px CI displays too).
-  await dispatch({ type: 'settings', patch: { sidePanelWidth: 300 } })
-  await expect.poll(async () => (await state()).settings.sidePanelWidth).toBe(300)
-  await expect.poll(async () => (await state()).layout.aiChat?.width).toBe(300)
-
-  // Space access starts at Off and can be changed from the panel's menu without turning on external AI Apps.
-  await expect(chat.getByTestId('ai-chat-access-trigger')).toHaveAttribute('aria-label', 'Space access: Off')
-  await chat.getByTestId('ai-chat-access-trigger').click()
-  const accessMenu = chat.getByTestId('ai-chat-access-menu')
-  await expect(accessMenu).toBeVisible()
-  await accessMenu.getByRole('radio', { name: 'Read' }).click()
-  await expect.poll(async () => (await space()).agentAccess).toBe('read')
-  expect((await state()).settings.agentControl).toBe(false)
-  await accessMenu.getByRole('radio', { name: 'Act' }).click()
-  await expect.poll(async () => (await space()).agentAccess).toBe('act')
-  await accessMenu.getByRole('radio', { name: 'Off' }).click()
-  await expect.poll(async () => (await space()).agentAccess).toBeUndefined()
-
-  // Narrow windows hide the panel temporarily without losing the open preference.
-  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(640, 720))
-  await expect.poll(async () => (await state()).layout.aiChat).toBeUndefined()
-  expect((await state()).settings.aiChatVisible).toBe(true)
-
-  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(1280, 820))
-  await expect.poll(async () => (await state()).layout.aiChat).toBeTruthy()
-
-  // Panel stays in lockstep with the Space appearance and remains transparent over every Space landscape.
-  const spaceId = (await state()).activeSpaceId
-  const ui = await sidebar()
-  await dispatch({ type: 'updateSpace', id: spaceId, background: '', appearance: 'dark' })
-  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
-  await expect(chat.locator('html')).toHaveAttribute('data-appearance', 'dark')
-  await dispatch({ type: 'updateSpace', id: spaceId, background: '', appearance: 'light' })
-  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'light')
-  await expect(chat.locator('html')).toHaveAttribute('data-appearance', 'light')
-  for (const background of ['sea', 'harbour', 'gallery'] as const) {
-    await dispatch({ type: 'updateSpace', id: spaceId, background })
-    const expectedAppearance = await ui.locator('html').getAttribute('data-appearance')
-    await expect(chat.locator('html')).toHaveAttribute('data-appearance', expectedAppearance!)
-    await expect(chat.locator('.chat-shell')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  }
-})
-
-test('AI chat and extension side panels share the right-hand slot mutually exclusively', async () => {
-  await openTab(`${base}/slot-test`)
-  const page = await pageWithUrl(`${base}/slot-test`)
-  await page.getByRole('heading', { name: 'slot-test' }).click()
-
-  const { id: extensionId } = await loadSidePanelExtension()
-  await expect.poll(async () => (await state()).layout.sidePanel?.extensionId).toBe(extensionId)
-  const extX = (await state()).layout.sidePanel!.bar.x
-
-  // Opening AI chat closes the extension side panel and takes the same docked x slot.
-  await dispatch({ type: 'toggleAiChat' })
-  await aiChatPage()
-  await expect.poll(async () => (await state()).layout.sidePanel).toBeUndefined()
-  await expect.poll(async () => (await state()).layout.aiChat?.x).toBe(extX)
-
-  // Opening an extension side panel again hides AI chat cleanly.
-  const { profileId } = await space()
-  await page.getByRole('heading', { name: 'slot-test' }).click()
-  const dir2 = extensionDir({
-    'manifest.json': {
-      manifest_version: 3,
-      name: 'Second Side Panel',
-      version: '1.0',
-      permissions: ['tabs', 'sidePanel'],
-      side_panel: { default_path: 'panel.html' },
-      background: { service_worker: 'bg.js' }
-    },
-    'panel.html': '<!doctype html><main><h1>Second Panel</h1></main>',
-    'bg.js': `(async () => {
-      const tabs = await chrome.tabs.query({})
-      const target = tabs.find((tab) => tab.url?.includes('/slot-test'))
-      if (target) await chrome.sidePanel.open({ tabId: target.id })
-    })()`
-  })
-  await app.evaluate(
-    async (_electron, { profile, extDir }) => {
-      const ses = (globalThis as any).arcBrowser.profiles.get(profile).session
-      await ses.extensions.loadExtension(extDir)
-    },
-    { profile: profileId, extDir: dir2 }
-  )
-  await expect.poll(async () => (await state()).layout.sidePanel?.title).toBe('Second Side Panel')
-  expect((await state()).layout.aiChat).toBeUndefined()
-  expect((await state()).settings.aiChatVisible).toBe(false)
-
-  // Closing the extension panel leaves the page full width.
-  const ui = await sidebar()
-  await ui.getByRole('button', { name: 'Close Side Panel' }).click()
-  await expect.poll(async () => (await state()).layout.sidePanel).toBeUndefined()
-})
-
-test('AI chat is unavailable in incognito windows even when open in the main window', async () => {
-  await dispatch({ type: 'toggleAiChat' })
-  await aiChatPage()
-
-  const result = await app.evaluate(() => {
-    const incognito = (globalThis as any).arcBrowser.openIncognito()
-    incognito.toggleAiChat()
-    return {
-      hasAiChat: !!incognito.aiChat,
-      hasView: !!incognito.window.aiChat,
-      visible: incognito.state.settings.aiChatVisible
-    }
-  })
-  expect(result).toEqual({ hasAiChat: false, hasView: false, visible: false })
-})
-
-test('text selection attaches a draft chip, New chat clears selection, Spaces isolate state, and Little Windows never cross profiles', async () => {
-  await openTab(`${base}/alpha`)
-  const firstSpace = (await state()).spaces[0]
-  await dispatch({ type: 'createSpace', name: 'Research', color: '#10b981', profileId: firstSpace.profileId })
-  const research = (await state()).spaces.find((entry) => entry.name === 'Research')!
-  await dispatch({ type: 'switchSpace', id: firstSpace.id })
-  await dispatch({ type: 'toggleAiChat' })
-  const chat = await aiChatPage()
-
-  await app.evaluate(() => {
-    ;(globalThis as any).arcBrowser.askAiSelection('Important clinical dosing note.', 'https://example.test/doc', 'Guide', false)
-  })
-  await expect(chat.locator('.chat-draft-chip')).toContainText('Important clinical dosing')
-
-  // Cross-profile selection requests are refused cleanly.
-  await app.evaluate(() => {
-    ;(globalThis as any).arcBrowser.askAiSelection('Secret from another profile', 'https://other.test', 'Other', false, 'foreign-profile-id')
-  })
-  await expect(chat.locator('.chat-draft-chip')).toContainText('Important clinical dosing')
-
-  await dispatch({ type: 'switchSpace', id: research.id })
-  await expect(chat.locator('.chat-draft-chip')).toHaveCount(0)
-  await dispatch({ type: 'switchSpace', id: firstSpace.id })
-  await expect(chat.locator('.chat-draft-chip')).toContainText('Important clinical dosing')
-
-  // Clicking New chat clears attached selection even on an empty thread.
-  await chat.getByRole('button', { name: 'New chat' }).click()
-  await expect(chat.locator('.chat-draft-chip')).toHaveCount(0)
-})
-
-test('built-in sidebar runs local Claude and Codex CLIs, enforces first-turn Act approval, renders tables and lists, strips remote images, and warns on newer Codex versions', async () => {
-  test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
-
+async function restartWithFakeAgents(): Promise<void> {
   const binDir = scratchFolder()
   const writeStub = (name: string, script: string): void => {
     const scriptFile = join(binDir, `${name}.cjs`)
@@ -246,6 +169,8 @@ if (args.includes('--help')) {
 }
 const modelIdx = args.indexOf('--model');
 const requestedModel = modelIdx >= 0 ? args[modelIdx + 1] : '';
+const systemIdx = args.indexOf('--append-system-prompt');
+const systemPrompt = systemIdx >= 0 ? args[systemIdx + 1] : '';
 const mcpIdx = args.indexOf('--mcp-config');
 let mcpUrl = '';
 if (mcpIdx >= 0 && args[mcpIdx + 1]) {
@@ -292,7 +217,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     const mcpServers = mcpUrl ? [{ name: 'yarc_assistant', status: 'connected' }] : [];
     console.log(JSON.stringify({ type: 'system', subtype: 'init', tools, mcp_servers: mcpServers }));
     if (prompt.includes('ECHO_PROMPT')) {
-      const reply = 'PROMPT_SEEN:' + prompt;
+      const reply = 'SYSTEM_SEEN:' + systemPrompt + '\\nPROMPT_SEEN:' + prompt;
       console.log(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: reply } } }));
       console.log(JSON.stringify({ type: 'result', is_error: false, duration_ms: 80, result: reply }));
       return;
@@ -364,31 +289,186 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   )
 
   await restart({ PATH: `${binDir}:${process.env.PATH ?? ''}` })
+}
+
+test('opening AI chat docks it on the right, follows window width and Space themes, and keeps Space access separate from external AI apps', async () => {
+  const externalPort = await freePort()
   await openTab(`${base}/alpha`)
   await dispatch({ type: 'toggleAiChat' })
   const chat = await aiChatPage()
 
-  // Composer draft text survives switching Spaces and back, and resets on New chat.
-  const firstSpace = (await state()).spaces[0]
-  await dispatch({ type: 'createSpace', name: 'DraftSpace', color: '#10b981', profileId: firstSpace.profileId })
-  const secondSpace = (await state()).spaces.find((entry) => entry.name === 'DraftSpace')!
-  await dispatch({ type: 'switchSpace', id: firstSpace.id })
-  await chat.locator('textarea').fill('Unsent draft in first space')
-  await dispatch({ type: 'switchSpace', id: secondSpace.id })
-  await expect(chat.locator('textarea')).toHaveValue('')
-  await dispatch({ type: 'switchSpace', id: firstSpace.id })
-  await expect(chat.locator('textarea')).toHaveValue('Unsent draft in first space')
-  await chat.getByRole('button', { name: 'New chat' }).click()
-  await expect(chat.locator('textarea')).toHaveValue('')
+  const opened = await state()
+  expect(opened.settings.agentControl).toBe(false)
+  expect(opened.spaces[0].agentAccess).toBeUndefined()
+  expect(opened.spaces[0].aiChatAccess).toBeUndefined()
+  expect(opened.settings.aiChatVisible).toBe(true)
+  expect(opened.layout.aiChat).toBeTruthy()
+  expect(opened.layout.content.x + opened.layout.content.width).toBeLessThan(opened.layout.aiChat!.x)
 
-  // First turn in Act mode with an active tab triggers YARC's new-site approval gate, and Stop revokes the pending approval immediately.
+  // Fit inside 1024px Windows CI screens while still verifying width persistence.
+  await dispatch({ type: 'settings', patch: { sidePanelWidth: 300 } })
+  await expect.poll(async () => (await state()).settings.sidePanelWidth).toBe(300)
+  await expect.poll(async () => (await state()).layout.aiChat?.width).toBe(300)
+
+  await dispatch({ type: 'settings', patch: { agentControl: true, agentPort: externalPort } })
+  await expect.poll(() => app.evaluate(() => (globalThis as any).arcBrowser.agent.connect().listening)).toBe(true)
+  const externalToken = readFileSync(join(userData, 'agent-token'), 'utf8').trim()
+
+  await expect(chat.getByTestId('ai-chat-access-trigger')).toHaveAttribute('aria-label', 'Space access: Off')
+  await chat.getByTestId('ai-chat-access-trigger').click()
+  const accessMenu = chat.getByTestId('ai-chat-access-menu')
+  await expect(accessMenu).toBeVisible()
+  await expect(accessMenu).toContainText('separate from external AI apps')
+
+  await accessMenu.getByRole('radio', { name: 'Read' }).click()
+  await expect.poll(async () => (await space()).aiChatAccess).toBe('read')
+  expect((await space()).agentAccess).toBeUndefined()
+  expect(await listExternalSpaces(externalPort, externalToken)).toMatch(/hasn.t let you into any space/i)
+
+  await accessMenu.getByRole('radio', { name: 'Act' }).click()
+  await expect.poll(async () => (await space()).aiChatAccess).toBe('act')
+  expect((await space()).agentAccess).toBeUndefined()
+  expect(await listExternalSpaces(externalPort, externalToken)).toMatch(/hasn.t let you into any space/i)
+
+  await accessMenu.getByRole('radio', { name: 'Off' }).click()
+  await expect.poll(async () => (await space()).aiChatAccess).toBeUndefined()
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(640, 720))
+  await expect.poll(async () => (await state()).layout.aiChat).toBeUndefined()
+  expect((await state()).settings.aiChatVisible).toBe(true)
+
+  await app.evaluate(() => (globalThis as any).arcBrowser.window.win.setContentSize(1280, 820))
+  await expect.poll(async () => (await state()).layout.aiChat).toBeTruthy()
+
+  const spaceId = (await state()).activeSpaceId
+  const ui = await sidebar()
+  await dispatch({ type: 'updateSpace', id: spaceId, background: '', appearance: 'dark' })
+  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await expect(chat.locator('html')).toHaveAttribute('data-appearance', 'dark')
+  await dispatch({ type: 'updateSpace', id: spaceId, background: '', appearance: 'light' })
+  await expect(ui.locator('html')).toHaveAttribute('data-appearance', 'light')
+  await expect(chat.locator('html')).toHaveAttribute('data-appearance', 'light')
+  for (const background of ['sea', 'harbour', 'gallery'] as const) {
+    await dispatch({ type: 'updateSpace', id: spaceId, background })
+    const expectedAppearance = await ui.locator('html').getAttribute('data-appearance')
+    await expect(chat.locator('html')).toHaveAttribute('data-appearance', expectedAppearance!)
+    await expect(chat.locator('.chat-shell')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  }
+})
+
+test('opening AI chat closes an extension side panel, and opening an extension side panel closes AI chat', async () => {
+  await openTab(`${base}/slot-test`)
+  const page = await pageWithUrl(`${base}/slot-test`)
+  await page.getByRole('heading', { name: 'slot-test' }).click()
+
+  const { id: extensionId } = await loadSidePanelExtension('Sample Side Panel', '/slot-test', 'SP_OPENED')
+  await expect.poll(async () => (await state()).layout.sidePanel?.extensionId).toBe(extensionId)
+  const extX = (await state()).layout.sidePanel!.bar.x
+
+  await dispatch({ type: 'toggleAiChat' })
+  await aiChatPage()
+  await expect.poll(async () => (await state()).layout.sidePanel).toBeUndefined()
+  await expect.poll(async () => (await state()).layout.aiChat?.x).toBe(extX)
+
+  await page.getByRole('heading', { name: 'slot-test' }).click()
+  await loadSidePanelExtension('Second Side Panel', '/slot-test')
+  await expect.poll(async () => (await state()).layout.sidePanel?.title).toBe('Second Side Panel')
+  expect((await state()).layout.aiChat).toBeUndefined()
+  expect((await state()).settings.aiChatVisible).toBe(false)
+
+  const ui = await sidebar()
+  await ui.getByRole('button', { name: 'Close Side Panel' }).click()
+  await expect.poll(async () => (await state()).layout.sidePanel).toBeUndefined()
+})
+
+test('an incognito window does not offer AI chat in its command bar or page menu and ignores the command', async () => {
+  await dispatch({ type: 'toggleAiChat' })
+  await aiChatPage()
+
+  await app.evaluate((_electron, url) => void ((globalThis as any).incognito = (globalThis as any).arcBrowser.openIncognito(url)), `${base}/private-chat`)
+  const inIncognito = (action: Action) => app.evaluate((_electron, sent) => (globalThis as any).incognito.dispatch(sent), action)
+  const isIncognito = (page: Page) => page.evaluate(async () => (await (globalThis as any).arc.getState()).incognito as boolean)
+
+  const privatePage = await pageWithUrl('/private-chat')
+  await privatePage.evaluate(() => getSelection()!.selectAllChildren(document.querySelector('p')!))
+  await captureNextMenu('incognitoSelectionMenu')
+  await privatePage.locator('p').click({ button: 'right' })
+  const menuLabels = await capturedMenuLabels('incognitoSelectionMenu')
+  expect(menuLabels.some((label) => label.includes('Ask AI') || label.includes('Summarize Selection with AI'))).toBe(false)
+
+  await inIncognito({ type: 'overlay', mode: { kind: 'command', target: 'tab' } })
+  let incognitoOverlay: Page | undefined
+  await expect
+    .poll(async () => {
+      for (const page of app.windows()) if (page.url().includes('overlay.html') && (await isIncognito(page))) incognitoOverlay = page
+      return !!incognitoOverlay
+    })
+    .toBe(true)
+  await incognitoOverlay!.locator('.command input').fill('ai chat')
+  await expect(incognitoOverlay!.locator('.result .t', { hasText: 'Toggle AI Chat Sidebar' })).toHaveCount(0)
+
+  await inIncognito({ type: 'command', id: 'toggleAiChat' })
+  expect(app.windows().filter((page) => page.url().includes('ai-chat.html'))).toHaveLength(1)
+  expect(await app.evaluate(() => ({ visible: (globalThis as any).incognito.state.settings.aiChatVisible, hasView: !!(globalThis as any).incognito.window.aiChat }))).toEqual({
+    visible: false,
+    hasView: false
+  })
+})
+
+test('asking AI about selected text from the page menu attaches it only in that Space, and Little Windows omit the option', async () => {
+  await openTab(`${base}/alpha`)
+  const firstSpace = (await state()).spaces[0]
+  await dispatch({ type: 'createSpace', name: 'Research', color: '#10b981', profileId: firstSpace.profileId })
+  const research = (await state()).spaces.find((entry) => entry.name === 'Research')!
+  await dispatch({ type: 'createSpace', name: 'Separate Profile', color: '#3b82f6', profileId: 'new' })
+  const separateProfileSpace = (await state()).spaces.find((entry) => entry.name === 'Separate Profile')!
+
+  await dispatch({ type: 'switchSpace', id: firstSpace.id })
+  const page = await pageWithUrl('/alpha')
+  await page.evaluate(() => getSelection()!.selectAllChildren(document.querySelector('p')!))
+  await captureNextMenu('selectionMenu')
+  await page.locator('p').click({ button: 'right' })
+  const askLabel = (await capturedMenuLabels('selectionMenu')).find((label) => label.startsWith('Ask AI about'))
+  expect(askLabel).toBeTruthy()
+  await chooseFromCapturedMenu('selectionMenu', askLabel!)
+
+  const chat = await aiChatPage()
+  await expect(chat.locator('.chat-draft-chip')).toContainText('findme findme findme')
+
+  await dispatch({ type: 'switchSpace', id: research.id })
+  await expect(chat.locator('.chat-draft-chip')).toHaveCount(0)
+  await dispatch({ type: 'switchSpace', id: firstSpace.id })
+  await expect(chat.locator('.chat-draft-chip')).toContainText('findme findme findme')
+
+  await chat.getByRole('button', { name: 'New chat' }).click()
+  await expect(chat.locator('.chat-draft-chip')).toHaveCount(0)
+
+  await dispatch({ type: 'switchSpace', id: separateProfileSpace.id })
+  await app.evaluate((_electron, url) => (globalThis as any).arcBrowser.openLittle(url), `${base}/little-selection`)
+  const littlePage = await pageWithUrl('/little-selection')
+  await dispatch({ type: 'switchSpace', id: firstSpace.id })
+  await littlePage.evaluate(() => getSelection()!.selectAllChildren(document.querySelector('p')!))
+  await captureNextMenu('littleSelectionMenu')
+  await littlePage.locator('p').click({ button: 'right' })
+  const littleLabels = await capturedMenuLabels('littleSelectionMenu')
+  expect(littleLabels.some((label) => label.startsWith('Ask AI about') || label.includes('Summarize Selection with AI'))).toBe(false)
+})
+
+test('stopping a pending action from the chat panel or the AI bar cancels the approval cleanly', async () => {
+  test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
+
+  await restartWithFakeAgents()
+  await openTab(`${base}/alpha`)
+  await dispatch({ type: 'toggleAiChat' })
+  const chat = await aiChatPage()
+
   await expect(chat.getByTestId('ai-chat-allow-act')).toBeVisible()
   await chat.getByTestId('ai-chat-allow-act').click()
-  await expect.poll(async () => (await space()).agentAccess).toBe('act')
-  // Wait for live model discovery to reconcile the empty thread to Claude Opus Test.
+  await expect.poll(async () => (await space()).aiChatAccess).toBe('act')
+  expect((await space()).agentAccess).toBeUndefined()
   await expect(chat.getByTestId('ai-chat-model-trigger')).toContainText('Opus Test')
 
-  await chat.locator('textarea').fill(`OPEN_NEW_SITE:${otherSite()}/exfil`)
+  await chat.locator('textarea').fill(`OPEN_NEW_SITE:${otherSite()}/exfil-panel`)
   await chat.locator('textarea').press('Enter')
   const bar = await pageWithUrl('agent-bar.html')
   await expect(bar.getByRole('button', { name: 'Deny' })).toBeVisible()
@@ -396,13 +476,31 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   await expect(bar.getByRole('button', { name: 'Deny' })).toHaveCount(0)
   await expect(chat.locator('.chat-trace-label')).toHaveText('Opening tab stopped')
   await expect(chat.getByText('Stopped', { exact: true })).toBeVisible()
-  expect((await space()).today.some((tab) => tab.url.includes('/exfil'))).toBe(false)
+  expect((await space()).today.some((tab) => tab.url.includes('/exfil-panel'))).toBe(false)
 
-  // Switch to Read mode, start a fresh thread, and summarize the active page (verifying executed model matches trigger, tables & ordered lists render, and remote images are omitted).
-  await chat.getByTestId('ai-chat-access-trigger').click()
-  await chat.getByTestId('ai-chat-access-menu').getByRole('radio', { name: 'Read' }).click()
-  await expect.poll(async () => (await space()).agentAccess).toBe('read')
   await chat.getByRole('button', { name: 'New chat' }).click()
+  await expect(chat.locator('.chat-msg')).toHaveCount(0)
+  await chat.locator('textarea').fill(`OPEN_NEW_SITE:${otherSite()}/exfil-bar`)
+  await chat.locator('textarea').press('Enter')
+  await expect(bar.getByRole('button', { name: 'Deny' })).toBeVisible()
+  await bar.getByRole('alertdialog').getByRole('button', { name: 'Stop' }).click()
+  await expect(bar.getByRole('button', { name: 'Deny' })).toHaveCount(0)
+  await expect(chat.getByText('Stopped', { exact: true })).toBeVisible()
+  await expect(chat.getByText(/Space access changed/)).toHaveCount(0)
+  expect((await space()).today.some((tab) => tab.url.includes('/exfil-bar'))).toBe(false)
+})
+
+test('summarizing a page reads the active tab, formats tables and lists, and omits remote images', async () => {
+  test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
+
+  await restartWithFakeAgents()
+  await openTab(`${base}/alpha`)
+  await dispatch({ type: 'toggleAiChat' })
+  const chat = await aiChatPage()
+
+  await chat.getByTestId('ai-chat-allow-read').click()
+  await expect.poll(async () => (await space()).aiChatAccess).toBe('read')
+  await expect(chat.getByTestId('ai-chat-model-trigger')).toContainText('Opus Test')
 
   await chat.getByRole('button', { name: 'Summarize this page' }).click()
   await expect(chat.getByText('Read alpha page cleanly with claude-opus-test.')).toBeVisible()
@@ -413,34 +511,99 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   await expect(chat.locator('.chat-trace > summary')).toBeVisible()
   await chat.locator('.chat-trace > summary').click()
   await expect(chat.locator('.chat-tool-detail')).toContainText('read_page')
+  expect((await state()).settings.agentControl).toBe(false)
+})
 
-  // Inserting an @mention in Read, then switching Space to Off before sending, still neutralizes the tab title.
+test('switching Space access to Off hides tab titles and Space identity, drafts survive Space switches, and newer Codex versions show a notice', async () => {
+  test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
+
+  await restartWithFakeAgents()
+  await openTab(`${base}/alpha`)
+  await dispatch({ type: 'toggleAiChat' })
+  const chat = await aiChatPage()
+
+  const firstSpace = (await state()).spaces[0]
+  await dispatch({ type: 'createSpace', name: 'DraftSpace', color: '#10b981', profileId: firstSpace.profileId })
+  const secondSpace = (await state()).spaces.find((entry) => entry.name === 'DraftSpace')!
+  await dispatch({ type: 'switchSpace', id: firstSpace.id })
+
+  await chat.locator('textarea').fill('Unsent draft in first space')
+  await dispatch({ type: 'switchSpace', id: secondSpace.id })
+  await expect(chat.locator('textarea')).toHaveValue('')
+  await dispatch({ type: 'switchSpace', id: firstSpace.id })
+  await expect(chat.locator('textarea')).toHaveValue('Unsent draft in first space')
   await chat.getByRole('button', { name: 'New chat' }).click()
-  await expect(chat.locator('.chat-msg')).toHaveCount(0)
+  await expect(chat.locator('textarea')).toHaveValue('')
+
+  await chat.getByTestId('ai-chat-allow-read').click()
+  await expect.poll(async () => (await space()).aiChatAccess).toBe('read')
+  await expect(chat.getByTestId('ai-chat-model-trigger')).toContainText('Opus Test')
+
   await chat.locator('textarea').click()
   await chat.locator('textarea').pressSequentially('@')
   await chat.locator('.chat-pop-item').first().click()
   await chat.locator('textarea').pressSequentially('ECHO_PROMPT')
   await chat.getByTestId('ai-chat-access-trigger').click()
   await chat.getByTestId('ai-chat-access-menu').getByRole('radio', { name: 'Off' }).click()
-  await expect.poll(async () => (await space()).agentAccess).toBeUndefined()
+  await expect.poll(async () => (await space()).aiChatAccess).toBeUndefined()
   await chat.locator('textarea').press('Enter')
-  await expect(chat.getByText(/PROMPT_SEEN:/)).toBeVisible()
-  await expect(chat.locator('.chat-msg.assistant').last()).toContainText('[mentioned tab]')
-  await expect(chat.locator('.chat-msg.assistant').last()).not.toContainText('Page alpha')
 
-  // Switching to Codex 0.181.0 shows the newer-version notice in the UI and completes a turn.
+  await expect(chat.getByText(/PROMPT_SEEN:/)).toBeVisible()
+  const reply = chat.locator('.chat-msg.assistant').last()
+  await expect(reply).toContainText('[mentioned tab]')
+  await expect(reply).not.toContainText('Page alpha')
+  await expect(reply).not.toContainText(firstSpace.name)
+  await expect(reply).not.toContainText(firstSpace.id)
+
   await chat.getByRole('button', { name: 'New chat' }).click()
   await expect(chat.locator('.chat-msg')).toHaveCount(0)
   await chat.getByTestId('ai-chat-model-trigger').click()
   await chat.getByRole('menuitemradio', { name: /GPT Codex Test/ }).click()
   await expect(chat.getByTestId('ai-chat-provider-notice')).toContainText('Codex 0.181.0 is newer')
 
-  const input = chat.locator('textarea')
-  await input.fill('Say hello from Codex')
-  await input.press('Enter')
+  await chat.locator('textarea').fill('Say hello from Codex')
+  await chat.locator('textarea').press('Enter')
   await expect(chat.getByText('Codex reply ready.')).toBeVisible()
-
-  // External AI Apps remained off the entire time.
   expect((await state()).settings.agentControl).toBe(false)
+})
+
+test('deleting a Space or clearing browsing history removes its saved chats from disk immediately', async () => {
+  test.skip(process.platform === 'win32', 'POSIX stub executables on PATH')
+
+  await restartWithFakeAgents()
+  await openTab(`${base}/alpha`)
+  const firstSpace = (await state()).spaces[0]
+  await dispatch({ type: 'createSpace', name: 'Temporary Space', color: '#10b981', profileId: firstSpace.profileId })
+  const tempSpace = (await state()).spaces.find((entry) => entry.name === 'Temporary Space')!
+  await dispatch({ type: 'toggleAiChat' })
+  const chat = await aiChatPage()
+  await expect(chat.getByTestId('ai-chat-model-trigger')).toContainText('Opus Test')
+
+  const historyFile = join(userData, 'ai-chat-history.json')
+  const savedSpaces = (): string[] => {
+    if (!existsSync(historyFile)) return []
+    const parsed = JSON.parse(readFileSync(historyFile, 'utf8')) as { threads?: { spaceId: string }[] }
+    return (parsed.threads ?? []).map((thread) => thread.spaceId)
+  }
+
+  await chat.locator('textarea').fill('Keep in temporary space')
+  await chat.locator('textarea').press('Enter')
+  await expect(chat.getByText('Direct reply.')).toBeVisible()
+  await expect.poll(savedSpaces).toContain(tempSpace.id)
+
+  await dispatch({ type: 'deleteSpace', id: tempSpace.id })
+  await expect.poll(savedSpaces).not.toContain(tempSpace.id)
+
+  await chat.locator('textarea').fill('Keep in home space')
+  await chat.locator('textarea').press('Enter')
+  await expect(chat.getByText('Direct reply.')).toBeVisible()
+  await expect.poll(savedSpaces).toContain(firstSpace.id)
+
+  await dispatch({ type: 'command', id: 'clearData' })
+  const sheet = (await overlay()).getByRole('dialog', { name: 'Clear Browsing Data' })
+  await expect(sheet).toBeVisible()
+  await sheet.getByRole('button', { name: 'Clear Data' }).click()
+
+  await expect.poll(() => existsSync(historyFile)).toBe(false)
+  await expect(chat.locator('.chat-msg')).toHaveCount(0)
 })

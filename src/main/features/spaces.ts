@@ -84,7 +84,10 @@ export class Spaces {
     this.moveLinkedCanvasFiles(links)
     foldLinkedSpaces(state, links)
     const removedSpaces = spacesBefore.filter((space) => !state.spaces.includes(space))
-    for (const space of removedSpaces) browser.agent?.closeSpaceSession(space.id)
+    for (const space of removedSpaces) {
+      browser.agent?.closeSpaceSession(space.id)
+      browser.aiChat?.spaceDeleted(space.id)
+    }
     for (const space of state.spaces) {
       if (spaceProfileBefore.get(space.id) && spaceProfileBefore.get(space.id) !== space.profileId) browser.agent?.closeSpaceSession(space.id)
     }
@@ -143,6 +146,7 @@ export class Spaces {
     for (const canvas of spaceCanvases(space)) this.browser.canvases.delete(canvas.id)
     for (const item of spaceItems(this.browser.state, space)) if (!this.browser.state.profiles.some((profile) => profile.favorites.includes(item))) this.browser.dropLive(item.id)
     this.browser.state.spaces = this.browser.state.spaces.filter((other) => other.id !== id)
+    this.browser.aiChat?.spaceDeleted(id)
     this.browser.state.settings.linkRoutes = this.browser.state.settings.linkRoutes.filter((route) => route.spaceId !== id)
     if (!this.browser.state.spaces.some((other) => other.profileId === space.profileId)) {
       const profile = this.browser.store.profile(space.profileId)
@@ -210,12 +214,9 @@ export class Spaces {
       if (space.id === this.browser.space.id && space.activeItemId) this.browser.activate(space.activeItemId)
       this.browser.relayoutAll()
     } else if (!space.agentAccess && prevAccess) {
-      this.browser.agent?.closeSpaceSession(space.id)
+      this.browser.agent?.closeSpaceSession(space.id, 'agent')
     } else if (prevAccess === 'act' && space.agentAccess === 'read') {
-      this.browser.agent?.resetSpaceApprovals(space.id)
-    } else if (prevAccess === 'read' && space.agentAccess === 'act') {
-      // Only tear down when a Read-scoped AI chat turn is actively in flight so it cannot inherit Act powers mid-turn.
-      this.browser.aiChat?.spaceAccessUpgraded(space.id)
+      this.browser.agent?.resetSpaceApprovals(space.id, 'agent')
     }
     this.browser.relayout()
   }

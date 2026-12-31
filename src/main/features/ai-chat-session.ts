@@ -9,10 +9,11 @@ import {
   type AiChatOp,
   type AiChatPendingAction,
   type AiChatProviderInfo,
+  type AiChatStreamChunk,
   type AiChatUsage
 } from '../../shared/ai-chat.ts'
 import type { ID, Space } from '../../shared/types.ts'
-import type { Browser } from '../browser.ts'
+import type { Browser, WindowSession } from '../browser.ts'
 import type { AiChatProcess, AiChatRunner } from '../core/ai-chat-runner.ts'
 import {
   appendTextBlock,
@@ -34,6 +35,13 @@ export interface AiChatSessionHost {
   syncProviderNotices(): void
   persistSoon(): void
   schedulePush(spaceId: ID, immediate?: boolean): void
+  scheduleDelta?(spaceId: ID, threadId: string, messageId: string, chunk: AiChatStreamChunk): void
+  trimSpaceThreads?(spaceId: ID): void
+}
+
+function toastFor(host: AiChatSessionHost, window: WindowSession | undefined, message: string): void {
+  if (window?.open && typeof host.browser.resumeIn === 'function') host.browser.resumeIn(window, () => host.browser.toast(message))
+  else host.browser.toast(message)
 }
 
 export function currentAssistantMessage(thread: LiveThread): AiChatMessage | undefined {
@@ -52,7 +60,7 @@ function maybeCloseSpaceSession(host: AiChatSessionHost, spaceId: ID): void {
   for (const candidate of host.allThreads()) {
     if (candidate.spaceId === spaceId && candidate.usesMcp) return
   }
-  host.browser.agent?.closeSpaceSession(spaceId)
+  host.browser.agent?.closeSpaceSession(spaceId, 'chat')
 }
 
 export function disposeThreadProcess(host: AiChatSessionHost, thread: LiveThread, keepSpaceSession = false): void {
@@ -102,6 +110,7 @@ export function finishThreadTurn(
   thread.activeAssistantId = undefined
   if (options.status !== 'done') thread.queue.length = 0
   thread.updatedAt = Date.now()
+  host.trimSpaceThreads?.(thread.spaceId)
   host.persistSoon()
   host.schedulePush(thread.spaceId, true)
 }
@@ -111,9 +120,11 @@ export async function handleAiChatPromptOp(
   space: Space,
   thread: LiveThread,
   op: Extract<AiChatOp, { kind: 'summarize' | 'send' }>,
-  capturedTarget?: { tabId?: ID; isPeekOpen?: boolean }
+  capturedTarget?: { tabId?: ID; isPeekOpen?: boolean; window?: WindowSession }
 ): Promise<boolean> {
-  const access = space.agentAccess
+  if (capturedTarget?.window) thread.lastWindow = capturedTarget.window
+  else if (host.browser.cur?.open) thread.lastWindow = host.browser.cur
+  const access = space.aiChatAccess
   const peekOpen = capturedTarget?.isPeekOpen ?? !!host.browser.cur.peek
   const { activeTab, notice } = resolveActiveTabContext(host.browser.state, space, peekOpen, capturedTarget?.tabId)
   const attachSelection = op.kind === 'send' || (op.kind === 'summarize' && !!op.fromSelection)
@@ -121,11 +132,11 @@ export async function handleAiChatPromptOp(
   if (op.kind === 'summarize' && !useSelection) {
     if (op.fromSelection) return false
     if (!access) {
-      host.browser.toast(`Allow Read in ${space.name} to summarize pages with AI.`)
+      toastFor(host, thread.lastWindow, `Allow Read in ${space.name} to summarize pages with AI.`)
       return false
     }
     if (!activeTab) {
-      host.browser.toast(notice ?? 'Open a web page to summarize it with AI.')
+      toastFor(host, thread.lastWindow, notice ?? 'Open a web page to summarize it with AI.')
       return false
     }
   }
@@ -133,11 +144,11 @@ export async function handleAiChatPromptOp(
   if (!cleaned) return false
   const providerInfo = host.getProviders().find((entry) => entry.id === thread.provider)
   if (!providerInfo?.available) {
-    host.browser.toast(`${providerInfo?.label ?? thread.provider} is not installed on this computer.`)
+    toastFor(host, thread.lastWindow, `${providerInfo?.label ?? thread.provider} is not installed on this computer.`)
     return false
   }
   if (thread.busy && thread.queue.length >= AI_CHAT_MAX_QUEUED) {
-    host.browser.toast(`Queue is full (${AI_CHAT_MAX_QUEUED} messages max).`)
+    toastFor(host, thread.lastWindow, `Queue is full (${AI_CHAT_MAX_QUEUED} messages max).`)
     return false
   }
   const action: AiChatPendingAction = {
@@ -199,14 +210,14 @@ export async function dispatchAiChatAction(
     host.schedulePush(space.id, true)
     return false
   }
-  const resolved = resolveEffectiveAccess(action.requestedAccess, space.agentAccess)
+  const resolved = resolveEffectiveAccess(action.requestedAccess, space.aiChatAccess)
   if (!resolved.ok) {
-    host.browser.toast(resolved.reason)
+    toastFor(host, thread.lastWindow, resolved.reason)
     return false
   }
   const effectiveAccess = resolved.access
   if (action.kind === 'summarize' && !action.selection && !effectiveAccess) {
-    host.browser.toast(`Allow Read in ${space.name} to summarize pages with AI.`)
+    toastFor(host, thread.lastWindow, `Allow Read in ${space.name} to summarize pages with AI.`)
     return false
   }
   const expanded = expandAiChatPrompt(action.text, DEFAULT_AI_CHAT_RECIPES)
@@ -219,10 +230,10 @@ export async function dispatchAiChatAction(
         : activeTab
     : undefined
   if (action.kind === 'summarize' && !action.selection && action.tabId && effectiveAccess && !targetTab) {
-    host.browser.toast('That tab is no longer open to summarize.')
+    toastFor(host, thread.lastWindow, 'That tab is no longer open to summarize.')
     return false
   }
-  const scope = spaceScope(space.id)
+  const scope = spaceScope(space.id, 'chat')
   const validMentions = effectiveAccess
     ? action.mentions
         .map((id) => readableItem(host.browser.state, id, scope))
@@ -330,7 +341,7 @@ async function ensureAiChatProcess(
     // Keep the space session alive across a process restart so the ephemeral MCP server is not torn down mid-switch.
     thread.usesMcp = true
     try {
-      const access = await host.browser.agent.openSpaceSession(space.id)
+      const access = await host.browser.agent.openSpaceSession(space.id, 'chat')
       mcp = { url: access.address, token: access.token }
     } catch (err) {
       thread.usesMcp = false
@@ -355,7 +366,7 @@ async function ensureAiChatProcess(
         provider: thread.provider,
         model: thread.model,
         effort: thread.effort,
-        instructions: buildAiChatSystemPrompt(space),
+        instructions: buildAiChatSystemPrompt(space, wantMcp ? space.aiChatAccess : undefined),
         mcp
       },
       {
@@ -363,17 +374,19 @@ async function ensureAiChatProcess(
           if (thread.process !== proc || !thread.busy) return
           const current = currentAssistantMessage(thread)
           if (!current) return
-          appendTextBlock(current, 'text', chunk, blockId ? `s${spawnSeq}-${blockId}` : undefined)
+          const resolvedId = appendTextBlock(current, 'text', chunk, blockId ? `s${spawnSeq}-${blockId}` : undefined)
           touchIdleTimer(host, thread)
-          host.schedulePush(space.id)
+          if (host.scheduleDelta) host.scheduleDelta(space.id, thread.id, current.id, { kind: 'text', blockId: resolvedId, text: chunk })
+          else host.schedulePush(space.id)
         },
         onThinking: (chunk, blockId) => {
           if (thread.process !== proc || !thread.busy) return
           const current = currentAssistantMessage(thread)
           if (!current) return
-          appendTextBlock(current, 'thinking', chunk, blockId ? `s${spawnSeq}-${blockId}` : undefined)
+          const resolvedId = appendTextBlock(current, 'thinking', chunk, blockId ? `s${spawnSeq}-${blockId}` : undefined)
           touchIdleTimer(host, thread)
-          host.schedulePush(space.id)
+          if (host.scheduleDelta) host.scheduleDelta(space.id, thread.id, current.id, { kind: 'thinking', blockId: resolvedId, text: chunk })
+          else host.schedulePush(space.id)
         },
         onTool: (tool) => {
           if (thread.process !== proc || !thread.busy) return
@@ -386,7 +399,7 @@ async function ensureAiChatProcess(
         onNotice: (message) => {
           if (thread.process !== proc) return
           host.syncProviderNotices()
-          host.browser.toast(message)
+          toastFor(host, thread.lastWindow, message)
         },
         onDone: (usage, status) => {
           if (thread.process !== proc) return

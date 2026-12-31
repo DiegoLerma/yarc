@@ -1,6 +1,5 @@
-// Docked AI chat sidebar view: created lazily per main window and destroyed with it.
 import type { BrowserWindow, Event, Input, Rectangle, WebContents, WebContentsView } from 'electron'
-import type { AiChatOp, AiChatViewState } from '../../shared/ai-chat'
+import type { AiChatDelta, AiChatOp, AiChatUpdate, AiChatViewState } from '../../shared/ai-chat'
 import { IPC } from '../../shared/ipc'
 import { sameRect } from '../../shared/state-sync'
 import { handleUi } from './ui-origin'
@@ -21,22 +20,29 @@ export class AiChatView {
   private readonly onOp: (op: AiChatOp) => boolean | Promise<boolean>
   private readonly onInput: (event: Event, input: Input) => void
   private readonly onGone?: (stopRecovering: boolean) => void
+  private readonly onSync?: () => void
 
   constructor(
     win: BrowserWindow,
     onOp: (op: AiChatOp) => boolean | Promise<boolean>,
     onInput: (event: Event, input: Input) => void,
-    onGone?: (stopRecovering: boolean) => void
+    onGone?: (stopRecovering: boolean) => void,
+    onSync?: () => void
   ) {
     this.win = win
     this.onOp = onOp
     this.onInput = onInput
     this.onGone = onGone
+    this.onSync = onSync
     AiChatView.registerIpc()
   }
 
   get webContents(): WebContents | undefined {
     return this.view && !this.view.webContents.isDestroyed() ? this.view.webContents : undefined
+  }
+
+  get isAttached(): boolean {
+    return this.attached
   }
 
   private resetView(target: WebContentsView): void {
@@ -87,14 +93,21 @@ export class AiChatView {
       this.attached = true
       this.win.contentView.addChildView(view)
     }
-    this.send()
+    if (state) this.send()
     if (focus) view.webContents.focus()
   }
 
-  push(state: AiChatViewState | undefined): void {
+  push(state: AiChatViewState | undefined, force = false): void {
     if (!state) return
     this.state = state
-    this.send()
+    this.send(force)
+  }
+
+  sendDelta(delta: AiChatDelta): void {
+    const wc = this.view?.webContents
+    if (!this.ready || !wc || wc.isDestroyed()) return
+    this.lastPayload = undefined
+    wc.send(IPC.aiChat, delta satisfies AiChatUpdate)
   }
 
   hide(): void {
@@ -109,14 +122,15 @@ export class AiChatView {
     const serialized = JSON.stringify(this.state)
     if (!force && serialized === this.lastPayload) return
     this.lastPayload = serialized
-    wc.send(IPC.aiChat, this.state)
+    wc.send(IPC.aiChat, { kind: 'state', state: this.state } satisfies AiChatUpdate)
   }
 
   private handle(op: AiChatOp): boolean | Promise<boolean> {
     if (!op || typeof op !== 'object' || typeof op.kind !== 'string') return false
     if (op.kind === 'sync') {
       this.ready = true
-      this.send(true)
+      if (this.onSync) this.onSync()
+      else this.send(true)
       return true
     }
     return this.onOp(op)

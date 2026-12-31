@@ -8,7 +8,7 @@ const BUDGETS = {
     'overlay.html': { entryJs: 27 * KiB, js: 333 * KiB, css: 49 * KiB, total: 380 * KiB }
   },
   rendererAssets: 950 * KiB,
-  files: { 'preload/ui.js': 19 * KiB, 'main/index.js': 1150 * KiB }
+  files: { 'preload/ui.js': 19 * KiB, 'main/index.js': 1165 * KiB }
 }
 
 const outDir = process.argv[2] ?? join(import.meta.dirname, '..', 'out')

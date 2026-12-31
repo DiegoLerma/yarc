@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { AiChatOp, AiChatViewState } from '../../shared/ai-chat'
+import { applyAiChatDelta, type AiChatOp, type AiChatViewState } from '../../shared/ai-chat'
+import type { ID } from '../../shared/types'
 import { useSpaceTheme } from './api'
 import { Icon } from './icons'
 import { RECIPE_ICONS, accessAriaLabel } from './ai-chat-format'
@@ -22,9 +23,23 @@ function AiChatApp() {
   const [dismissedNotice, setDismissedNotice] = useState<string>()
   const listRef = useRef<HTMLDivElement>(null)
   const draftsRef = useRef(new Map<string, ComposerDraft>())
+  const spaceIdRef = useRef<ID | undefined>(undefined)
+  spaceIdRef.current = state?.spaceId
 
   const handleOp = useCallback((op: AiChatOp): Promise<boolean> => {
     if (op.kind === 'deleteThread') draftsRef.current.delete(op.threadId)
+    const spaceId = spaceIdRef.current
+    if (
+      spaceId &&
+      !('spaceId' in op && op.spaceId) &&
+      op.kind !== 'sync' &&
+      op.kind !== 'close' &&
+      op.kind !== 'refreshModels' &&
+      op.kind !== 'copyText' &&
+      op.kind !== 'openUrl'
+    ) {
+      return sendOp({ ...op, spaceId })
+    }
     return sendOp(op)
   }, [])
 
@@ -43,7 +58,10 @@ function AiChatApp() {
   }, [])
 
   useEffect(() => {
-    const off = api.onAiChat((next) => setState(next))
+    const off = api.onAiChat((update) => {
+      if (update.kind === 'state') setState(update.state)
+      else setState((prev) => applyAiChatDelta(prev, update))
+    })
     sendOp({ kind: 'sync' })
     return off
   }, [])
@@ -214,8 +232,8 @@ function AiChatApp() {
                         type="button"
                         className="chat-starter"
                         onClick={() => {
-                          if (recipe.id === 'summarize') sendOp({ kind: 'summarize' })
-                          else sendOp({ kind: 'send', text: recipe.slash, mentions: [], spaceId: state.spaceId, threadId: state.threadId })
+                          if (recipe.id === 'summarize') void handleOp({ kind: 'summarize' })
+                          else void handleOp({ kind: 'send', text: recipe.slash, mentions: [], spaceId: state.spaceId, threadId: state.threadId })
                         }}
                       >
                         <span className="chat-starter-ico">
@@ -230,14 +248,14 @@ function AiChatApp() {
                 <div className="chat-empty-head">
                   <div className="chat-empty-title">How can I help?</div>
                   <div className="chat-empty-sub">
-                    {`${state.spaceName} is set to Off. Chat directly below, or allow tab access for this Space.`}
+                    {`${state.spaceName} is set to Off. Chat directly below, or allow AI chat to access tabs in this Space.`}
                   </div>
                   <div className="chat-empty-actions">
                     <button
                       type="button"
                       className="chat-btn primary"
                       data-testid="ai-chat-allow-read"
-                      onClick={() => sendOp({ kind: 'grantSpace', access: 'read' })}
+                      onClick={() => void handleOp({ kind: 'grantSpace', access: 'read' })}
                     >
                       Allow Read
                     </button>
@@ -245,7 +263,7 @@ function AiChatApp() {
                       type="button"
                       className="chat-btn"
                       data-testid="ai-chat-allow-act"
-                      onClick={() => sendOp({ kind: 'grantSpace', access: 'act' })}
+                      onClick={() => void handleOp({ kind: 'grantSpace', access: 'act' })}
                     >
                       Allow Act
                     </button>
@@ -277,7 +295,7 @@ function AiChatApp() {
               providers={state.providers}
               canRetry={!!state.canRetry && index === state.messages.length - 1}
               latestTurn={state.messages.length > 2 && index === state.messages.length - 1 && message.role === 'assistant'}
-              sendOp={sendOp}
+              sendOp={handleOp}
             />
           ))
         )}

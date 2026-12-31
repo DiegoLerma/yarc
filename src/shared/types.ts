@@ -112,6 +112,8 @@ export interface Space {
   activeItemId?: ID
   /** What AI apps may do here over MCP (src/main/features/agent.ts); unset is nothing. Not synced: it is this computer's choice. */
   agentAccess?: AgentAccess
+  /** What the built-in AI chat sidebar may do here (src/main/features/ai-chat.ts); separate from `agentAccess` and not synced. */
+  aiChatAccess?: AgentAccess
 }
 
 export interface ArchivedTab {

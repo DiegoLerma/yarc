@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { agentSpaces, untrusted, type AgentScope } from '../../shared/agent'
+import { agentSpaces, spaceAccessFor, untrusted, type AgentScope } from '../../shared/agent'
 import { bendParts, LARGEST_CODE, newBend, validBend, type Bend } from '../../shared/bends'
 import { objectSchema, type AgentContent, type AgentTool } from '../net/agent-server'
 import type { Browser } from '../browser'
@@ -29,7 +29,7 @@ export class AgentBends {
   private within(bend: Bend, level: 'read' | 'act', scope: AgentScope): boolean {
     if (level === 'act' && bend.when.incognito) return false
     if (level === 'act' && scope.kind === 'space' && bend.when.spaces.length === 0) return false
-    const allowed = new Set(agentSpaces(this.browser.state, scope).filter((space) => level === 'read' || space.agentAccess === 'act').map((space) => space.id))
+    const allowed = new Set(agentSpaces(this.browser.state, scope).filter((space) => level === 'read' || spaceAccessFor(space, scope) === 'act').map((space) => space.id))
     const spaces = bend.when.spaces.length ? bend.when.spaces : this.browser.state.spaces.map((space) => space.id)
     return level === 'read' ? spaces.some((id) => allowed.has(id)) : spaces.every((id) => allowed.has(id))
   }
@@ -57,7 +57,7 @@ export class AgentBends {
       throw new Error('This session can only write Bends for its own space.')
     }
     const targetSpaceId = scope.kind === 'space' ? scope.spaceId : args.space_id ? String(args.space_id) : undefined
-    const acting = agentSpaces(this.browser.state, scope).filter((space) => space.agentAccess === 'act' && (!targetSpaceId || space.id === targetSpaceId))
+    const acting = agentSpaces(this.browser.state, scope).filter((space) => spaceAccessFor(space, scope) === 'act' && (!targetSpaceId || space.id === targetSpaceId))
     const before = args.id ? library.get(String(args.id)) : undefined
     if (args.id && (!before || !this.within(before, 'act', scope))) throw new Error('No such Bend that you may change: every space it applies in must allow acting.')
     if (!before && !acting.length) {

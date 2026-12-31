@@ -1,6 +1,7 @@
 import { execFile, type ChildProcess } from 'node:child_process'
 import { accessSync, constants, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
-import { join, posix, win32 } from 'node:path'
+import { readdir, rm } from 'node:fs/promises'
+import { basename, join, posix, win32 } from 'node:path'
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_EFFORTS,
@@ -134,7 +135,6 @@ function readEnvValue(baseEnv: NodeJS.ProcessEnv, name: string, platform = proce
 
 function resolveSearchPath(baseEnv: NodeJS.ProcessEnv, platform = process.platform): string {
   const rawPath = readEnvValue(baseEnv, 'PATH', platform) ?? ''
-  if (readEnvValue(baseEnv, 'YARC_TEST', platform)) return rawPath
   const home = platform === 'win32' ? readEnvValue(baseEnv, 'USERPROFILE', platform) ?? readEnvValue(baseEnv, 'HOME', platform) : readEnvValue(baseEnv, 'HOME', platform)
   const localAppData = readEnvValue(baseEnv, 'LOCALAPPDATA', platform)
   return extendedPath(rawPath, home, platform, localAppData)
@@ -182,6 +182,7 @@ export class AiChatRunner {
   private readonly modelsCacheFile: string
   private readonly active = new Set<AiChatProcess>()
   private readonly activeTasks = new Set<() => void>()
+  private readonly liveWorkDirs = new Set<string>()
   private readonly announcedBinaries = new Set<string>()
   private readonly warnedNewerCodex = new Set<string>()
   private readonly codexVersionNotices = new Map<string, string>()
@@ -192,13 +193,20 @@ export class AiChatRunner {
   constructor(userDataDir: string) {
     this.workDir = join(userDataDir, 'ai-chat-work')
     this.modelsCacheFile = join(userDataDir, 'ai-chat-models-cache.json')
+    void this.pruneStaleWorkDirs()
+  }
+
+  private async pruneStaleWorkDirs(): Promise<void> {
     try {
-      // Remove orphaned temporary `run-*`/`probe-*` directories left behind if an earlier run crashed.
-      rmSync(this.workDir, { recursive: true, force: true })
+      const entries = await readdir(this.workDir)
+      await Promise.all(
+        entries
+          .filter((name) => !this.liveWorkDirs.has(name))
+          .map((name) => rm(join(this.workDir, name), { recursive: true, force: true }).catch(() => {}))
+      )
     } catch {
-      // Best-effort startup cleanup.
+      // Directory may not exist yet on first launch.
     }
-    this.prepareDirs()
   }
 
   private prepareDirs(): void {
@@ -345,6 +353,7 @@ export class AiChatRunner {
       const check = await this.verifyCapabilities(provider, binary, cliHelpEnv(baseEnv, pathValue, process.platform, provider))
       if (check.error || cancelled || this.disposed) return undefined
       cwd = mkdtempSync(join(this.workDir, 'probe-'))
+      this.liveWorkDirs.add(basename(cwd))
       const handle =
         provider === 'claude'
           ? probeClaudeModels(binary, claudeChildEnv(baseEnv, pathValue), cwd)
@@ -361,10 +370,11 @@ export class AiChatRunner {
     } finally {
       this.activeTasks.delete(cancel)
       if (cwd) {
+        this.liveWorkDirs.delete(basename(cwd))
         try {
           rmSync(cwd, { recursive: true, force: true })
         } catch {
-          // Best-effort cleanup of the temporary probe folder.
+          // Ephemeral probe folder may already be gone on shutdown.
         }
       }
     }
@@ -397,6 +407,8 @@ export class AiChatRunner {
     }
 
     const cwd = mkdtempSync(join(this.workDir, 'run-'))
+    const cwdName = basename(cwd)
+    this.liveWorkDirs.add(cwdName)
     const env = provider === 'claude' ? claudeChildEnv(baseEnv, pathValue) : codexChildEnv(baseEnv, pathValue)
     const helpEnv = cliHelpEnv(baseEnv, pathValue, process.platform, provider)
     const activeSet = this.active
@@ -404,10 +416,11 @@ export class AiChatRunner {
     let disposed = false
     const pendingSends: string[] = []
     const cleanupCwd = (): void => {
+      this.liveWorkDirs.delete(cwdName)
       try {
         rmSync(cwd, { recursive: true, force: true })
       } catch {
-        // Best-effort cleanup of the ephemeral working folder.
+        // Ephemeral working folder may already be gone on shutdown.
       }
     }
     const failStartup = (message: string): void => {

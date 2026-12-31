@@ -122,22 +122,38 @@ export interface AiChatViewState {
   queuedPreview?: string
 }
 
+export interface AiChatStreamChunk {
+  kind: 'text' | 'thinking'
+  blockId: string
+  text: string
+}
+
+export interface AiChatDelta {
+  kind: 'delta'
+  spaceId: ID
+  threadId: string
+  messageId: string
+  chunks: AiChatStreamChunk[]
+}
+
+export type AiChatUpdate = { kind: 'state'; state: AiChatViewState } | AiChatDelta
+
 export type AiChatOp =
   | { kind: 'sync' }
   | { kind: 'close' }
-  | { kind: 'setModel'; model: string; provider?: AiChatProvider }
+  | { kind: 'setModel'; model: string; provider?: AiChatProvider; spaceId?: ID }
   | { kind: 'refreshModels'; force?: boolean }
-  | { kind: 'setEffort'; effort: AiChatEffort }
+  | { kind: 'setEffort'; effort: AiChatEffort; spaceId?: ID }
   | { kind: 'send'; text: string; mentions?: ID[]; mentionLabels?: Record<string, string>; spaceId?: ID; threadId?: string }
-  | { kind: 'summarize'; fromSelection?: boolean }
-  | { kind: 'retry' }
-  | { kind: 'cancel' }
-  | { kind: 'newThread' }
-  | { kind: 'selectThread'; threadId: string }
-  | { kind: 'deleteThread'; threadId: string }
-  | { kind: 'clearSelection' }
-  | { kind: 'clearQueue' }
-  | { kind: 'grantSpace'; access: AgentAccess | '' }
+  | { kind: 'summarize'; fromSelection?: boolean; spaceId?: ID }
+  | { kind: 'retry'; spaceId?: ID }
+  | { kind: 'cancel'; spaceId?: ID }
+  | { kind: 'newThread'; spaceId?: ID }
+  | { kind: 'selectThread'; threadId: string; spaceId?: ID }
+  | { kind: 'deleteThread'; threadId: string; spaceId?: ID }
+  | { kind: 'clearSelection'; spaceId?: ID }
+  | { kind: 'clearQueue'; spaceId?: ID }
+  | { kind: 'grantSpace'; access: AgentAccess | ''; spaceId?: ID }
   | { kind: 'copyText'; text: string }
   | { kind: 'openUrl'; url: string }
 
@@ -289,6 +305,32 @@ export function splitMentionTokens(text: string, tokens: readonly string[]): Men
   }
   if (last < text.length) segments.push({ kind: 'text', text: text.slice(last) })
   return segments
+}
+
+export function applyAiChatDelta(prev: AiChatViewState | null, delta: AiChatDelta): AiChatViewState | null {
+  if (!prev || prev.spaceId !== delta.spaceId || prev.threadId !== delta.threadId || !delta.chunks.length) return prev
+  const targetIndex = prev.messages.findIndex((entry) => entry.id === delta.messageId)
+  if (targetIndex < 0) return prev
+  const original = prev.messages[targetIndex]
+  const blocks: AiChatBlock[] = (original.blocks ?? []).map((entry) => (entry.kind === 'tool' ? entry : { ...entry }))
+  let textChanged = false
+  for (const chunk of delta.chunks) {
+    const existing = blocks.find(
+      (entry): entry is Extract<AiChatBlock, { kind: 'text' | 'thinking' }> => entry.kind === chunk.kind && entry.id === chunk.blockId
+    )
+    if (existing) existing.text += chunk.text
+    else blocks.push({ id: chunk.blockId, kind: chunk.kind, text: chunk.text })
+    if (chunk.kind === 'text') textChanged = true
+  }
+  const text = textChanged
+    ? blocks
+        .filter((entry): entry is Extract<AiChatBlock, { kind: 'text' }> => entry.kind === 'text')
+        .map((entry) => entry.text)
+        .join('\n\n')
+    : original.text
+  const messages = prev.messages.slice()
+  messages[targetIndex] = { ...original, blocks, text }
+  return { ...prev, messages }
 }
 
 export function findMentionTokensInText(text: string, tokens: readonly string[]): Set<string> {

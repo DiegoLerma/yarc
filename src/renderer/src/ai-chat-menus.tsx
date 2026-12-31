@@ -73,7 +73,7 @@ export function AccessMenu({ state, sendOp }: { state: AiChatViewState; sendOp: 
       </div>
       <div className="chat-menu-note">{activeOption.detail}</div>
       <div className="chat-menu-divider" />
-      <div className="chat-menu-note">Browser only · no local files or terminal access.</div>
+      <div className="chat-menu-note">AI chat only · separate from external AI apps · no terminal or file edits.</div>
     </div>
   )
 }

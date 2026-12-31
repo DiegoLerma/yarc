@@ -1,6 +1,6 @@
 import type { Action } from './actions'
 import type { AgentBarOp, AgentBarState, AgentPick } from './agent'
-import type { AiChatOp, AiChatViewState } from './ai-chat'
+import type { AiChatOp, AiChatUpdate } from './ai-chat'
 import type { ZapPick } from './bend-views'
 import type { CanvasFindOp } from './canvas-find'
 import type { CanvasImage, CanvasLoad, CanvasScene, InboxItem, LiveCard } from './canvas'
@@ -270,7 +270,7 @@ export interface ArcApi {
   agentPick(x: number, y: number): Promise<AgentPick | undefined>
   onAgentBar(cb: (state: AgentBarState | null) => void): () => void
   agentBar(op: AgentBarOp): Promise<void>
-  onAiChat(cb: (state: AiChatViewState | null) => void): () => void
+  onAiChat(cb: (update: AiChatUpdate) => void): () => void
   aiChat(op: AiChatOp): Promise<boolean>
   /** From a row's cancelled dragstart: only main can start a drag of a file on disk. */
   dragDownload(id: string): void

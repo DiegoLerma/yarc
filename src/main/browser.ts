@@ -24,6 +24,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Action } from '../shared/actions'
+import type { AiChatDelta } from '../shared/ai-chat'
 import { fileKind } from '../shared/bend-formats'
 import type { BendsPanel } from '../shared/bend-views'
 import { withPin } from '../shared/extension-pins'
@@ -448,6 +449,11 @@ export class Browser implements TabHost {
             }
             this.relayout()
           })
+        },
+        () => {
+          if (!window.open || !this.aiChat) return
+          const shownSpace = this.shownSpaceOf(window)
+          this.inWin(window, () => window.main.aiChat?.push(this.aiChat!.viewState(shownSpace, !!window.peek), true))
         }
       )
     }
@@ -1572,7 +1578,8 @@ export class Browser implements TabHost {
     }
     this.syncTrafficLights()
     if (aiChatRect && this.aiChat && mainWindow.aiChat) {
-      mainWindow.aiChat.show(aiChatRect, this.aiChat.viewState(this.space.id, !!this.cur.peek), this.focusAiChatNext)
+      const nextState = mainWindow.aiChat.isAttached ? undefined : this.aiChat.viewState(this.space.id, !!this.cur.peek)
+      mainWindow.aiChat.show(aiChatRect, nextState, this.focusAiChatNext)
       mainWindow.syncAiChatLayer()
       this.focusAiChatNext = false
     } else {
@@ -2460,6 +2467,14 @@ export class Browser implements TabHost {
       if (!window.open || !window.main.aiChat || !window.layout.aiChat) continue
       if (this.shownSpaceOf(window) !== spaceId) continue
       this.inWin(window, () => window.main.aiChat?.push(this.aiChat!.viewState(spaceId, !!window.peek)))
+    }
+  }
+
+  pushAiChatDelta(delta: AiChatDelta): void {
+    for (const window of this.wins) {
+      if (!window.open || !window.main.aiChat || !window.layout.aiChat) continue
+      if (this.shownSpaceOf(window) !== delta.spaceId) continue
+      window.main.aiChat.sendDelta(delta)
     }
   }
 

@@ -1,6 +1,6 @@
 import type { LoadURLOptions, PostBody, WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { actableItem, AGENT_KEYS, type AgentScope, type AxNode, AGENT_TOUCH_MS, agentSpaces, agentTabs, axLines, axNoticeSecretCandidates, axSecretCandidates, axWaitSecretCandidates, findInPage, historyReadable, isWebUrl, matchesRoleAndText, rowLimit, pageNotices, pageText, pageTree, readableItem, untrusted } from '../../shared/agent'
+import { actableItem, AGENT_KEYS, type AgentScope, type AxNode, AGENT_TOUCH_MS, agentSpaces, agentTabs, axLines, axNoticeSecretCandidates, axSecretCandidates, axWaitSecretCandidates, findInPage, historyReadable, isWebUrl, matchesRoleAndText, rowLimit, pageNotices, pageText, pageTree, readableItem, spaceAccessFor, untrusted } from '../../shared/agent'
 import type { ID } from '../../shared/types'
 import { clickAt, dragBetween, pressKey, scrollBy, secretFieldUrl, typeInto } from '../core/page-control'
 import { accessibilityTree, elementChain, elementState, secretFieldRefs, selectorsFor, viewportShot, type ElementState, type InspectedNode } from '../core/page-devtools'
@@ -168,7 +168,7 @@ export class AgentTools {
   private async read(name: string, args: Record<string, unknown>, caller: AgentCaller, live: () => boolean): Promise<AgentContent[]> {
     const state = this.browser.state
     if (name === 'list_spaces') {
-      const spaces = agentSpaces(state, caller.scope).map((space) => ({ id: space.id, name: space.name, profile: state.profiles.find((profile) => profile.id === space.profileId)?.name, access: space.agentAccess, active: space.id === state.activeSpaceId }))
+      const spaces = agentSpaces(state, caller.scope).map((space) => ({ id: space.id, name: space.name, profile: state.profiles.find((profile) => profile.id === space.profileId)?.name, access: spaceAccessFor(space, caller.scope), active: space.id === state.activeSpaceId }))
       const noneMessage =
         caller.scope.kind === 'space'
           ? 'This space is not shared with AI yet. Allow Read or Act for this space in YARC.'
@@ -178,7 +178,7 @@ export class AgentTools {
     if (name === 'list_tabs') {
       const spaces = agentSpaces(state, caller.scope).filter((space) => !args.space_id || space.id === args.space_id)
       const isLive = (id: ID) => this.browser.live.get(id)?.destroyed === false
-      const rows = spaces.map((space) => ({ space: { id: space.id, name: space.name, access: space.agentAccess }, tabs: agentTabs(state, space).map((tab) => ({ ...tab, loaded: isLive(tab.id), selected: space.activeItemId === tab.id })) }))
+      const rows = spaces.map((space) => ({ space: { id: space.id, name: space.name, access: spaceAccessFor(space, caller.scope) }, tabs: agentTabs(state, space).map((tab) => ({ ...tab, loaded: isLive(tab.id), selected: space.activeItemId === tab.id })) }))
       return fromPages(JSON.stringify(rows, null, 1))
     }
     if (name === 'search_history') {
@@ -280,7 +280,7 @@ export class AgentTools {
     if (!isWebUrl(url)) throw new Error('Only http and https URLs.')
     if (caller.scope.kind === 'space' && spaceId && spaceId !== caller.scope.spaceId) throw new Error('This session can only open tabs in its own space.')
     const wantedSpaceId = caller.scope.kind === 'space' ? caller.scope.spaceId : spaceId
-    const space = agentSpaces(this.browser.state, caller.scope).find((candidate) => candidate.agentAccess === 'act' && (!wantedSpaceId || candidate.id === wantedSpaceId))
+    const space = agentSpaces(this.browser.state, caller.scope).find((candidate) => spaceAccessFor(candidate, caller.scope) === 'act' && (!wantedSpaceId || candidate.id === wantedSpaceId))
     if (!space) {
       throw new Error(
         caller.scope.kind === 'space'
@@ -289,7 +289,7 @@ export class AgentTools {
       )
     }
     if (!(await caller.approvals.allow({ url, method: 'GET', navigation: true }, caller.client))) throw new Error('The user didn’t allow that.')
-    if (!live() || !agentSpaces(this.browser.state, caller.scope).some((candidate) => candidate.id === space.id && candidate.agentAccess === 'act'))
+    if (!live() || !agentSpaces(this.browser.state, caller.scope).some((candidate) => candidate.id === space.id && spaceAccessFor(candidate, caller.scope) === 'act'))
       throw new Error('That space no longer allows acting.')
     const item = this.browser.tabs.newTab('about:blank', { spaceId: space.id, activate: false })
     const page = await this.page(item.id, true, LOAD_WAIT_MS, caller.scope)

@@ -1,6 +1,6 @@
 import type { WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { actableItem, agentSpaces, readableArchive, rowLimit, untrusted, type AgentScope } from '../../shared/agent'
+import { actableItem, agentSpaces, readableArchive, rowLimit, spaceAccessFor, untrusted, type AgentScope } from '../../shared/agent'
 import { MAX_PANES, paneIds, splitOf } from '../../shared/split'
 import { findItem } from '../../shared/tree'
 import type { ID } from '../../shared/types'
@@ -56,7 +56,7 @@ export class AgentOrganise {
     }
     if (name === 'move_tab') {
       if (scope.kind === 'space' && args.space_id !== scope.spaceId) throw new Error('This session can only act inside its own space.')
-      const target = agentSpaces(state, scope).find((space) => space.id === args.space_id && space.agentAccess === 'act')
+      const target = agentSpaces(state, scope).find((space) => space.id === args.space_id && spaceAccessFor(space, scope) === 'act')
       if (!target) throw new Error('No space with that id you may act in. Use list_spaces.')
       if (target.profileId !== allowed.space.profileId) throw new Error('Tabs move only between spaces of one profile: another profile is signed in to other accounts.')
       const live = this.browser.live.get(id)

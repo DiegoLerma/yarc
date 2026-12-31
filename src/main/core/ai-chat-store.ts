@@ -1,4 +1,5 @@
 import { chmodSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { chmod, readdir, readFile, rename, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
   AI_CHAT_MAX_THREADS_PER_SPACE,
@@ -10,7 +11,7 @@ import {
   type AiChatUsage
 } from '../../shared/ai-chat.ts'
 import type { ID } from '../../shared/types.ts'
-import { pruneAbandonedTemps, readSavedFile, writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
+import { pruneAbandonedTemps, readSavedFile, removeSavedFile, writeFileAtomic, writeFileAtomicAsync } from './atomic-file.ts'
 
 export interface StoredAiThread {
   id: string
@@ -114,7 +115,106 @@ function pruneBackups(file: string): void {
   for (const old of backups.slice(3)) rmSync(join(dir, old), { force: true })
 }
 
-/** Local-only AI chat history stored inside YARC's userData folder; never synced across devices. */
+const READ_ATTEMPTS = 10
+const READ_AGAIN_MS = 100
+
+async function readSavedFileAsync(file: string): Promise<string | undefined> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await readFile(file, 'utf8')
+    } catch (err) {
+      if (['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '')) return undefined
+      if (attempt === READ_ATTEMPTS) throw err
+      await new Promise((resolve) => setTimeout(resolve, READ_AGAIN_MS))
+    }
+  }
+}
+
+async function pruneAbandonedTempsAsync(file: string): Promise<void> {
+  const dir = dirname(file)
+  const prefix = `${basename(file)}.`
+  try {
+    const names = await readdir(dir)
+    await Promise.all(
+      names.filter((name) => name.startsWith(prefix) && name.endsWith('.tmp')).map((name) => rm(join(dir, name), { force: true }).catch(() => {}))
+    )
+  } catch {
+    // Folder may not exist on first launch.
+  }
+}
+
+function parseThreads(saved: string): StoredAiThread[] | undefined {
+  let parsed: Partial<HistoryFile>
+  try {
+    parsed = JSON.parse(saved) as Partial<HistoryFile>
+  } catch {
+    return undefined
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.threads)) return undefined
+  const threads: StoredAiThread[] = []
+  for (const raw of parsed.threads) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const entry = raw as Partial<StoredAiThread>
+    if (typeof entry.id !== 'string' || typeof entry.spaceId !== 'string' || !Array.isArray(entry.messages)) continue
+    const messages = entry.messages.map(cleanMessage).filter((msg): msg is AiChatMessage => !!msg)
+    if (!messages.length) continue
+    threads.push({
+      id: entry.id,
+      spaceId: entry.spaceId,
+      title: typeof entry.title === 'string' && entry.title.trim() ? entry.title.slice(0, 120) : 'Chat',
+      updatedAt: typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt) ? entry.updatedAt : Date.now(),
+      provider: entry.provider === 'codex' ? 'codex' : 'claude',
+      model: typeof entry.model === 'string' ? entry.model : '',
+      effort: entry.effort && EFFORTS.has(entry.effort) ? entry.effort : 'medium',
+      messages
+    })
+  }
+  return threads
+}
+
+function compactThreads(threads: readonly StoredAiThread[]): StoredAiThread[] {
+  const perSpace = new Map<ID, StoredAiThread[]>()
+  for (const thread of threads) {
+    if (!thread.messages.length) continue
+    const bucket = perSpace.get(thread.spaceId) ?? []
+    bucket.push(thread)
+    perSpace.set(thread.spaceId, bucket)
+  }
+  const kept: StoredAiThread[] = []
+  for (const bucket of perSpace.values()) {
+    bucket.sort((first, second) => second.updatedAt - first.updatedAt)
+    kept.push(...bucket.slice(0, AI_CHAT_MAX_THREADS_PER_SPACE))
+  }
+  return kept
+}
+
+export async function pruneAiChatHistory(userDataDir: string, shouldRemove: (thread: StoredAiThread) => boolean): Promise<void> {
+  const file = join(userDataDir, 'ai-chat-history.json')
+  let saved: string | undefined
+  try {
+    saved = await readSavedFileAsync(file)
+  } catch {
+    return
+  }
+  if (saved === undefined) return
+  const parsed = parseThreads(saved)
+  if (!parsed) return
+  const kept = compactThreads(parsed.filter((thread) => !shouldRemove(thread)))
+  if (kept.length === parsed.length) return
+  if (kept.length === 0) {
+    removeSavedFile(file)
+    return
+  }
+  try {
+    const payload: HistoryFile = { version: 1, threads: kept }
+    const wrote = await writeFileAtomicAsync(file, JSON.stringify(payload))
+    if (wrote && process.platform !== 'win32') await chmod(file, 0o600)
+  } catch {
+    // Disk may be unavailable while pruning old history.
+  }
+}
+
+// Not synced across devices: stays local inside YARC's userData folder.
 export class AiChatStore {
   private readonly file: string
   private saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -137,6 +237,16 @@ export class AiChatStore {
     }
   }
 
+  private async backupCorruptAsync(): Promise<void> {
+    try {
+      await rename(this.file, `${this.file}.corrupt-${Date.now()}`)
+      pruneBackups(this.file)
+      this.backedUpCorrupt = true
+    } catch {
+      this.unreadable = true
+    }
+  }
+
   load(): StoredAiThread[] {
     pruneAbandonedTemps(this.file)
     let saved: string | undefined
@@ -148,38 +258,33 @@ export class AiChatStore {
       return []
     }
     if (saved === undefined) return []
-    let parsed: Partial<HistoryFile>
+    const parsed = parseThreads(saved)
+    if (!parsed) {
+      console.warn('[ai-chat-store] corrupt history file; keeping a backup and starting fresh')
+      this.backupCorrupt()
+      return []
+    }
+    return parsed
+  }
+
+  async loadAsync(): Promise<StoredAiThread[]> {
+    await pruneAbandonedTempsAsync(this.file)
+    let saved: string | undefined
     try {
-      parsed = JSON.parse(saved) as Partial<HistoryFile>
+      saved = await readSavedFileAsync(this.file)
     } catch (err) {
-      console.warn('[ai-chat-store] corrupt history JSON; keeping a backup and starting fresh:', err)
-      this.backupCorrupt()
+      this.unreadable = true
+      console.warn('[ai-chat-store] could not read history file; preserving existing file:', err)
       return []
     }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.threads)) {
-      console.warn('[ai-chat-store] unexpected history format; keeping a backup and starting fresh')
-      this.backupCorrupt()
+    if (saved === undefined) return []
+    const parsed = parseThreads(saved)
+    if (!parsed) {
+      console.warn('[ai-chat-store] corrupt history file; keeping a backup and starting fresh')
+      await this.backupCorruptAsync()
       return []
     }
-    const threads: StoredAiThread[] = []
-    for (const raw of parsed.threads) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
-      const entry = raw as Partial<StoredAiThread>
-      if (typeof entry.id !== 'string' || typeof entry.spaceId !== 'string' || !Array.isArray(entry.messages)) continue
-      const messages = entry.messages.map(cleanMessage).filter((msg): msg is AiChatMessage => !!msg)
-      if (!messages.length) continue
-      threads.push({
-        id: entry.id,
-        spaceId: entry.spaceId,
-        title: typeof entry.title === 'string' && entry.title.trim() ? entry.title.slice(0, 120) : 'Chat',
-        updatedAt: typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt) ? entry.updatedAt : Date.now(),
-        provider: entry.provider === 'codex' ? 'codex' : 'claude',
-        model: typeof entry.model === 'string' ? entry.model : '',
-        effort: entry.effort && EFFORTS.has(entry.effort) ? entry.effort : 'medium',
-        messages
-      })
-    }
-    return threads
+    return parsed
   }
 
   scheduleSave(threads: StoredAiThread[]): void {
@@ -193,38 +298,30 @@ export class AiChatStore {
     this.saveTimer.unref()
   }
 
-  private buildPayload(threads: StoredAiThread[]): string {
-    const perSpace = new Map<ID, StoredAiThread[]>()
-    for (const thread of threads) {
-      if (!thread.messages.length) continue
-      const bucket = perSpace.get(thread.spaceId) ?? []
-      bucket.push(thread)
-      perSpace.set(thread.spaceId, bucket)
-    }
-    const kept: StoredAiThread[] = []
-    for (const bucket of perSpace.values()) {
-      bucket.sort((first, second) => second.updatedAt - first.updatedAt)
-      kept.push(...bucket.slice(0, AI_CHAT_MAX_THREADS_PER_SPACE))
-    }
-    const payload: HistoryFile = { version: 1, threads: kept }
-    return JSON.stringify(payload)
-  }
-
   async flushNow(threads: StoredAiThread[]): Promise<void> {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer)
       this.saveTimer = undefined
     }
     if (this.unreadable) return
+    const kept = compactThreads(threads)
+    if (kept.length === 0) {
+      if (this.backedUpCorrupt && !this.dirty) return
+      removeSavedFile(this.file)
+      this.backedUpCorrupt = false
+      if (!this.saveTimer) this.dirty = false
+      return
+    }
     try {
-      const wrote = await writeFileAtomicAsync(this.file, this.buildPayload(threads))
+      const payload: HistoryFile = { version: 1, threads: kept }
+      const wrote = await writeFileAtomicAsync(this.file, JSON.stringify(payload))
       if (wrote) {
-        if (process.platform !== 'win32') chmodSync(this.file, 0o600)
+        if (process.platform !== 'win32') await chmod(this.file, 0o600)
         this.backedUpCorrupt = false
         if (!this.saveTimer) this.dirty = false
       }
     } catch {
-      // Best-effort local persistence.
+      // Ignore transient disk write failures; the next edit or shutdown tries again.
     }
   }
 
@@ -235,13 +332,21 @@ export class AiChatStore {
       this.saveTimer = undefined
     }
     if (this.unreadable || (this.backedUpCorrupt && !this.dirty && !hadPending)) return
+    const kept = compactThreads(threads)
+    if (kept.length === 0) {
+      removeSavedFile(this.file)
+      this.backedUpCorrupt = false
+      this.dirty = false
+      return
+    }
     try {
-      writeFileAtomic(this.file, this.buildPayload(threads))
+      const payload: HistoryFile = { version: 1, threads: kept }
+      writeFileAtomic(this.file, JSON.stringify(payload))
       if (process.platform !== 'win32') chmodSync(this.file, 0o600)
       this.backedUpCorrupt = false
       this.dirty = false
     } catch {
-      // Best-effort local persistence on shutdown.
+      // Shutdown cannot retry a failed disk write.
     }
   }
 }
