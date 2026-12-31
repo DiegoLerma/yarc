@@ -71,6 +71,9 @@ const HOLDS_OPTIONS = new Set(['listbox', 'combobox', 'treeitem'])
 const VALUE_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'listbox'])
 const STRUCTURE = new Set(['heading', 'list', 'listitem', 'table', 'row', 'cell', 'columnheader', 'rowheader', 'img', 'image', 'navigation', 'main', 'form', 'dialog', 'alert', 'alertdialog', 'status', 'banner', 'contentinfo', 'region', 'article'])
 const CONTAINER_ROLES = new Set(['alert', 'alertdialog', 'status', 'dialog'])
+/** Chromium's roles for an iframe, the second for one marked `role="presentation"` as a payment field's often is; main puts the frame's own tree under it. */
+export const FRAME_ROLES: ReadonlySet<string> = new Set(['Iframe', 'IframePresentational'])
+const SHOWN_AS: Record<string, string> = { StaticText: 'text', Iframe: 'frame', IframePresentational: 'frame' }
 
 export interface AxLine {
   depth: number
@@ -214,6 +217,7 @@ export function axLines(nodes: AxNode[], secretRefs: ReadonlySet<number>): AxLin
       !node.ignored &&
       (interactive ||
         (role === 'StaticText' && !!name && !insideNamedControl) ||
+        (FRAME_ROLES.has(role) && !!node.childIds?.length) ||
         (STRUCTURE.has(role) && (!!name || role.startsWith('list') || role === 'table' || CONTAINER_ROLES.has(role))))
     if (kept) {
       const rawValue = !secret && interactive && node.value?.value !== undefined && node.value?.value !== null ? String(node.value.value).replace(/\s+/g, ' ').trim() : ''
@@ -222,7 +226,7 @@ export function axLines(nodes: AxNode[], secretRefs: ReadonlySet<number>): AxLin
       const error = !secret && states?.includes('invalid') ? axErrorText(node, name) : undefined
       const rawUrl = role === 'link' ? axProp(node, 'url') : undefined
       const url = typeof rawUrl === 'string' && rawUrl.trim() ? rawUrl.trim().slice(0, 300) : undefined
-      lines.push({ depth, role: role === 'StaticText' ? 'text' : role, name, value, states, error, url, ref: interactive ? node.backendDOMNodeId : undefined })
+      lines.push({ depth, role: SHOWN_AS[role] ?? role, name, value, states, error, url, ref: interactive ? node.backendDOMNodeId : undefined })
     }
     if (secret || role === 'StaticText' || (kept && name && interactive && !HOLDS_OPTIONS.has(role))) return
     for (const id of node.childIds ?? []) {
@@ -395,6 +399,12 @@ export function approvalNeeded(request: { url: string; method: string; navigatio
 export const rowLimit = (asked: unknown): number => Math.max(1, Math.min(Math.floor(Number(asked)) || 30, 200))
 
 export const isWebUrl = (url: string): boolean => /^https?:\/\//i.test(url)
+
+/** The web address a document's site goes by, a blob's being that of the site that made it; undefined for one with no site of its own (a srcdoc, about:blank, a data: URL). */
+export function siteAddress(url: string): string | undefined {
+  const address = url.replace(/^blob:/i, '')
+  return isWebUrl(address) ? address : undefined
+}
 
 /** Keys an app may press: moving and submitting, never a shortcut that could reach YARC or the system. */
 export const AGENT_KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {

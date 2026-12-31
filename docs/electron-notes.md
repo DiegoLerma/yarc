@@ -1347,6 +1347,83 @@ file's handle) reaches the app as the permission `fileSystem`:
 
 The rules YARC makes of it are in `src/main/core/file-access.ts`.
 
+## 17. Windows code signing with SignPath Foundation **[not tested: waiting for SignPath's approval, 2026-12-30]**
+
+Norton and SmartScreen flag the Windows installer because it is unsigned and every release is a
+file nobody has downloaded before. A certificate lets reputation build up on the publisher instead.
+[SignPath Foundation](https://signpath.org/) signs open-source projects for free: it holds the
+certificate (the publisher Windows shows is "SignPath Foundation"), checks that what it signs was
+built by this repository's workflow on GitHub's runners, and wants a person to approve every
+release. The Ed25519 update signature (section 7) stays: antivirus programs only read Authenticode.
+
+Only the two installers are signed, which is what SmartScreen and a download scan look at. The
+`YARC.exe` inside is not, and can't be: it is Electron's program with YARC's icon and settings, and
+SignPath's terms only sign what a project builds from its own source. Another project's unsigned
+files may sit inside a signed installer, which is what this is.
+
+**How it's wired** (`release.yml`, all of it off while the repository variable
+`SIGNPATH_ORGANIZATION_ID` is unset):
+
+- `build` uploads the Windows files as `unsigned-Windows` instead of `dist-Windows`.
+- `sign-windows` hands that artifact to SignPath and waits five hours for the approval (SignPath
+  mails the approver). No approval: the job fails, nothing is published, the tag and draft stay,
+  and the next release covers it. This is the one place a release waits for a person; a
+  `release:now` fix waits too.
+- `windows-update-files` writes `latest.yml` and the blockmaps again
+  (`scripts/windows-update-files.mts`), since a signature changes the file they describe, and
+  uploads the result as `dist-Windows`. The `sign` job then makes the Ed25519 signature of the
+  signed installer.
+- The new blockmap cuts the whole installer with electron-builder's default sizes, where the
+  build cuts `app.asar` finer: the first signed update downloads about 6 MB more, once
+  (measured on v0.5.6), and later ones a little more than now.
+- Installed copies don't check Authenticode (`app-update.yml` has no `publisherName`), so signed
+  and unsigned releases can follow each other.
+
+The repository only runs actions on its list (Settings > Actions > General), so
+`signpath/github-action-submit-signing-request@*` is on it. Without that entry `release.yml`
+doesn't start at all, switched off or not: that stopped releases for a few hours on 2026-12-31.
+
+**Turning it on**, once SignPath has accepted the project:
+
+1. In SignPath: add the *GitHub.com* trusted build system to the project, and install the
+   SignPath GitHub app on this repository.
+2. The workflow expects the project slug `yarc` and the signing policy `release-signing`; change
+   them in `sign-windows` if SignPath named them differently.
+3. Artifact configuration (the artifact is a zip of the installers, their blockmaps and
+   `latest.yml`; only the installers are signed):
+
+   ```xml
+   <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+     <parameters>
+       <parameter name="version" required="true" />
+     </parameters>
+     <zip-file>
+       <pe-file-set product-name="YARC" product-version="${version}">
+         <include path="YARC-Setup-*-x64.exe" />
+         <include path="YARC-Setup-*-arm64.exe" />
+         <for-each>
+           <authenticode-sign />
+         </for-each>
+       </pe-file-set>
+     </zip-file>
+   </artifact-configuration>
+   ```
+
+4. A CI user's API token, with submitter permission on that policy, goes in the
+   `release-signing` environment as the secret `SIGNPATH_API_TOKEN`.
+5. The organization ID goes in the repository variable `SIGNPATH_ORGANIZATION_ID`. This is the
+   switch: delete it and releases are unsigned again, without waiting for anyone (SignPath down,
+   or nobody there to approve an urgent fix). It only counts for runs that start afterwards. A
+   run that is already waiting keeps waiting, and the next release queues behind it: cancel that
+   run, delete the variable, then start the release by hand (Actions > release > *Run workflow*),
+   which tries the unpublished draft again while its tag is still `main`'s newest commit. Don't
+   use *Re-run failed jobs* for this: the Windows files of that run are under the other name,
+   and the `sign` job stops it.
+6. After the first signed release: check the installer's signature on Windows (Properties >
+   Digital Signatures), that an installed copy updates to it and from it, and then take "isn't
+   signed by Microsoft" out of the README, the release notes in `release.yml` and the first
+   sentence of the README's code signing policy.
+
 ---
 
 ## Summary of choices
