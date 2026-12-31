@@ -2,6 +2,7 @@ import type { BrowserWindow, BrowserWindowConstructorOptions, Input, Session, We
 import { commandForInput, type Shortcuts } from '../../shared/keymap'
 import { hostOf, originOf } from '../../shared/url'
 import { isMainFrameExternalNav, openExternalLink, trackExternalGestures } from './external-links'
+import { letPageAskToStay } from './leave-page'
 import { isNotSecure } from './shown-site'
 import type { SiteDecisions } from './site-permissions'
 
@@ -95,6 +96,7 @@ export function wirePopup(win: BrowserWindow, session: Session, options?: PopupW
   const userActivated = (): boolean => Date.now() - lastActivation < USER_ACTIVATION_MS
   const urlAllowed = (url: string): boolean => (options?.allowUrl ? options.allowUrl(url) : WEB_SCHEMES.test(url))
   const externalGestureId = trackExternalGestures(wc)
+  letPageAskToStay(wc, win)
   const openExternal = (targetUrl: string, fromOwnMainFrame: boolean): void => {
     void openExternalLink(wc, targetUrl, {
       gestureId: externalGestureId(),

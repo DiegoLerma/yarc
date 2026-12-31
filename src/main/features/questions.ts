@@ -4,8 +4,10 @@ import type { Browser } from '../browser'
 export interface Question {
   message: string
   detail: string
-  /** What saying yes does: the button's name. Cancel is the other one, and the default. */
+  /** What saying yes does: the button's name. */
   button: string
+  /** The other button's name, and the default. Cancel without it. */
+  cancel?: string
   harmless?: boolean
 }
 
@@ -14,6 +16,8 @@ export const CLEARING_THE_ARCHIVE: Question = { message: 'Clear the archive?', d
 export const PROTECTED_FOLDER: Question = { message: 'Websites can’t use this folder', detail: 'It holds files that belong to your computer. Choose another one.', button: 'Choose Another', harmless: true }
 
 export const SAVING_WITHOUT_EDITS: Question = { message: 'Save the PDF without what you filled in?', detail: 'YARC couldn’t copy your changes. They are still in the tab.', button: 'Save Without Changes', harmless: true }
+
+export const leavingPage = (site: string): Question => ({ message: site ? `Leave ${site}?` : 'Leave this page?', detail: 'What you changed on this page may not be saved.', button: 'Leave', cancel: 'Stay' })
 
 export const openingManyPages = (count: number): Question => ({ message: `Open ${count} pages?`, detail: 'Each gets a tab of its own.', button: `Open ${count} Pages`, harmless: true })
 

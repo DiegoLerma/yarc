@@ -167,7 +167,7 @@ export class LittleWindow implements TabHost {
   syncPrompt(queue: PermissionQueue): void {
     if (this.win.isDestroyed()) return
     const id = this.pageId
-    if (id === undefined || this.tab?.fullscreen) return this.prompt.show(undefined)
+    if (id === undefined || this.tab?.fullscreen || this.browser.asksOver(this.win)) return this.prompt.show(undefined)
     this.prompt.show(queue.next([id]), { arrow: true, x: URL_PILL_SITE_NAME_X, y: URL_PILL_BOTTOM })
   }
 

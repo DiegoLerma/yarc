@@ -135,6 +135,22 @@ export function holdDebugger(wc: WebContents): (() => void) | undefined {
   }
 }
 
+/** Its site's service worker answers none of the page's requests until the release, so they all go through the session. */
+export function skipServiceWorker(wc: WebContents): () => void {
+  const releaseHold = holdDebugger(wc)
+  if (!releaseHold) return () => {}
+  const send = (method: string, params?: object) => void wc.debugger.sendCommand(method, params).catch(() => {})
+  send('Network.enable')
+  send('Network.setBypassServiceWorker', { bypass: true })
+  return () => {
+    if (!wc.isDestroyed() && wc.debugger.isAttached()) {
+      send('Network.setBypassServiceWorker', { bypass: false })
+      send('Network.disable')
+    }
+    releaseHold()
+  }
+}
+
 const detachWatched = new WeakSet<WebContents>()
 const detaches = new WeakMap<WebContents, number>()
 
