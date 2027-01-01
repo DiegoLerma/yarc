@@ -95,7 +95,6 @@ export function takeBack(state: PersistedState, step: SidebarStep): { cameBack: 
       current &&
       'url' in current &&
       spaceNow.get(tab.id) === todaySpaceId &&
-      before.has(tab.id) &&
       after.has(tab.id) &&
       groupBefore.get(tab.id) === groupAfter.get(tab.id)
     ) {
