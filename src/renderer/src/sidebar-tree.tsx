@@ -1,8 +1,8 @@
-import { memo, useEffect, useRef, type MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import type { EditRequest } from '../../shared/ipc'
 import { MAX_PANES, paneIds, splitRows } from '../../shared/split'
 import { spaceItems, walkPinned } from '../../shared/tree'
-import type { AppState, ID, LiveInfo, PinnedCanvas, PinnedNode, Space, TabItem } from '../../shared/types'
+import type { AppState, ID, PinnedCanvas, PinnedNode, Space, TabItem } from '../../shared/types'
 import { cx, dispatch, openMenu, withShortcut } from './api'
 import { Favicon, Icon } from './icons'
 import {
@@ -22,8 +22,7 @@ import {
   tabTooltip,
   useRowDrop,
   type DropHint,
-  type OnDrop,
-  type RowDrop
+  type OnDrop
 } from './sidebar-tab-row'
 
 export { hasDragItem, hasDragTab, readDrag, type DropHint }
@@ -47,58 +46,6 @@ function itemTitle(state: AppState, item: TabItem): string {
 export function findTab(state: AppState, space: Space, id: ID): TabItem | undefined {
   return spaceItems(state, space).find((tab) => tab.id === id)
 }
-
-export const FavoriteTile = memo(function FavoriteTile({
-  item,
-  live,
-  active,
-  dropPos,
-  index,
-  setHint,
-  onDrop
-}: {
-  item: TabItem
-  live: LiveInfo | undefined
-  active: boolean
-  dropPos: RowDrop | undefined
-  index: number
-  setHint: (hint: DropHint | undefined) => void
-  onDrop: OnDrop
-}) {
-  const tile = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (active) tile.current?.scrollIntoView({ block: 'nearest', container: 'nearest' })
-  }, [active])
-  return (
-    <div
-      ref={tile}
-      className={cx('favorite', active && 'active', live && 'live', dropPos && 'drop-into')}
-      role="tab"
-      tabIndex={-1}
-      aria-selected={active}
-      {...spokenTab(item, live)}
-      title={tabTooltip(item, live)}
-      draggable
-      onDragStart={(event) => startDrag(event, item.id)}
-      onDragOver={(event) => {
-        if (!hasDragTab(event)) return
-        event.preventDefault()
-        event.stopPropagation()
-        const rect = event.currentTarget.getBoundingClientRect()
-        setHint({ id: item.id, pos: event.clientX < rect.left + rect.width / 2 ? 'before' : 'after' })
-      }}
-      onDrop={(event) => {
-        if (hasDragTab(event)) onDrop(event, { section: 'favorites', index: dropPos === 'after' ? index + 1 : index })
-      }}
-      onClick={() => dispatch({ type: 'activate', id: item.id })}
-      onAuxClick={(event) => event.button === 1 && dispatch({ type: 'close', id: item.id })}
-      onContextMenu={openMenu({ type: 'itemMenu', id: item.id })}
-    >
-      <Favicon url={item.url} favicon={live?.favicon ?? item.favicon} />
-      <StopSharing id={item.id} live={live} />
-    </div>
-  )
-})
 
 export function PinnedList({ nodes, ctx, onDrop, folderId, closed }: { nodes: PinnedNode[]; ctx: Ctx; onDrop: OnDrop; folderId?: ID; closed?: boolean }) {
   return <SidebarList list={nodes} ctx={ctx} section="pinned" folderId={folderId} closed={closed} onDrop={onDrop} />

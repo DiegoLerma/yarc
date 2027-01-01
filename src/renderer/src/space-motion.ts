@@ -15,8 +15,13 @@ const FRAME_PROPERTIES = ['--frame-angle', '--glow-top', '--glow-bottom', '--tin
 
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name)
 
-export function easeFrom(element: Element, from: Keyframe, duration: '--duration-space' | '--duration-slide' | '--duration-fade'): void {
-  element.animate([from, {}], { duration: parseFloat(token(duration)) * 1000, easing: token('--ease') })
+export function easeFrom(
+  element: Element,
+  from: Keyframe,
+  duration: '--duration-space' | '--duration-slide' | '--duration-fade',
+  to: Keyframe = {}
+): void {
+  element.animate([from, to], { duration: parseFloat(token(duration)) * 1000, easing: token('--ease') })
 }
 
 const placeAway = (away: number, side: number) => ({ opacity: String(1 - (1 - FAINTEST) * away), translate: `${side * TRAVEL_PX * away}px` })

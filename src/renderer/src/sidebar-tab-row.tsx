@@ -19,7 +19,7 @@ export const DROP_CLASS: Record<RowDrop, string> = {
   'split-right': 'drop-split'
 }
 
-export type DropHint = { id: string; pos: RowDrop; beside?: ID } | { section: 'favorites' | 'pinned' | 'today' | `space:${string}` }
+export type DropHint = { id: string; pos: RowDrop; beside?: ID } | { section: 'pinned' | 'today' | `space:${string}` }
 
 export type OnDrop = (event: DragEvent, to: DropTarget) => void
 
@@ -45,16 +45,18 @@ export function tabTooltip(item: TabItem, live: LiveInfo | undefined): string {
   return title === address || !address ? title : `${title}\n${address}`
 }
 
-export function hasDragItem(event: DragEvent): boolean {
-  return Array.from(event.dataTransfer.types).includes(DRAG_TYPE)
+type AnyDragEvent = { dataTransfer: DataTransfer | null }
+
+export function hasDragItem(event: AnyDragEvent): boolean {
+  return Boolean(event.dataTransfer && Array.from(event.dataTransfer.types).includes(DRAG_TYPE))
 }
 
-export function hasDragTab(event: DragEvent): boolean {
-  return Array.from(event.dataTransfer.types).includes(DRAG_TAB_TYPE)
+export function hasDragTab(event: AnyDragEvent): boolean {
+  return Boolean(event.dataTransfer && Array.from(event.dataTransfer.types).includes(DRAG_TAB_TYPE))
 }
 
-export function readDrag(event: DragEvent): string | undefined {
-  return event.dataTransfer.getData(DRAG_TYPE) || undefined
+export function readDrag(event: AnyDragEvent): string | undefined {
+  return event.dataTransfer?.getData(DRAG_TYPE) || undefined
 }
 
 export function startDrag(event: DragEvent, id: string, kind: PinnedNode['kind'] = 'tab'): void {
