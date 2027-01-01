@@ -373,40 +373,36 @@ test('grouping a tab from another space in the same profile moves it into the gr
   // Live WebContents stayed alive because both spaces share the same profile.
   expect(await wcIdFor(activeInSpace2)).toBe(wcActive2)
 
-  // Two-window check: moving a tab shown in Window 2 into another space must NOT steal the front Window 1's live tab.
-  const win2Tab = await openTab('/sp2-win2')
-  const win1FrontTab = await openTab('/sp2-win1-front')
-  await selectInNewWindow(win2Tab)
-  // Focus Window 1 showing win1FrontTab while Window 2 shows win2Tab.
-  await app.evaluate((_electron, frontId) => {
-    const browser = (globalThis as any).arcBrowser
-    browser.wins[0].main.win.focus()
-    browser.inWin(browser.wins[0], () => browser.activate(frontId))
-  }, win1FrontTab)
-  await expect
-    .poll(() =>
-      app.evaluate(({ BrowserWindow }) => {
+  // Two-window check: moving a tab shown in background Window 1 into another space must NOT steal front Window 2's live tab.
+  const bgWinTab = await openTab('/sp2-bg-win')
+  const frontWinTab = await openTab('/sp2-front-win')
+  await dispatch({ type: 'activate', id: bgWinTab })
+  await selectInNewWindow(frontWinTab)
+  const paneState = (winIndex: number, itemId: string) =>
+    app.evaluate(
+      (_electron, { index, id }) => {
         const browser = (globalThis as any).arcBrowser
-        return BrowserWindow.getFocusedWindow() === browser.wins[0].main.win && browser.cur === browser.wins[0]
-      })
+        const win = browser.wins[index]
+        const live = browser.live.get(id)
+        return {
+          shown: Boolean(live && win.main.isShown(live.view)),
+          elsewhere: Boolean(win.layout.views.find((pane: { id: string; elsewhere?: boolean }) => pane.id === id)?.elsewhere),
+          viewCount: win.layout.views.length as number
+        }
+      },
+      { index: winIndex, id: itemId }
     )
-    .toBe(true)
-  const wcWin2 = await wcIdFor(win2Tab)
+  expect(await paneState(0, bgWinTab)).toEqual({ shown: true, elsewhere: false, viewCount: 1 })
+  expect(await paneState(1, frontWinTab)).toEqual({ shown: true, elsewhere: false, viewCount: 1 })
+
+  const wcBgWin = await wcIdFor(bgWinTab)
   await runInExtension(
     ['tabGroups', 'tabs'],
-    `await chrome.tabs.group({ groupId: ${result.groupId}, tabIds: [${wcWin2}] }); return true`,
+    `await chrome.tabs.group({ groupId: ${result.groupId}, tabIds: [${wcBgWin}] }); return true`,
     space1.profileId
   )
-  const frontPane = await app.evaluate((_electron, frontId) => {
-    const browser = (globalThis as any).arcBrowser
-    const win0 = browser.wins[0]
-    const live = browser.live.get(frontId)
-    return {
-      shown: win0.main.isShown(live.view) as boolean,
-      elsewhere: Boolean(win0.layout.views.find((pane: { id: string; elsewhere?: boolean }) => pane.id === frontId)?.elsewhere)
-    }
-  }, win1FrontTab)
-  expect(frontPane).toEqual({ shown: true, elsewhere: false })
+  expect(await paneState(1, frontWinTab)).toEqual({ shown: true, elsewhere: false, viewCount: 1 })
+  expect(await paneState(0, frontWinTab)).toEqual({ shown: false, elsewhere: false, viewCount: 0 })
 })
 
 test('sleep/wake, restart, multi-window representative windowId, and mixed Split View work cleanly', async () => {
