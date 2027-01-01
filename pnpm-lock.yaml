@@ -176,8 +176,8 @@ importers:
   .:
     dependencies:
       '@ghostery/adblocker-electron-preload':
-        specifier: 2.20.3
-        version: 2.20.3(electron@45.8.0(supports-color@7.2.0))
+        specifier: 2.20.6
+        version: 2.20.6(electron@45.8.0(supports-color@7.2.0))
       electron-chrome-extensions:
         specifier: 4.10.0
         version: 4.10.0(patch_hash=2e622481504f67efec1d3e0c3054fdc23adb75f4cf303741c5042887a98c9403)(supports-color@7.2.0)
@@ -198,8 +198,8 @@ importers:
         specifier: 2.7.3
         version: 2.7.3(supports-color@7.2.0)
       '@ghostery/adblocker-electron':
-        specifier: 2.20.3
-        version: 2.20.3(electron@45.8.0(supports-color@7.2.0))
+        specifier: 2.20.6
+        version: 2.20.6(electron@45.8.0(supports-color@7.2.0))
       '@playwright/test':
         specifier: 1.66.1
         version: 1.66.1
@@ -433,27 +433,24 @@ packages:
     engines: {node: '>=14.14'}
     hasBin: true
 
-  '@ghostery/adblocker-content@2.20.3':
-    resolution: {integrity: sha512-tuV4T5wPbfVdcY6dnM1dfaXSazpStx7ZI54bd2l9r93yPZfZoVsHR1Uxf/A8ETBMXJPQ92JMDQzmV8hOgpyq+w==}
+  '@ghostery/adblocker-content@2.20.6':
+    resolution: {integrity: sha512-YSdaIw7i0R/bdjjsNXZiGreCQl2OD/LK1OxJa/VrBIojT/+tYaxA27r+1Ol6voTFqjAQVIcpc3QlHT8DE3FpHQ==}
 
-  '@ghostery/adblocker-electron-preload@2.20.3':
-    resolution: {integrity: sha512-374UtV7B9XuN6x8zhJf0OqFQ/JYJAZeLFusQ8danvkgf7fz6YkBWMhr3gfxODFCRXGc99eYhboh5QIyvPIgnfA==}
+  '@ghostery/adblocker-electron-preload@2.20.6':
+    resolution: {integrity: sha512-owl3qPALgrAlMN8NNqs/1kRYstU5+qQmMPO+HLoC2eabD1SxPoNG809FXIv5Y6j9wMWh7nNvLL6mQZN8pOktrw==}
     peerDependencies:
       electron: '>11'
 
-  '@ghostery/adblocker-electron@2.20.3':
-    resolution: {integrity: sha512-M89xEUh6PrSRZ0YURA7Ra6Wz9JrrNZJIQcrfmB3NfpdJn1qve3GylcHstc52iqJgyqvO0xkD03BctyMdTRWS7A==}
+  '@ghostery/adblocker-electron@2.20.6':
+    resolution: {integrity: sha512-3QaCZq070+2G+oeQvoYMIZBZbhn8djxPEJbyLnnj5OLui3W+Bzv0LxXunzsMFcMAqDi8imRG/FdXCZ9ngeE6rg==}
     peerDependencies:
       electron: '>11'
 
-  '@ghostery/adblocker-extended-selectors@2.20.3':
-    resolution: {integrity: sha512-cwloe8GXCoiLor685fOCsx3PyDFvsVnYdCO/MMAyZ4Dr5q8cgSHijqqYSU2fWgoWfz1Fhfepj7mGbQnrvUR37w==}
+  '@ghostery/adblocker-extended-selectors@2.20.6':
+    resolution: {integrity: sha512-ThS/oNCisFZ7hJManuLGx2Zr43QY6zj45RVWTYi5lJpDTiBJ8Tf/H1tgYdA7yA+PzMri6EWFZ7/9auBT3rkyCA==}
 
-  '@ghostery/adblocker@2.20.3':
-    resolution: {integrity: sha512-Wxv+RiqfD+xYVij9gkudU6nDb+eqbfu2roDZa0rtqVw2qIm0ICxEnkrsgUyfZw7+L+3PfI2PszHZQeoCkR1CuA==}
-
-  '@ghostery/url-parser@1.3.1':
-    resolution: {integrity: sha512-QKqGi+7aDQ4RcyHyCwgEk6B9vWnsBP4Q7htaN0zPJV3ATqTKEQDtSTb9c/AN586oJUDs24YXKcwFYwNweY/YjQ==}
+  '@ghostery/adblocker@2.20.6':
+    resolution: {integrity: sha512-XA/1cou/1t3P9WrATUp4nDuDdeaPFMqR9V3g8/VX8fx9m+LYY3hXCYvOsbcFwBcVnwptRJSKuqJ428vxGgluxw==}
 
   '@isaacs/fs-minipass@4.0.1':
     resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
@@ -2457,36 +2454,31 @@ snapshots:
       - supports-color
     optional: true
 
-  '@ghostery/adblocker-content@2.20.3':
+  '@ghostery/adblocker-content@2.20.6':
     dependencies:
-      '@ghostery/adblocker-extended-selectors': 2.20.3
+      '@ghostery/adblocker-extended-selectors': 2.20.6
 
-  '@ghostery/adblocker-electron-preload@2.20.3(electron@45.8.0(supports-color@7.2.0))':
+  '@ghostery/adblocker-electron-preload@2.20.6(electron@45.8.0(supports-color@7.2.0))':
     dependencies:
-      '@ghostery/adblocker-content': 2.20.3
+      '@ghostery/adblocker-content': 2.20.6
       electron: 45.8.0(supports-color@7.2.0)
 
-  '@ghostery/adblocker-electron@2.20.3(electron@45.8.0(supports-color@7.2.0))':
+  '@ghostery/adblocker-electron@2.20.6(electron@45.8.0(supports-color@7.2.0))':
     dependencies:
-      '@ghostery/adblocker': 2.20.3
-      '@ghostery/adblocker-electron-preload': 2.20.3(electron@45.8.0(supports-color@7.2.0))
+      '@ghostery/adblocker': 2.20.6
+      '@ghostery/adblocker-electron-preload': 2.20.6(electron@45.8.0(supports-color@7.2.0))
       electron: 45.8.0(supports-color@7.2.0)
       tldts-experimental: 7.6.10
 
-  '@ghostery/adblocker-extended-selectors@2.20.3': {}
+  '@ghostery/adblocker-extended-selectors@2.20.6': {}
 
-  '@ghostery/adblocker@2.20.3':
+  '@ghostery/adblocker@2.20.6':
     dependencies:
-      '@ghostery/adblocker-content': 2.20.3
-      '@ghostery/adblocker-extended-selectors': 2.20.3
-      '@ghostery/url-parser': 1.3.1
+      '@ghostery/adblocker-content': 2.20.6
+      '@ghostery/adblocker-extended-selectors': 2.20.6
       '@remusao/guess-url-type': 2.1.0
       '@remusao/small': 2.1.0
       '@remusao/smaz': 2.2.0
-      tldts-experimental: 7.6.10
-
-  '@ghostery/url-parser@1.3.1':
-    dependencies:
       tldts-experimental: 7.6.10
 
   '@isaacs/fs-minipass@4.0.1':
