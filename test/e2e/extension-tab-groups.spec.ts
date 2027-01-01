@@ -380,9 +380,17 @@ test('grouping a tab from another space in the same profile moves it into the gr
   // Focus Window 1 showing win1FrontTab while Window 2 shows win2Tab.
   await app.evaluate((_electron, frontId) => {
     const browser = (globalThis as any).arcBrowser
-    browser.inWin(browser.wins[0], () => browser.activate(frontId))
     browser.wins[0].main.win.focus()
+    browser.inWin(browser.wins[0], () => browser.activate(frontId))
   }, win1FrontTab)
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }) => {
+        const browser = (globalThis as any).arcBrowser
+        return BrowserWindow.getFocusedWindow() === browser.wins[0].main.win && browser.cur === browser.wins[0]
+      })
+    )
+    .toBe(true)
   const wcWin2 = await wcIdFor(win2Tab)
   await runInExtension(
     ['tabGroups', 'tabs'],
