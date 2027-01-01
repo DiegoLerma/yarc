@@ -102,7 +102,7 @@ export class Extensions {
     const debuggers = new ExtensionDebuggers(apis, this.debuggerHost(rt.id))
     const captureTab = new ExtensionCaptureTab(apis, access, (windowId) => this.activeTabInWindow(rt.id, windowId))
     const internals = () => (ext as unknown as LibraryInternals).ctx
-    const tabGroups = new ExtensionTabGroups(rt.id, apis, access, this.tabGroupsHost(rt.id, internals))
+    const tabGroups = new ExtensionTabGroups(rt.id, apis, access, this.tabGroupsHost(rt.id))
     let lastPopup: Popup | undefined
     const permissions = new ExtensionPermissions(access, {
       spendGesture: (extensionId) => gestures.spendOnQuestion(extensionId),
@@ -373,38 +373,16 @@ export class Extensions {
     for (const profile of this.byProfile.values()) profile.tabGroups.reconcile()
   }
 
-  private tabGroupsHost(profileId: ID, internals: () => LibraryInternals['ctx']): ExtensionTabGroupsHost {
+  private tabGroupsHost(profileId: ID): ExtensionTabGroupsHost {
     const browser = this.browser
     const activeSpaceIdOf = (window: Browser['cur']): ID => (window === browser.cur ? browser.state.activeSpaceId : spaceOf(browser.state, window.view))
-    const liveTabWindowId = (tab: LiveTab): number | undefined => {
-      const assigned = internals().store.tabToWindow.get(tab.wc)
-      if (assigned && !assigned.isDestroyed()) {
-        const assignedSession = browser.wins.find((window) => window.open && window.main.win === assigned)
-        if (assignedSession && browser.store.space(activeSpaceIdOf(assignedSession))?.profileId === profileId) {
-          return assigned.id
-        }
-      }
-      const showing = browser.wins.find((window) => window.open && window.main.isShown(tab.view))
-      return showing?.main.win.id
-    }
     return {
       groups: (): HostedTabGroup[] => {
         const result: HostedTabGroup[] = []
         for (const space of browser.state.spaces) {
           if (space.profileId !== profileId || !space.groups?.length) continue
-          const windowsByGroup = new Map<ID, number[]>()
-          for (const item of space.today) {
-            if (!item.groupId) continue
-            const live = browser.live.get(item.id)
-            if (!live || live.destroyed) continue
-            const windowId = liveTabWindowId(live)
-            if (windowId === undefined) continue
-            const list = windowsByGroup.get(item.groupId)
-            if (!list) windowsByGroup.set(item.groupId, [windowId])
-            else if (!list.includes(windowId)) list.push(windowId)
-          }
           for (const group of space.groups) {
-            result.push({ spaceId: space.id, group, liveTabWindowIds: windowsByGroup.get(group.id) ?? [] })
+            result.push({ spaceId: space.id, group })
           }
         }
         return result

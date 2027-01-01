@@ -642,11 +642,13 @@ export class Tabs {
       if (!fromSpace || fromSpace.profileId !== targetSpace.profileId) continue
       const crossesSpace = fromSpace.id !== targetSpace.id
       if (crossesSpace) {
+        const split = splitOf(fromSpace.splits, itemId)
+        const partner = split && paneIds(split.root).find((paneId) => paneId !== itemId)
         fromSpace.today.splice(found.loc.index, 1)
         fromSpace.splits = removeFromSplits(fromSpace.splits, itemId)
         this.browser.agent?.releaseSpaceTab(fromSpace.id, itemId)
         if (fromSpace.activeItemId === itemId) {
-          fromSpace.activeItemId = this.nextActiveAfter(fromSpace, itemId)
+          fromSpace.activeItemId = this.nextActiveAfter(fromSpace, itemId, partner)
           if (fromSpace.id === this.browser.space.id) currentWindowActiveMoved = true
         }
         found.item.groupId = groupUuid

@@ -21,7 +21,6 @@ export interface ChromeTabGroup {
 export interface HostedTabGroup {
   spaceId: ID
   group: TabGroup
-  liveTabWindowIds: number[]
 }
 
 export type TabTargetCheck =
@@ -173,13 +172,13 @@ export class ExtensionTabGroups {
 
   private resolveWindowId(entry: HostedTabGroup): number {
     const existing = this.groupWindows.get(entry.group.id)
-    if (existing !== undefined && this.host.isMainWindowOpen(existing)) return existing
+    if (existing !== undefined && this.host.spaceOfWindow(existing)?.spaceId === entry.spaceId) return existing
     const spaceWindow = this.host.windowForSpace(entry.spaceId)
-    const liveWindow = entry.liveTabWindowIds.find((windowId) => this.host.isMainWindowOpen(windowId))
-    const resolved = spaceWindow !== WINDOW_ID_NONE ? spaceWindow : (liveWindow ?? WINDOW_ID_NONE)
-    if (resolved !== WINDOW_ID_NONE) this.groupWindows.set(entry.group.id, resolved)
-    else this.groupWindows.delete(entry.group.id)
-    return resolved
+    if (spaceWindow !== WINDOW_ID_NONE) {
+      this.groupWindows.set(entry.group.id, spaceWindow)
+      return spaceWindow
+    }
+    return WINDOW_ID_NONE
   }
 
   private toChromeGroup(entry: HostedTabGroup): ChromeTabGroup {

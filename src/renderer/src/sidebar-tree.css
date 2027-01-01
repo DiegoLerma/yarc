@@ -374,9 +374,11 @@
 }
 
 .tab-group .tab-group-action {
+  --group-action-size: 24px;
+
   opacity: 0;
-  width: 24px;
-  height: 24px;
+  width: var(--group-action-size);
+  height: var(--group-action-size);
 }
 
 .tab-group:hover .tab-group-action {

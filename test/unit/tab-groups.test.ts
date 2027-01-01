@@ -162,7 +162,7 @@ function createMockWebContents(id: number): WebContents & { emittedUpdates: numb
   return emitter as unknown as WebContents & { emittedUpdates: number }
 }
 
-function createHarness() {
+function createHarness(setupSpaces?: (spaces: Space[]) => void) {
   const file = join(mkdtempSync(join(tmpdir(), 'yarc-tab-groups-')), 'grants.json')
   const manifests = new Map<string, Manifest>([
     [EXT_WITH, { manifest_version: 3, permissions: ['tabGroups'] }],
@@ -208,13 +208,10 @@ function createHarness() {
     makeSpace([tab('item-1'), tab('item-2')]),
     { id: 'space-2', name: 'Personal', color: '#3fa7d6', profileId: 'profile-1', pinned: [], today: [], splits: [] }
   ]
+  setupSpaces?.(stateSpaces)
   const wcByItem = new Map<ID, WebContents & { emittedUpdates: number }>([
     ['item-1', wc1],
     ['item-2', wc2]
-  ])
-  const tabWindowByWc = new Map<number, number>([
-    [101, 10],
-    [102, 10]
   ])
 
   let tabGroups!: ExtensionTabGroups
@@ -229,16 +226,7 @@ function createHarness() {
       const list: HostedTabGroup[] = []
       for (const space of stateSpaces) {
         for (const group of space.groups ?? []) {
-          const liveTabWindowIds: number[] = []
-          for (const item of space.today) {
-            if (item.groupId !== group.id) continue
-            const wc = wcByItem.get(item.id)
-            const windowId = wc ? tabWindowByWc.get(wc.id) : undefined
-            if (windowId !== undefined && openWindows.has(windowId) && !liveTabWindowIds.includes(windowId)) {
-              liveTabWindowIds.push(windowId)
-            }
-          }
-          list.push({ spaceId: space.id, group, liveTabWindowIds })
+          list.push({ spaceId: space.id, group })
         }
       }
       return list
@@ -390,6 +378,14 @@ describe('ExtensionTabGroups controller', () => {
     const updatedEvent = events.find((event) => event.eventName === 'tabGroups.onUpdated')
     assert.equal((updatedEvent?.eventArgs[0] as { windowId: number }).windowId, 10)
 
+    // Switching the last window away from the group's space returns -1; switching back restores the cached windowId.
+    openWindows.set(10, { spaceId: 'space-2', profileId: 'profile-1' })
+    tabGroups.reconcile(true)
+    assert.equal((call(extWith, 'tabGroups.get', groupId) as { windowId: number }).windowId, -1)
+    openWindows.set(10, { spaceId: 'space-1', profileId: 'profile-1' })
+    tabGroups.reconcile(true)
+    assert.equal((call(extWith, 'tabGroups.get', groupId) as { windowId: number }).windowId, 10)
+
     // Closing the last window leaves windowId at -1.
     openWindows.delete(10)
     tabGroups.windowClosed()
@@ -422,7 +418,14 @@ describe('ExtensionTabGroups controller', () => {
   })
 
   test('seed() does not emit retroactive onCreated or tab-updated for restored groups', () => {
-    const { events, wc1, wc2 } = createHarness()
+    const restoredUuid = 'restored-group-uuid'
+    const { call, events, extWith, tabGroups, wc1, wc2 } = createHarness((spaces) => {
+      spaces[0].groups = [{ id: restoredUuid, title: 'Restored', color: 'cyan', collapsed: false }]
+      spaces[0].today[0].groupId = restoredUuid
+    })
+    const restoredId = groupIntId(restoredUuid)
+    assert.equal((call(extWith, 'tabGroups.get', restoredId) as { title: string }).title, 'Restored')
+    assert.equal(tabGroups.groupIdForTab(wc1.id), restoredId)
     assert.deepEqual(events, [])
     assert.equal(wc1.emittedUpdates, 0)
     assert.equal(wc2.emittedUpdates, 0)
