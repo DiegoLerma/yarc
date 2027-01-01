@@ -3,6 +3,7 @@ export interface FavoritesGridMetrics {
   top: number
   width: number
   scrollTop: number
+  padTop?: number
   gap: number
   tileHeight: number
   columns: number
@@ -21,8 +22,9 @@ export function favoritesSlotAt(
   const stepY = metrics.tileHeight + metrics.gap
   const relX = Math.max(0, point.x - metrics.left)
   const relY = Math.max(0, point.y - metrics.top) + metrics.scrollTop
+  const firstVisibleRow = Math.max(0, Math.floor((metrics.scrollTop - (metrics.padTop ?? 0) + metrics.gap) / stepY))
   const col = Math.min(columns - 1, Math.floor(relX / stepX))
-  const row = Math.floor(relY / stepY)
+  const row = Math.max(firstVisibleRow, Math.floor(relY / stepY))
   const raw = row * columns + col
   if (reordering) return Math.min(count - 1, raw)
   if (count % columns === 0 && raw === count - 1) {

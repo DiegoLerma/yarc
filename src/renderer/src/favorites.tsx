@@ -58,6 +58,7 @@ function readFavoritesMetrics(grid: HTMLElement): FavoritesGridMetrics {
     top: rect.top + padTop,
     width: Math.max(1, grid.clientWidth - padLeft - padRight),
     scrollTop: grid.scrollTop,
+    padTop,
     gap,
     tileHeight,
     columns: Math.max(1, tracks)

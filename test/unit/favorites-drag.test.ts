@@ -57,7 +57,7 @@ test('reordering an existing favorite stays within existing slots and never adds
 })
 
 test('overshooting above a scrolled favorites grid targets the first visible row rather than a hidden row above it', () => {
-  const scrolled = grid({ scrollTop: 56 })
+  const scrolled = grid({ scrollTop: 56, padTop: 4 })
   // One full row (48 + 8 = 56px) is scrolled out of sight; visible top row starts at index 3.
   assert.equal(favoritesSlotAt(scrolled, 6, { x: 40, y: 95 }, false), 3)
   assert.equal(favoritesSlotAt(scrolled, 6, { x: 40, y: 40 }, false), 3)
@@ -65,6 +65,11 @@ test('overshooting above a scrolled favorites grid targets the first visible row
   assert.equal(favoritesSlotAt(scrolled, 6, { x: 195, y: 0 }, false), 5)
   assert.equal(favoritesSlotAt(scrolled, 6, { x: 225, y: 0 }, false), 6)
   assert.equal(favoritesSlotAt(scrolled, 6, { x: 225, y: 0 }, true), 5)
+
+  // With padTop=4, tileHeight=48, gap=8: row 0 ends at y=52, so scrollTop=54 leaves only the gap and row 1 visible, while scrollTop=51 still shows 1px of row 0.
+  assert.equal(favoritesSlotAt(grid({ scrollTop: 54, padTop: 4 }), 6, { x: 40, y: 0 }, false), 3)
+  assert.equal(favoritesSlotAt(grid({ scrollTop: 52, padTop: 4 }), 6, { x: 40, y: 0 }, false), 3)
+  assert.equal(favoritesSlotAt(grid({ scrollTop: 51, padTop: 4 }), 6, { x: 40, y: 0 }, false), 0)
 })
 
 test('visual order opens a gap for incoming tabs and shifts neighbors cleanly when reordering a favorite', () => {
