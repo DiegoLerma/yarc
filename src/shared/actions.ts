@@ -5,17 +5,17 @@ import type { CloudDrive } from './sync'
 import type { TourStep } from './tour'
 import type { ID, LiveSource, OverlayMode, Rect, SearchResult, Settings, Space, SplitAt } from './types'
 
-/** `index` is within the target list. */
+/** `index` is within the target list. `groupId` marks a drop inside that Today group's rows. */
 export type DropTarget =
   | { section: 'favorites'; index: number }
   | { section: 'pinned'; folderId?: ID; index: number }
-  | { section: 'today'; index: number }
+  | { section: 'today'; index: number; groupId?: ID }
 
 export type Action =
   | { type: 'activate'; id: ID }
   | { type: 'close'; id: ID }
   | { type: 'openPages'; addresses: string[] }
-  | { type: 'open'; url: string; where?: 'tab' | 'current' | 'split' | 'background' | 'little'; splitAt?: SplitAt; addedHttps?: boolean }
+  | { type: 'open'; url: string; where?: 'tab' | 'current' | 'split' | 'background' | 'little'; splitAt?: SplitAt; openerId?: ID; addedHttps?: boolean }
   | { type: 'reopenClosed' }
   /** Shows YARC's own log file in the file manager: it stays on this computer, and this is how to look at it. */
   | { type: 'showLog' }
@@ -56,6 +56,9 @@ export type Action =
   | { type: 'renameFolder'; id: ID; name: string }
   /** A live folder goes with its tabs; any other folder leaves them in its place. */
   | { type: 'deleteFolder'; id: ID }
+  | { type: 'toggleTabGroup'; id: ID }
+  | { type: 'ungroupTabGroup'; id: ID }
+  | { type: 'closeTabGroup'; id: ID }
   /** No `id` = a new live folder at the top of Pinned. */
   | { type: 'saveLiveFolder'; id?: ID; name: string; source: LiveSource }
   | { type: 'refreshLiveFolder'; id: ID }
@@ -164,6 +167,7 @@ export type Action =
   /** The sidebar's menus: `x` and `y` are in the view that shows it. */
   | { type: 'itemMenu'; id: ID; x: number; y: number }
   | { type: 'folderMenu'; id: ID; x: number; y: number }
+  | { type: 'tabGroupMenu'; id: ID; x: number; y: number }
   | { type: 'spaceMenu'; id: ID; x: number; y: number }
   | { type: 'canvasMenu'; id: ID; x: number; y: number }
   | { type: 'sidebarMenu'; x: number; y: number }

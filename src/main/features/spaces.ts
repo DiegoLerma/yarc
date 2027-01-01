@@ -1,5 +1,6 @@
 import type { Action } from '../../shared/actions'
 import { cleanLiveSource, liveFolderName } from '../../shared/live-folders'
+import { mergeSpaceGroups } from '../../shared/tab-groups'
 import { findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceCanvases, spaceItems } from '../../shared/tree'
 import type { ID, LiveSource, Space } from '../../shared/types'
 import type { Browser } from '../browser'
@@ -127,6 +128,7 @@ export class Spaces {
       for (const canvas of canvases) this.browser.canvases.moveFiles(canvas.id, space.profileId, keeper.profileId)
       keeper.pinned.push(...canvases)
       keeper.today.unshift(...space.today.filter((tab) => !findItem(state, tab.id)))
+      mergeSpaceGroups(keeper, space)
     }
   }
 

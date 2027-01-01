@@ -47,6 +47,15 @@
   --danger-text: #c92a2a;
   --warning: #d97706;
   --success: #30a46c;
+  --tab-group-grey: var(--extension-tile);
+  --tab-group-blue: #5b7bd6;
+  --tab-group-red: var(--danger);
+  --tab-group-yellow: var(--gold);
+  --tab-group-green: var(--success);
+  --tab-group-pink: #e0607e;
+  --tab-group-purple: #7c6cf2;
+  --tab-group-cyan: #3fa7d6;
+  --tab-group-orange: var(--warning);
   --disabled-opacity: 0.4;
   --scrim: color-mix(in srgb, color-mix(in oklab, var(--scene-sky) 34%, #0a0d22) 34%, transparent);
   --float: rgb(20 20 24 / 0.92);

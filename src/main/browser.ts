@@ -43,6 +43,7 @@ import type {
 } from '../shared/types'
 import { sameRect } from '../shared/state-sync'
 import { layoutPanes, PANE_BAR, paneIds, splitOf, SPLIT_GAP, todayInsertIndex } from '../shared/split'
+import { inheritedTabGroupId, normalizeStateGroups } from '../shared/tab-groups'
 import { afterEvent, startTour, type TourEvent, type TourProgress } from '../shared/tour'
 import { routeFor } from '../shared/link-routes'
 import { addressAfterNavigation, hostOf, originOf, withoutSignIn } from '../shared/url'
@@ -561,7 +562,6 @@ export class Browser implements TabHost {
   }
 
   private onWindowClosed(window: WindowSession, windowId: number): void {
-    this.extensions.windowClosed(windowId)
     this.wins = this.wins.filter((other) => other !== window)
     logInfo(`${this.incognito ? 'incognito ' : ''}window ${short(window.view.id)} closed, ${this.wins.length} left`)
     clearTimeout(window.hideOnLeave)
@@ -571,6 +571,7 @@ export class Browser implements TabHost {
     if (this.wins.length) {
       if (!this.quitting && !window.replaced) this.state.windows = this.state.windows.filter((view) => view !== window.view)
       if (this.cur === window) this.use(this.wins[this.wins.length - 1])
+      this.extensions.windowClosed(windowId)
       for (const other of this.wins) if (this.waitsForPage(other)) this.inWin(other, () => this.layout())
       if (this.sharing) this.relayoutAll()
       if (this.extensions.activeDebuggers().length > 0) this.scheduleDebuggerRelayout()
@@ -578,6 +579,7 @@ export class Browser implements TabHost {
       this.store.save()
       return this.emitSoon()
     }
+    this.extensions.windowClosed(windowId)
     clearImmediate(this.debuggerRelayoutTimer)
     this.debuggerRelayoutTimer = undefined
     this.media.reset()
@@ -1098,8 +1100,14 @@ export class Browser implements TabHost {
     }, closeAfterMs)
   }
 
+  private settleTabGroups(): void {
+    normalizeStateGroups(this.state)
+    this.extensions.reconcileTabGroups()
+  }
+
   changed(): void {
     this.tabs.pruneClearArmed()
+    this.settleTabGroups()
     this.store.save()
     this.emitSoon()
     this.historySync?.sidebarChanged()
@@ -1962,7 +1970,7 @@ export class Browser implements TabHost {
       (openerItem && openerItem.loc.kind !== 'favorite' ? this.store.space(openerItem.loc.spaceId) : undefined) ??
       (this.space.profileId === opener.profileId ? this.space : this.state.spaces.find((candidate) => candidate.profileId === opener.profileId))
     if (!space) return
-    const open = () => this.tabs.newTab(blocked.url, { spaceId: space.id })
+    const open = () => this.tabs.newTab(blocked.url, { spaceId: space.id, openerId: opener.itemId })
     const openerWindow = this.winOf(opener)
     if (openerWindow) this.resumeIn(openerWindow, open)
     else open()
@@ -2188,7 +2196,8 @@ export class Browser implements TabHost {
     const openerItem = findItem(this.state, opener.itemId)
     const spaceId = openerItem && openerItem.loc.kind !== 'favorite' ? openerItem.loc.spaceId : this.space.id
     const space = this.store.space(spaceId)!
-    const item: TabItem = { id: newId(), url, title: url, lastActive: Date.now() }
+    const inheritedGroupId = inheritedTabGroupId(this.state, space, opener.itemId)
+    const item: TabItem = { id: newId(), url, title: url, lastActive: Date.now(), ...(inheritedGroupId ? { groupId: inheritedGroupId } : {}) }
     space.today.splice(todayInsertIndex(space, opener.itemId), 0, item)
     let tab: LiveTab
     if (options) {

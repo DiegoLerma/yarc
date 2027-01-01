@@ -1,9 +1,9 @@
 import { walkPinned } from './tree.ts'
-import type { ID, PersistedState, PinnedNode, TabItem } from './types'
+import type { ID, PersistedState, PinnedNode, TabGroup, TabItem } from './types'
 
 /** Where every tab, folder and canvas sat at one moment, with a copy of each in case it is gone when this is put back. */
 export interface SidebarArrangement {
-  spaces: { id: ID; pinned: PinnedNode[]; today: TabItem[] }[]
+  spaces: { id: ID; pinned: PinnedNode[]; today: TabItem[]; groups?: TabGroup[] }[]
   favorites: { profileId: ID; items: TabItem[] }[]
 }
 
@@ -15,14 +15,21 @@ export interface SidebarStep {
 
 export function arrangementOf(state: PersistedState): SidebarArrangement {
   return structuredClone({
-    spaces: state.spaces.map(({ id, pinned, today }) => ({ id, pinned, today })),
+    spaces: state.spaces.map(({ id, pinned, today, groups }) => ({ id, pinned, today, ...(groups?.length ? { groups } : {}) })),
     favorites: state.profiles.map((profile) => ({ profileId: profile.id, items: profile.favorites }))
   })
 }
 
-const outline = (nodes: (PinnedNode | TabItem)[]): string => nodes.map((node) => ('kind' in node && node.kind === 'folder' ? `${node.id}=${node.name}[${outline(node.children)}]` : node.id)).join(',')
+const outline = (nodes: (PinnedNode | TabItem)[]): string =>
+  nodes
+    .map((node) => ('kind' in node && node.kind === 'folder' ? `${node.id}=${node.name}[${outline(node.children)}]` : 'groupId' in node && node.groupId ? `${node.id}@${node.groupId}` : node.id))
+    .join(',')
+const groupOutline = (groups?: TabGroup[]): string => (groups ?? []).map((group) => `${group.id}:${group.title}:${group.color}`).join(',')
 const outlineOf = (arrangement: SidebarArrangement): string =>
-  [...arrangement.spaces.map((space) => `${space.id}:${outline(space.pinned)}|${outline(space.today)}`), ...arrangement.favorites.map((favorites) => `${favorites.profileId}:${outline(favorites.items)}`)].join(';')
+  [
+    ...arrangement.spaces.map((space) => `${space.id}:${outline(space.pinned)}|${outline(space.today)}|${groupOutline(space.groups)}`),
+    ...arrangement.favorites.map((favorites) => `${favorites.profileId}:${outline(favorites.items)}`)
+  ].join(';')
 
 /** A page that loaded or a title that changed moved nothing. */
 export const sameArrangement = (one: SidebarArrangement, other: SidebarArrangement): boolean => outlineOf(one) === outlineOf(other)
@@ -63,9 +70,39 @@ export function takeBack(state: PersistedState, step: SidebarStep): { cameBack: 
   const stays = (node: PinnedNode | TabItem) => !placed.has(node.id) && !madeByStep.has(node.id)
   const wentAwaySince = (node: PinnedNode | TabItem) => !now.has(node.id) && after.has(node.id)
 
-  const tabAsNow = <Tab extends TabItem>(tab: Tab): Tab => {
+  const spaceNow = new Map<ID, ID>()
+  for (const space of state.spaces) {
+    for (const tab of space.today) spaceNow.set(tab.id, space.id)
+  }
+  const groupByTab = (arrangement: SidebarArrangement): Map<ID, ID | undefined> => {
+    const groups = new Map<ID, ID | undefined>()
+    for (const space of arrangement.spaces) {
+      for (const tab of space.today) groups.set(tab.id, tab.groupId)
+    }
+    return groups
+  }
+  const groupBefore = groupByTab(step.before)
+  const groupAfter = groupByTab(step.after)
+
+  const tabAsNow = <Tab extends TabItem>(tab: Tab, todaySpaceId?: ID): Tab => {
     const current = now.get(tab.id)
-    return current && 'url' in current ? { ...tab, url: current.url, title: current.title, favicon: current.favicon, lastActive: current.lastActive } : tab
+    const merged: Tab = current && 'url' in current ? { ...tab, url: current.url, title: current.title, favicon: current.favicon, lastActive: current.lastActive } : { ...tab }
+    if (!todaySpaceId) {
+      delete merged.groupId
+      return merged
+    }
+    if (
+      current &&
+      'url' in current &&
+      spaceNow.get(tab.id) === todaySpaceId &&
+      before.has(tab.id) &&
+      after.has(tab.id) &&
+      groupBefore.get(tab.id) === groupAfter.get(tab.id)
+    ) {
+      if (current.groupId !== undefined) merged.groupId = current.groupId
+      else delete merged.groupId
+    }
+    return merged
   }
   const pinnedAsNow = (nodes: PinnedNode[]): PinnedNode[] =>
     nodes.flatMap((node): PinnedNode[] => {
@@ -91,11 +128,21 @@ export function takeBack(state: PersistedState, step: SidebarStep): { cameBack: 
   for (const space of state.spaces) {
     const was = earlier.spaces.find((candidate) => candidate.id === space.id)
     space.pinned = [...staying(space.pinned), ...pinnedAsNow(was?.pinned ?? [])]
-    space.today = [...space.today.filter(stays), ...(was?.today ?? []).filter((tab) => !wentAwaySince(tab)).map(tabAsNow)]
+    space.today = [...space.today.filter(stays), ...(was?.today ?? []).filter((tab) => !wentAwaySince(tab)).map((tab) => tabAsNow(tab, space.id))]
+    const neededGroups = new Set(space.today.flatMap((tab) => (tab.groupId ? [tab.groupId] : [])))
+    if (neededGroups.size) {
+      const mergedGroups = new Map((space.groups ?? []).map((group) => [group.id, group]))
+      for (const group of was?.groups ?? []) {
+        if (neededGroups.has(group.id) && !mergedGroups.has(group.id)) mergedGroups.set(group.id, structuredClone(group))
+      }
+      space.groups = [...mergedGroups.values()].filter((group) => neededGroups.has(group.id))
+    } else {
+      delete space.groups
+    }
   }
   for (const profile of state.profiles) {
     const was = earlier.favorites.find((candidate) => candidate.profileId === profile.id)
-    profile.favorites = [...(was?.items ?? []).filter((tab) => !wentAwaySince(tab)).map(tabAsNow), ...profile.favorites.filter(stays)]
+    profile.favorites = [...(was?.items ?? []).filter((tab) => !wentAwaySince(tab)).map((tab) => tabAsNow(tab)), ...profile.favorites.filter(stays)]
   }
 
   const orderBefore = spaceOrder(step.before)

@@ -1,4 +1,5 @@
 import type { Cookie, Extension, IpcMainEvent, IpcMainInvokeEvent, IpcMainServiceWorkerEvent, IpcMainServiceWorkerInvokeEvent } from 'electron'
+import { TAB_GROUP_ID_NONE } from '../../shared/tab-groups.ts'
 import type { ExtensionAccess } from './extension-access.ts'
 import { extensionIdOf } from './extension-debugger-policy.ts'
 import type { ExtensionPermissions } from './extension-permissions.ts'
@@ -38,12 +39,17 @@ interface TabDetails {
   title?: string
   favIconUrl?: string
   pendingUrl?: string
+  groupId?: number
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 const isTab = (value: Record<string, unknown>): boolean => 'windowId' in value && 'mutedInfo' in value
 
 function withoutPage({ url: _url, title: _title, favIconUrl: _favIconUrl, pendingUrl: _pendingUrl, ...rest }: TabDetails): TabDetails {
+  return rest
+}
+
+function withoutGroupId({ groupId: _groupId, ...rest }: TabDetails): TabDetails {
   return rest
 }
 
@@ -78,6 +84,10 @@ export class ExtensionGuard {
     if (OPENS_PAGES.has(api)) this.checkOpenedAddresses(extension, args)
     if (api === 'browserAction.openPopup' && this.host.questionIsOpen()) throw new Refused("A popup can't open while the user is asked a question.")
     if (api === 'tabs.insertCSS') this.checkChangedPage(extension.id, args[0])
+    if (api === 'tabs.query' && !this.access.has(extension.id, 'tabGroups') && isObject(args[0]) && args[0].groupId !== undefined) {
+      if (args[0].groupId !== TAB_GROUP_ID_NONE) return []
+      delete args[0].groupId
+    }
     const answer = await run()
     if (api === 'cookies.getAll') return (answer as Cookie[]).filter((cookie) => this.access.reaches(extension.id, cookieAddress(cookie)))
     return this.asSeenBy(extension.id, answer)
@@ -87,7 +97,21 @@ export class ExtensionGuard {
     const permission = permissionFor(name)
     if (permission && !this.access.has(extensionId, permission)) return undefined
     if (name === 'cookies.onChanged' && !this.access.reaches(extensionId, cookieAddress((args[0] as { cookie: Cookie }).cookie))) return undefined
-    if (name === 'tabs.onUpdated' && !this.seesTab(extensionId, args[2] as TabDetails)) return [args[0], withoutPage(args[1] as TabDetails), withoutPage(args[2] as TabDetails)]
+    if (name === 'tabs.onUpdated') {
+      const seesPage = this.seesTab(extensionId, args[2] as TabDetails)
+      let change = seesPage ? (args[1] as TabDetails) : withoutPage(args[1] as TabDetails)
+      let details = seesPage ? (args[2] as TabDetails) : withoutPage(args[2] as TabDetails)
+      if (!this.access.has(extensionId, 'tabGroups')) {
+        if ('groupId' in change) {
+          change = withoutGroupId(change)
+          if (Object.keys(change).length === 0) return undefined
+        }
+        if ('groupId' in details && details.groupId !== TAB_GROUP_ID_NONE) {
+          details = { ...details, groupId: TAB_GROUP_ID_NONE }
+        }
+      }
+      return [args[0], change, details]
+    }
     return args.map((arg) => this.asSeenBy(extensionId, arg))
   }
 
@@ -99,7 +123,12 @@ export class ExtensionGuard {
     if (Array.isArray(answer)) return answer.map((entry) => this.asSeenBy(extensionId, entry))
     if (!isObject(answer)) return answer
     if (Array.isArray(answer.tabs)) return { ...answer, tabs: this.asSeenBy(extensionId, answer.tabs) }
-    return isTab(answer) && !this.seesTab(extensionId, answer) ? withoutPage(answer) : answer
+    if (!isTab(answer)) return answer
+    const visible = this.seesTab(extensionId, answer) ? answer : withoutPage(answer)
+    if ('groupId' in visible && visible.groupId !== TAB_GROUP_ID_NONE && !this.access.has(extensionId, 'tabGroups')) {
+      return { ...visible, groupId: TAB_GROUP_ID_NONE }
+    }
+    return visible
   }
 
   private checkCookieAddress(extensionId: string, api: string, details: unknown): void {

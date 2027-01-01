@@ -184,6 +184,7 @@ export const TabRow = memo(function TabRow({
   dragLive,
   section,
   folderId,
+  todayGroupId,
   index,
   setEdit,
   setHint,
@@ -201,6 +202,7 @@ export const TabRow = memo(function TabRow({
   dragLive: LiveInfo | undefined
   section: 'pinned' | 'today'
   folderId?: ID
+  todayGroupId?: ID
   index: number
   setEdit: (edit: EditRequest | undefined) => void
   setHint: (hint: DropHint | undefined) => void
@@ -245,7 +247,13 @@ export const TabRow = memo(function TabRow({
           dispatch({ type: 'placeInSplit', id: dragTab.id, target: item.id, side: dropPos === 'split-left' ? 'left' : 'right' })
           return
         }
-        onDrop(event, section === 'pinned' ? { section, folderId, index: dropPos === 'after' ? index + 1 : index } : { section, index: dropPos === 'after' ? index + 1 : index })
+        const targetIndex = dropPos === 'after' ? index + 1 : index
+        onDrop(
+          event,
+          section === 'pinned'
+            ? { section, folderId, index: targetIndex }
+            : { section, index: targetIndex, ...(todayGroupId ? { groupId: todayGroupId } : {}) }
+        )
       }}
       onClick={(event: MouseEvent) => {
         // A double-click's second click starts a rename; activating again would give the page the keyboard.

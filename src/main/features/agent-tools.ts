@@ -325,7 +325,7 @@ export class AgentTools {
     if (!postBody && !(await owner.approvals.allow({ url, method: 'GET', navigation: true }, owner.client))) return
     const opener = stillAllowed()
     if (!opener) return
-    const item = this.browser.tabs.newTab('about:blank', { spaceId: opener.space.id, activate: false })
+    const item = this.browser.tabs.newTab('about:blank', { spaceId: opener.space.id, activate: false, openerId: opener.item.id })
     const page = await this.page(item.id, true, LOAD_WAIT_MS, owner.scope).catch(() => undefined)
     const childAllowed = (target: WebContents) =>
       !!stillAllowed() && !!actableItem(this.browser.state, item.id, owner.scope) && this.browser.live.get(item.id)?.wc === target && !target.isDestroyed()

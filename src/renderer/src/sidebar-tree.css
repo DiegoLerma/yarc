@@ -320,6 +320,84 @@
   font-weight: 600;
 }
 
+.tab-group,
+.tab-group-children {
+  --group-color: var(--tab-group-grey);
+}
+
+.tab-group {
+  --group-dot: 9px;
+
+  gap: var(--spacing-sm);
+}
+
+.tab-group-chevron {
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  flex: none;
+  transition: transform var(--duration-fade) var(--ease);
+}
+
+.tab-group.open .tab-group-chevron {
+  transform: rotate(90deg);
+}
+
+.tab-group-dot {
+  width: var(--group-dot);
+  height: var(--group-dot);
+  border-radius: var(--radius-pill);
+  background: var(--group-color);
+  flex: none;
+}
+
+.tab-group .title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tab-group .title.unnamed {
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.tab-group-count {
+  font-size: var(--type-xs);
+  color: var(--text-3);
+  padding-right: var(--spacing-xs);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.tab-group:hover .tab-group-count {
+  display: none;
+}
+
+.tab-group .tab-group-action {
+  opacity: 0;
+  width: 24px;
+  height: 24px;
+}
+
+.tab-group:hover .tab-group-action {
+  opacity: 1;
+}
+
+.tab-group:not(:hover) .tab-group-action {
+  display: none;
+}
+
+.tab-group-children {
+  --group-rail: 2px;
+  --group-rail-left: 9px;
+
+  background: linear-gradient(
+      color-mix(in oklab, var(--group-color) 55%, transparent),
+      color-mix(in oklab, var(--group-color) 55%, transparent)
+    )
+    var(--group-rail-left) var(--spacing-2xs) / var(--group-rail) calc(100% - 2 * var(--spacing-2xs)) no-repeat;
+}
+
 .children {
   padding-left: var(--spacing-xl);
   display: flex;

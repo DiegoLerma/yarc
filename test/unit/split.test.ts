@@ -6,6 +6,7 @@ import {
   dragBorder,
   flipSplit,
   gather,
+  gatherSplit,
   isFullSplit,
   layoutPanes,
   movePane,
@@ -352,4 +353,36 @@ test('a tab opened from any pane of a Today split lands above the split row with
   }
   assert.equal(todayInsertIndex(space, 'left'), 1)
   assert.equal(todayInsertIndex(space, 'right'), 1)
+})
+
+test('a mixed split across a Today group boundary renders as separate rows and does not cross-gather', () => {
+  const groupedTab = (id: string, groupId?: string): TabItem => ({
+    id,
+    url: `https://${id}.example`,
+    title: id,
+    lastActive: 0,
+    ...(groupId ? { groupId } : {})
+  })
+  const list = [groupedTab('g1', 'grpA'), groupedTab('g2', 'grpA'), groupedTab('u1'), groupedTab('u2')]
+  const mixedSplit = [{ id: 's-mixed', root: newSplitRoot('g1', 'u1', 'right') }]
+  const { rows: mixedRows, hidden: mixedHidden } = splitRows(mixedSplit, list)
+  assert.equal(mixedRows.size, 0)
+  assert.equal(mixedHidden.size, 0)
+
+  const sameGroupSplit = [{ id: 's-same', root: newSplitRoot('g1', 'g2', 'right') }]
+  const { rows: sameRows, hidden: sameHidden } = splitRows(sameGroupSplit, list)
+  assert.deepEqual([...sameRows], [['g1', ['g1', 'g2']]])
+  assert.deepEqual([...sameHidden], ['g2'])
+
+  // Opening a tab from either pane of a mixed split lands right above that pane in its own container.
+  assert.equal(todayInsertIndex({ today: list, splits: mixedSplit }, 'g1'), 0)
+  assert.equal(todayInsertIndex({ today: list, splits: mixedSplit }, 'u1'), 2)
+
+  // Dragging a mixed-split tab out of its group anchors the reunited split at the drop position instead of snapping back up.
+  const afterDragOut = [groupedTab('u1'), groupedTab('x'), groupedTab('y'), groupedTab('g1')]
+  const anchored = gatherSplit({ today: afterDragOut, pinned: [], splits: mixedSplit }, 'g1', 'g1')
+  assert.deepEqual(
+    anchored.today.map((item) => item.id),
+    ['x', 'y', 'u1', 'g1']
+  )
 })

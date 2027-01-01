@@ -22,6 +22,7 @@ function install(invoke: Invoke, subscribe: Subscribe, isPageFrame: boolean): vo
     gcm?: Record<string, unknown>
     sidePanel?: Record<string, unknown>
     debugger?: Record<string, unknown>
+    tabGroups?: Record<string, unknown>
     tabs?: Record<string, unknown>
   }
   type Callback = (...args: unknown[]) => void
@@ -218,6 +219,32 @@ function install(invoke: Invoke, subscribe: Subscribe, isPageFrame: boolean): vo
     Object.defineProperty(chrome, 'debugger', { value: debuggerApi, enumerable: true, configurable: true })
   }
 
+  if (manifestPerms.includes('tabGroups')) {
+    const tabGroupsApi = {
+      TAB_GROUP_ID_NONE: -1,
+      Color: {
+        GREY: 'grey',
+        BLUE: 'blue',
+        RED: 'red',
+        YELLOW: 'yellow',
+        GREEN: 'green',
+        PINK: 'pink',
+        PURPLE: 'purple',
+        CYAN: 'cyan',
+        ORANGE: 'orange'
+      },
+      get: call('tabGroups.get'),
+      query: call('tabGroups.query'),
+      update: call('tabGroups.update'),
+      move: call('tabGroups.move'),
+      onCreated: makeEvent('tabGroups.onCreated'),
+      onUpdated: makeEvent('tabGroups.onUpdated'),
+      onMoved: silentEvent(),
+      onRemoved: makeEvent('tabGroups.onRemoved')
+    }
+    Object.defineProperty(chrome, 'tabGroups', { value: tabGroupsApi, enumerable: true, configurable: true })
+  }
+
   const captureVisibleTab = (...rawArgs: unknown[]) => {
     const callback = typeof rawArgs.at(-1) === 'function' ? (rawArgs.pop() as (...args: unknown[]) => void) : undefined
     while (rawArgs.length > 0 && rawArgs.at(-1) === undefined) rawArgs.pop()
@@ -236,7 +263,9 @@ function install(invoke: Invoke, subscribe: Subscribe, isPageFrame: boolean): vo
   if (!chrome.tabs) Object.defineProperty(chrome, 'tabs', { value: tabsBase, enumerable: true, configurable: true })
   Object.assign(tabsBase, {
     MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND: 2,
-    captureVisibleTab
+    captureVisibleTab,
+    group: call('tabs.group'),
+    ungroup: call('tabs.ungroup')
   })
 
   const baseRuntime = chrome.runtime

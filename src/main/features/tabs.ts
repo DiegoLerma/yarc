@@ -1,7 +1,8 @@
 import type { Action, DropTarget } from '../../shared/actions'
-import { paneIds, removeFromSplits, splitOf, todayInsertIndex } from '../../shared/split'
+import { gatherSplit, paneIds, removeFromSplits, splitOf, todayInsertIndex } from '../../shared/split'
+import { groupIntId, inheritedTabGroupId, resolveTodayGroupDrop, tabGroupRange, type TabGroupColor } from '../../shared/tab-groups'
 import { containsNode, findCanvas, findFolder, findInPinned, findItem, profileOfItem, spaceItems, stripKind, walkPinned } from '../../shared/tree'
-import type { ArchivedTab, ID, PersistedState, PinnedNode, PinnedTab, Space, SplitAt, TabItem } from '../../shared/types'
+import type { ArchivedTab, ID, PersistedState, PinnedNode, PinnedTab, Space, SplitAt, TabGroup, TabItem } from '../../shared/types'
 import { withoutSignIn } from '../../shared/url'
 import type { Browser } from '../browser'
 import { MAX_ARCHIVE, newId } from '../core/store'
@@ -73,10 +74,17 @@ export class Tabs {
 
   newTab(address: string, opts: { id?: ID; title?: string; activate?: boolean; spaceId?: ID; openerId?: ID } = {}): TabItem {
     const url = withoutSignIn(address)
-    const openerFound = !opts.spaceId && opts.openerId ? findItem(this.browser.state, opts.openerId) : undefined
+    const openerFound = opts.openerId ? findItem(this.browser.state, opts.openerId) : undefined
     const openerSpaceId = openerFound && openerFound.loc.kind !== 'favorite' ? openerFound.loc.spaceId : undefined
     const space = (opts.spaceId && this.browser.store.space(opts.spaceId)) || (openerSpaceId && this.browser.store.space(openerSpaceId)) || this.browser.space
-    const item: TabItem = { id: opts.id ?? newId(), url, title: opts.title ?? url, lastActive: Date.now() }
+    const inheritedGroupId = inheritedTabGroupId(this.browser.state, space, opts.openerId)
+    const item: TabItem = {
+      id: opts.id ?? newId(),
+      url,
+      title: opts.title ?? url,
+      lastActive: Date.now(),
+      ...(inheritedGroupId ? { groupId: inheritedGroupId } : {})
+    }
     space.today.splice(todayInsertIndex(space, opts.openerId), 0, item)
     const holdsSignIn = address !== url
     if (holdsSignIn) this.browser.liveFor(item, address)
@@ -317,20 +325,7 @@ export class Tabs {
     return protectedIds
   }
 
-  clearToday(): void {
-    const space = this.browser.space
-    if (!space.today.length) return
-    const window = this.browser.cur
-    const armed = this.isClearArmed(this.browser.state, window)
-    const protectedIds = armed ? undefined : this.protectedTodayIds(space)
-    const remove: TabItem[] = []
-    const keep: TabItem[] = []
-    for (const item of space.today) (protectedIds?.has(item.id) ? keep : remove).push(item)
-    if (!remove.length) {
-      this.armClear(space, window)
-      this.browser.emitSoon()
-      return
-    }
+  private closeTodayTabs(space: Space, remove: TabItem[], options: { armClear?: boolean; fallbackToNextActive?: boolean } = {}): void {
     const removedIds = new Set(remove.map((item) => item.id))
     const inSpace = new Set(spaceItems(this.browser.state, space).map((item) => item.id))
     const survivingPartnerIn = (splits: Space['splits'], activeId: ID | undefined) => {
@@ -338,6 +333,7 @@ export class Tabs {
       return split && paneIds(split.root).find((paneId) => !removedIds.has(paneId) && inSpace.has(paneId))
     }
     const survivingPartner = survivingPartnerIn(space.splits, space.activeItemId)
+    const window = this.browser.cur
     const otherPartners = new Map(
       this.browser.wins
         .filter((other) => other !== window && other.open && other.layout.views.some((pane) => removedIds.has(pane.id)))
@@ -349,16 +345,35 @@ export class Tabs {
       this.browser.closeLiveWithUndo(item.id)
     }
     this.mru = this.mru.filter((recent) => !removedIds.has(recent))
-    space.today = keep
+    space.today = space.today.filter((item) => !removedIds.has(item.id))
     const wasActiveRemoved = !!(space.activeItemId && removedIds.has(space.activeItemId))
-    if (wasActiveRemoved) space.activeItemId = survivingPartner
-    if (keep.length) this.armClear(space, window)
-    else this.disarmClear()
+    if (wasActiveRemoved) {
+      space.activeItemId = survivingPartner ?? (options.fallbackToNextActive ? this.nextActiveAfter(space, remove[0].id) : undefined)
+    }
+    if (options.armClear) {
+      if (space.today.length) this.armClear(space, window)
+      else this.disarmClear()
+    }
     for (const [other, partner] of otherPartners) {
       this.browser.inWin(other, () => (partner ? this.browser.activate(partner, false) : this.browser.layout()))
     }
-    if (wasActiveRemoved && survivingPartner) this.browser.activate(survivingPartner)
+    if (wasActiveRemoved && space.activeItemId) this.browser.activate(space.activeItemId)
     else this.browser.relayout()
+  }
+
+  clearToday(): void {
+    const space = this.browser.space
+    if (!space.today.length) return
+    const window = this.browser.cur
+    const armed = this.isClearArmed(this.browser.state, window)
+    const protectedIds = armed ? undefined : this.protectedTodayIds(space)
+    const remove = protectedIds ? space.today.filter((item) => !protectedIds.has(item.id)) : [...space.today]
+    if (!remove.length) {
+      this.armClear(space, window)
+      this.browser.emitSoon()
+      return
+    }
+    this.closeTodayTabs(space, remove, { armClear: true })
   }
 
   showStart(): void {
@@ -387,11 +402,13 @@ export class Tabs {
     found.loc.list.splice(found.loc.index, 1)
     if (found.loc.kind === 'today') {
       const pinned: PinnedTab = { ...stripKind(item), kind: 'tab', savedUrl: item.url, savedTitle: item.savedTitle }
+      delete pinned.groupId
       space.pinned.push(pinned)
       this.browser.toast('Pinned tab')
     } else {
       const unpinned = stripKind(item)
       delete unpinned.savedUrl
+      delete unpinned.groupId
       space.today.unshift(unpinned)
     }
     // The next tour step can insert a tab at the front of Today, invalidating the index above.
@@ -406,6 +423,7 @@ export class Tabs {
     const profile = this.browser.store.profile(space.profileId)!
     found.loc.list.splice(found.loc.index, 1)
     const fav = stripKind(found.item)
+    delete fav.groupId
     fav.savedUrl ??= fav.url
     profile.favorites.push(fav)
     this.browser.changed()
@@ -439,19 +457,46 @@ export class Tabs {
     if (isFolder && to.section !== 'pinned') return
     const split = isFolder || to.section === 'favorites' ? undefined : splitOf(space.splits, id)
     const ids = split ? paneIds(split.root) : [id]
-    const group = fromList.filter((member) => ids.includes(member.id))
+    const draggedGroupId = !isFolder && fromList === space.today ? (node as TabItem).groupId : undefined
+    const group = fromList.filter((member) => {
+      if (!ids.includes(member.id)) return false
+      if (fromList === space.today && !isFolder && ('groupId' in member ? member.groupId : undefined) !== draggedGroupId) return false
+      return true
+    })
     const profileBefore = new Map(group.map((member) => [member.id, profileOfItem(this.browser.state, member.id)]))
     let index = to.index
-    if (fromList === target) index -= group.filter((member) => fromList.indexOf(member) < to.index).length
+    let nextTodayGroupId: ID | undefined
+    if (!isFolder && to.section === 'today') {
+      const resolved = resolveTodayGroupDrop(
+        space.today,
+        group.map((member) => member.id),
+        to.index,
+        to.groupId
+      )
+      index = resolved.index
+      nextTodayGroupId = resolved.groupId
+    }
+    if (fromList === target) index -= group.filter((member) => fromList.indexOf(member) < index).length
     for (const member of group) fromList.splice(fromList.indexOf(member), 1)
     const moved = group.map((member) => {
       if (isFolder) return member
       const item = stripKind(member as TabItem)
-      if (to.section === 'today') delete item.savedUrl
-      else item.savedUrl ??= item.url
+      if (to.section === 'today') {
+        delete item.savedUrl
+        if (nextTodayGroupId) item.groupId = nextTodayGroupId
+        else delete item.groupId
+      } else {
+        delete item.groupId
+        item.savedUrl ??= item.url
+      }
       return to.section === 'pinned' ? ({ ...item, kind: 'tab' } satisfies PinnedTab) : item
     })
     target.splice(Math.max(0, Math.min(index, target.length)), 0, ...moved)
+    if (!isFolder && to.section === 'today' && split && draggedGroupId !== nextTodayGroupId) {
+      const gathered = gatherSplit(space, id, id)
+      space.today = gathered.today
+      space.pinned = gathered.pinned
+    }
     if (!isFolder) {
       for (const member of group) {
         if (profileOfItem(this.browser.state, member.id) === profileBefore.get(member.id)) continue
@@ -473,6 +518,7 @@ export class Tabs {
     found.loc.list.splice(found.loc.index, 1)
     from.splits = removeFromSplits(from.splits, id)
     const item = stripKind(found.item)
+    delete item.groupId
     if (found.loc.kind === 'pinned') target.pinned.push({ ...item, kind: 'tab' })
     else target.today.unshift(item)
     if (from.profileId !== target.profileId) this.browser.dropLive(id)
@@ -535,5 +581,133 @@ export class Tabs {
     if (hit.space.activeItemId === id) hit.space.activeItemId = undefined
     this.browser.relayoutAll()
     this.browser.changed()
+  }
+
+  toggleTabGroup(id: ID): void {
+    const group = this.browser.space.groups?.find((entry) => entry.id === id)
+    if (!group) return
+    group.collapsed = !group.collapsed
+    this.browser.changed()
+  }
+
+  ungroupTabGroup(id: ID): void {
+    const space = this.browser.space
+    if (!space.groups?.some((entry) => entry.id === id)) return
+    const ungroupedIds: ID[] = []
+    for (const item of space.today) {
+      if (item.groupId !== id) continue
+      delete item.groupId
+      ungroupedIds.push(item.id)
+    }
+    for (const itemId of ungroupedIds) {
+      if (!splitOf(space.splits, itemId)) continue
+      const gathered = gatherSplit(space, itemId)
+      space.today = gathered.today
+      space.pinned = gathered.pinned
+    }
+    this.browser.changed()
+  }
+
+  closeTabGroup(id: ID): void {
+    const space = this.browser.space
+    const members = space.today.filter((item) => item.groupId === id)
+    if (!members.length) return
+    this.closeTodayTabs(space, members, { fallbackToNextActive: true })
+  }
+
+  groupTodayTabs(options: { itemIds: ID[]; targetSpaceId: ID; existingGroupUuid?: ID; onCreated?: (groupUuid: ID) => void }): ID {
+    const targetSpace = this.browser.store.space(options.targetSpaceId)
+    if (!targetSpace) throw new Error('Target space not found.')
+    let groupUuid = options.existingGroupUuid
+    if (groupUuid) {
+      if (!targetSpace.groups?.some((entry) => entry.id === groupUuid)) throw new Error('Tab group not found.')
+    } else {
+      const usedInts = new Set(
+        this.browser.state.spaces
+          .filter((candidate) => candidate.profileId === targetSpace.profileId)
+          .flatMap((candidate) => (candidate.groups ?? []).map((entry) => groupIntId(entry.id)))
+      )
+      groupUuid = newId()
+      while (usedInts.has(groupIntId(groupUuid))) groupUuid = newId()
+      const created: TabGroup = { id: groupUuid, title: '', color: 'grey', collapsed: false }
+      targetSpace.groups = [...(targetSpace.groups ?? []), created]
+      options.onCreated?.(groupUuid)
+    }
+    let movedAcrossSpaces = false
+    let currentWindowActiveMoved = false
+    for (const itemId of options.itemIds) {
+      const found = findItem(this.browser.state, itemId)
+      if (!found || found.loc.kind !== 'today') continue
+      const fromSpace = this.browser.store.space(found.loc.spaceId)
+      if (!fromSpace || fromSpace.profileId !== targetSpace.profileId) continue
+      const crossesSpace = fromSpace.id !== targetSpace.id
+      if (crossesSpace) {
+        fromSpace.today.splice(found.loc.index, 1)
+        fromSpace.splits = removeFromSplits(fromSpace.splits, itemId)
+        this.browser.agent?.releaseSpaceTab(fromSpace.id, itemId)
+        if (fromSpace.activeItemId === itemId) {
+          fromSpace.activeItemId = this.nextActiveAfter(fromSpace, itemId)
+          if (fromSpace.id === this.browser.space.id) currentWindowActiveMoved = true
+        }
+        found.item.groupId = groupUuid
+        const range = tabGroupRange(targetSpace.today, groupUuid)
+        if (range) targetSpace.today.splice(range.end + 1, 0, found.item)
+        else targetSpace.today.unshift(found.item)
+        movedAcrossSpaces = true
+      } else {
+        const range = options.existingGroupUuid ? tabGroupRange(targetSpace.today, groupUuid) : undefined
+        if (range && found.item.groupId !== groupUuid) {
+          targetSpace.today.splice(found.loc.index, 1)
+          const updatedRange = tabGroupRange(targetSpace.today, groupUuid)!
+          found.item.groupId = groupUuid
+          targetSpace.today.splice(updatedRange.end + 1, 0, found.item)
+        } else {
+          found.item.groupId = groupUuid
+        }
+      }
+    }
+    if (movedAcrossSpaces) {
+      if (currentWindowActiveMoved && this.browser.space.activeItemId) {
+        this.browser.activate(this.browser.space.activeItemId, false)
+        this.browser.relayoutAll()
+      } else {
+        this.browser.relayoutAll()
+        this.browser.changed()
+      }
+    } else {
+      this.browser.changed()
+    }
+    return groupUuid
+  }
+
+  ungroupTodayTabs(itemIds: ID[]): void {
+    let mutated = false
+    for (const itemId of itemIds) {
+      const found = findItem(this.browser.state, itemId)
+      if (found?.loc.kind === 'today' && found.item.groupId !== undefined) {
+        delete found.item.groupId
+        mutated = true
+        const space = this.browser.store.space(found.loc.spaceId)
+        if (space && splitOf(space.splits, itemId)) {
+          const gathered = gatherSplit(space, itemId)
+          space.today = gathered.today
+          space.pinned = gathered.pinned
+        }
+      }
+    }
+    if (mutated) this.browser.changed()
+  }
+
+  updateTabGroup(groupUuid: ID, patch: { title?: string; color?: TabGroupColor; collapsed?: boolean }): boolean {
+    for (const space of this.browser.state.spaces) {
+      const group = space.groups?.find((entry) => entry.id === groupUuid)
+      if (!group) continue
+      if (patch.title !== undefined) group.title = patch.title
+      if (patch.color !== undefined) group.color = patch.color
+      if (patch.collapsed !== undefined) group.collapsed = patch.collapsed
+      this.browser.changed()
+      return true
+    }
+    return false
   }
 }

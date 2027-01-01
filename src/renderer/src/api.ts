@@ -28,7 +28,7 @@ for (const [name, pixels] of Object.entries(SIDEBAR_CSS_LENGTHS)) document.docum
 // Chromium also gives the page the keys an input method uses, such as the Enter that accepts a word.
 window.addEventListener('keydown', (event) => event.isComposing && event.stopImmediatePropagation(), true)
 export const dispatch = (a: Action) => void arc.dispatch(a)
-type SidebarMenu = { type: 'itemMenu' | 'folderMenu' | 'canvasMenu' | 'spaceMenu'; id: ID } | { type: 'sidebarMenu' }
+type SidebarMenu = { type: 'itemMenu' | 'folderMenu' | 'tabGroupMenu' | 'canvasMenu' | 'spaceMenu'; id: ID } | { type: 'sidebarMenu' }
 export const openMenu = (menu: SidebarMenu) => (event: { preventDefault(): void; clientX: number; clientY: number }) => {
   event.preventDefault()
   dispatch({ ...menu, x: event.clientX, y: event.clientY })

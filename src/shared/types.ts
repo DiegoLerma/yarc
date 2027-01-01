@@ -8,6 +8,7 @@ import type { SitePermissionRow } from './permissions'
 import type { Reader } from './reader'
 import type { SettingId } from './settings-list'
 import type { Side } from './split'
+import type { TabGroupColor } from './tab-groups'
 import type { ImportSummary, OnboardingScreen } from './onboarding'
 import type { TourProgress } from './tour'
 import type { HistorySyncStatus, SyncLocation } from './sync'
@@ -28,6 +29,8 @@ export interface TabItem {
   savedTitle?: string
   /** Epoch ms; drives auto-archive and MRU. */
   lastActive: number
+  /** Today group id on this computer; unset outside Today and never synced. */
+  groupId?: ID
 }
 
 export interface PinnedTab extends TabItem {
@@ -92,6 +95,14 @@ export interface Split {
   root: SplitGroup
 }
 
+/** A visual Today tab group created by an extension on this computer; never synced. */
+export interface TabGroup {
+  id: ID
+  title: string
+  color: TabGroupColor
+  collapsed: boolean
+}
+
 export interface Space {
   id: ID
   name: string
@@ -108,6 +119,8 @@ export interface Space {
   pinned: PinnedNode[]
   /** Newest first. */
   today: TabItem[]
+  /** Local-only Today tab groups (src/shared/tab-groups.ts); never synced. */
+  groups?: TabGroup[]
   splits: Split[]
   activeItemId?: ID
   /** What AI apps may do here over MCP (src/main/features/agent.ts); unset is nothing. Not synced: it is this computer's choice. */

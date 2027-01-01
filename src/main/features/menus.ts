@@ -42,7 +42,7 @@ export function buildContextMenu(browser: Browser, tab: LiveTab, p: ContextMenuP
       items.push({ label: 'Open Link in New Tab', click: () => browser.tabs.open(p.linkURL, 'background', { openerId: tab.itemId }) })
       if (WEB_LINK.test(p.linkURL) && tab.host === browser) items.push({ label: 'Open Link in Peek', click: () => browser.peekLink(tab, p.linkURL) })
       items.push(
-        { label: 'Open Link in Split View', click: () => void browser.dispatch({ type: 'open', url: p.linkURL, where: 'split' }) },
+        { label: 'Open Link in Split View', click: () => void browser.dispatch({ type: 'open', url: p.linkURL, where: 'split', openerId: tab.itemId }) },
         { label: 'Open Link in a Little Window', click: () => browser.openLittle(p.linkURL) },
         { label: 'Open Link in Incognito Window', click: () => browser.openIncognito(p.linkURL) }
       )
@@ -452,6 +452,17 @@ export function buildFolderMenu(browser: Browser, id: string): Menu | undefined 
     rename,
     { type: 'separator' },
     { label: 'Delete Folder (keep tabs)', click: () => void browser.dispatch({ type: 'deleteFolder', id }) }
+  ])
+}
+
+export function buildTabGroupMenu(browser: Browser, id: string): Menu | undefined {
+  const group = browser.store.activeSpace.groups?.find((entry) => entry.id === id)
+  if (!group) return undefined
+  return Menu.buildFromTemplate([
+    { label: group.collapsed ? 'Expand Group' : 'Collapse Group', click: () => void browser.dispatch({ type: 'toggleTabGroup', id }) },
+    { label: 'Ungroup', click: () => void browser.dispatch({ type: 'ungroupTabGroup', id }) },
+    { type: 'separator' },
+    { label: 'Close Group', click: () => void browser.dispatch({ type: 'closeTabGroup', id }) }
   ])
 }
 

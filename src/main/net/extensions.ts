@@ -2,8 +2,11 @@ import { BrowserWindow, MenuItem, nativeImage, session, type BaseWindow, type Co
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { installChromeWebStore } from 'electron-chrome-web-store'
 import { join } from 'node:path'
+import { groupIntId, TAB_GROUP_ID_NONE } from '../../shared/tab-groups'
+import { findItem } from '../../shared/tree'
 import type { ID } from '../../shared/types'
 import type { Browser } from '../browser'
+import { spaceOf } from '../features/window-state'
 import { NetRules } from './declarative-net-request'
 import { ExtensionAccess } from './extension-access'
 import { ExtensionApis } from './extension-apis'
@@ -15,6 +18,7 @@ import { ExtensionGrants, readGrants } from './extension-grants'
 import { ExtensionGuard } from './extension-guard'
 import { ExtensionPermissions, onlyUnasked } from './extension-permissions'
 import { ExtensionSidePanels, type ExtensionSidePanelHost, type VisibleSidePanel } from './extension-side-panel'
+import { ExtensionTabGroups, type ExtensionTabGroupsHost, type HostedTabGroup } from './extension-tab-groups'
 import type { ExtensionUpdates } from './extension-updates'
 import { foldersIn, isInside, UnpackedFolders, unpackedProblem } from './unpacked-extensions'
 import { logInfo } from '../core/log'
@@ -28,7 +32,12 @@ const BACKGROUNDS_SETTLED_AFTER = 10_000
 const LONGEST_NAME_IN_STORE = 75
 
 /** The library's tabs, and its way to send an extension an event, which it doesn't export. */
-type LibraryInternals = { ctx: { router: { sendEvent(extensionId: string, name: string, ...args: unknown[]): void }; store: { getTabById(tabId: number): WebContents | undefined } } }
+type LibraryInternals = {
+  ctx: {
+    router: { sendEvent(extensionId: string, name: string, ...args: unknown[]): void }
+    store: { getTabById(tabId: number): WebContents | undefined; tabToWindow: WeakMap<WebContents, BaseWindow> }
+  }
+}
 /** The library's PopupView, which it doesn't export. */
 type Popup = { extensionId: string; parent?: BaseWindow; on(event: 'will-move' | 'moved', listener: (position: Point) => void): void; setAside(): void; bringBack(): void; destroy(): void }
 type ActionMenu = { menu: Menu; extensionId: string; anchorRect: Rectangle; sender?: WebContents }
@@ -45,6 +54,7 @@ interface ProfileExtensions {
   sidePanels: ExtensionSidePanels
   apis: ExtensionApis
   debuggers: ExtensionDebuggers
+  tabGroups: ExtensionTabGroups
   unpacked: UnpackedFolders
   updates: Promise<ExtensionUpdates>
 }
@@ -92,6 +102,7 @@ export class Extensions {
     const debuggers = new ExtensionDebuggers(apis, this.debuggerHost(rt.id))
     const captureTab = new ExtensionCaptureTab(apis, access, (windowId) => this.activeTabInWindow(rt.id, windowId))
     const internals = () => (ext as unknown as LibraryInternals).ctx
+    const tabGroups = new ExtensionTabGroups(rt.id, apis, access, this.tabGroupsHost(rt.id, internals))
     let lastPopup: Popup | undefined
     const permissions = new ExtensionPermissions(access, {
       spendGesture: (extensionId) => gestures.spendOnQuestion(extensionId),
@@ -110,8 +121,17 @@ export class Extensions {
     rt.session.registerPreloadScript({ id: 'yarc-ext-apis-sw', type: 'service-worker', filePath: apisPreload })
     const ext = new ElectronChromeExtensions({
       session: rt.session,
+      assignTabDetails: (details, wc) => {
+        details.groupId = tabGroups.groupIdForTab(wc.id)
+      },
       createTab: async (details) => {
-        const item = b.tabs.newTab(details.url || 'about:blank', { activate: details.active !== false })
+        const openerTabId = (details as { openerTabId?: unknown }).openerTabId
+        const openerLive =
+          typeof openerTabId === 'number'
+            ? [...b.live.values()].find((live) => !live.destroyed && live.profileId === rt.id && live.wc.id === openerTabId)
+            : undefined
+        const openerId = openerLive && b.space.today.some((entry) => entry.id === openerLive.itemId) ? openerLive.itemId : undefined
+        const item = b.tabs.newTab(details.url || 'about:blank', { activate: details.active !== false, openerId })
         const tab = b.liveFor(item)
         return [tab.wc, b.window.win]
       },
@@ -175,7 +195,8 @@ export class Extensions {
     })
     let updates: ExtensionUpdates | undefined
     const updatesReady = import('./extension-updates').then(({ ExtensionUpdates }) => (updates = new ExtensionUpdates(rt.session, folder, join(b.profiles.dir(rt.id), 'Extension Updates'), access, () => refresh())))
-    this.byProfile.set(rt.id, { library: ext, session: rt.session, folder, grants, access, rules, sidePanels, apis, debuggers, unpacked, updates: updatesReady })
+    this.byProfile.set(rt.id, { library: ext, session: rt.session, folder, grants, access, rules, sidePanels, apis, debuggers, tabGroups, unpacked, updates: updatesReady })
+    tabGroups.seed()
     // After the library's preload (registered above), so `chrome` already has its APIs to copy.
     const filePath = join(__dirname, '../preload/extension-browser.js')
     rt.session.registerPreloadScript({ id: 'yarc-browser-namespace', type: 'frame', filePath })
@@ -314,11 +335,13 @@ export class Extensions {
       tab.wc.once('destroyed', () => {
         profile.sidePanels.tabRemoved(tabId)
         profile.debuggers.tabRemoved(tabId)
+        profile.tabGroups.tabRemoved(tabId)
       })
     }
     this.selecting = true
     try {
       profile.library.addTab(tab.wc, win)
+      profile.tabGroups.tabAdded(tab.wc)
     } finally {
       this.selecting = false
     }
@@ -340,7 +363,115 @@ export class Extensions {
   }
 
   windowClosed(windowId: number): void {
-    for (const profile of this.byProfile.values()) profile.sidePanels.windowClosed(windowId)
+    for (const profile of this.byProfile.values()) {
+      profile.sidePanels.windowClosed(windowId)
+      profile.tabGroups.windowClosed()
+    }
+  }
+
+  reconcileTabGroups(): void {
+    for (const profile of this.byProfile.values()) profile.tabGroups.reconcile()
+  }
+
+  private tabGroupsHost(profileId: ID, internals: () => LibraryInternals['ctx']): ExtensionTabGroupsHost {
+    const browser = this.browser
+    const activeSpaceIdOf = (window: Browser['cur']): ID => (window === browser.cur ? browser.state.activeSpaceId : spaceOf(browser.state, window.view))
+    const liveTabWindowId = (tab: LiveTab): number | undefined => {
+      const assigned = internals().store.tabToWindow.get(tab.wc)
+      if (assigned && !assigned.isDestroyed()) {
+        const assignedSession = browser.wins.find((window) => window.open && window.main.win === assigned)
+        if (assignedSession && browser.store.space(activeSpaceIdOf(assignedSession))?.profileId === profileId) {
+          return assigned.id
+        }
+      }
+      const showing = browser.wins.find((window) => window.open && window.main.isShown(tab.view))
+      return showing?.main.win.id
+    }
+    return {
+      groups: (): HostedTabGroup[] => {
+        const result: HostedTabGroup[] = []
+        for (const space of browser.state.spaces) {
+          if (space.profileId !== profileId || !space.groups?.length) continue
+          const windowsByGroup = new Map<ID, number[]>()
+          for (const item of space.today) {
+            if (!item.groupId) continue
+            const live = browser.live.get(item.id)
+            if (!live || live.destroyed) continue
+            const windowId = liveTabWindowId(live)
+            if (windowId === undefined) continue
+            const list = windowsByGroup.get(item.groupId)
+            if (!list) windowsByGroup.set(item.groupId, [windowId])
+            else if (!list.includes(windowId)) list.push(windowId)
+          }
+          for (const group of space.groups) {
+            result.push({ spaceId: space.id, group, liveTabWindowIds: windowsByGroup.get(group.id) ?? [] })
+          }
+        }
+        return result
+      },
+      groupIdForTab: (wcId: number): number => {
+        for (const tab of browser.live.values()) {
+          if (tab.destroyed || tab.profileId !== profileId || tab.wc.id !== wcId) continue
+          const found = findItem(browser.state, tab.itemId)
+          if (!found || found.loc.kind !== 'today' || !found.item.groupId) return TAB_GROUP_ID_NONE
+          const space = browser.store.space(found.loc.spaceId)
+          if (!space?.groups?.some((group) => group.id === found.item.groupId)) return TAB_GROUP_ID_NONE
+          return groupIntId(found.item.groupId)
+        }
+        return TAB_GROUP_ID_NONE
+      },
+      groupIdsByWc: (): Map<number, number> => {
+        const byWc = new Map<number, number>()
+        for (const space of browser.state.spaces) {
+          if (space.profileId !== profileId || !space.groups?.length) continue
+          const validIds = new Set(space.groups.map((group) => group.id))
+          for (const item of space.today) {
+            if (!item.groupId || !validIds.has(item.groupId)) continue
+            const live = browser.live.get(item.id)
+            if (live && !live.destroyed && live.profileId === profileId) byWc.set(live.wc.id, groupIntId(item.groupId))
+          }
+        }
+        return byWc
+      },
+      tabTarget: (wcId: number) => {
+        for (const tab of browser.live.values()) {
+          if (tab.destroyed || tab.profileId !== profileId || tab.wc.id !== wcId) continue
+          const found = findItem(browser.state, tab.itemId)
+          if (!found) return { kind: 'missing' }
+          if (found.loc.kind !== 'today') return { kind: 'unsupported' }
+          const space = browser.store.space(found.loc.spaceId)
+          if (!space || space.profileId !== profileId) return { kind: 'unsupported' }
+          return { kind: 'today', spaceId: space.id, itemId: found.item.id }
+        }
+        if (browser.openLittles().some((little) => little.profile.id === profileId && little.pageId === wcId)) {
+          return { kind: 'unsupported' }
+        }
+        return { kind: 'missing' }
+      },
+      liveTabs: () => [...browser.live.values()].filter((tab) => !tab.destroyed && tab.profileId === profileId).map((tab) => tab.wc),
+      windowForSpace: (spaceId: ID): number => {
+        const match = browser.wins.find((window) => window.open && activeSpaceIdOf(window) === spaceId)
+        return match ? match.main.win.id : -1
+      },
+      spaceOfWindow: (windowId: number) => {
+        const match = browser.wins.find((window) => window.open && window.main.win.id === windowId)
+        if (!match) return undefined
+        const space = browser.store.space(activeSpaceIdOf(match))
+        return space ? { spaceId: space.id, profileId: space.profileId } : undefined
+      },
+      isMainWindowOpen: (windowId: number): boolean => browser.wins.some((window) => window.open && window.main.win.id === windowId),
+      isLittleWindow: (windowId: number): boolean => browser.openLittles().some((little) => little.win.id === windowId),
+      currentWindowId: (): number => {
+        const focused = BrowserWindow.getFocusedWindow()
+        if (focused && !focused.isDestroyed()) {
+          if (browser.isMainWindow(focused) || browser.openLittles().some((little) => little.win === focused)) return focused.id
+        }
+        return browser.cur?.open && !browser.cur.main.win.isDestroyed() ? browser.cur.main.win.id : -1
+      },
+      groupTabs: (options) => browser.tabs.groupTodayTabs(options),
+      ungroupTabs: (itemIds) => browser.tabs.ungroupTodayTabs(itemIds),
+      updateGroup: (groupUuid, patch) => browser.tabs.updateTabGroup(groupUuid, patch)
+    }
   }
 
   private sidePanelHost(profileId: ID): ExtensionSidePanelHost {
@@ -444,10 +575,11 @@ export class Extensions {
 
   /** Call it before YARC knows the tab as an item: the library's removeTab callback closes the item. */
   moveTab(tab: LiveTab, win: BaseWindow): void {
-    const ext = this.byProfile.get(tab.profileId)?.library
-    if (!ext) return
-    ext.removeTab(tab.wc)
-    ext.addTab(tab.wc, win)
+    const profile = this.byProfile.get(tab.profileId)
+    if (!profile) return
+    profile.library.removeTab(tab.wc)
+    profile.library.addTab(tab.wc, win)
+    profile.tabGroups.tabAdded(tab.wc)
   }
 
   contextMenuItems(tab: LiveTab, params: ContextMenuParams): MenuItem[] {

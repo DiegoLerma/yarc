@@ -50,6 +50,8 @@ The same in light and dark: `--danger` `#d33`, `--warning` `#d97706`, `--success
 
 The palette offered for a space is `SPACE_PALETTE` in `src/shared/colors.ts`: Violet `#7c6cf2` (default), Rose `#e0607e`, Sky `#3fa7d6`, Green `#3dbb8a`, Amber `#f2a541`, Orchid `#c06cf2`, Blue `#5b7bd6`, Gray `#8a8a8a`, plus any colour from the HSV picker. The name is the swatch's tooltip and what a screen reader says.
 
+Extension tab groups in Today use nine `--tab-group-*` tokens (`grey`, `blue`, `red`, `yellow`, `green`, `pink`, `purple`, `cyan`, `orange`), reusing `--extension-tile`, `--danger`, `--gold`, `--success`, `--warning` and the matching `SPACE_PALETTE` hues (`#5b7bd6`, `#e0607e`, `#7c6cf2`, `#3fa7d6`) as a colour dot beside a `--text` title.
+
 Three surfaces keep their own colours:
 
 - Settings adds `--set-*` tokens for its controls (`panels/settings.css`); the Library uses them too.

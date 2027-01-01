@@ -153,6 +153,90 @@ describe('undoing a change to the sidebar', () => {
     takeBack(state, closing)
     assert.deepEqual(ids(state.spaces), ['work', 'home'])
   })
+
+  test('undoing Close Group or Ungroup restores the group title, colour and member groupIds', () => {
+    const state = sidebar()
+    home(state).groups = [{ id: 'grp-1', title: 'Claude', color: 'orange', collapsed: false }]
+    home(state).today[0].groupId = 'grp-1'
+    home(state).today[1].groupId = 'grp-1'
+
+    const closingGroup = changed(state, () => {
+      home(state).today = home(state).today.filter((item) => item.groupId !== 'grp-1')
+      delete home(state).groups
+    })
+    assert.equal(sameArrangement(closingGroup.before, closingGroup.after), false)
+    assert.deepEqual(takeBack(state, closingGroup), { cameBack: ['news', 'docs'], left: [] })
+    assert.deepEqual(home(state).groups, [{ id: 'grp-1', title: 'Claude', color: 'orange', collapsed: false }])
+    assert.deepEqual(
+      home(state).today.map((item) => [item.id, item.groupId]),
+      [
+        ['news', 'grp-1'],
+        ['docs', 'grp-1'],
+        ['mail', undefined]
+      ]
+    )
+
+    const ungrouping = changed(state, () => {
+      for (const item of home(state).today) delete item.groupId
+      delete home(state).groups
+    })
+    assert.equal(sameArrangement(ungrouping.before, ungrouping.after), false)
+    takeBack(state, ungrouping)
+    assert.deepEqual(home(state).groups, [{ id: 'grp-1', title: 'Claude', color: 'orange', collapsed: false }])
+    assert.deepEqual(
+      home(state).today.map((item) => [item.id, item.groupId]),
+      [
+        ['news', 'grp-1'],
+        ['docs', 'grp-1'],
+        ['mail', undefined]
+      ]
+    )
+  })
+
+  test('undoing an earlier ungroup keeps same-space later groups and strips cross-space groupIds when returning a moved tab', () => {
+    const state = sidebar()
+    home(state).groups = [{ id: 'grp-1', title: 'Old', color: 'blue', collapsed: false }]
+    home(state).today[0].groupId = 'grp-1'
+
+    const ungrouping = changed(state, () => {
+      delete home(state).today[0].groupId
+      delete home(state).groups
+    })
+
+    // Afterwards, an extension groups docs and moves jira from Work into Home under grp-2.
+    const moved = work(state).today.shift()!
+    moved.groupId = 'grp-2'
+    home(state).today[1].groupId = 'grp-2'
+    home(state).today.splice(2, 0, moved)
+    home(state).groups = [{ id: 'grp-2', title: 'Claude', color: 'orange', collapsed: false }]
+
+    takeBack(state, ungrouping)
+
+    assert.deepEqual(ids(work(state).today), ['jira'])
+    assert.equal(work(state).today[0].groupId, undefined)
+    assert.equal(work(state).groups, undefined)
+    assert.deepEqual(ids(home(state).today), ['news', 'docs', 'mail'])
+    assert.equal(home(state).today.find((item) => item.id === 'news')?.groupId, 'grp-1')
+    assert.equal(home(state).today.find((item) => item.id === 'docs')?.groupId, 'grp-2')
+    assert.deepEqual(
+      home(state).groups?.map((group) => group.id).sort(),
+      ['grp-1', 'grp-2']
+    )
+  })
+
+  test('undoing after moving a tab out of a space that was later deleted does not duplicate the tab', () => {
+    const state = sidebar()
+    const closing = changed(state, () => home(state).today.splice(1, 1))
+    const moving = changed(state, () => home(state).today.unshift(work(state).today.shift()!))
+    // Deleting Work leaves jira only in Home; undoing both steps must never duplicate jira.
+    state.spaces.pop()
+
+    takeBack(state, moving)
+    assert.deepEqual(ids(home(state).today), ['jira', 'news', 'mail'])
+
+    takeBack(state, closing)
+    assert.deepEqual(ids(home(state).today), ['jira', 'news', 'docs', 'mail'])
+  })
 })
 
 describe('what counts as a change to the sidebar', () => {

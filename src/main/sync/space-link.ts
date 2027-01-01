@@ -1,5 +1,6 @@
 import type { LinkableSpace, SpaceLinking } from '../../shared/sync'
 import { FIRST_SPACE } from '../../shared/colors.ts'
+import { mergeSpaceGroups } from '../../shared/tab-groups.ts'
 import { mergePinned, sameName, savedUrl, walkPinned } from '../../shared/tree.ts'
 import type { ID, PersistedState, TabItem } from '../../shared/types'
 import { alive, type SidebarMap } from './sidebar-map.ts'
@@ -86,6 +87,7 @@ export function foldLinkedSpaces(state: PersistedState, links: Record<ID, ID>): 
     if (target.background === 'gallery' && !target.gallery && typeof here.gallery === 'object') target.gallery = here.gallery
     dropped.push(...mergePinned(target.pinned, here.pinned))
     target.today = [...here.today, ...target.today]
+    mergeSpaceGroups(target, here)
     linkedProfiles.add(target.profileId)
     const from = state.profiles.find((profile) => profile.id === here.profileId)
     const into = state.profiles.find((profile) => profile.id === target.profileId)

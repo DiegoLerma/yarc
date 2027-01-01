@@ -31,6 +31,7 @@ import {
   buildSidebarMenu,
   buildSpaceMenu,
   buildSplitMenu,
+  buildTabGroupMenu,
   installAppMenu,
   requestEdit,
   viewSource
@@ -329,9 +330,13 @@ async function afterYes(browser: Browser, question: Question | undefined, run: (
   await running
 }
 
-const UNDOABLE = new Set<Action['type']>(['close', 'clearToday', 'move', 'moveToSpace', 'togglePin', 'addFavorite', 'newFolder', 'renameFolder', 'deleteFolder', 'moveSpace'])
+const UNDOABLE = new Set<Action['type']>(['close', 'clearToday', 'move', 'moveToSpace', 'togglePin', 'addFavorite', 'newFolder', 'renameFolder', 'deleteFolder', 'moveSpace', 'ungroupTabGroup', 'closeTabGroup'])
 /** These take much away at once, with no question first: they say so, with a way back. */
-const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = { deleteFolder: 'Folder deleted' }
+const SAYS_IT_CAN_BE_UNDONE: Partial<Record<Action['type'], string>> = {
+  deleteFolder: 'Folder deleted',
+  ungroupTabGroup: 'Group ungrouped',
+  closeTabGroup: 'Group closed'
+}
 
 const CLEAR_ARMED_TOAST_MS = 4500
 
@@ -376,7 +381,7 @@ async function perform(browser: Browser, action: Action): Promise<void> {
     case 'open':
       if (action.where === 'split' && browser.splits.sayIfFull(action.splitAt?.target)) return
       browser.setOverlay({ kind: 'none' }, false)
-      return browser.tabs.open(action.url, action.where, { splitAt: action.splitAt, addedHttps: action.addedHttps })
+      return browser.tabs.open(action.url, action.where, { splitAt: action.splitAt, openerId: action.openerId, addedHttps: action.addedHttps })
     case 'openPages':
       return void browser.tabs.openPages(action.addresses)
     case 'reopenClosed':
@@ -408,6 +413,12 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return browser.tabs.moveToSpace(action.id, action.spaceId)
     case 'clearToday':
       return browser.tabs.clearToday()
+    case 'toggleTabGroup':
+      return browser.tabs.toggleTabGroup(action.id)
+    case 'ungroupTabGroup':
+      return browser.tabs.ungroupTabGroup(action.id)
+    case 'closeTabGroup':
+      return browser.tabs.closeTabGroup(action.id)
     case 'showStart':
       return browser.tabs.showStart()
     case 'unload':
@@ -738,6 +749,8 @@ async function perform(browser: Browser, action: Action): Promise<void> {
       return popUpFromSidebar(browser, buildItemMenu(browser, action.id), action)
     case 'folderMenu':
       return popUpFromSidebar(browser, buildFolderMenu(browser, action.id), action)
+    case 'tabGroupMenu':
+      return popUpFromSidebar(browser, buildTabGroupMenu(browser, action.id), action)
     case 'canvasMenu':
       return popUpFromSidebar(browser, buildCanvasMenu(browser, action.id), action)
     case 'appMenu': {

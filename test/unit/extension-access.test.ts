@@ -129,6 +129,29 @@ describe('what an extension sees of tabs', () => {
     assert.deepEqual(changes, { status: 'loading' })
     assert.ok(!('url' in (details as object)))
   })
+
+  test('without tabGroups permission, groupId is masked to -1 and group-only updates stay hidden', async () => {
+    const groupedTab = tab(NEWS, { groupId: 42 })
+    const unpermitted = install({ permissions: ['tabs'] })
+    const [masked] = (await unpermitted.call('tabs.query', {}, [groupedTab])) as Array<{ groupId?: number }>
+    assert.equal(masked.groupId, -1)
+    assert.deepEqual(await unpermitted.call('tabs.query', { groupId: 42 }, [groupedTab]), [])
+    const queryUnassigned = { groupId: -1 }
+    const [ungroupedView] = (await unpermitted.call('tabs.query', queryUnassigned, [groupedTab])) as Array<{ groupId?: number }>
+    assert.equal(ungroupedView.groupId, -1)
+    assert.equal('groupId' in queryUnassigned, false)
+    assert.equal(unpermitted.guard.event(ID, 'tabs.onUpdated', [TAB, { groupId: 42 }, groupedTab]), undefined)
+    const [, mixedChanges, mixedDetails] = unpermitted.guard.event(ID, 'tabs.onUpdated', [TAB, { status: 'complete', groupId: 42 }, groupedTab])!
+    assert.deepEqual(mixedChanges, { status: 'complete' })
+    assert.equal((mixedDetails as { groupId?: number }).groupId, -1)
+
+    const permitted = install({ permissions: ['tabs', 'tabGroups'] })
+    const [visible] = (await permitted.call('tabs.query', { groupId: 42 }, [groupedTab])) as Array<{ groupId?: number }>
+    assert.equal(visible.groupId, 42)
+    const [, permittedChanges, permittedDetails] = permitted.guard.event(ID, 'tabs.onUpdated', [TAB, { groupId: 42 }, groupedTab])!
+    assert.deepEqual(permittedChanges, { groupId: 42 })
+    assert.equal((permittedDetails as { groupId?: number }).groupId, 42)
+  })
 })
 
 describe('cookies', () => {

@@ -319,23 +319,33 @@ export function splitMenuModel(root: SplitGroup, id: ID) {
   }
 }
 
-/** Brings the `ids` entries together where the first of them is, so a split's tabs form one sidebar row. */
-export function gather<T extends { id: ID }>(list: T[], ids: ID[]): T[] {
+/** Brings the `ids` entries together where `anchorId` (or the first of them) is, so a split's tabs form one sidebar row. */
+export function gather<T extends { id: ID }>(list: T[], ids: ID[], anchorId?: ID): T[] {
   const members = list.filter((x) => ids.includes(x.id))
   if (members.length < 2) return list
+  const anchor = (anchorId ? members.find((member) => member.id === anchorId) : undefined) ?? members[0]
   const out: T[] = []
   for (const x of list) {
     if (!ids.includes(x.id)) out.push(x)
-    else if (x === members[0]) out.push(...members)
+    else if (x === anchor) out.push(...members)
   }
   return out
 }
 
-export function gatherSplit(space: Pick<Space, 'today' | 'pinned' | 'splits'>, id: ID): Pick<Space, 'today' | 'pinned'> {
+export function gatherSplit(space: Pick<Space, 'today' | 'pinned' | 'splits'>, id: ID, anchorId?: ID): Pick<Space, 'today' | 'pinned'> {
   const split = splitOf(space.splits, id)
   const ids = split ? paneIds(split.root) : []
-  const inFolders = (list: PinnedNode[]): PinnedNode[] => gather(list, ids).map((n) => (n.kind === 'folder' ? { ...n, children: inFolders(n.children) } : n))
-  return { today: gather(space.today, ids), pinned: inFolders(space.pinned) }
+  const byGroup = new Map<ID | undefined, ID[]>()
+  for (const item of space.today) {
+    if (!ids.includes(item.id)) continue
+    const bucket = byGroup.get(item.groupId) ?? []
+    bucket.push(item.id)
+    byGroup.set(item.groupId, bucket)
+  }
+  let today = space.today
+  for (const bucket of byGroup.values()) today = gather(today, bucket, anchorId)
+  const inFolders = (list: PinnedNode[]): PinnedNode[] => gather(list, ids, anchorId).map((node) => (node.kind === 'folder' ? { ...node, children: inFolders(node.children) } : node))
+  return { today, pinned: inFolders(space.pinned) }
 }
 
 /** Reads a split saved by an older version (`itemIds` side by side) or returns it as is. */
@@ -347,29 +357,39 @@ export function upgradeSplit(raw: { id: ID; root?: SplitGroup; itemIds?: ID[]; s
   return { id: raw.id, root: { dir: 'row', children: ids.map((itemId) => ({ itemId })), sizes } }
 }
 
-/** `rows`: each split's first tab in `list` → its tabs there; `hidden`: the others, drawn in that row. */
-export function splitRows(splits: Split[], list: { id: ID }[]): { rows: Map<ID, ID[]>; hidden: Set<ID> } {
+/** `rows`: each split's first tab in `list` → its tabs there; `hidden`: the others, drawn in that row. Mixed grouped/ungrouped splits stay in their own containers as separate rows. */
+export function splitRows(splits: Split[], list: { id: ID; groupId?: ID }[]): { rows: Map<ID, ID[]>; hidden: Set<ID> } {
   const rows = new Map<ID, ID[]>()
   const hidden = new Set<ID>()
-  const inList = new Set(list.map((x) => x.id))
+  const itemById = new Map(list.map((entry) => [entry.id, entry]))
   for (const sp of splits) {
-    const ids = paneIds(sp.root).filter((id) => inList.has(id))
-    if (ids.length < 2) continue
-    const first = list.find((x) => ids.includes(x.id))!.id
-    rows.set(first, ids)
-    for (const id of ids) if (id !== first) hidden.add(id)
+    const buckets = new Map<ID | undefined, ID[]>()
+    for (const id of paneIds(sp.root)) {
+      const entry = itemById.get(id)
+      if (!entry) continue
+      const bucket = buckets.get(entry.groupId) ?? []
+      bucket.push(id)
+      buckets.set(entry.groupId, bucket)
+    }
+    for (const ids of buckets.values()) {
+      if (ids.length < 2) continue
+      const first = list.find((entry) => ids.includes(entry.id))!.id
+      rows.set(first, ids)
+      for (const id of ids) if (id !== first) hidden.add(id)
+    }
   }
   return { rows, hidden }
 }
 
-/** Where a tab opened from `openerId` lands in Today: right above the opener (or its split row), else at the top. */
+/** Where a tab opened from `openerId` lands in Today: right above the opener (or its same-group split row), else at the top. */
 export function todayInsertIndex(space: Pick<Space, 'today' | 'splits'>, openerId?: ID): number {
   if (!openerId) return 0
   const openerIndex = space.today.findIndex((item) => item.id === openerId)
   if (openerIndex < 0) return 0
+  const openerGroupId = space.today[openerIndex].groupId
   const split = splitOf(space.splits, openerId)
   if (!split) return openerIndex
   const ids = new Set(paneIds(split.root))
-  const firstSplitIndex = space.today.findIndex((item) => ids.has(item.id))
+  const firstSplitIndex = space.today.findIndex((item) => ids.has(item.id) && item.groupId === openerGroupId)
   return firstSplitIndex >= 0 ? firstSplitIndex : openerIndex
 }

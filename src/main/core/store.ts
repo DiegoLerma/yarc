@@ -9,6 +9,7 @@ import { perf, timed } from './perf.ts'
 import { TEXT_SIZE } from '../../shared/reader.ts'
 import { SIDE_PANEL_WIDTH } from '../../shared/side-panel-layout.ts'
 import { upgradeSplit } from '../../shared/split.ts'
+import { normalizeStateGroups } from '../../shared/tab-groups.ts'
 import type { PersistedState, Profile, Settings, Space } from '../../shared/types.ts'
 
 export const newId = (): string => randomUUID()
@@ -88,7 +89,7 @@ export function normalize(raw: Partial<PersistedState>): PersistedState {
     splits: (s.splits ?? []).flatMap((sp) => upgradeSplit(sp) ?? []),
     profileId: profiles.some((p) => p.id === s.profileId) ? s.profileId : profiles[0].id
   }))
-  return {
+  const state: PersistedState = {
     version: 1,
     profiles: profiles.map((p) => ({ ...p, favorites: p.favorites ?? [] })),
     spaces,
@@ -103,6 +104,8 @@ export function normalize(raw: Partial<PersistedState>): PersistedState {
     waitingUpdate: raw.waitingUpdate,
     windows: (raw.windows ?? []).filter((w) => w && typeof w.id === 'string').map((w) => ({ ...w, selected: w.selected ?? {}, splits: w.splits ?? {} }))
   }
+  normalizeStateGroups(state)
+  return state
 }
 
 export function incognitoState(settings: Settings): PersistedState {

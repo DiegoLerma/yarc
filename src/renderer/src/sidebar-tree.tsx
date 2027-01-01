@@ -1,8 +1,8 @@
-import { memo, useEffect, useRef, type MouseEvent } from 'react'
+import { memo, useEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import type { EditRequest } from '../../shared/ipc'
 import { MAX_PANES, paneIds, splitRows } from '../../shared/split'
 import { spaceItems, walkPinned } from '../../shared/tree'
-import type { AppState, ID, LiveInfo, PinnedCanvas, PinnedNode, Space, TabItem } from '../../shared/types'
+import type { AppState, ID, LiveInfo, PinnedCanvas, PinnedNode, Space, TabGroup, TabItem } from '../../shared/types'
 import { cx, dispatch, openMenu, withShortcut } from './api'
 import { Favicon, Icon } from './icons'
 import {
@@ -109,6 +109,8 @@ export function SidebarList({
   ctx,
   section,
   folderId,
+  todayGroupId,
+  indexOffset = 0,
   closed,
   onDrop
 }: {
@@ -116,6 +118,8 @@ export function SidebarList({
   ctx: Ctx
   section: 'pinned' | 'today'
   folderId?: ID
+  todayGroupId?: ID
+  indexOffset?: number
   closed?: boolean
   onDrop: OnDrop
 }) {
@@ -130,45 +134,200 @@ export function SidebarList({
     }
   }
   const dragLive = dragTab ? state.live[dragTab.id] : undefined
+  const groupsById = section === 'today' && !todayGroupId && space.groups?.length ? new Map(space.groups.map((group) => [group.id, group])) : undefined
+
+  const rendered: ReactNode[] = []
+  for (let index = 0; index < list.length; index++) {
+    const node = list[index]
+    if (groupsById && !('kind' in node) && node.groupId) {
+      const group = groupsById.get(node.groupId)
+      if (group) {
+        const start = index
+        const members: TabItem[] = [node]
+        while (index + 1 < list.length) {
+          const candidate = list[index + 1]
+          if ('kind' in candidate || candidate.groupId !== group.id) break
+          members.push(candidate)
+          index++
+        }
+        rendered.push(<TabGroupSection key={`group-${group.id}`} group={group} items={members} startIndex={indexOffset + start} ctx={ctx} onDrop={onDrop} />)
+        continue
+      }
+    }
+    const ids = rows.get(node.id)
+    const realIndex = indexOffset + index
+    if ('kind' in node && node.kind === 'folder') {
+      if (closed) rendered.push(<PinnedList key={node.id} nodes={node.children} ctx={ctx} folderId={node.id} closed onDrop={onDrop} />)
+      else rendered.push(<FolderRow key={node.id} node={node} ctx={ctx} index={realIndex} parentId={folderId} onDrop={onDrop} />)
+      continue
+    }
+    if (closed && !(ids ?? [node.id]).some((id) => ctx.shownInClosedFolders.has(id) || (todayGroupId !== undefined && activeSplitIds.has(id)))) continue
+    if ('kind' in node && node.kind === 'canvas') {
+      rendered.push(<CanvasRow key={node.id} node={node} ctx={ctx} index={realIndex} folderId={folderId} onDrop={onDrop} />)
+      continue
+    }
+    if (hidden.has(node.id)) continue
+    if (!ids) {
+      const dropPos = rowDropPos(hint, node.id)
+      const splitting = (dropPos === 'split-left' || dropPos === 'split-right') && !!dragTab
+      rendered.push(
+        <TabRow
+          key={node.id}
+          item={node}
+          live={state.live[node.id]}
+          active={activeId === node.id}
+          inSplit={activeSplitIds.has(node.id)}
+          editing={edit?.kind === 'rename' && edit.id === node.id}
+          closeHint={activeId === node.id ? withShortcut('Close Tab', 'closeTab') : 'Close Tab'}
+          dropPos={dropPos}
+          canSplitDrop={!!dragTab && dragTab.id !== node.id}
+          dragTab={splitting ? dragTab : undefined}
+          dragLive={splitting ? dragLive : undefined}
+          section={section}
+          folderId={folderId}
+          todayGroupId={todayGroupId}
+          index={realIndex}
+          setEdit={setEdit}
+          setHint={setHint}
+          onDrop={onDrop}
+        />
+      )
+      continue
+    }
+    const last = Math.max(...ids.map((id) => list.findIndex((listed) => listed.id === id)))
+    rendered.push(
+      <SplitRow
+        key={`split-${node.id}`}
+        ids={ids}
+        ctx={ctx}
+        section={section}
+        folderId={folderId}
+        todayGroupId={todayGroupId}
+        index={realIndex}
+        after={indexOffset + last + 1}
+        onDrop={onDrop}
+      />
+    )
+  }
+  return <>{rendered}</>
+}
+
+function TabGroupSection({
+  group,
+  items,
+  startIndex,
+  ctx,
+  onDrop
+}: {
+  group: TabGroup
+  items: TabItem[]
+  startIndex: number
+  ctx: Ctx
+  onDrop: OnDrop
+}) {
+  const pos = rowDropPos(ctx.hint, group.id)
+  const { onDragOver, cls } = useRowDrop(group.id, pos, ctx.setHint, undefined)
+  const lastIndex = startIndex + items.length - 1
+  const activeSplitIds = new Set<ID>()
+  if (ctx.space.activeItemId) {
+    for (const split of ctx.space.splits) {
+      const ids = paneIds(split.root)
+      if (ids.includes(ctx.space.activeItemId)) for (const id of ids) activeSplitIds.add(id)
+    }
+  }
+  const showsRows = !group.collapsed || items.some((item) => ctx.shownInClosedFolders.has(item.id) || activeSplitIds.has(item.id))
+  const label = group.title || 'Tab group'
+  const countText = items.length === 1 ? '1 tab' : `${items.length} tabs`
+  const groupStyle = { '--group-color': `var(--tab-group-${group.color})` } as CSSProperties
+
+  const dropIndexInChildren = (container: HTMLElement, clientY: number): number => {
+    const rows = [...container.querySelectorAll<HTMLElement>(':scope > .row')]
+    if (rows.length !== items.length) return lastIndex + 1
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+      const rect = rows[rowIndex].getBoundingClientRect()
+      if (clientY < rect.top + rect.height / 2) return startIndex + rowIndex
+    }
+    return lastIndex + 1
+  }
+
   return (
     <>
-      {list.map((node, index) => {
-        const ids = rows.get(node.id)
-        if ('kind' in node && node.kind === 'folder') {
-          if (closed) return <PinnedList key={node.id} nodes={node.children} ctx={ctx} folderId={node.id} closed onDrop={onDrop} />
-          return <FolderRow key={node.id} node={node} ctx={ctx} index={index} parentId={folderId} onDrop={onDrop} />
-        }
-        if (closed && !(ids ?? [node.id]).some((id) => ctx.shownInClosedFolders.has(id))) return null
-        if ('kind' in node && node.kind === 'canvas') return <CanvasRow key={node.id} node={node} ctx={ctx} index={index} folderId={folderId} onDrop={onDrop} />
-        if (hidden.has(node.id)) return null
-        if (!ids) {
-          const dropPos = rowDropPos(hint, node.id)
-          const splitting = (dropPos === 'split-left' || dropPos === 'split-right') && !!dragTab
-          return (
-            <TabRow
-              key={node.id}
-              item={node}
-              live={state.live[node.id]}
-              active={activeId === node.id}
-              inSplit={activeSplitIds.has(node.id)}
-              editing={edit?.kind === 'rename' && edit.id === node.id}
-              closeHint={activeId === node.id ? withShortcut('Close Tab', 'closeTab') : 'Close Tab'}
-              dropPos={dropPos}
-              canSplitDrop={!!dragTab && dragTab.id !== node.id}
-              dragTab={splitting ? dragTab : undefined}
-              dragLive={splitting ? dragLive : undefined}
-              section={section}
-              folderId={folderId}
-              index={index}
-              setEdit={setEdit}
-              setHint={setHint}
-              onDrop={onDrop}
-            />
-          )
-        }
-        const last = Math.max(...ids.map((id) => list.findIndex((listed) => listed.id === id)))
-        return <SplitRow key={`split-${node.id}`} ids={ids} ctx={ctx} section={section} folderId={folderId} index={index} after={last + 1} onDrop={onDrop} />
-      })}
+      <div
+        className={cx('row tab-group', !group.collapsed && 'open', cls)}
+        data-tab-group-id={group.id}
+        data-group-color={group.color}
+        style={groupStyle}
+        role="treeitem"
+        tabIndex={-1}
+        aria-expanded={!group.collapsed}
+        aria-label={`${label}, ${countText}`}
+        onDragOver={onDragOver}
+        onDrop={(event) => {
+          if (pos === 'before') {
+            onDrop(event, { section: 'today', index: startIndex })
+            return
+          }
+          if (ctx.dragTab?.groupId === group.id) {
+            onDrop(event, { section: 'today', index: startIndex, groupId: group.id })
+            return
+          }
+          onDrop(event, { section: 'today', index: lastIndex + 1 })
+        }}
+        onClick={(event) => event.detail <= 1 && dispatch({ type: 'toggleTabGroup', id: group.id })}
+        onContextMenu={openMenu({ type: 'tabGroupMenu', id: group.id })}
+        title={`${label} (${countText})`}
+      >
+        <span className="tab-group-chevron" aria-hidden="true">
+          <Icon name="chevron" size={12} />
+        </span>
+        <span className="tab-group-dot" aria-hidden="true" />
+        <span className={cx('title', !group.title && 'unnamed')}>{label}</span>
+        {group.collapsed ? <span className="tab-group-count">{items.length}</span> : null}
+        <button
+          className="icon-btn tab-group-action"
+          tabIndex={-1}
+          title="Group options"
+          onClick={(event) => {
+            event.stopPropagation()
+            const rect = event.currentTarget.getBoundingClientRect()
+            dispatch({ type: 'tabGroupMenu', id: group.id, x: rect.left, y: rect.bottom })
+          }}
+        >
+          <Icon name="more" size={14} />
+        </button>
+        <button
+          className="icon-btn close"
+          tabIndex={-1}
+          title="Close Group"
+          onClick={(event) => {
+            event.stopPropagation()
+            dispatch({ type: 'closeTabGroup', id: group.id })
+          }}
+        >
+          <Icon name="x" size={14} />
+        </button>
+      </div>
+      {showsRows ? (
+        <div
+          className="children tab-group-children"
+          role="group"
+          data-group-color={group.color}
+          style={groupStyle}
+          onDragOver={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+          }}
+          onDrop={(event) => {
+            if (ctx.dragTab?.groupId === group.id) {
+              onDrop(event, { section: 'today', index: dropIndexInChildren(event.currentTarget, event.clientY), groupId: group.id })
+            } else {
+              onDrop(event, { section: 'today', index: lastIndex + 1 })
+            }
+          }}
+        >
+          <SidebarList list={items} ctx={ctx} section="today" todayGroupId={group.id} indexOffset={startIndex} closed={group.collapsed} onDrop={onDrop} />
+        </div>
+      ) : null}
     </>
   )
 }
@@ -178,6 +337,7 @@ function SplitRow({
   ctx,
   section,
   folderId,
+  todayGroupId,
   index,
   after,
   onDrop
@@ -186,6 +346,7 @@ function SplitRow({
   ctx: Ctx
   section: 'pinned' | 'today'
   folderId?: ID
+  todayGroupId?: ID
   index: number
   after: number
   onDrop: OnDrop
@@ -225,7 +386,12 @@ function SplitRow({
           return
         }
         const at = rowHint?.pos === 'after' ? after : index
-        onDrop(event, section === 'pinned' ? { section, folderId, index: at } : { section, index: at })
+        onDrop(
+          event,
+          section === 'pinned'
+            ? { section, folderId, index: at }
+            : { section, index: at, ...(todayGroupId ? { groupId: todayGroupId } : {}) }
+        )
       }}
     >
       {items.map((item, itemIndex) => {
